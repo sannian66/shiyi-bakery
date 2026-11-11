@@ -1,0 +1,2 @@
+@import "../admin.wxss";
+.ta { width: 100%; min-height: 120rpx; font-size: 28rpx; }

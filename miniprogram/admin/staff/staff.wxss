@@ -1,0 +1,3 @@
+@import "../admin.wxss";
+.tip { margin: 24rpx 32rpx; line-height: 1.7; }
+.nm { font-size: 34rpx; }

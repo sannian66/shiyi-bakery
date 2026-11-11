@@ -1,0 +1,70 @@
+<wxs src="/utils/fmt.wxs" module="f" />
+<view class="page">
+  <!-- 堂食：桌号 -->
+  <view wx:if="{{type === 'dinein'}}" class="card where">
+    <view>
+      <view class="hand where-t">送到 <text class="stamp blue">{{tableName || '未扫桌码'}}</text></view>
+      <view class="muted small">付款后我们会把面包端到你桌上</view>
+    </view>
+    <image class="where-ico" src="/images/dinein.png" mode="aspectFit" />
+  </view>
+
+  <!-- 邮寄/团购：地址，做成信封 -->
+  <view wx:else class="envelope" bindtap="chooseAddress">
+    <view class="env-stamp"><image src="/images/mail.png" mode="aspectFit" /></view>
+    <block wx:if="{{address}}">
+      <view class="env-to hand">寄给 {{address.userName}}</view>
+      <view class="env-phone">{{address.telNumber}}</view>
+      <view class="env-addr">{{address.provinceName}}{{address.cityName}}{{address.countyName}} {{address.detailInfo}}</view>
+      <view class="env-change muted small">换一个地址 ›</view>
+    </block>
+    <block wx:else>
+      <view class="env-to hand">填写收件地址 ›</view>
+      <view class="muted small">使用微信收货地址，一键填好</view>
+    </block>
+  </view>
+
+  <view wx:if="{{type === 'group' && group}}" class="card">
+    <view class="row"><text class="chip crust">团购</text><text class="ellipsis flex1">{{group.title}}</text></view>
+    <view wx:if="{{group.shipNote}}" class="muted small" style="margin-top: 10rpx">发货：{{group.shipNote}}</view>
+  </view>
+  <view wx:if="{{type === 'mail' && settings.mailNote}}" class="tip small muted">{{settings.mailNote}}</view>
+
+  <!-- 商品小票 -->
+  <view class="card receipt">
+    <view class="r-title hand">— 十一的面包 —</view>
+    <view wx:for="{{lines}}" wx:key="skuId" class="line">
+      <image class="thumb" src="{{f.img(item.image)}}" mode="aspectFill" />
+      <view class="flex1 line-info">
+        <view class="ellipsis">{{item.name}}</view>
+        <view class="muted small"><text wx:if="{{item.skuName !== '默认'}}">{{item.skuName}} · </text>× {{item.qty}}</view>
+      </view>
+      <price value="{{item.price * item.qty}}" size="sm" />
+    </view>
+    <view class="dash"></view>
+    <view class="between sum-row"><text class="muted">商品</text><text>¥{{f.money(goods)}}</text></view>
+    <view wx:if="{{type !== 'dinein'}}" class="between sum-row">
+      <text class="muted">邮费</text>
+      <text wx:if="{{shippingFee === 0}}" class="hand free">包邮</text>
+      <text wx:else>¥{{f.money(shippingFee)}}</text>
+    </view>
+    <view wx:if="{{freeGap > 0}}" class="small gap">再买 ¥{{f.money(freeGap)}} 就包邮啦</view>
+    <view class="dash"></view>
+    <view class="between"><text class="hand total-k">合计</text><price value="{{total}}" size="lg" /></view>
+  </view>
+
+  <view class="card">
+    <view class="field">
+      <text class="field-label">备注</text>
+      <input class="field-input" placeholder="比如：切片 / 少糖 / 不要葱" placeholder-class="placeholder" maxlength="100" value="{{remark}}" bindinput="onRemark" />
+    </view>
+  </view>
+
+  <view wx:if="{{mockPay}}" class="tip small mock">⚠ 测试模式：点击付款会直接算支付成功，不会真的扣钱</view>
+  <view style="height: 200rpx"></view>
+
+  <view class="bottom-bar">
+    <view class="total"><text class="muted small">需付 </text><price value="{{total}}" size="md" /></view>
+    <button class="btn" hover-class="btn-hover" disabled="{{submitting || !lines.length}}" bindtap="submit">{{type === 'group' ? '接龙并付款' : '付款'}}</button>
+  </view>
+</view>

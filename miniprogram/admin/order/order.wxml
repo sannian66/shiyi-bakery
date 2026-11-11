@@ -1,0 +1,68 @@
+<wxs src="/utils/fmt.wxs" module="f" />
+<view wx:if="{{o}}" class="page">
+  <view class="head">
+    <view class="hand st">{{o.statusText}}</view>
+    <view wx:if="{{o.type === 'dinein'}}" class="row" style="justify-content: center; gap: 20rpx">
+      <text class="num pk">{{o.pickupNo}}</text><text class="stamp blue">{{o.tableName}}</text>
+    </view>
+  </view>
+
+  <view wx:if="{{o.address}}" class="card">
+    <view class="between">
+      <view><text class="hand" style="font-size: 34rpx">{{o.address.name}}</text><text class="muted" style="margin-left: 16rpx" bindtap="callBuyer">{{o.address.phone}} ☎</text></view>
+      <text class="op" bindtap="copyAddress">复制地址</text>
+    </view>
+    <view class="small" style="margin-top: 8rpx">{{o.addressText}}</view>
+    <view wx:if="{{o.expressNo}}" class="small muted" style="margin-top: 12rpx">{{o.expressCompany}} {{o.expressNo}} <text class="op" data-v="{{o.expressNo}}" bindtap="copy">复制</text></view>
+  </view>
+
+  <view class="card">
+    <view class="row"><text class="chip {{o.type === 'dinein' ? 'sky' : 'crust'}}">{{o.typeText}}</text><text wx:if="{{o.groupTitle}}" class="small muted">{{o.groupTitle}}</text></view>
+    <view wx:for="{{o.items}}" wx:key="skuId" class="it">
+      <text class="flex1">{{item.name}}<text wx:if="{{item.skuName !== '默认'}}" class="muted"> · {{item.skuName}}</text></text>
+      <text class="num">× {{item.qty}}</text>
+      <text class="amt">¥{{f.money(item.price * item.qty)}}</text>
+    </view>
+    <view class="dash"></view>
+    <view wx:if="{{o.type !== 'dinein'}}" class="between small"><text class="muted">邮费</text><text>¥{{f.money(o.shippingFee)}}</text></view>
+    <view class="between"><text class="muted">实收</text><price value="{{o.total}}" size="md" /></view>
+    <view wx:if="{{o.refundAmount}}" class="between small" style="color: var(--stamp)"><text>已退款</text><text>-¥{{f.money(o.refundAmount)}}</text></view>
+  </view>
+
+  <view wx:if="{{o.remark}}" class="card remark">备注：{{o.remark}}</view>
+
+  <view class="card small info">
+    <view class="between"><text class="muted">订单号</text><text data-v="{{o.orderNo}}" bindtap="copy">{{o.orderNo}}</text></view>
+    <view class="between"><text class="muted">下单</text><text>{{o.createdText}}</text></view>
+    <view wx:if="{{o.paidAt}}" class="between"><text class="muted">付款</text><text>{{o.paidText}}</text></view>
+    <view wx:if="{{o.shippedAt}}" class="between"><text class="muted">发货</text><text>{{o.shippedText}}</text></view>
+    <view wx:if="{{o.transactionId === 'MOCK'}}" class="between"><text class="muted">支付</text><text style="color: var(--stamp)">模拟支付（测试单）</text></view>
+  </view>
+
+  <view style="height: 180rpx"></view>
+  <view class="bottom-bar">
+    <text wx:if="{{(o.status === 'paid' || o.status === 'shipped' || o.status === 'completed') && !o.refundAmount}}" class="op danger" bindtap="refund">退款</text>
+    <view class="flex1"></view>
+    <view wx:if="{{o.type === 'dinein' && o.status === 'paid'}}" class="btn" bindtap="serve">已出餐</view>
+    <view wx:elif="{{o.status === 'paid'}}" class="btn" bindtap="openShip">填单号发货</view>
+    <block wx:elif="{{o.status === 'shipped'}}">
+      <view class="btn ghost small" bindtap="openShip">改单号</view>
+      <view class="btn small" style="margin-left: 16rpx" bindtap="complete">标记完成</view>
+    </block>
+  </view>
+
+  <sheet show="{{shipOpen}}" title="发货" bind:close="closeShip">
+    <view style="padding: 0 40rpx 40rpx">
+      <view class="field">
+        <text class="field-label">快递</text>
+        <picker class="field-input" range="{{express}}" value="{{expIndex}}" bindchange="onExp">{{express[expIndex]}}</picker>
+      </view>
+      <view class="field">
+        <text class="field-label">单号</text>
+        <input class="field-input" value="{{expressNo}}" bindinput="onNo" placeholder="输入或扫码" placeholder-class="placeholder" />
+        <text class="op" bindtap="scanNo">扫码</text>
+      </view>
+      <view class="btn block" style="margin-top: 40rpx" bindtap="ship">确认发货</view>
+    </view>
+  </sheet>
+</view>

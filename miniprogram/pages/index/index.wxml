@@ -1,0 +1,100 @@
+<wxs src="/utils/fmt.wxs" module="f" />
+<view class="page">
+  <view style="height: {{statusBar}}px"></view>
+
+  <!-- 店招 -->
+  <view class="sign">
+    <image class="logo" src="/images/logo.png" mode="aspectFit" />
+    <view class="sign-text">
+      <text class="shop hand">十一的面包</text>
+      <text class="en">Eleven's Bakery</text>
+    </view>
+  </view>
+
+  <!-- 橱窗 -->
+  <view class="window-wrap">
+    <image class="window" src="/images/window.png" mode="widthFix" />
+    <view class="date hand">{{dateText}}</view>
+    <view class="hello">
+      <text class="hand">{{greeting}}</text>
+    </view>
+  </view>
+
+  <!-- 两扇门：堂食 / 邮寄 -->
+  <view class="doors">
+    <view class="door wobble" hover-class="door-hover" data-mode="dinein" bindtap="goMenu">
+      <image class="door-ico" src="/images/dinein.png" mode="aspectFit" />
+      <view>
+        <view class="door-t hand">进店坐坐</view>
+        <view class="door-s">堂食 · 扫桌码点单</view>
+      </view>
+      <view wx:if="{{settings && !settings.dineinOpen}}" class="door-closed"><text class="stamp ink">休息中</text></view>
+    </view>
+    <view class="door wobble-2" hover-class="door-hover" data-mode="mail" bindtap="goMenu">
+      <image class="door-ico" src="/images/mail.png" mode="aspectFit" />
+      <view>
+        <view class="door-t hand">寄到家里</view>
+        <view class="door-s">邮寄 · 全国冷链</view>
+      </view>
+      <view wx:if="{{settings && !settings.mailOpen}}" class="door-closed"><text class="stamp ink">暂停</text></view>
+    </view>
+  </view>
+
+  <!-- 店主小黑板：公告 -->
+  <view wx:if="{{settings.notice}}" class="board">
+    <view class="pin"></view>
+    <text class="board-t hand">店主的话</text>
+    <text class="board-c" user-select>{{settings.notice}}</text>
+  </view>
+
+  <!-- 开团接龙 -->
+  <view wx:if="{{groups.length}}" class="block">
+    <view class="block-head between">
+      <text class="block-t hand">正在开团</text>
+      <text class="muted small" bindtap="goGroups">全部团 ›</text>
+    </view>
+    <view wx:for="{{groups}}" wx:key="_id" class="ticket" data-id="{{item._id}}" bindtap="goGroup">
+      <view class="ticket-l">
+        <image class="ticket-img" src="{{f.img(item.cover || item.items[0].image)}}" mode="aspectFill" />
+      </view>
+      <view class="ticket-r">
+        <view class="ticket-title ellipsis">{{item.title}}</view>
+        <view class="ticket-meta">
+          <text wx:if="{{item.state === 'upcoming'}}" class="chip sky">{{item.cd}} 后开团</text>
+          <text wx:elif="{{item.state === 'active'}}" class="chip crust">还剩 {{item.cd}}</text>
+          <text wx:else class="chip">已截团</text>
+          <text class="muted small">{{item.joined}} 人已接龙</text>
+        </view>
+        <view class="ticket-foot">
+          <price value="{{item.items[0].price}}" size="sm" origin="{{item.items[0].originPrice}}" />
+          <text wx:if="{{item.items.length > 1}}" class="muted small"> 起</text>
+          <view class="flex1"></view>
+          <text class="go hand">去接龙 →</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 今日出炉 -->
+  <view wx:if="{{featured.length}}" class="block">
+    <view class="block-head"><text class="block-t hand">今日出炉</text></view>
+    <scroll-view scroll-x class="shelf" enable-flex>
+      <view wx:for="{{featured}}" wx:key="_id" class="loaf" data-i="{{index}}" bindtap="goProduct">
+        <image class="loaf-img" src="{{f.img(item.images[0])}}" mode="aspectFill" />
+        <view class="loaf-name ellipsis">{{item.name}}</view>
+        <price value="{{item.skus[0].price}}" tag size="sm" />
+      </view>
+      <view style="width: 32rpx; flex-shrink: 0"></view>
+    </scroll-view>
+  </view>
+
+  <!-- 店铺信息：像一张小票 -->
+  <view class="receipt">
+    <view class="r-row" wx:if="{{settings.hours}}"><text class="r-k">营业</text><text>{{settings.hours}}</text></view>
+    <view class="r-row" wx:if="{{settings.address}}" bindtap="openMap"><text class="r-k">地址</text><text class="flex1">{{settings.address}}</text><text wx:if="{{settings.latitude}}" class="muted">导航 ›</text></view>
+    <view class="r-row" wx:if="{{settings.phone}}" bindtap="call"><text class="r-k">电话</text><text class="flex1">{{settings.phone}}</text><text class="muted">拨打 ›</text></view>
+    <view class="r-slogan hand">{{settings.slogan || '每天只烤一炉，卖完就收工'}}</view>
+  </view>
+
+  <view class="tabbar-space"></view>
+</view>

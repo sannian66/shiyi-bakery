@@ -1,0 +1,7 @@
+<view class="bar">
+  <view wx:for="{{list}}" wx:key="path" class="item {{selected === index ? 'on' : ''}}" data-i="{{index}}" bindtap="go">
+    <view class="wash"></view>
+    <text class="t">{{item.text}}</text>
+    <text wx:if="{{index === 1 && badge > 0}}" class="badge">{{badge}}</text>
+  </view>
+</view>

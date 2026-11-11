@@ -1,0 +1,33 @@
+<wxs src="/utils/fmt.wxs" module="f" />
+<view class="tabs">
+  <view wx:for="{{tabs}}" wx:key="key" class="tab {{tab === item.key ? 'on' : ''}}" data-k="{{item.key}}" bindtap="switchTab">{{item.name}}</view>
+</view>
+
+<view class="list">
+  <view wx:for="{{list}}" wx:key="_id" class="order" data-id="{{item._id}}" bindtap="open">
+    <view class="between">
+      <view class="row">
+        <text class="chip {{item.type === 'dinein' ? 'sky' : 'crust'}}">{{item.typeText}}</text>
+        <text class="small muted">{{item.createdText}}</text>
+      </view>
+      <text class="st hand st-{{item.status}}">{{item.statusText}}</text>
+    </view>
+    <view class="pics">
+      <image wx:for="{{item.items}}" wx:for-item="it" wx:key="skuId" wx:if="{{index < 4}}" class="thumb" src="{{f.img(it.image)}}" mode="aspectFill" />
+      <view class="flex1 names">
+        <text class="ellipsis" wx:if="{{item.items.length === 1}}">{{item.items[0].name}}</text>
+      </view>
+      <view class="right">
+        <price value="{{item.total}}" size="sm" />
+        <view class="small muted">共 {{item.count}} 件</view>
+      </view>
+    </view>
+    <view wx:if="{{item.type === 'dinein' && item.pickupNo && item.status === 'paid'}}" class="small pk">取餐号 <text class="num">{{item.pickupNo}}</text> · {{item.tableName}}</view>
+  </view>
+
+  <empty wx:if="{{!loading && !list.length}}" text="还没有订单">
+    <view class="btn small ghost" bindtap="goMenu">去挑面包</view>
+  </empty>
+  <view wx:if="{{list.length && noMore}}" class="center muted small" style="padding: 30rpx">— 没有更多了 —</view>
+</view>
+<view class="tabbar-space"></view>

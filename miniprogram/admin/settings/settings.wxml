@@ -1,0 +1,22 @@
+<view wx:if="{{s}}" class="page">
+  <view class="adm-section">店铺</view>
+  <view class="card">
+    <view class="field"><text class="field-label">一句话</text><input class="field-input" value="{{s.slogan}}" data-k="slogan" bindinput="onInput" maxlength="40" /></view>
+    <view class="field"><text class="field-label">营业时间</text><input class="field-input" value="{{s.hours}}" data-k="hours" bindinput="onInput" placeholder="10:00 – 19:00，周一休息" placeholder-class="placeholder" /></view>
+    <view class="field"><text class="field-label">电话</text><input class="field-input" type="number" value="{{s.phone}}" data-k="phone" bindinput="onInput" placeholder="顾客点「联系店家」会拨打" placeholder-class="placeholder" /></view>
+    <view class="field" bindtap="chooseLocation"><text class="field-label">地址</text><text class="field-input {{s.address ? '' : 'placeholder'}}">{{s.address || '在地图上选择'}}</text><text class="op">选位置</text></view>
+  </view>
+
+  <view class="adm-section">首页公告（店主的话）</view>
+  <view class="card"><textarea class="ta" value="{{s.notice}}" data-k="notice" bindinput="onInput" placeholder="比如：本周四店休 / 新品肉桂卷上线啦。留空则不显示" placeholder-class="placeholder" maxlength="300" auto-height /></view>
+
+  <view class="adm-section">邮寄</view>
+  <view class="card">
+    <view class="field"><text class="field-label">邮费（元）</text><input class="field-input" type="digit" value="{{shippingFee}}" data-k="shippingFee" bindinput="onMoney" /></view>
+    <view class="field"><text class="field-label">满额包邮</text><input class="field-input" type="digit" value="{{freeShippingOver}}" data-k="freeShippingOver" bindinput="onMoney" placeholder="满多少元包邮，留空=不包邮" placeholder-class="placeholder" /></view>
+    <view class="field"><text class="field-label">邮寄说明</text><input class="field-input" value="{{s.mailNote}}" data-k="mailNote" bindinput="onInput" maxlength="60" /></view>
+  </view>
+
+  <view style="height: 180rpx"></view>
+  <view class="bottom-bar"><view class="btn block" bindtap="save">保存</view></view>
+</view>

@@ -1,0 +1,25 @@
+<wxs src="/utils/fmt.wxs" module="f" />
+<view class="intro">
+  <text class="hand intro-t">一起接龙，统一烤、统一寄</text>
+  <text class="muted small">截团后按单烤制，烤好就发，比平时更新鲜</text>
+</view>
+<view wx:for="{{list}}" wx:key="_id" class="g {{item.state}}" data-id="{{item._id}}" bindtap="open">
+  <image class="cover" src="{{f.img(item.cover || item.items[0].image)}}" mode="aspectFill" />
+  <view class="g-body">
+    <view class="g-title">{{item.title}}</view>
+    <view class="g-meta">
+      <text wx:if="{{item.state === 'upcoming'}}" class="chip sky">{{item.cd}} 后开团</text>
+      <text wx:elif="{{item.state === 'active'}}" class="chip crust">距截团 {{item.cd}}</text>
+      <text wx:else class="chip">已截团</text>
+      <text wx:if="{{item.freeShipping}}" class="chip">包邮</text>
+      <text class="small muted">{{item.joined}} 人接龙</text>
+    </view>
+    <view class="between">
+      <view><price value="{{item.items[0].price}}" origin="{{item.items[0].originPrice}}" size="sm" /><text wx:if="{{item.items.length > 1}}" class="small muted"> 起</text></view>
+      <text class="small muted">{{item.shipNote}}</text>
+    </view>
+  </view>
+  <view wx:if="{{item.state === 'ended'}}" class="ended-stamp"><text class="stamp ink round">截团</text></view>
+</view>
+<empty wx:if="{{loaded && !list.length}}" text="最近没有开团，过几天再来看看" />
+<view style="height: 60rpx"></view>

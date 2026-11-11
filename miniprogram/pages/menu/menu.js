@@ -1,0 +1,217 @@
+const app = getApp();
+const api = require('../../utils/api');
+const cart = require('../../utils/cart');
+const { parseScene } = require('../../utils/util');
+
+Page({
+  data: {
+    mode: 'dinein',
+    tableId: '',
+    tableName: '',
+    settings: null,
+    loading: true,
+    categories: [],
+    sections: [],      // [{ cat, products }]
+    activeCat: 0,
+    scrollInto: '',
+    sum: { count: 0, total: 0, lines: [], byProduct: {}, bySku: {} },
+    cartOpen: false,
+    detail: null,      // 当前打开的商品
+    detailSku: 0,
+    detailQty: 1,
+  },
+
+  onLoad(options) {
+    if (options.scene) app.applyScene({ scene: options.scene });
+    if (options.mode) app.globalData.menuMode = options.mode;
+  },
+
+  async onShow() {
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 1 });
+    await app.ready;
+    const g = app.globalData;
+    const modeChanged = g.menuMode !== this.data.mode || !this.loaded;
+    this.setData({ mode: g.menuMode, tableId: g.tableId, settings: g.settings });
+    if (g.tableId && !g.tableName) this.loadTable(g.tableId);
+    else this.setData({ tableName: g.tableName });
+    if (modeChanged) this.loadMenu();
+    else this.refreshCart();
+  },
+
+  onPullDownRefresh() { this.loadMenu().then(() => wx.stopPullDownRefresh()); },
+
+  async loadTable(id) {
+    try {
+      const t = await api.call('table', { id }, { silent: true });
+      app.globalData.tableName = t.name;
+      this.setData({ tableName: t.name });
+    } catch (e) {
+      app.globalData.tableId = '';
+      this.setData({ tableId: '', tableName: '' });
+      wx.showToast({ title: '桌码无效，请重新扫码', icon: 'none' });
+    }
+  },
+
+  async loadMenu() {
+    this.loaded = true;
+    this.setData({ loading: true });
+    try {
+      const { categories, products } = await api.call('menu', { mode: this.data.mode });
+      const sections = categories.map((c) => ({ cat: c, products: products.filter((p) => (p.categoryId || '') === c._id || (!c._id && !categories.find((x) => x._id && x._id === p.categoryId))) }))
+        .filter((s) => s.products.length);
+      this.products = products;
+      cart.sync(this.data.mode, products);
+      this.setData({ categories: sections.map((s) => s.cat), sections, activeCat: 0, loading: false });
+      this.refreshCart();
+      wx.nextTick(() => this.measure());
+    } catch (e) {
+      this.setData({ loading: false });
+    }
+  },
+
+  // 记录每个分类区块的位置，用于右侧滚动时联动左侧
+  measure() {
+    wx.createSelectorQuery().in(this).selectAll('.section').boundingClientRect().select('.goods').boundingClientRect().exec((r) => {
+      if (!r || !r[0] || !r[1]) return;
+      const base = r[1].top;
+      this.tops = r[0].map((x) => x.top - base);
+    });
+  },
+
+  onGoodsScroll(e) {
+    if (!this.tops || this.lockScroll) return;
+    const y = e.detail.scrollTop + 10;
+    let i = 0;
+    this.tops.forEach((t, k) => { if (y >= t) i = k; });
+    if (i !== this.data.activeCat) this.setData({ activeCat: i });
+  },
+
+  tapCat(e) {
+    const i = e.currentTarget.dataset.i;
+    this.lockScroll = true;
+    this.setData({ activeCat: i, scrollInto: 'sec-' + i });
+    setTimeout(() => (this.lockScroll = false), 400);
+  },
+
+  switchMode(e) {
+    const mode = e.currentTarget.dataset.mode;
+    if (mode === this.data.mode) return;
+    app.globalData.menuMode = mode;
+    this.setData({ mode, cartOpen: false, scrollInto: 'top' });
+    this.loadMenu();
+  },
+
+  scanTable() {
+    // 开发版 / 体验版：桌码要发布后才能生成，这里允许直接选桌号来测试
+    const env = wx.getAccountInfoSync().miniProgram.envVersion;
+    if (env !== 'release') {
+      api.call('tableList').then((list) => {
+        if (!list.length) return wx.showToast({ title: '先在店铺管理里添加桌台', icon: 'none' });
+        wx.showActionSheet({
+          itemList: list.map((t) => '[测试] ' + t.name).slice(0, 6),
+          success: ({ tapIndex }) => {
+            const t = list[tapIndex];
+            Object.assign(app.globalData, { tableId: t._id, tableName: t.name });
+            this.setData({ tableId: t._id, tableName: t.name });
+          },
+        });
+      }).catch(() => {});
+      return;
+    }
+    wx.scanCode({
+      onlyFromCamera: true,
+      success: (res) => {
+        const path = res.path || '';
+        const m = path.match(/scene=([^&]+)/);
+        const s = m ? parseScene(m[1]) : {};
+        if (!s.t) { wx.showToast({ title: '这不是本店的桌码哦', icon: 'none' }); return; }
+        app.globalData.tableId = s.t;
+        app.globalData.tableName = '';
+        this.setData({ tableId: s.t });
+        this.loadTable(s.t);
+      },
+    });
+  },
+
+  // ---------- 购物车 ----------
+  refreshCart() {
+    const sum = cart.summary(this.data.mode);
+    this.setData({ sum, cartOpen: this.data.cartOpen && sum.count > 0 });
+    const bar = typeof this.getTabBar === 'function' && this.getTabBar();
+    if (bar) bar.setData({ badge: sum.count });
+  },
+
+  lineOf(p, sku) {
+    return { productId: p._id, skuId: sku.id, name: p.name, skuName: sku.name, price: sku.price, image: p.images[0] || '', max: sku.stock };
+  },
+
+  findProduct(id) { return this.products.find((p) => p._id === id); },
+
+  // 列表上的 +/-：单规格直接加，多规格打开详情选规格
+  quickChange(e) {
+    const p = this.findProduct(e.currentTarget.dataset.id);
+    const { delta } = e.detail;
+    if (p.skus.length > 1) {
+      if (delta > 0) this.openDetail({ currentTarget: { dataset: { id: p._id } } });
+      else this.setData({ cartOpen: true });
+      return;
+    }
+    cart.change(this.data.mode, this.lineOf(p, p.skus[0]), delta);
+    this.refreshCart();
+  },
+
+  cartChange(e) {
+    const { pid, sid } = e.currentTarget.dataset;
+    const l = this.data.sum.lines.find((x) => x.productId === pid && x.skuId === sid);
+    cart.change(this.data.mode, l, e.detail.delta);
+    this.refreshCart();
+  },
+
+  toggleCart() { if (this.data.sum.count) this.setData({ cartOpen: !this.data.cartOpen }); },
+  closeCart() { this.setData({ cartOpen: false }); },
+  clearCart() {
+    wx.showModal({
+      title: '清空托盘？', confirmText: '清空', confirmColor: '#c9573d',
+      success: (r) => { if (r.confirm) { cart.clear(this.data.mode); this.refreshCart(); } },
+    });
+  },
+
+  // ---------- 商品详情 ----------
+  openDetail(e) {
+    const p = this.findProduct(e.currentTarget.dataset.id);
+    const i = Math.max(0, p.skus.findIndex((s) => s.stock == null || s.stock > 0));
+    this.setData({ detail: p, detailSku: i, detailQty: 1 });
+  },
+  closeDetail() { this.setData({ detail: null }); },
+  pickSku(e) { this.setData({ detailSku: e.currentTarget.dataset.i, detailQty: 1 }); },
+  detailQtyChange(e) { this.setData({ detailQty: e.detail.value }); },
+  previewImg(e) {
+    wx.previewImage({ current: e.currentTarget.dataset.src, urls: this.data.detail.images });
+  },
+  addDetail() {
+    const { detail, detailSku, detailQty } = this.data;
+    const sku = detail.skus[detailSku];
+    if (cart.change(this.data.mode, this.lineOf(detail, sku), detailQty)) {
+      this.setData({ detail: null });
+      this.refreshCart();
+      wx.vibrateShort({ type: 'light' });
+    }
+  },
+
+  checkout() {
+    const { mode, sum, tableId, settings } = this.data;
+    if (!sum.count) return;
+    if (mode === 'dinein' && settings && !settings.dineinOpen) return wx.showToast({ title: '堂食暂停接单', icon: 'none' });
+    if (mode === 'mail' && settings && !settings.mailOpen) return wx.showToast({ title: '邮寄暂停接单', icon: 'none' });
+    if (mode === 'dinein' && !tableId) {
+      wx.showModal({ title: '先扫一下桌码', content: '每张桌子上都有二维码，扫码后我们才知道把面包送到哪', confirmText: '去扫码', success: (r) => r.confirm && this.scanTable() });
+      return;
+    }
+    this.setData({ cartOpen: false });
+    wx.navigateTo({ url: `/pages/checkout/checkout?type=${mode}` });
+  },
+
+  onShareAppMessage() {
+    return { title: '十一的面包 · 今天烤了这些', path: '/pages/menu/menu?mode=mail' };
+  },
+});

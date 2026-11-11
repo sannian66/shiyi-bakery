@@ -1,0 +1,5 @@
+<view class="stepper">
+  <view wx:if="{{value > min}}" class="b minus" catchtap="minus" hover-class="hv">−</view>
+  <text wx:if="{{value > 0}}" class="n">{{value}}</text>
+  <view class="b plus {{disabled ? 'off' : ''}}" catchtap="plus" hover-class="hv">+</view>
+</view>

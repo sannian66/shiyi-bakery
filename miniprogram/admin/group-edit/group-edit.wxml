@@ -1,0 +1,56 @@
+<wxs src="/utils/fmt.wxs" module="f" />
+<view class="page">
+  <view class="card">
+    <view class="field"><text class="field-label">团名</text><input class="field-input" value="{{g.title}}" data-k="title" bindinput="onInput" placeholder="比如：周末欧包团 · 第 3 期" placeholder-class="placeholder" maxlength="40" /></view>
+    <view class="field">
+      <text class="field-label">开团</text>
+      <picker mode="date" value="{{startDate}}" data-k="startDate" bindchange="onPick" class="dt">{{startDate}}</picker>
+      <picker mode="time" value="{{startTime}}" data-k="startTime" bindchange="onPick" class="dt">{{startTime}}</picker>
+    </view>
+    <view class="field">
+      <text class="field-label">截团</text>
+      <picker mode="date" value="{{endDate}}" data-k="endDate" bindchange="onPick" class="dt">{{endDate}}</picker>
+      <picker mode="time" value="{{endTime}}" data-k="endTime" bindchange="onPick" class="dt">{{endTime}}</picker>
+    </view>
+    <view class="field"><text class="field-label">发货说明</text><input class="field-input" value="{{g.shipNote}}" data-k="shipNote" bindinput="onInput" placeholder="比如：11 月 20 日统一顺丰发出" placeholder-class="placeholder" maxlength="60" /></view>
+    <view class="switch-row"><view><view>本团包邮</view><view class="field-tip">关掉则按店铺邮费规则</view></view><switch color="#2f2a26" checked="{{g.freeShipping}}" data-k="freeShipping" bindchange="onSwitch" /></view>
+  </view>
+
+  <view class="card">
+    <view class="between"><text class="hand card-title">团购商品</text><text class="op" bindtap="openPick">+ 选商品</text></view>
+    <view wx:for="{{items}}" wx:key="key" class="gi">
+      <image class="thumb" src="{{f.img(item.image)}}" mode="aspectFill" />
+      <view class="flex1 gi-body">
+        <view class="between"><text class="ellipsis">{{item.name}}<text wx:if="{{item.skuName !== '默认'}}" class="muted"> · {{item.skuName}}</text></text><text class="op danger" data-i="{{index}}" bindtap="delItem">移除</text></view>
+        <view class="gi-row">
+          <view class="gi-col"><text class="small muted">团购价 (原 ¥{{f.money(item.originPrice)}})</text><input type="digit" class="sku-in" value="{{item.price}}" data-i="{{index}}" data-k="price" bindinput="onItem" /></view>
+          <view class="gi-col"><text class="small muted">限量（空=不限）</text><input type="number" class="sku-in" value="{{item.stock}}" data-i="{{index}}" data-k="stock" bindinput="onItem" placeholder="不限" placeholder-class="placeholder" /></view>
+        </view>
+        <view wx:if="{{item.sold}}" class="small muted">已接龙 {{item.sold}} 份</view>
+      </view>
+    </view>
+    <view wx:if="{{!items.length}}" class="center muted small" style="padding: 30rpx" bindtap="openPick">还没选商品，点这里选</view>
+  </view>
+
+  <view class="card">
+    <view class="between"><text class="hand card-title">封面</text><text class="small muted">不传就用第一个商品的图</text></view>
+    <image wx:if="{{g.cover}}" class="cover" src="{{g.cover}}" mode="aspectFill" bindtap="pickCover" />
+    <view wx:else class="cover add wobble" bindtap="pickCover"><text class="muted">+ 上传封面</text></view>
+    <textarea class="desc" value="{{g.description}}" data-k="description" bindinput="onInput" placeholder="团介绍：这期烤什么、怎么保存、注意事项…" placeholder-class="placeholder" maxlength="1000" auto-height />
+  </view>
+
+  <view style="height: 180rpx"></view>
+  <view class="bottom-bar"><view class="btn block" bindtap="save">{{id ? '保存' : '开团'}}</view></view>
+
+  <sheet show="{{pickOpen}}" title="选择团购商品" bind:close="closePick">
+    <view wx:for="{{candidates}}" wx:key="key" class="cand {{item.on ? 'on' : ''}}" data-i="{{index}}" bindtap="toggleCand">
+      <view class="check">{{item.on ? '✓' : ''}}</view>
+      <image class="thumb" src="{{f.img(item.image)}}" mode="aspectFill" />
+      <text class="flex1">{{item.name}}<text wx:if="{{item.skuName !== '默认'}}" class="muted"> · {{item.skuName}}</text></text>
+      <text class="muted">¥{{f.money(item.originPrice)}}</text>
+    </view>
+    <empty wx:if="{{!candidates.length}}" text="先去上新几个商品吧" />
+    <view style="height: 40rpx"></view>
+    <view slot="footer" style="padding: 20rpx 36rpx"><view class="btn block" bindtap="confirmPick">选好了</view></view>
+  </sheet>
+</view>

@@ -1,0 +1,20 @@
+// WXML 里用的格式化：<wxs src="/utils/fmt.wxs" module="f" />
+function money(fen) {
+  var y = (fen || 0) / 100;
+  if (y % 1 === 0) return '' + y;
+  var s = y.toFixed(2);
+  return s.charAt(s.length - 1) === '0' ? s.substring(0, s.length - 1) : s;
+}
+function img(src, fallback) {
+  return src ? src : fallback || '/images/bread.png';
+}
+function left(stock, sold) {
+  if (stock === null || stock === undefined) return -1;
+  return stock - (sold || 0);
+}
+function pct(stock, sold) {
+  if (!stock) return 0;
+  var p = Math.round(((sold || 0) / stock) * 100);
+  return p > 100 ? 100 : p;
+}
+module.exports = { money: money, img: img, left: left, pct: pct };

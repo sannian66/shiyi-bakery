@@ -1,0 +1,63 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/menu/menu",
+    "pages/orders/orders",
+    "pages/mine/mine",
+    "pages/groups/groups",
+    "pages/group/group",
+    "pages/checkout/checkout",
+    "pages/order/order"
+  ],
+  "subPackages": [
+    {
+      "root": "admin",
+      "name": "admin",
+      "pages": [
+        "index/index",
+        "products/products",
+        "product-edit/product-edit",
+        "orders/orders",
+        "order/order",
+        "groups/groups",
+        "group-edit/group-edit",
+        "group-summary/group-summary",
+        "tables/tables",
+        "settings/settings",
+        "staff/staff"
+      ]
+    }
+  ],
+  "tabBar": {
+    "custom": true,
+    "color": "#9a8c7c",
+    "selectedColor": "#2f2a26",
+    "backgroundColor": "#f6f1e8",
+    "borderStyle": "white",
+    "list": [
+      { "pagePath": "pages/index/index", "text": "首页" },
+      { "pagePath": "pages/menu/menu", "text": "点单" },
+      { "pagePath": "pages/orders/orders", "text": "订单" },
+      { "pagePath": "pages/mine/mine", "text": "我的" }
+    ]
+  },
+  "window": {
+    "navigationBarBackgroundColor": "#f6f1e8",
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "十一的面包",
+    "backgroundColor": "#f6f1e8",
+    "backgroundTextStyle": "dark"
+  },
+  "usingComponents": {
+    "price": "/components/price/price",
+    "sheet": "/components/sheet/sheet",
+    "stepper": "/components/stepper/stepper",
+    "empty": "/components/empty/empty"
+  },
+  "requiredPrivateInfos": ["chooseAddress", "chooseLocation"],
+  "permission": {},
+  "style": "v2",
+  "componentFramework": "glass-easel",
+  "lazyCodeLoading": "requiredComponents",
+  "sitemapLocation": "sitemap.json"
+}

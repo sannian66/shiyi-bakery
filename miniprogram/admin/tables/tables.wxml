@@ -1,0 +1,21 @@
+<view class="tip small muted">每张桌子一个二维码，顾客扫码后点单会自动带上桌号。生成后保存到相册，打印贴在桌上即可。</view>
+<view class="adm-list">
+  <view wx:for="{{list}}" wx:key="_id" class="item">
+    <text class="hand flex1 nm" data-i="{{index}}" bindtap="rename">{{item.name}}</text>
+    <text class="op" data-i="{{index}}" bindtap="qrcode">二维码</text>
+    <text class="op danger" data-i="{{index}}" bindtap="del">删除</text>
+  </view>
+</view>
+<empty wx:if="{{!list.length}}" text="还没有桌台" />
+<view style="height: 200rpx"></view>
+<view class="fab" bindtap="add">+</view>
+
+<sheet show="{{!!qr}}" title="{{qrName}}" bind:close="closeQr">
+  <view class="qr-box">
+    <view class="qr-card">
+      <image src="{{qr}}" mode="aspectFit" class="qr" show-menu-by-longpress />
+      <view class="hand qr-t">{{qrName}} · 扫码点单</view>
+    </view>
+    <view class="btn block" bindtap="saveQr">保存到相册</view>
+  </view>
+</sheet>

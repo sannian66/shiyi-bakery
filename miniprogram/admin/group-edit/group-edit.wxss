@@ -1,0 +1,15 @@
+@import "../admin.wxss";
+.dt { padding: 8rpx 20rpx; margin-right: 16rpx; background: var(--paper); border-radius: 8rpx; }
+.gi { display: flex; padding: 20rpx 0; border-bottom: 2rpx dashed var(--line); }
+.gi .thumb { width: 110rpx; height: 110rpx; }
+.gi-body { margin-left: 20rpx; }
+.gi-row { display: flex; gap: 20rpx; margin-top: 10rpx; }
+.gi-col { flex: 1; }
+.sku-in { margin-top: 6rpx; padding: 8rpx 16rpx; background: var(--paper); border-radius: 8rpx; font-size: 30rpx; }
+.cover { width: 100%; height: 300rpx; border-radius: 10rpx; display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
+.cover.add { border-style: dashed; border-color: var(--muted); }
+.desc { width: 100%; min-height: 160rpx; margin-top: 20rpx; padding: 16rpx; box-sizing: border-box; background: var(--paper); border-radius: 8rpx; font-size: 28rpx; }
+.cand { display: flex; align-items: center; gap: 20rpx; padding: 18rpx 36rpx; }
+.cand .thumb { width: 80rpx; height: 80rpx; }
+.cand.on { background: rgba(188, 214, 238, 0.35); }
+.check { width: 40rpx; height: 40rpx; line-height: 36rpx; text-align: center; border: 3rpx solid var(--ink); border-radius: 46% 54% 50% 50%; font-size: 26rpx; }

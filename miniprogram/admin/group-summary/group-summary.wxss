@@ -1,0 +1,10 @@
+@import "../admin.wxss";
+.stats { display: flex; justify-content: space-around; padding: 40rpx 20rpx 10rpx; }
+.big { font-size: 56rpx; }
+.bake { display: flex; align-items: center; padding: 12rpx 0; border-bottom: 2rpx dashed var(--line); font-size: 30rpx; }
+.qty { font-size: 40rpx; }
+.bar { padding: 10rpx 32rpx; }
+.check { width: 34rpx; height: 34rpx; line-height: 30rpx; text-align: center; margin-right: 10rpx; border: 3rpx solid var(--ink); border-radius: 8rpx; font-size: 22rpx; }
+.o { margin: 16rpx 32rpx; padding: 22rpx 26rpx; background: var(--card); border-radius: 12rpx; }
+.nm { font-size: 32rpx; }
+.hot { color: var(--stamp); }

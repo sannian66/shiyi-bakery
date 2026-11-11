@@ -1,0 +1,12 @@
+.list { padding: 10rpx 0; }
+.order { margin: 20rpx 32rpx; padding: 26rpx 28rpx; background: var(--card); border-radius: 12rpx; }
+.st { font-size: 30rpx; }
+.st-unpaid { color: var(--stamp); }
+.st-paid, .st-shipped { color: var(--sky-deep); }
+.st-cancelled, .st-refunded { color: var(--muted); }
+.pics { display: flex; align-items: center; margin-top: 20rpx; }
+.pics .thumb { width: 100rpx; height: 100rpx; margin-right: 12rpx; }
+.names { min-width: 0; }
+.right { text-align: right; flex-shrink: 0; }
+.pk { margin-top: 16rpx; padding-top: 16rpx; border-top: 2rpx dashed var(--line); color: var(--ink-2); }
+.pk .num { font-size: 34rpx; }

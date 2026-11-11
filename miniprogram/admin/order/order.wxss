@@ -1,0 +1,8 @@
+@import "../admin.wxss";
+.head { padding: 40rpx 0 20rpx; text-align: center; }
+.st { font-size: 46rpx; }
+.pk { font-size: 90rpx; line-height: 1.1; }
+.it { display: flex; align-items: center; padding: 12rpx 0; font-size: 30rpx; }
+.amt { width: 140rpx; text-align: right; }
+.remark { color: var(--stamp); }
+.info > view { padding: 8rpx 0; }

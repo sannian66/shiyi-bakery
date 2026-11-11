@@ -1,0 +1,36 @@
+<wxs src="/utils/fmt.wxs" module="f" />
+<view class="page">
+  <view wx:if="{{d.mockPay}}" class="warn small">⚠ 当前是「模拟支付」测试模式，顾客付款不会真的扣钱。正式营业前请按部署指南开通微信支付。</view>
+
+  <view class="today">
+    <view class="hand today-t">今天</view>
+    <view class="stats">
+      <view class="stat"><text class="num big">¥{{f.money(d.todayIncome)}}</text><text class="muted small">收入</text></view>
+      <view class="stat"><text class="num big">{{d.todayCount || 0}}</text><text class="muted small">单</text></view>
+    </view>
+  </view>
+
+  <view class="todo">
+    <view class="todo-i" data-url="/admin/orders/orders?tab=dinein" bindtap="go">
+      <text class="num todo-n {{d.pendingDinein ? 'hot' : ''}}">{{d.pendingDinein || 0}}</text><text class="hand">待出餐</text>
+    </view>
+    <view class="todo-i" data-url="/admin/orders/orders?tab=ship" bindtap="go">
+      <text class="num todo-n {{d.pendingShip ? 'hot' : ''}}">{{d.pendingShip || 0}}</text><text class="hand">待发货</text>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="switch-row"><text>堂食接单</text><switch color="#2f2a26" checked="{{settings.dineinOpen}}" data-key="dineinOpen" bindchange="toggle" /></view>
+    <view class="switch-row"><text>邮寄接单</text><switch color="#2f2a26" checked="{{settings.mailOpen}}" data-key="mailOpen" bindchange="toggle" /></view>
+  </view>
+
+  <view class="menu">
+    <view class="m" data-url="/admin/product-edit/product-edit" bindtap="go"><image src="/images/upload.png" mode="aspectFit" /><text class="hand">上新面包</text></view>
+    <view class="m" data-url="/admin/products/products" bindtap="go"><image src="/images/bread.png" mode="aspectFit" /><text class="hand">商品管理</text></view>
+    <view class="m" data-url="/admin/groups/groups" bindtap="go"><image src="/images/group.png" mode="aspectFit" /><text class="hand">开团</text></view>
+    <view class="m" data-url="/admin/orders/orders?tab=all" bindtap="go"><image src="/images/order.png" mode="aspectFit" /><text class="hand">全部订单</text></view>
+    <view class="m" data-url="/admin/tables/tables" bindtap="go"><image src="/images/dinein.png" mode="aspectFit" /><text class="hand">桌码</text></view>
+    <view class="m" data-url="/admin/settings/settings" bindtap="go"><image src="/images/shop.png" mode="aspectFit" /><text class="hand">店铺设置</text></view>
+    <view class="m" data-url="/admin/staff/staff" bindtap="go"><image src="/images/manage.png" mode="aspectFit" /><text class="hand">店员</text></view>
+  </view>
+</view>

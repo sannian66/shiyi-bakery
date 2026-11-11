@@ -1,0 +1,10 @@
+node_modules/
+.DS_Store
+# 原始字体文件很大（几十 MB），只保留裁剪后的子集；需要时运行 tools/fetch-fonts.sh 重新下载
+tools/fonts-src/*.ttf
+# 微信开发者工具的个人配置
+project.private.config.json
+# 本地测试产物
+/tmp/
+# 早期自建服务器草稿，已改用微信云开发，可手动删除
+/server/

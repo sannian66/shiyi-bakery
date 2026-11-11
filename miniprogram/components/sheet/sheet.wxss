@@ -1,0 +1,12 @@
+.mask { position: fixed; inset: 0; background: rgba(47, 42, 38, 0.35); z-index: 900; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+.mask.on { opacity: 1; pointer-events: auto; }
+.sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 901; max-height: 86vh; display: flex; flex-direction: column;
+  background: #f6f1e8; border-radius: 36rpx 36rpx 0 0; transform: translateY(105%); transition: transform 0.25s ease-out;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.sheet.on { transform: translateY(0); }
+.head { display: flex; align-items: center; justify-content: space-between; padding: 30rpx 36rpx 10rpx; }
+.title { font-size: 36rpx; font-family: "ShiyiHand", "Kaiti SC", serif; }
+.x { font-size: 48rpx; color: #9a8c7c; line-height: 1; padding: 0 0 0 30rpx; }
+.body { flex: 1; min-height: 0; max-height: 70vh; }

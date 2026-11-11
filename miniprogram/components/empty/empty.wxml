@@ -1,0 +1,5 @@
+<view class="empty">
+  <image src="/images/empty.png" mode="aspectFit" class="pic" />
+  <text class="t">{{text}}</text>
+  <slot></slot>
+</view>

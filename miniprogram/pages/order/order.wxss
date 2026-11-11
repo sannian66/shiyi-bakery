@@ -1,0 +1,15 @@
+.head { padding: 50rpx 40rpx 30rpx; text-align: center; }
+.h-t { font-size: 48rpx; margin-bottom: 10rpx; }
+.h-s { margin-top: 20rpx; color: var(--ink-2); }
+.pickup { display: flex; flex-direction: column; align-items: center; }
+.pk-label { font-size: 24rpx; letter-spacing: 6rpx; }
+.pk-no { font-size: 150rpx; line-height: 1.1; color: var(--ink); position: relative; }
+.pk-no::after { content: ''; position: absolute; left: -20rpx; right: -20rpx; bottom: 24rpx; height: 36rpx; background: rgba(188, 214, 238, 0.85); border-radius: 40rpx 10rpx 40rpx 10rpx; z-index: -1; }
+.pk-no.done { color: var(--muted); }
+.copy { color: var(--sky-deep); margin-left: 10rpx; }
+.addr-name { font-size: 34rpx; }
+.line { display: flex; align-items: center; padding: 16rpx 0; }
+.line .thumb { width: 90rpx; height: 90rpx; }
+.info > view { padding: 8rpx 0; }
+.link { padding: 10rpx 0; }
+.bottom-bar .btn + .btn { margin-left: 16rpx; }

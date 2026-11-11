@@ -1,0 +1,76 @@
+const api = require('../../utils/api');
+
+Page({
+  data: { groups: [], categories: [], total: 0, loaded: false },
+  onShow() { this.load(); },
+  onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
+
+  async load() {
+    try {
+      const { categories, products } = await api.call('products');
+      const list = categories.map((c) => ({ cat: c, items: products.filter((p) => p.categoryId === c._id) }));
+      const other = products.filter((p) => !categories.find((c) => c._id === p.categoryId));
+      if (other.length) list.push({ cat: { _id: '', name: '未分类' }, items: other });
+      list.forEach((g) => g.items.forEach((p) => {
+        p.priceText = p.skus.map((s) => s.price).reduce((a, b) => Math.min(a, b));
+        p.stockText = p.skus.every((s) => s.stock == null) ? '不限量' : '库存 ' + p.skus.map((s) => (s.stock == null ? '∞' : s.stock)).join('/');
+        p.soldOut = p.skus.every((s) => s.stock === 0);
+      }));
+      this.setData({ groups: list, categories, total: products.length, loaded: true });
+    } catch (e) {}
+  },
+
+  edit(e) { wx.navigateTo({ url: '/admin/product-edit/product-edit?id=' + e.currentTarget.dataset.id }); },
+  add() { wx.navigateTo({ url: '/admin/product-edit/product-edit' }); },
+
+  async toggleSale(e) {
+    const { id, on } = e.currentTarget.dataset;
+    try {
+      await api.call('saveProduct', { product: { _id: id, onSale: !on } });
+      wx.showToast({ title: on ? '已下架' : '已上架', icon: 'none' });
+      this.load();
+    } catch (err) {}
+  },
+
+  // 快速改库存（每天出炉后用）
+  async quickStock(e) {
+    const p = this.findProduct(e.currentTarget.dataset.id);
+    if (p.skus.length > 1) return this.edit(e);
+    const r = await new Promise((res) => wx.showModal({ title: `「${p.name}」今天有几个？`, editable: true, placeholderText: '留空 = 不限量', content: p.skus[0].stock == null ? '' : String(p.skus[0].stock), success: res }));
+    if (!r.confirm) return;
+    const v = r.content.trim();
+    const stock = v === '' ? null : parseInt(v, 10);
+    if (v !== '' && !(stock >= 0)) return wx.showToast({ title: '请输入数字', icon: 'none' });
+    try {
+      await api.call('saveProduct', { product: { _id: p._id, skus: [{ ...p.skus[0], stock }] } });
+      this.load();
+    } catch (err) {}
+  },
+
+  findProduct(id) {
+    for (const g of this.data.groups) for (const p of g.items) if (p._id === id) return p;
+    return null;
+  },
+
+  manageCats() {
+    const cats = this.data.categories;
+    wx.showActionSheet({
+      itemList: ['新建分类'].concat(cats.map((c) => `编辑「${c.name}」`)),
+      success: async ({ tapIndex }) => {
+        if (tapIndex === 0) return this.editCat({});
+        this.editCat(cats[tapIndex - 1]);
+      },
+    });
+  },
+
+  async editCat(c) {
+    const r = await new Promise((res) => wx.showModal({ title: c._id ? '改分类名（清空=删除）' : '新建分类', editable: true, content: c.name || '', placeholderText: '分类名', success: res }));
+    if (!r.confirm) return;
+    const name = r.content.trim();
+    try {
+      if (!name && c._id) await api.call('deleteCategory', { id: c._id });
+      else if (name) await api.call('saveCategory', { category: { _id: c._id, name, sort: c.sort } });
+      this.load();
+    } catch (e) {}
+  },
+});

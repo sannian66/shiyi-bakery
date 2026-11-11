@@ -1,0 +1,5 @@
+<view class="price {{tag ? 'is-tag' : ''}} {{size}}">
+  <view wx:if="{{tag}}" class="hole"></view>
+  <text class="yen">¥</text><text class="val">{{text}}</text>
+  <text wx:if="{{originText}}" class="origin">¥{{originText}}</text>
+</view>

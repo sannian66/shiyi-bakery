@@ -1,0 +1,47 @@
+<view class="page">
+  <view class="hello">
+    <image class="logo" src="/images/logo.png" mode="aspectFit" />
+    <view>
+      <view class="hand hi">你好呀，面包朋友</view>
+      <view class="muted small">{{settings.slogan}}</view>
+    </view>
+  </view>
+
+  <view wx:if="{{isAdmin}}" class="admin wobble" hover-class="admin-hover" bindtap="goAdmin">
+    <image class="ico" src="/images/manage.png" mode="aspectFit" />
+    <view class="flex1">
+      <view class="hand admin-t">店铺管理</view>
+      <view class="small muted">上新面包 · 处理订单 · 开团</view>
+    </view>
+    <text class="hand">→</text>
+  </view>
+
+  <view class="grid">
+    <view class="cell" bindtap="goOrders"><image src="/images/order.png" mode="aspectFit" /><text class="hand">我的订单</text></view>
+    <view class="cell" bindtap="goGroups"><image src="/images/group.png" mode="aspectFit" /><text class="hand">开团接龙</text></view>
+    <view class="cell" bindtap="address"><image src="/images/address.png" mode="aspectFit" /><text class="hand">收货地址</text></view>
+    <view class="cell" bindtap="call"><image src="/images/contact.png" mode="aspectFit" /><text class="hand">联系店家</text></view>
+  </view>
+
+  <view class="card shop" wx:if="{{settings.address || settings.hours}}">
+    <view class="row" bindtap="openMap">
+      <image class="shop-ico" src="/images/shop.png" mode="aspectFit" />
+      <view class="flex1">
+        <view>{{settings.address || '十一的面包'}}</view>
+        <view class="small muted">营业 {{settings.hours}}</view>
+      </view>
+      <text wx:if="{{settings.latitude}}" class="muted small">导航 ›</text>
+    </view>
+  </view>
+
+  <view class="foot muted" bindtap="secret">十一的面包 · 手作烘焙</view>
+  <view class="tabbar-space"></view>
+
+  <sheet show="{{joinOpen}}" title="店员入口" bind:close="closeJoin">
+    <view class="join">
+      <view class="field"><text class="field-label">邀请码</text><input class="field-input" value="{{code}}" bindinput="onCode" placeholder="向店主要" placeholder-class="placeholder" /></view>
+      <view class="field"><text class="field-label">称呼</text><input class="field-input" value="{{nickname}}" bindinput="onNick" placeholder="比如：十一" placeholder-class="placeholder" maxlength="20" /></view>
+      <view class="btn block" style="margin-top: 40rpx" bindtap="join">成为店员</view>
+    </view>
+  </sheet>
+</view>

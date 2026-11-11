@@ -1,0 +1,124 @@
+/* ============ 十一的面包 · 设计系统 ============
+   纸：米白纸张底  墨：深棕黑钢笔线  水彩：天空蓝 / 面包皮色
+   手绘感来自：不规则圆角描边（.wobble）、牛皮纸价签、小票锯齿边、手写字 */
+@import "/styles/font.wxss";
+
+page {
+  --paper: #f6f1e8;
+  --paper-2: #efe7d9;
+  --card: #fbf8f2;
+  --ink: #2f2a26;
+  --ink-2: #5b524a;
+  --muted: #9a8c7c;
+  --line: #e3d9c8;
+  --sky: #bcd6ee;
+  --sky-deep: #7fa7cc;
+  --crust: #c98a4f;
+  --kraft: #dcc29a;
+  --stamp: #c9573d;
+  --leaf: #8aa66a;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 28rpx;
+  line-height: 1.5;
+  font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
+}
+
+/* 手写字体（字库是按页面上固定文字裁剪的子集，商品名等动态文字不要用） */
+.hand { font-family: "ShiyiHand", "Kaiti SC", "STKaiti", serif; font-weight: normal; letter-spacing: 2rpx; }
+.num { font-family: "ShiyiHand", "Kaiti SC", serif; }
+
+/* —— 手绘描边：不规则圆角 —— */
+.wobble {
+  border: 3rpx solid var(--ink);
+  border-radius: 255rpx 18rpx 225rpx 18rpx / 18rpx 225rpx 18rpx 255rpx;
+}
+.wobble-2 {
+  border: 3rpx solid var(--ink);
+  border-radius: 18rpx 225rpx 18rpx 255rpx / 255rpx 18rpx 225rpx 18rpx;
+}
+.wobble-soft { border-color: var(--line); }
+
+/* —— 水彩晕染底 —— */
+.wash-sky { background: radial-gradient(ellipse at 30% 40%, rgba(188, 214, 238, 0.95), rgba(188, 214, 238, 0.35) 60%, rgba(188, 214, 238, 0) 75%); }
+.wash-crust { background: radial-gradient(ellipse at 50% 50%, rgba(220, 194, 154, 0.9), rgba(220, 194, 154, 0.3) 60%, rgba(220, 194, 154, 0) 75%); }
+
+/* —— 按钮 —— */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 88rpx; padding: 0 48rpx; font-size: 32rpx;
+  background: var(--ink); color: var(--paper);
+  border-radius: 200rpx 24rpx 180rpx 24rpx / 24rpx 180rpx 24rpx 200rpx;
+  box-sizing: border-box;
+}
+.btn.ghost { background: transparent; color: var(--ink); border: 3rpx solid var(--ink); }
+.btn.small { height: 60rpx; padding: 0 28rpx; font-size: 26rpx; }
+.btn.block { display: flex; width: 100%; }
+.btn.disabled, .btn[disabled] { opacity: 0.35; }
+.btn-hover { opacity: 0.75; transform: translateY(2rpx); }
+button.btn::after { border: none; }
+button.btn { margin: 0; line-height: normal; font-weight: normal; }
+
+/* —— 卡片 —— */
+.card { background: var(--card); margin: 24rpx 32rpx; padding: 28rpx 32rpx; border-radius: 12rpx; box-shadow: 0 2rpx 0 var(--line); }
+.card-title { font-size: 34rpx; margin-bottom: 16rpx; }
+
+/* —— 分割线：手绘虚线 —— */
+.dash { height: 0; border-top: 3rpx dashed var(--line); margin: 20rpx 0; }
+
+/* —— 盖章 —— */
+.stamp {
+  display: inline-block; padding: 4rpx 18rpx; color: var(--stamp);
+  border: 4rpx solid var(--stamp); border-radius: 10rpx; transform: rotate(-8deg);
+  font-family: "ShiyiHand", "Kaiti SC", serif; font-size: 32rpx; opacity: 0.85;
+}
+.stamp.round { border-radius: 50%; padding: 18rpx 14rpx; }
+.stamp.blue { color: var(--sky-deep); border-color: var(--sky-deep); }
+.stamp.ink { color: var(--ink-2); border-color: var(--ink-2); }
+
+/* —— 小标签 —— */
+.chip { display: inline-block; padding: 2rpx 14rpx; font-size: 22rpx; color: var(--ink-2); background: var(--paper-2); border-radius: 6rpx; margin-right: 10rpx; }
+.chip.sky { background: rgba(188, 214, 238, 0.6); }
+.chip.crust { background: rgba(220, 194, 154, 0.55); }
+
+/* —— 表单 —— */
+.field { display: flex; align-items: center; padding: 24rpx 0; border-bottom: 2rpx dashed var(--line); }
+.field:last-child { border-bottom: none; }
+.field-label { width: 170rpx; flex-shrink: 0; color: var(--ink-2); }
+.field-input { flex: 1; font-size: 28rpx; min-height: 44rpx; }
+.field-tip { font-size: 22rpx; color: var(--muted); }
+.placeholder { color: #c2b7a8; }
+textarea.field-input { height: 140rpx; width: 100%; }
+
+/* —— 通用 —— */
+.muted { color: var(--muted); }
+.small { font-size: 24rpx; }
+.row { display: flex; align-items: center; }
+.between { display: flex; align-items: center; justify-content: space-between; }
+.flex1 { flex: 1; min-width: 0; }
+.ellipsis { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.center { text-align: center; }
+.safe-bottom { padding-bottom: calc(env(safe-area-inset-bottom) + 24rpx); }
+.tabbar-space { height: calc(140rpx + env(safe-area-inset-bottom)); }
+
+/* —— 底部操作条 —— */
+.bottom-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  display: flex; align-items: center; gap: 20rpx;
+  padding: 20rpx 32rpx calc(env(safe-area-inset-bottom) + 20rpx);
+  background: var(--paper); border-top: 2rpx solid var(--line);
+}
+.bottom-bar .total { flex: 1; }
+
+/* —— 横向 Tab —— */
+.tabs { display: flex; padding: 0 16rpx; background: var(--paper); position: sticky; top: 0; z-index: 10; }
+.tab { flex: 1; text-align: center; padding: 24rpx 0 20rpx; color: var(--muted); font-size: 30rpx; position: relative; }
+.tab.on { color: var(--ink); }
+.tab.on::after {
+  content: ''; position: absolute; left: 50%; bottom: 10rpx; width: 56rpx; height: 12rpx; margin-left: -28rpx;
+  background: var(--sky); border-radius: 40rpx 8rpx 40rpx 8rpx; opacity: 0.9;
+}
+.tab .badge { position: absolute; top: 14rpx; margin-left: 4rpx; min-width: 30rpx; height: 30rpx; line-height: 30rpx; padding: 0 8rpx; border-radius: 30rpx; background: var(--stamp); color: #fff; font-size: 20rpx; }
+
+/* —— 商品缩略图 —— */
+.thumb { width: 120rpx; height: 120rpx; border-radius: 12rpx; background: var(--paper-2); flex-shrink: 0; }

@@ -1,0 +1,129 @@
+<wxs src="/utils/fmt.wxs" module="f" />
+<view class="page">
+  <!-- 顶部：堂食 / 邮寄 切换 + 桌号 -->
+  <view class="top">
+    <view class="modes">
+      <view class="mode {{mode === 'dinein' ? 'on' : ''}}" data-mode="dinein" bindtap="switchMode">
+        <image class="mode-ico" src="/images/dinein.png" mode="aspectFit" />
+        <text class="hand">堂食</text>
+      </view>
+      <view class="mode {{mode === 'mail' ? 'on' : ''}}" data-mode="mail" bindtap="switchMode">
+        <image class="mode-ico" src="/images/mail.png" mode="aspectFit" />
+        <text class="hand">邮寄</text>
+      </view>
+    </view>
+    <view wx:if="{{mode === 'dinein'}}" class="table" bindtap="scanTable">
+      <block wx:if="{{tableName}}"><text class="stamp blue">{{tableName}}</text></block>
+      <block wx:else><text class="muted small">扫桌码 ›</text></block>
+    </view>
+    <view wx:else class="mail-note small muted ellipsis">
+      <block wx:if="{{settings.freeShippingOver > 0}}">满 {{f.money(settings.freeShippingOver)}} 包邮 · </block>{{settings.mailNote}}
+    </view>
+  </view>
+
+  <view wx:if="{{loading && !sections.length}}" class="loading hand">正在出炉…</view>
+  <empty wx:elif="{{!sections.length}}" text="{{mode === 'mail' ? '暂时没有可以邮寄的面包' : '今天的面包还没上架'}}" />
+
+  <view wx:else class="body">
+    <!-- 左：分类 -->
+    <scroll-view scroll-y class="cats">
+      <view wx:for="{{categories}}" wx:key="_id" class="cat {{activeCat === index ? 'on' : ''}}" data-i="{{index}}" bindtap="tapCat">
+        <text>{{item.name}}</text>
+      </view>
+      <view class="tabbar-space"></view>
+    </scroll-view>
+
+    <!-- 右：商品 -->
+    <scroll-view scroll-y class="goods" scroll-into-view="{{scrollInto}}" scroll-with-animation bindscroll="onGoodsScroll">
+      <view id="top"></view>
+      <view wx:for="{{sections}}" wx:for-item="sec" wx:for-index="si" wx:key="si" class="section" id="sec-{{si}}">
+        <view class="sec-title">{{sec.cat.name}}</view>
+        <view wx:for="{{sec.products}}" wx:for-item="p" wx:key="_id" class="goods-item" data-id="{{p._id}}" bindtap="openDetail">
+          <view class="pic-wrap">
+            <image class="pic" src="{{f.img(p.images[0])}}" mode="aspectFill" lazy-load />
+            <view wx:if="{{p.skus.length === 1 && p.skus[0].stock === 0}}" class="soldout"><text class="stamp ink">售罄</text></view>
+          </view>
+          <view class="info">
+            <text class="name">{{p.name}}</text>
+            <text class="sub ellipsis">{{p.subtitle}}</text>
+            <view class="foot">
+              <price value="{{p.skus[0].price}}" size="sm" />
+              <text wx:if="{{p.skus.length > 1}}" class="from muted">起</text>
+              <view class="flex1"></view>
+              <view wx:if="{{p.skus.length > 1}}" class="pick" catchtap="openDetail" data-id="{{p._id}}">
+                选规格<text wx:if="{{sum.byProduct[p._id]}}" class="dot">{{sum.byProduct[p._id]}}</text>
+              </view>
+              <stepper wx:elif="{{p.skus[0].stock !== 0}}" value="{{sum.byProduct[p._id] || 0}}" max="{{p.skus[0].stock === null ? 99 : p.skus[0].stock}}" data-id="{{p._id}}" bind:change="quickChange" />
+            </view>
+          </view>
+        </view>
+      </view>
+      <view class="end hand muted">— 今天就这些啦 —</view>
+      <view style="height: 300rpx"></view>
+    </scroll-view>
+  </view>
+
+  <!-- 托盘（购物车）条 -->
+  <view class="tray {{sum.count ? 'has' : ''}}">
+    <view class="tray-ico" bindtap="toggleCart">
+      <image src="/images/tray.png" mode="aspectFit" />
+      <text wx:if="{{sum.count}}" class="tray-n">{{sum.count}}</text>
+    </view>
+    <view class="tray-sum" bindtap="toggleCart">
+      <price wx:if="{{sum.count}}" value="{{sum.total}}" size="md" />
+      <text wx:else class="muted">托盘还是空的</text>
+    </view>
+    <view class="btn small {{sum.count ? '' : 'disabled'}}" hover-class="btn-hover" bindtap="checkout">去结算</view>
+  </view>
+
+  <!-- 托盘明细 -->
+  <sheet show="{{cartOpen}}" title="我的托盘" bind:close="closeCart">
+    <view class="cart-head"><text class="muted small" bindtap="clearCart">清空</text></view>
+    <view wx:for="{{sum.lines}}" wx:key="skuId" class="cart-line">
+      <view class="flex1">
+        <view>{{item.name}}</view>
+        <view wx:if="{{item.skuName !== '默认'}}" class="muted small">{{item.skuName}}</view>
+      </view>
+      <price value="{{item.price * item.qty}}" size="sm" />
+      <view style="width: 24rpx"></view>
+      <stepper value="{{item.qty}}" max="{{item.max === null ? 99 : item.max}}" data-pid="{{item.productId}}" data-sid="{{item.skuId}}" bind:change="cartChange" />
+    </view>
+    <view style="height: 180rpx"></view>
+  </sheet>
+
+  <!-- 商品详情 -->
+  <sheet show="{{!!detail}}" bind:close="closeDetail">
+    <block wx:if="{{detail}}">
+      <swiper class="d-swiper" indicator-dots="{{detail.images.length > 1}}" indicator-active-color="#2f2a26" circular>
+        <swiper-item wx:for="{{detail.images.length ? detail.images : ['']}}" wx:key="*this">
+          <image class="d-img" src="{{f.img(item)}}" mode="aspectFill" data-src="{{item}}" bindtap="previewImg" />
+        </swiper-item>
+      </swiper>
+      <view class="d-body">
+        <view class="between">
+          <text class="d-name">{{detail.name}}</text>
+          <price value="{{detail.skus[detailSku].price}}" tag size="md" />
+        </view>
+        <view wx:if="{{detail.subtitle}}" class="muted d-sub">{{detail.subtitle}}</view>
+        <view wx:if="{{detail.skus.length > 1}}" class="d-skus">
+          <view wx:for="{{detail.skus}}" wx:key="id" class="sku {{detailSku === index ? 'on' : ''}} {{item.stock === 0 ? 'off' : ''}}" data-i="{{index}}" bindtap="{{item.stock === 0 ? '' : 'pickSku'}}">
+            {{item.name}}<text wx:if="{{item.stock === 0}}"> · 售罄</text>
+          </view>
+        </view>
+        <view wx:if="{{detail.description}}" class="d-desc">
+          <text user-select>{{detail.description}}</text>
+        </view>
+        <view wx:if="{{detail.skus[detailSku].stock !== null && detail.skus[detailSku].stock > 0}}" class="muted small">还剩 {{detail.skus[detailSku].stock}} 份</view>
+      </view>
+    </block>
+    <view slot="footer" class="d-foot" wx:if="{{detail}}">
+      <block wx:if="{{detail.skus[detailSku].stock === 0}}">
+        <view class="btn block disabled">卖完啦，明天早点来</view>
+      </block>
+      <block wx:else>
+        <stepper value="{{detailQty}}" min="1" max="{{detail.skus[detailSku].stock === null ? 99 : detail.skus[detailSku].stock}}" bind:change="detailQtyChange" />
+        <view class="btn flex1" hover-class="btn-hover" bindtap="addDetail">放进托盘</view>
+      </block>
+    </view>
+  </sheet>
+</view>

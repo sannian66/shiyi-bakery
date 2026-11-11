@@ -1,0 +1,27 @@
+<wxs src="/utils/fmt.wxs" module="f" />
+<view wx:if="{{s}}" class="page">
+  <view class="stats">
+    <view><text class="num big">{{s.orderCount}}</text><text class="muted small"> 单</text></view>
+    <view><text class="num big">¥{{f.money(s.income)}}</text></view>
+    <view><text class="num big">{{s.unshipped}}</text><text class="muted small"> 待发</text></view>
+  </view>
+
+  <view class="card">
+    <view class="hand card-title">要烤多少</view>
+    <view wx:for="{{s.bake}}" wx:key="name" class="bake"><text class="flex1">{{item.name}}</text><text class="num qty">× {{item.qty}}</text></view>
+    <view wx:if="{{!s.bake.length}}" class="muted small">还没有人接龙</view>
+  </view>
+
+  <view class="between bar">
+    <view class="row small" bindtap="toggle"><view class="check">{{onlyUnshipped ? '✓' : ''}}</view>只看待发货</view>
+    <text class="op" bindtap="copyAll">复制全部（发给快递/存表格）</text>
+  </view>
+
+  <view wx:for="{{s.orders}}" wx:key="_id" wx:if="{{!onlyUnshipped || item.status === 'paid'}}" class="o" data-id="{{item._id}}" bindtap="open">
+    <view class="between"><text><text class="hand nm">{{item.address.name}}</text> <text class="small muted">{{item.address.phone}}</text></text><text class="small {{item.status === 'paid' ? 'hot' : 'muted'}}">{{item.statusText}}</text></view>
+    <view class="small muted">{{item.addressText}}</view>
+    <view class="small" style="margin-top: 6rpx"><text wx:for="{{item.items}}" wx:for-item="it" wx:key="skuId">{{it.name}}<text wx:if="{{it.skuName !== '默认'}}">({{it.skuName}})</text>×{{it.qty}}  </text></view>
+    <view wx:if="{{item.remark}}" class="small hot">备注：{{item.remark}}</view>
+  </view>
+  <view style="height: 60rpx"></view>
+</view>

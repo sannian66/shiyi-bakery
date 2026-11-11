@@ -1,0 +1,5 @@
+@import "../admin.wxss";
+.g { margin: 0 32rpx 20rpx; padding: 26rpx 28rpx; background: var(--card); border-radius: 12rpx; }
+.g-title { font-size: 32rpx; font-weight: 600; }
+.st { font-size: 24rpx; }
+.ops { display: flex; justify-content: flex-end; flex-wrap: wrap; margin-top: 16rpx; padding-top: 12rpx; border-top: 2rpx dashed var(--line); }

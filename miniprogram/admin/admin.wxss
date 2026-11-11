@@ -1,0 +1,14 @@
+/* 管理端公共样式（各页 @import） */
+.adm-section { margin: 30rpx 32rpx 12rpx; font-size: 26rpx; color: var(--muted); }
+.adm-list .item { display: flex; align-items: center; margin: 0 32rpx 18rpx; padding: 24rpx 26rpx; background: var(--card); border-radius: 12rpx; }
+.adm-list .item.off { opacity: 0.5; }
+.fab {
+  position: fixed; right: 40rpx; bottom: calc(env(safe-area-inset-bottom) + 50rpx); z-index: 30;
+  width: 116rpx; height: 116rpx; line-height: 106rpx; text-align: center; font-size: 64rpx;
+  background: var(--ink); color: var(--paper); box-shadow: 4rpx 8rpx 0 rgba(47, 42, 38, 0.18);
+  border-radius: 52% 48% 46% 54% / 48% 54% 46% 52%;
+}
+.switch-row { display: flex; align-items: center; justify-content: space-between; padding: 22rpx 0; border-bottom: 2rpx dashed var(--line); }
+.switch-row:last-child { border-bottom: none; }
+.op { color: var(--sky-deep); font-size: 26rpx; padding: 6rpx 0 6rpx 24rpx; }
+.op.danger { color: var(--stamp); }

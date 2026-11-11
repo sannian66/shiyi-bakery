@@ -1,0 +1,106 @@
+const api = require('../../utils/api');
+const { pad } = require('../../utils/util');
+const { chooseImages, uploadImages } = require('../../utils/upload');
+
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const toTs = (date, t) => new Date(`${date.replace(/-/g, '/')} ${t}:00`).getTime();
+
+Page({
+  data: {
+    id: '',
+    g: { title: '', description: '', cover: '', shipNote: '', freeShipping: false },
+    startDate: '', startTime: '', endDate: '', endTime: '',
+    items: [],        // 已选：{ productId, skuId, name, skuName, image, originPrice, price(元), stock, sold }
+    pickOpen: false,
+    candidates: [],   // 所有商品规格
+    closed: false,
+  },
+
+  async onLoad(q) {
+    const now = new Date();
+    const end = new Date(now.getTime() + 3 * 86400e3);
+    end.setHours(20, 0, 0, 0);
+    this.setData({ startDate: ymd(now), startTime: hm(now), endDate: ymd(end), endTime: '20:00' });
+    try {
+      const { products } = await api.call('products', {}, { loading: true });
+      const candidates = [];
+      products.forEach((p) => p.skus.forEach((s) => candidates.push({
+        key: p._id + '|' + s.id, productId: p._id, skuId: s.id, name: p.name, skuName: s.name, image: p.images[0] || '', originPrice: s.price,
+      })));
+      this.setData({ candidates });
+      if (q.id) {
+        wx.setNavigationBarTitle({ title: '编辑开团' });
+        const g = (await api.call('adminGroups')).find((x) => x._id === q.id);
+        if (g) {
+          const s = new Date(g.startAt), e = new Date(g.endAt);
+          this.setData({
+            id: g._id, g, closed: g.closed,
+            startDate: ymd(s), startTime: hm(s), endDate: ymd(e), endTime: hm(e),
+            items: g.items.map((i) => ({ ...i, key: i.productId + '|' + i.skuId, price: String(i.price / 100), stock: i.stock == null ? '' : String(i.stock) })),
+          });
+        }
+      }
+    } catch (e) {}
+  },
+
+  onInput(e) { this.setData({ ['g.' + e.currentTarget.dataset.k]: e.detail.value }); },
+  onSwitch(e) { this.setData({ ['g.' + e.currentTarget.dataset.k]: e.detail.value }); },
+  onPick(e) { this.setData({ [e.currentTarget.dataset.k]: e.detail.value }); },
+
+  async pickCover() {
+    try {
+      const [p] = await chooseImages(1);
+      wx.showLoading({ title: '上传中', mask: true });
+      const [id] = await uploadImages([p], 'groups');
+      this.setData({ 'g.cover': id });
+    } catch (e) {}
+    wx.hideLoading();
+  },
+
+  openPick() {
+    const chosen = new Set(this.data.items.map((i) => i.key));
+    this.setData({ pickOpen: true, candidates: this.data.candidates.map((c) => ({ ...c, on: chosen.has(c.key) })) });
+  },
+  closePick() { this.setData({ pickOpen: false }); },
+  toggleCand(e) {
+    const i = e.currentTarget.dataset.i;
+    this.setData({ [`candidates[${i}].on`]: !this.data.candidates[i].on });
+  },
+  confirmPick() {
+    const old = new Map(this.data.items.map((i) => [i.key, i]));
+    const items = this.data.candidates.filter((c) => c.on).map((c) => old.get(c.key) || { ...c, price: String(c.originPrice / 100), stock: '', sold: 0 });
+    this.setData({ items, pickOpen: false });
+  },
+  onItem(e) {
+    const { i, k } = e.currentTarget.dataset;
+    this.setData({ [`items[${i}].${k}`]: e.detail.value });
+  },
+  delItem(e) {
+    const items = this.data.items.slice();
+    const [it] = items.splice(e.currentTarget.dataset.i, 1);
+    if (it.sold) return wx.showToast({ title: '已经有人接龙了，不能移除', icon: 'none' });
+    this.setData({ items });
+  },
+
+  async save() {
+    const { id, g, items, startDate, startTime, endDate, endTime, closed } = this.data;
+    if (!g.title.trim()) return wx.showToast({ title: '给团起个名字', icon: 'none' });
+    if (!items.length) return wx.showToast({ title: '请选择团购商品', icon: 'none' });
+    const startAt = toTs(startDate, startTime), endAt = toTs(endDate, endTime);
+    if (endAt <= startAt) return wx.showToast({ title: '截团时间要晚于开团时间', icon: 'none' });
+    for (const it of items) if (!(parseFloat(it.price) > 0)) return wx.showToast({ title: `「${it.name}」请填团购价`, icon: 'none' });
+    const group = {
+      _id: id || undefined, title: g.title, description: g.description, cover: g.cover, shipNote: g.shipNote, freeShipping: g.freeShipping,
+      startAt, endAt, closed,
+      items: items.map((it) => ({ productId: it.productId, skuId: it.skuId, price: Math.round(parseFloat(it.price) * 100), stock: it.stock === '' ? null : parseInt(it.stock, 10) || 0 })),
+    };
+    try {
+      const r = await api.call('saveGroup', { group }, { loading: '保存中' });
+      wx.showModal({
+        title: id ? '已保存' : '开团成功', content: '回到列表后可以把团分享到微信群', showCancel: false,
+        success: () => wx.navigateBack(),
+      });
+    } catch (e) {}
+  },
+});

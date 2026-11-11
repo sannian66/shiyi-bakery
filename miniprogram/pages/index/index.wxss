@@ -1,0 +1,61 @@
+.page { padding-bottom: 20rpx; overflow-x: hidden; }
+
+.sign { display: flex; align-items: center; padding: 20rpx 40rpx 0; height: 120rpx; }
+.logo { width: 96rpx; height: 96rpx; }
+.sign-text { display: flex; flex-direction: column; margin-left: 12rpx; }
+.shop { font-size: 48rpx; line-height: 1.1; letter-spacing: 6rpx; }
+.en { font-size: 20rpx; color: var(--muted); letter-spacing: 4rpx; margin-top: 4rpx; font-style: italic; }
+
+.window-wrap { position: relative; margin: 10rpx 30rpx 0; }
+.window { width: 100%; display: block; }
+.date { position: absolute; left: 50%; top: 10%; transform: translateX(-50%) rotate(-2deg); font-size: 26rpx; color: var(--ink-2); white-space: nowrap; }
+.hello { text-align: center; margin-top: -6rpx; font-size: 36rpx; color: var(--ink); }
+
+.doors { display: flex; gap: 24rpx; padding: 36rpx 32rpx 8rpx; }
+.door { position: relative; flex: 1; display: flex; align-items: center; padding: 26rpx 18rpx; background: var(--card); overflow: hidden; }
+.door-hover { background: rgba(188, 214, 238, 0.35); }
+.door-ico { width: 92rpx; height: 92rpx; flex-shrink: 0; margin-right: 10rpx; }
+.door-t { font-size: 40rpx; line-height: 1.2; }
+.door-s { font-size: 21rpx; color: var(--muted); margin-top: 4rpx; }
+.door-closed { position: absolute; inset: 0; background: rgba(246, 241, 232, 0.7); display: flex; align-items: center; justify-content: center; }
+
+.board {
+  position: relative; margin: 36rpx 40rpx 0; padding: 36rpx 34rpx 30rpx; background: #fdf9ee;
+  box-shadow: 0 6rpx 14rpx rgba(47, 42, 38, 0.08); transform: rotate(-1deg);
+}
+.pin { position: absolute; top: -14rpx; left: 50%; width: 28rpx; height: 28rpx; margin-left: -14rpx; border-radius: 50%; background: var(--stamp); box-shadow: 2rpx 4rpx 0 rgba(0,0,0,0.15); }
+.board-t { display: block; font-size: 32rpx; margin-bottom: 10rpx; }
+.board-c { font-size: 26rpx; color: var(--ink-2); line-height: 1.8; white-space: pre-wrap; }
+
+.block { margin-top: 48rpx; }
+.block-head { padding: 0 40rpx 16rpx; }
+.block-t { font-size: 40rpx; position: relative; z-index: 1; }
+.block-t::after { content: ''; position: absolute; left: -8rpx; right: -8rpx; bottom: 4rpx; height: 18rpx; background: rgba(188, 214, 238, 0.8); border-radius: 30rpx 6rpx 30rpx 6rpx; z-index: -1; }
+
+/* 团购票根 */
+.ticket { display: flex; margin: 0 32rpx 24rpx; background: var(--card); border-radius: 14rpx; overflow: hidden; position: relative; }
+.ticket::before, .ticket::after { content: ''; position: absolute; left: 206rpx; width: 28rpx; height: 28rpx; border-radius: 50%; background: var(--paper); }
+.ticket::before { top: -14rpx; } .ticket::after { bottom: -14rpx; }
+.ticket-l { width: 220rpx; flex-shrink: 0; border-right: 3rpx dashed var(--line); }
+.ticket-img { width: 220rpx; height: 100%; min-height: 200rpx; display: block; background: var(--paper-2); }
+.ticket-r { flex: 1; min-width: 0; padding: 22rpx 26rpx; display: flex; flex-direction: column; }
+.ticket-title { font-size: 32rpx; font-weight: 600; }
+.ticket-meta { margin: 10rpx 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8rpx; }
+.ticket-foot { display: flex; align-items: center; margin-top: auto; }
+.go { font-size: 30rpx; }
+
+/* 今日出炉货架 */
+.shelf { white-space: nowrap; display: flex; padding: 0 0 20rpx 32rpx; }
+.loaf { display: inline-flex; flex-direction: column; width: 230rpx; margin-right: 24rpx; flex-shrink: 0; }
+.loaf-img { width: 230rpx; height: 230rpx; border-radius: 120rpx 120rpx 16rpx 16rpx; background: var(--paper-2); }
+.loaf-name { margin: 12rpx 0 8rpx; font-size: 26rpx; }
+
+/* 店铺小票 */
+.receipt {
+  position: relative; margin: 50rpx 40rpx 20rpx; padding: 30rpx 34rpx 44rpx; background: var(--card);
+  -webkit-mask: radial-gradient(circle at 12rpx 100%, transparent 11rpx, #000 12rpx) -12rpx 0 / 24rpx 100% repeat-x;
+  mask: radial-gradient(circle at 12rpx 100%, transparent 11rpx, #000 12rpx) -12rpx 0 / 24rpx 100% repeat-x;
+}
+.r-row { display: flex; align-items: flex-start; padding: 12rpx 0; font-size: 26rpx; border-bottom: 2rpx dashed var(--line); }
+.r-k { width: 90rpx; flex-shrink: 0; color: var(--muted); }
+.r-slogan { text-align: center; margin-top: 26rpx; font-size: 30rpx; color: var(--ink-2); }

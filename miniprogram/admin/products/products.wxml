@@ -1,0 +1,26 @@
+<wxs src="/utils/fmt.wxs" module="f" />
+<view class="between top">
+  <text class="muted small">共 {{total}} 个商品 · 点库存可以快速改</text>
+  <text class="op" bindtap="manageCats">管理分类</text>
+</view>
+<view wx:for="{{groups}}" wx:for-item="g" wx:key="index" wx:if="{{g.items.length}}" class="adm-list">
+  <view class="adm-section">{{g.cat.name}}</view>
+  <view wx:for="{{g.items}}" wx:key="_id" class="item {{item.onSale ? '' : 'off'}}" data-id="{{item._id}}" bindtap="edit">
+    <image class="thumb" src="{{f.img(item.images[0])}}" mode="aspectFill" />
+    <view class="flex1 info">
+      <view class="ellipsis name">{{item.name}}</view>
+      <view class="small tags">
+        <text wx:if="{{item.dinein}}" class="chip sky">堂食</text><text wx:if="{{item.mail}}" class="chip crust">邮寄</text>
+        <text wx:if="{{!item.onSale}}" class="chip">已下架</text>
+      </view>
+      <view class="row">
+        <text class="num">¥{{f.money(item.priceText)}}</text><text wx:if="{{item.skus.length > 1}}" class="small muted">起</text>
+        <text class="stock small {{item.soldOut ? 'out' : ''}}" catchtap="quickStock" data-id="{{item._id}}">{{item.soldOut ? '已售罄' : item.stockText}} ✎</text>
+      </view>
+    </view>
+    <text class="op" catchtap="toggleSale" data-id="{{item._id}}" data-on="{{item.onSale}}">{{item.onSale ? '下架' : '上架'}}</text>
+  </view>
+</view>
+<empty wx:if="{{loaded && !total}}" text="还没有商品，先上新一个吧" />
+<view style="height: 200rpx"></view>
+<view class="fab" bindtap="add">+</view>
