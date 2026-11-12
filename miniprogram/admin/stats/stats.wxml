@@ -1,0 +1,70 @@
+<wxs src="/utils/fmt.wxs" module="f" />
+<!-- 时间范围：管下面所有的数 -->
+<view class="tabs">
+  <view wx:for="{{ranges}}" wx:key="days" class="tab {{days === item.days ? 'on' : ''}}" data-d="{{item.days}}" bindtap="switchRange">{{item.name}}</view>
+</view>
+
+<view wx:if="{{s}}" class="page {{loading ? 'dim' : ''}}">
+  <view class="kpis">
+    <view class="kpi"><text class="muted small">收入</text><text class="num big">¥{{f.money(s.income)}}</text></view>
+    <view class="kpi"><text class="muted small">订单</text><text class="num big">{{s.count}}</text></view>
+    <view class="kpi"><text class="muted small">平均每单</text><text class="num big">¥{{f.money(s.avg)}}</text></view>
+  </view>
+
+  <empty wx:if="{{!s.count}}" text="这几天还没有订单" />
+
+  <block wx:else>
+    <!-- 每天收入：柱状图。点柱子看当天的数；下面的「每天明细」是同一份数的表格版 -->
+    <view class="card">
+      <view class="between"><text class="hand card-title">每天收入</text><text class="small muted">点柱子看当天</text></view>
+      <view class="readout">
+        <text class="ro-date">{{bars[sel].date}}</text>
+        <text class="ro-val">¥{{f.money(bars[sel].income)}}</text>
+        <text class="muted small">{{bars[sel].count}} 单</text>
+      </view>
+      <view class="chart">
+        <view class="yaxis">
+          <text wx:for="{{ticks}}" wx:key="*this" class="tick" style="top: {{index * 50}}%">¥{{f.money(item)}}</text>
+        </view>
+        <view class="plot">
+          <view class="grid" style="top: 0"></view>
+          <view class="grid" style="top: 50%"></view>
+          <view class="grid base" style="top: 100%"></view>
+          <view class="cols">
+            <view wx:for="{{bars}}" wx:key="date" class="col {{sel === index ? 'on' : ''}}" data-i="{{index}}" bindtap="pick">
+              <view class="bar" style="height: {{item.h}}%"></view>
+            </view>
+          </view>
+        </view>
+      </view>
+      <view class="xaxis">
+        <view wx:for="{{bars}}" wx:key="date" class="xslot"><text wx:if="{{item.label}}" class="xlabel">{{item.date}}</text></view>
+      </view>
+    </view>
+
+    <!-- 卖得最好：按份数排名的横条 -->
+    <view wx:if="{{best.length > 0}}" class="card">
+      <view class="between"><text class="hand card-title">卖得最好</text><text class="small muted">按卖出的份数</text></view>
+      <view wx:for="{{best}}" wx:key="name" class="best">
+        <view class="between"><text class="flex1 ellipsis">{{item.name}}</text><text class="small muted">¥{{f.money(item.amount)}}</text></view>
+        <view class="hrow">
+          <view class="hbar" style="width: {{item.w}}%"></view>
+          <text class="hval">{{item.qty}} 份</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 每天明细（表格版） -->
+    <view class="card">
+      <view class="between" bindtap="toggleTable"><text class="hand card-title" style="margin-bottom: 0">每天明细</text><text class="op">{{showTable ? '收起' : '展开'}}</text></view>
+      <block wx:if="{{showTable}}">
+        <view class="tr th"><text class="td-d">日期</text><text class="td-n">单数</text><text class="td-n">收入</text></view>
+        <view wx:for="{{table}}" wx:key="date" class="tr"><text class="td-d">{{item.date}}</text><text class="td-n">{{item.count}}</text><text class="td-n">¥{{f.money(item.income)}}</text></view>
+      </block>
+    </view>
+  </block>
+
+  <view class="note small muted">按付款时间算天；收入已经扣掉退款，整单退款的面包不算卖出。删掉的订单不在统计里。</view>
+  <view style="height: 60rpx"></view>
+</view>
+<home-btn />

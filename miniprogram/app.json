@@ -24,7 +24,8 @@
         "group-summary/group-summary",
         "tables/tables",
         "settings/settings",
-        "staff/staff"
+        "staff/staff",
+        "stats/stats"
       ]
     }
   ],

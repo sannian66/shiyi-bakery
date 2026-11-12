@@ -18,3 +18,8 @@ echo "云函数：$NAMES"
 
 # 注意：新建云函数后线上会短暂处于 Creating 状态，此时更新代码会报错，重跑一次即可
 "$CLI" cloud functions deploy --env "$ENV_ID" --names $NAMES --project "$PWD" -r --lang zh
+
+# 这个脚本只上传代码，不会上传「触发器」（命令行工具不支持）。触发器只需要手动传一次：
+# 开发者工具左侧文件树里右键 cloudfunctions/api →「上传触发器」。没传的话，超时未付款的订单不会自动取消、
+# 每天自动补货也不会执行，店铺管理首页会有红字提醒。
+echo "提醒：触发器需要在开发者工具里手动上传一次（右键 cloudfunctions/api → 上传触发器），传过就不用再传"

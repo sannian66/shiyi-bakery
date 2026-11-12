@@ -17,6 +17,18 @@
     <view class="field"><text class="field-label">邮寄说明</text><input class="field-input" value="{{s.mailNote}}" data-k="mailNote" bindinput="onInput" maxlength="60" /></view>
   </view>
 
+  <view class="adm-section">每天自动补货</view>
+  <view class="card">
+    <view class="field">
+      <text class="field-label">补货时间</text>
+      <picker class="field-input" mode="time" value="{{s.autoRestockTime || '07:00'}}" bindchange="onRestockTime">
+        <text wx:if="{{s.autoRestockTime}}">每天 {{s.autoRestockTime}}</text><text wx:else class="placeholder">不自动（点这里选时间）</text>
+      </picker>
+      <text wx:if="{{s.autoRestockTime}}" class="op" bindtap="clearRestockTime">关掉</text>
+    </view>
+    <view class="field-tip" style="margin-top: 14rpx; line-height: 1.7">到点后，填了「每日数量」的商品库存会自动恢复成每日数量，相当于帮你点一次「一键补货」，会有一两分钟的误差。选的时间如果今天已经过了，从明天开始。</view>
+  </view>
+
   <view style="height: 180rpx"></view>
   <view class="bottom-bar"><view class="btn block" bindtap="save">保存</view></view>
 </view>

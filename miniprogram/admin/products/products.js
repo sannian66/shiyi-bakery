@@ -1,13 +1,13 @@
 const api = require('../../utils/api');
 
 Page({
-  data: { groups: [], categories: [], total: 0, loaded: false },
+  data: { groups: [], categories: [], total: 0, loaded: false, autoRestockTime: '' },
   onShow() { this.load(); },
   onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
 
   async load() {
     try {
-      const { categories, products } = await api.call('products');
+      const { categories, products, autoRestockTime } = await api.call('products');
       const list = categories.map((c) => ({ cat: c, items: products.filter((p) => p.categoryId === c._id) }));
       const other = products.filter((p) => !categories.find((c) => c._id === p.categoryId));
       if (other.length) list.push({ cat: { _id: '', name: '未分类' }, items: other });
@@ -19,7 +19,7 @@ Page({
         if (p.skus.length === 1 && p.skus[0].dailyStock != null) p.stockText += ' · 每日 ' + p.skus[0].dailyStock;
       }));
       this.dailyCount = products.filter((p) => p.skus.some((s) => s.dailyStock != null)).length;
-      this.setData({ groups: list, categories, total: products.length, loaded: true });
+      this.setData({ groups: list, categories, total: products.length, loaded: true, autoRestockTime: autoRestockTime || '' });
     } catch (e) {}
   },
 

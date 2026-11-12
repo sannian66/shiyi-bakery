@@ -2,10 +2,12 @@
 <view class="page">
   <view wx:if="{{d.mockPay}}" class="warn small">⚠ 当前是「模拟支付」测试模式，顾客付款不会真的扣钱。正式营业前请按部署指南开通微信支付。</view>
 
-  <view wx:if="{{d.weakInviteCode}}" class="warn small">⚠ 店员邀请码太短，容易被猜到。请换成 6 位以上的码（在云函数的店铺配置里改，改完重新部署）。</view>
+  <view wx:if="{{d.weakInviteCode}}" class="warn small" data-url="/admin/staff/staff" bindtap="go">⚠ 店员邀请码太短，容易被猜到。请店主到「店员」里换一个 6 位以上的。</view>
+
+  <view wx:if="{{d && d.timerOk === false}}" class="warn small">⚠ 自动任务没有在运行：超时没付款的订单不会自动取消，每天自动补货也不会执行。请按上线指南第 2 步，给 api 云函数「上传触发器」。</view>
 
   <view class="today">
-    <view class="hand today-t">今天</view>
+    <view class="between" data-url="/admin/stats/stats" bindtap="go"><text class="hand today-t">今天</text><text class="small muted">近 7 天 / 30 天 ›</text></view>
     <view class="stats">
       <view class="stat"><text class="num big">¥{{f.money(d.todayIncome)}}</text><text class="muted small">收入</text></view>
       <view class="stat"><text class="num big">{{d.todayCount || 0}}</text><text class="muted small">单</text></view>
@@ -35,6 +37,7 @@
     <view class="m" data-url="/admin/tables/tables" bindtap="go"><image src="/images/dinein.png" mode="aspectFit" /><text class="hand">桌码</text></view>
     <view class="m" data-url="/admin/settings/settings" bindtap="go"><image src="/images/shop.png" mode="aspectFit" /><text class="hand">店铺设置</text></view>
     <view class="m" data-url="/admin/staff/staff" bindtap="go"><image src="/images/manage.png" mode="aspectFit" /><text class="hand">店员</text></view>
+    <view class="m" data-url="/admin/stats/stats" bindtap="go"><image src="/images/stats.png" mode="aspectFit" /><text class="hand">营业数据</text></view>
   </view>
 </view>
 <home-btn />

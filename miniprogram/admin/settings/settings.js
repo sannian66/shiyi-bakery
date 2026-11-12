@@ -10,6 +10,8 @@ Page({
   },
   onInput(e) { this.setData({ ['s.' + e.currentTarget.dataset.k]: e.detail.value }); },
   onMoney(e) { this.setData({ [e.currentTarget.dataset.k]: e.detail.value }); },
+  onRestockTime(e) { this.setData({ 's.autoRestockTime': e.detail.value }); },
+  clearRestockTime() { this.setData({ 's.autoRestockTime': '' }); },
   chooseLocation() {
     wx.chooseLocation({
       success: (r) => this.setData({ 's.address': r.address + (r.name ? ' ' + r.name : ''), 's.latitude': r.latitude, 's.longitude': r.longitude }),

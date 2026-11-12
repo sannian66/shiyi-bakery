@@ -1,6 +1,6 @@
 // 下单 / 取消 / 付款确认 / 订单查询 / 超时处理
 const crypto = require('crypto');
-const { C, _, bad, now, txn, cnDate, cnDayStart, getDoc, getAll, getSettings, str, int } = require('./common');
+const { C, _, bad, now, txn, cnDate, cnHM, isHM, cnDayStart, getDoc, getAll, getSettings, str, int } = require('./common');
 const { groupState, canPickup } = require('./catalog');
 const pay = require('./pay');
 const shop = require('../shop.config');
@@ -48,7 +48,9 @@ function normalizeItems(items) {
 }
 
 /** 到店自取时顾客填的「几点来拿」，只接受 HH:mm，其它一律当作「尽快」 */
-const cleanPickupTime = (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || '')) ? String(v) : '');
+const cleanPickupTime = (v) => (isHM(v) ? String(v) : '');
+const hmToMin = (hm) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3));
+const PICKUP_GRACE_MIN = 10; // 顾客选好时间到点「付款」之间会过去一会儿，刚过几分钟的时间不算「已经过了」
 const cleanPhone = (v) => str(v, 20).replace(/[^\d+\- ]/g, '');
 
 async function createOrder(openid, { type, items, tableId, groupId, address, remark, pickupTime, pickupPhone }) {
@@ -65,6 +67,9 @@ async function createOrder(openid, { type, items, tableId, groupId, address, rem
     if (!table || table.deleted) bad('请先扫桌上的二维码');
   } else if (type === 'pickup') {
     if (!settings.pickupOpen) bad('自取暂停接单啦');
+    // 只能约当天、且还没过去的时间（下午 3 点下单不能选「上午 10 点来拿」）
+    const pt = cleanPickupTime(pickupTime);
+    if (pt && hmToMin(pt) < hmToMin(cnHM(t)) - PICKUP_GRACE_MIN) bad('这个时间已经过了，换个晚一点的时间吧');
   } else {
     if (type === 'mail' && !settings.mailOpen) bad('邮寄暂停接单啦');
     addr = cleanAddress(address);
@@ -133,7 +138,7 @@ async function createOrder(openid, { type, items, tableId, groupId, address, rem
   return order;
 }
 
-/** 把库存/团量退回去（取消未付款订单时） */
+/** 把库存/团量退回去（取消未付款订单时；整单退款且店员选了「库存还回去」时） */
 async function releaseStock(tx, order) {
   if (order.type === 'group') {
     const g = (await tx.collection('groups').doc(order.groupId).get().catch(() => ({}))).data;
@@ -293,6 +298,6 @@ async function expireJob() {
 }
 
 module.exports = {
-  PAID_STATES, createOrder, cancelUnpaid, markPaid, verifyAndMarkPaid, payOrder, confirmPay, cancelOrder, confirmReceive,
+  PAID_STATES, createOrder, cancelUnpaid, releaseStock, markPaid, verifyAndMarkPaid, payOrder, confirmPay, cancelOrder, confirmReceive,
   myOrders, orderDetail, expireJob, stripOrder, shippingFeeOf, cnDayStart, getAll,
 };

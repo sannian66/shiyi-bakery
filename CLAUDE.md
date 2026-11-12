@@ -14,6 +14,12 @@
 - 店铺上线配置集中在 `cloudfunctions/api/shop.config.js`（商户号、模拟支付开关、店员邀请码、通知模板 `NOTIFY`）。
   没商户号时 `MOCK_PAY: true` 走模拟支付；`false` 且没商户号则拒绝下单。`NOTIFY` 的模板 ID 留空则不发通知、小程序端也不弹授权。
 - 邀请码防猜：`joinAdmin` 在事务里记失败次数，同一 openid 连错 5 次锁 1 小时；邀请码少于 6 位时店铺管理首页会提醒。
+- 店主（`users.owner`）：第一个成为店员的人；老数据没有标记时最早加入的算店主（`ownerOf` 会补标记）。
+  只有店主能移除别的店员、看/换邀请码、`transferOwner`；这几个动作在 `ADMIN` 表里，函数内部再用 `requireOwner` 检查。
+  店主在手机上换的邀请码存在 `settings/secret`（不在 `getSettings()` 返回里），优先于 `shop.config.js` 里的。
+- 定时触发器（每 2 分钟，`index.js` 的 `timerJob`）：取消超时未付款订单 + 每天自动补货（`settings.autoRestockTime`，当天是否补过记在
+  `counters/auto-restock`）+ 写心跳 `counters/timer`（超过 30 分钟没心跳，店铺管理首页提醒触发器没上传）。
+- 云函数默认超时只有 3 秒：需要读写多条数据的动作（`stats`、`restock`）要并行取数，不要一条条排队。
 
 ## 数据（云数据库集合，首次调用自动创建）
 `users`(_id=openid) · `categories` · `products`(含 `skus[]`：id/name/price 分/stock null=不限/dailyStock 每日数量 null=不补货) ·
@@ -23,6 +29,8 @@
   都在「待出餐」里处理；自取多一步 `readyAt`（备好了、通知来取），取走后才 `completed`。
 - 商品的售卖方式：`dinein` / `pickup` / `mail` 三个开关；老商品没有 `pickup` 字段时跟着 `dinein` 走（`catalog.canPickup`）。
 - 一键补货 `restock`：把填了 `dailyStock` 的规格的 `stock` 恢复成 `dailyStock`。
+- 整单退款可带 `restock: true` 把库存/团量还回去（复用 `orders.releaseStock`，记 `stockReturned`）；部分退款、`paidAfterCancel` 的单不还。
+- 营业数据 `stats`：按付款时间（北京时间）分天，收入扣除退款；页面 `admin/stats` 的图表是 WXML + WXSS 画的，没有用图表库。
 - 金额一律用「分」存储；前端展示用 `utils/fmt.wxs` / `utils/util.js` 的 `money()`。
 - 库存/团量在下单事务里扣减，取消/超时在事务里返还。业务错误用 `bad()` 抛 `BizError`，经 `txn()` 原样回传给顾客。
 

@@ -38,7 +38,7 @@
     <view class="dash"></view>
     <view wx:if="{{!o.inStore}}" class="between small"><text class="muted">邮费</text><text>¥{{f.money(o.shippingFee)}}</text></view>
     <view class="between"><text class="muted">实收</text><price value="{{o.total}}" size="md" /></view>
-    <view wx:if="{{o.refundAmount}}" class="between small" style="color: var(--stamp)"><text>已退款</text><text>-¥{{f.money(o.refundAmount)}}</text></view>
+    <view wx:if="{{o.refundAmount}}" class="between small" style="color: var(--stamp)"><text>已退款<text wx:if="{{o.stockReturned}}">（库存已还回）</text></text><text>-¥{{f.money(o.refundAmount)}}</text></view>
   </view>
 
   <view wx:if="{{o.remark}}" class="card remark">备注：{{o.remark}}</view>

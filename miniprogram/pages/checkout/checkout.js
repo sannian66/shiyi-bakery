@@ -8,6 +8,7 @@ const { pad } = require('../../utils/util');
 
 const ADDR_KEY = 'last_address';
 const PHONE_KEY = 'pickup_phone';
+const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 /** 要快递的订单才需要地址和邮费 */
 const needAddress = (type) => type === 'mail' || type === 'group';
 /** 这种订单好了之后发哪种微信通知 */
@@ -46,13 +47,16 @@ Page({
       tableName: g.tableName, settings: g.settings, mockPay: g.mockPay,
       address: needAddress(type) ? wx.getStorageSync(ADDR_KEY) || null : null,
       pickupPhone: type === 'pickup' ? wx.getStorageSync(PHONE_KEY) || '' : '',
-      nowTime: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
+      nowTime: hm(d),
       canNotify: notify.available(notifyKind(type)),
     });
     wx.setNavigationBarTitle({ title: { dinein: '确认堂食订单', pickup: '确认自取订单', mail: '确认邮寄订单', group: '确认接龙' }[type] });
     if (type === 'group') this.loadGroup(o.groupId);
     else this.calc();
   },
+
+  // 每次回到这一页都对一下表：选时间的滚轮从「现在」开始，过去的时间选不了
+  onShow() { this.setData({ nowTime: hm(new Date()) }); },
 
   async loadGroup(id) {
     try {
@@ -96,6 +100,12 @@ Page({
     const { type, lines, address, remark, groupId, submitting, pickupTime, pickupPhone } = this.data;
     if (submitting) return;
     if (needAddress(type) && !address) { this.chooseAddress(); return; }
+    // 自取时间已经过去了（比如选好以后在这一页停了很久）：请顾客重新选。云端也会再拦一次，刚过 10 分钟以内的不算
+    if (type === 'pickup' && pickupTime && pickupTime < hm(new Date(Date.now() - 10 * 60e3)) && hm(new Date()) >= '00:10') {
+      this.setData({ pickupTime: '', nowTime: hm(new Date()) });
+      wx.showToast({ title: '选的时间已经过了，请重新选', icon: 'none' });
+      return;
+    }
     this.setData({ submitting: true });
     // 请顾客允许微信通知。微信规定必须紧跟在点击之后问，所以放在下单之前；云端没配模板时不会弹窗
     await notify.ask(notifyKind(type));

@@ -3,6 +3,7 @@
   <text class="muted small">共 {{total}} 个商品 · 点库存可以快速改</text>
   <view class="row"><text class="op" bindtap="restock">一键补货</text><text class="op" bindtap="manageCats">管理分类</text></view>
 </view>
+<view wx:if="{{autoRestockTime}}" class="auto small muted">每天 {{autoRestockTime}} 自动补货（在店铺设置里改）</view>
 <view wx:for="{{groups}}" wx:for-item="g" wx:key="index" wx:if="{{g.items.length}}" class="adm-list">
   <view class="adm-section">{{g.cat.name}}</view>
   <view wx:for="{{g.items}}" wx:key="_id" class="item {{item.onSale ? '' : 'off'}}" data-id="{{item._id}}" bindtap="edit">

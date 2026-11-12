@@ -67,17 +67,26 @@ Page({
 
   async refund() {
     const o = this.data.o;
-    const r = await new Promise((res) => wx.showModal({
-      title: '退款金额（元）', editable: true, content: money(o.total), placeholderText: `最多 ${money(o.total)}`, success: res,
-    }));
+    const ask = (opts) => new Promise((res) => wx.showModal({ ...opts, success: res }));
+    const r = await ask({ title: '退款金额（元）', editable: true, content: money(o.total), placeholderText: `最多 ${money(o.total)}` });
     if (!r.confirm) return;
     const amount = Math.round(parseFloat(r.content) * 100);
     if (!(amount > 0 && amount <= o.total)) return wx.showToast({ title: '金额不对', icon: 'none' });
-    const r2 = await new Promise((res) => wx.showModal({ title: `确认退 ¥${money(amount)}？`, content: '钱会原路退回顾客的微信，不能撤销', editable: true, placeholderText: '退款原因（选填）', confirmColor: '#c9573d', success: res }));
+    // 整单退款时问一句库存要不要还回去。部分退款不还；「超时取消后又付款」的单库存早就还过了，也不问
+    let restock = false;
+    if (amount === o.total && !o.paidAfterCancel) {
+      const q = await ask({ title: '库存要还回去吗？', content: '面包还没给顾客：还回去，可以接着卖。已经给顾客了：不用还。', confirmText: '还回去', cancelText: '不用还' });
+      restock = q.confirm;
+    }
+    const r2 = await ask({
+      title: `确认退 ¥${money(amount)}？`,
+      content: '钱会原路退回顾客的微信，不能撤销。' + (restock ? '库存会还回去。' : ''),
+      confirmText: '退款', confirmColor: '#c9573d',
+    });
     if (!r2.confirm) return;
     try {
-      await api.call('refundOrder', { id: this.id, amount, reason: r2.content }, { loading: '退款中' });
-      wx.showToast({ title: '已退款', icon: 'success' });
+      const res = await api.call('refundOrder', { id: this.id, amount, restock }, { loading: '退款中' });
+      wx.showToast({ title: res.stockReturned ? '已退款，库存已还回' : '已退款', icon: 'none' });
       this.load();
     } catch (e) {}
   },

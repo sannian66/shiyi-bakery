@@ -22,7 +22,7 @@
     <view class="dash"></view>
     <view class="field">
       <text class="field-label">几点来拿</text>
-      <picker class="field-input" mode="time" value="{{pickupTime || nowTime}}" bindchange="onPickupTime">
+      <picker class="field-input" mode="time" start="{{nowTime}}" value="{{pickupTime || nowTime}}" bindchange="onPickupTime">
         <text wx:if="{{pickupTime}}">{{pickupTime}}</text><text wx:else class="placeholder">尽快（点这里选时间）</text>
       </picker>
       <text wx:if="{{pickupTime}}" class="link-op" bindtap="clearPickupTime">改回尽快</text>

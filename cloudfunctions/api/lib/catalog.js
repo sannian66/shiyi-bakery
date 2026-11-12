@@ -1,5 +1,5 @@
 // 商品、分类、桌台、开团 —— 顾客侧只读 + 管理侧增删改
-const { C, _, bad, now, txn, getDoc, getAll, str, int } = require('./common');
+const { C, _, bad, now, txn, cnDate, cnHM, getDoc, getAll, getSettings, str, int } = require('./common');
 
 const PRODUCT_FIELDS = ['name', 'subtitle', 'description', 'images', 'categoryId', 'dinein', 'pickup', 'mail', 'onSale', 'sort', 'skus'];
 
@@ -99,26 +99,47 @@ function cleanSkus(skus) {
 
 async function adminProducts() {
   const [cats, prods] = await Promise.all([getAll(C('categories')), getAll(C('products'))]);
-  return { categories: cats.sort(byWeight), products: prods.sort(byWeight).map((p) => ({ ...p, pickup: canPickup(p) })) };
+  const { autoRestockTime } = await getSettings();
+  return { categories: cats.sort(byWeight), products: prods.sort(byWeight).map((p) => ({ ...p, pickup: canPickup(p) })), autoRestockTime };
 }
 
 /** 一键补货：把填了「每日数量」的规格，库存恢复成每日数量（每天出炉后点一下） */
 async function restock() {
-  const prods = await getAll(C('products'));
+  const prods = (await getAll(C('products'))).filter((p) => (p.skus || []).some((s) => s.dailyStock != null));
+  // 放进事务里重新读一次，避免和顾客同时下单扣库存互相覆盖
+  const one = (p) => txn(async (tx) => {
+    const cur = (await tx.collection('products').doc(p._id).get().catch(() => ({}))).data;
+    if (!cur) return 0;
+    const next = cur.skus.map((s) => (s.dailyStock != null ? { ...s, stock: s.dailyStock } : s));
+    // 库存本来就是满的就不用写了
+    if (next.some((s, i) => s.stock !== cur.skus[i].stock)) await tx.collection('products').doc(p._id).update({ data: { skus: next, updatedAt: now() } });
+    return next.filter((s) => s.dailyStock != null).length;
+  });
+  // 云函数有运行时长限制，所以同时处理，每批 10 个
   let products = 0, skus = 0;
-  for (const p of prods) {
-    if (!(p.skus || []).some((s) => s.dailyStock != null)) continue;
-    // 放进事务里重新读一次，避免和顾客同时下单扣库存互相覆盖
-    const n = await txn(async (tx) => {
-      const cur = (await tx.collection('products').doc(p._id).get().catch(() => ({}))).data;
-      if (!cur) return 0;
-      const next = cur.skus.map((s) => (s.dailyStock != null ? { ...s, stock: s.dailyStock } : s));
-      await tx.collection('products').doc(p._id).update({ data: { skus: next, updatedAt: now() } });
-      return next.filter((s) => s.dailyStock != null).length;
-    });
-    if (n) { products++; skus += n; }
+  for (let i = 0; i < prods.length; i += 10) {
+    for (const n of await Promise.all(prods.slice(i, i + 10).map(one))) if (n) { products++; skus += n; }
   }
   return { products, skus };
+}
+
+/**
+ * 每天自动补货（定时任务每 2 分钟来问一次）：店铺设置里填了时间、现在已经到点、今天还没补过，就补一次。
+ * 「今天补过了」记在 counters/auto-restock 里，先记再补：宁可漏一次（店主可以手动点），
+ * 也不要因为出错每 2 分钟重复补、把刚卖掉的库存又加回去。
+ */
+async function autoRestock() {
+  const { autoRestockTime } = await getSettings();
+  if (!autoRestockTime || cnHM() < autoRestockTime) return null;
+  const today = cnDate();
+  const first = await txn(async (tx) => {
+    const ref = tx.collection('counters').doc('auto-restock');
+    const c = (await ref.get().catch(() => ({}))).data;
+    if (c && c.date === today) return false;
+    await ref.set({ data: { date: today, at: now() } });
+    return true;
+  });
+  return first ? restock() : null;
 }
 
 async function saveProduct({ product }) {
@@ -242,6 +263,6 @@ async function closeGroup({ id, closed }) {
 
 module.exports = {
   menu, home, groupList, groupDetail, tableInfo, groupState, publicProduct, canPickup,
-  adminProducts, saveProduct, deleteProduct, restock, saveCategory, deleteCategory,
+  adminProducts, saveProduct, deleteProduct, restock, autoRestock, saveCategory, deleteCategory,
   tables, saveTable, deleteTable, adminGroups, saveGroup, closeGroup,
 };

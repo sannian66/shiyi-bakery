@@ -19,6 +19,16 @@ async function call(action, params = {}) { return api.main({ action, ...params }
 async function ok(action, params) { const r = await call(action, params); assert.equal(r.ok, true, `${action}: ${r.msg}`); return r.data; }
 async function fail(action, params, re) { const r = await call(action, params); assert.equal(r.ok, false, `${action} 应该失败`); if (re) assert.match(r.msg, re); return r; }
 
+/** 假时钟：把「现在」固定在某个北京时间（如 '2026-11-13 06:00'），测试里可以拨动 */
+async function withClock(start, fn) {
+  const real = Date.now;
+  const at = (cn) => Date.parse(cn.replace(' ', 'T') + ':00+08:00');
+  let t = at(start);
+  Date.now = () => t;
+  try { return await fn({ set: (cn) => { t = at(cn); }, add: (min) => { t += min * 60e3; } }); } finally { Date.now = real; }
+}
+const timer = () => api.main({ Type: 'Timer' });
+
 async function setupShop() {
   mock.__reset();
   shop.MOCK_PAY = true; shop.MCH_ID = '';
@@ -315,12 +325,12 @@ test('到店自取：不用桌号和地址、没邮费、和堂食共用取餐�
   as('cust');
   // 没单独设置过「可以自取」的老商品，跟着「堂食可点」走
   assert.equal((await ok('menu', { mode: 'pickup' })).products.length, 2);
-  const o = await ok('createOrder', { type: 'pickup', pickupTime: '15:30', pickupPhone: '138 0000-0000abc', items: [{ productId: s.p1, skuId: s.sku(s.p1, 0), qty: 2 }] });
+  const o = await ok('createOrder', { type: 'pickup', pickupTime: '23:59', pickupPhone: '138 0000-0000abc', items: [{ productId: s.p1, skuId: s.sku(s.p1, 0), qty: 2 }] });
   assert.equal(o.total, 2400);
   assert.equal(o.shippingFee, 0);
   assert.equal(o.address, null);
   assert.equal(o.tableName, '');
-  assert.equal(o.pickupTime, '15:30');
+  assert.equal(o.pickupTime, '23:59');
   assert.equal(o.pickupPhone, '138 0000-0000', '电话只留数字和常见分隔符');
   const loose = await ok('createOrder', { type: 'pickup', pickupTime: '晚点吧', items: [{ productId: s.p2, skuId: s.sku(s.p2, 0), qty: 1 }] });
   assert.equal(loose.pickupTime, '', '不是时间的内容当作「尽快」');
@@ -464,4 +474,270 @@ test('微信通知：配了模板才发，出餐 / 备好 / 发货各发一次�
     assert.equal((await ok('serveOrder', { id: o4._id })).notified, false);
     assert.equal((await ok('adminOrder', { id: o4._id })).status, 'completed');
   } finally { shop.NOTIFY = orig; }
+});
+
+test('店主和店员：只有店主能移除别人、看和换邀请码、交出店主', async () => {
+  await setupShop(); // boss 是第一个店员，所以是店主
+  const join = async (who, nickname) => { as(who); await ok('login'); await ok('joinAdmin', { code: shop.ADMIN_INVITE_CODE, nickname }); };
+  await join('amy', '花花');
+  await join('bob', '小宝');
+
+  as('boss');
+  const list = await ok('staff');
+  assert.deepEqual(list.map((u) => [u.nickname, u.owner, u.me]), [['十一', true, true], ['花花', false, false], ['小宝', false, false]]);
+
+  // 普通店员：不能动别人，不能看和换邀请码，不能抢店主
+  as('amy');
+  await fail('removeStaff', { id: 'boss' }, /店主不能被移除/);
+  await fail('removeStaff', { id: 'bob' }, /只有店主可以移除别的店员/);
+  await fail('inviteInfo', {}, /只有店主/);
+  await fail('setInviteCode', { code: 'HACKED123' }, /只有店主/);
+  await fail('transferOwner', { id: 'amy' }, /只有店主/);
+  as('cust');
+  await fail('inviteInfo', {}, /没有管理权限/);
+
+  // 店主：看邀请码、换邀请码（旧的立刻失效）
+  as('boss');
+  assert.equal((await ok('inviteInfo')).code, shop.ADMIN_INVITE_CODE);
+  await fail('setInviteCode', { code: '12345' }, /6 到 32 位/);
+  await fail('setInviteCode', { code: 'has space 1' }, /不能有空格/);
+  const rnd = (await ok('setInviteCode', { random: true })).code;
+  assert.match(rnd, /^[A-HJKMNP-Z2-9]{8}$/, '随机码 8 位，不含容易看混的字符');
+  assert.equal((await ok('inviteInfo')).code, rnd);
+  assert.equal((await ok('setInviteCode', { code: ' BREAD2026 ' })).code, 'BREAD2026');
+  assert.equal((await ok('inviteInfo')).code, 'BREAD2026');
+  assert.equal((await ok('dashboard')).weakInviteCode, false);
+  assert.equal('inviteCode' in (await ok('settings')), false, '邀请码不会出现在顾客能读到的店铺设置里');
+  as('carl');
+  await fail('joinAdmin', { code: shop.ADMIN_INVITE_CODE }, /邀请码不对/);
+  await ok('joinAdmin', { code: 'BREAD2026', nickname: '卡尔' });
+
+  // 店主移除别人；被移除的人不再是店员
+  as('boss');
+  await fail('removeStaff', { id: 'nobody' }, /已经不是店员/);
+  await ok('removeStaff', { id: 'bob' });
+  as('bob');
+  assert.equal((await ok('login')).isAdmin, false);
+  // 普通店员可以自己退出
+  as('carl');
+  await ok('removeStaff', { id: 'carl' });
+  assert.equal((await ok('login')).isAdmin, false);
+
+  // 店主不能直接移除自己，要先把店主交出去
+  as('boss');
+  await fail('removeStaff', { id: 'boss' }, /先把店主交给别的店员/);
+  await fail('transferOwner', { id: 'boss' }, /其他店员/);
+  await fail('transferOwner', { id: 'bob' }, /其他店员/);
+  await ok('transferOwner', { id: 'amy' });
+  assert.deepEqual((await ok('staff')).map((u) => [u.nickname, u.owner]), [['花花', true], ['十一', false]]);
+  await fail('inviteInfo', {}, /只有店主/);
+  as('amy');
+  assert.equal((await ok('inviteInfo')).code, 'BREAD2026');
+  await ok('removeStaff', { id: 'boss' });
+  await fail('removeStaff', { id: 'amy' }, /至少要保留一个管理员/);
+
+  // 已经是店员的人再输一次邀请码：不会变成店主，也不会丢掉店主身份
+  await ok('joinAdmin', { code: 'BREAD2026', nickname: '花花老板' });
+  assert.deepEqual((await ok('staff')).map((u) => [u.nickname, u.owner]), [['花花老板', true]]);
+});
+
+test('老数据没有店主标记时：最早加入的店员算店主', async () => {
+  await setupShop();
+  as('amy');
+  await ok('joinAdmin', { code: shop.ADMIN_INVITE_CODE, nickname: '花花' });
+  const users = mock.__store().users;
+  // 模拟这次更新之前的数据：谁都没有店主标记
+  delete users.boss.owner; delete users.amy.owner;
+  users.boss.createdAt = 1000; users.amy.createdAt = 2000;
+  as('amy');
+  await fail('removeStaff', { id: 'boss' }, /店主不能被移除/);
+  assert.equal(users.boss.owner, true, '顺手补上标记');
+  assert.deepEqual((await ok('staff')).map((u) => [u.nickname, u.owner]), [['十一', true], ['花花', false]]);
+});
+
+test('退款还库存：整单退款可以把库存还回去，部分退款和已还过的不还', async () => {
+  const s = await setupShop();
+  const stock = async () => (await ok('products')).products.find((p) => p._id === s.p1).skus.map((k) => k.stock);
+  const buy = async (params) => {
+    as('cust');
+    const o = await ok('createOrder', params);
+    await ok('payOrder', { id: o._id });
+    as('boss');
+    return o;
+  };
+  const dine = (qty, i = 0) => ({ type: 'dinein', tableId: s.table, items: [{ productId: s.p1, skuId: s.sku(s.p1, i), qty }] });
+
+  // 整单退款 + 还库存
+  const a = await buy(dine(2));
+  assert.deepEqual(await stock(), [3, null]);
+  const ra = await ok('refundOrder', { id: a._id, restock: true });
+  assert.deepEqual([ra.full, ra.stockReturned], [true, true]);
+  assert.deepEqual(await stock(), [5, null]);
+  const shown = await ok('adminOrder', { id: a._id });
+  assert.deepEqual([shown.status, shown.stockReturned], ['refunded', true]);
+
+  // 整单退款，不还（面包已经给出去了）
+  const b = await buy(dine(1));
+  assert.equal((await ok('refundOrder', { id: b._id })).stockReturned, false);
+  assert.deepEqual(await stock(), [4, null]);
+
+  // 部分退款：就算要求还也不还
+  const c = await buy(dine(1));
+  const rc = await ok('refundOrder', { id: c._id, amount: 500, restock: true });
+  assert.deepEqual([rc.full, rc.stockReturned], [false, false]);
+  assert.deepEqual(await stock(), [3, null]);
+
+  // 不限量的规格：没有库存可还，也不会变成数字
+  const d = await buy(dine(1, 1));
+  await ok('refundOrder', { id: d._id, restock: true });
+  assert.deepEqual(await stock(), [3, null]);
+
+  // 「超时取消后又付款成功」的单：库存在取消时已经还过，不能再还一次
+  const e = await buy(dine(1));
+  mock.__store().orders[e._id].paidAfterCancel = true;
+  assert.equal((await ok('refundOrder', { id: e._id, restock: true })).stockReturned, false);
+  assert.deepEqual(await stock(), [2, null]);
+
+  // 团购：还的是团量和接龙人数
+  const t = Date.now();
+  const g = await ok('saveGroup', { group: { title: '团', startAt: t - 1000, endAt: t + 3600e3, items: [{ productId: s.p1, skuId: s.sku(s.p1, 0), price: 900, stock: 3 }] } });
+  const go = await buy({ type: 'group', groupId: g._id, address: { userName: 'a', telNumber: '1', detailInfo: 'x' }, items: [{ productId: s.p1, skuId: s.sku(s.p1, 0), qty: 2 }] });
+  assert.deepEqual([(await ok('group', { id: g._id })).items[0].sold, (await ok('group', { id: g._id })).joined], [2, 1]);
+  await ok('refundOrder', { id: go._id, restock: true });
+  assert.deepEqual([(await ok('group', { id: g._id })).items[0].sold, (await ok('group', { id: g._id })).joined], [0, 0]);
+  assert.deepEqual(await stock(), [2, null], '团购退款不动商品库存');
+});
+
+test('每天自动补货：到点补一次，一天只补一次；新设的时间今天已过就从明天开始', async () => {
+  await withClock('2026-11-13 06:00', async (clock) => {
+    const s = await setupShop();
+    const stock = async () => (await ok('products')).products.find((p) => p._id === s.p1).skus[0].stock;
+    const sell = async (qty) => {
+      as('cust');
+      const o = await ok('createOrder', { type: 'dinein', tableId: s.table, items: [{ productId: s.p1, skuId: s.sku(s.p1, 0), qty }] });
+      await ok('payOrder', { id: o._id });
+      as('boss');
+    };
+    as('boss');
+    await ok('saveProduct', { product: { _id: s.p1, skus: [{ id: s.sku(s.p1, 0), name: '单个', price: 1200, stock: 5, dailyStock: 8 }, { id: s.sku(s.p1, 1), name: '四个装', price: 4200, stock: null }] } });
+
+    // 没设时间：不自动补
+    assert.equal((await timer()).restocked, null);
+    // 乱填的时间当作没设
+    assert.equal((await ok('saveSettings', { settings: { autoRestockTime: '早上' } })).autoRestockTime, '');
+
+    assert.equal((await ok('saveSettings', { settings: { autoRestockTime: '07:00' } })).autoRestockTime, '07:00');
+    assert.equal((await ok('products')).autoRestockTime, '07:00');
+    await sell(2);
+    clock.set('2026-11-13 06:58');
+    assert.equal((await timer()).restocked, null, '还没到点');
+    assert.equal(await stock(), 3);
+    clock.set('2026-11-13 07:00');
+    assert.deepEqual((await timer()).restocked, { products: 1, skus: 1 });
+    assert.equal(await stock(), 8);
+    await sell(3);
+    clock.set('2026-11-13 07:02');
+    assert.equal((await timer()).restocked, null, '今天补过了，不会把刚卖掉的又加回来');
+    clock.set('2026-11-13 23:58');
+    assert.equal((await timer()).restocked, null);
+    assert.equal(await stock(), 5);
+    clock.set('2026-11-14 06:59');
+    assert.equal((await timer()).restocked, null);
+    clock.set('2026-11-14 07:01');
+    assert.deepEqual((await timer()).restocked, { products: 1, skus: 1 }, '第二天到点再补');
+    assert.equal(await stock(), 8);
+
+    // 上午 9 点把时间改成 08:00：今天已经过了，不会一保存就补，明天 8 点才开始
+    await sell(4);
+    clock.set('2026-11-15 09:00');
+    await ok('saveSettings', { settings: { autoRestockTime: '08:00' } });
+    clock.add(2);
+    assert.equal((await timer()).restocked, null);
+    assert.equal(await stock(), 4);
+    clock.set('2026-11-16 08:00');
+    assert.deepEqual((await timer()).restocked, { products: 1, skus: 1 });
+    // 只改别的设置，不影响今天已经补过这件事
+    await ok('saveSettings', { settings: { notice: '今天有肉桂卷' } });
+    clock.add(2);
+    assert.equal((await timer()).restocked, null);
+
+    // 关掉
+    await ok('saveSettings', { settings: { autoRestockTime: '' } });
+    clock.set('2026-11-17 12:00');
+    assert.equal((await timer()).restocked, null);
+
+    // 定时任务在跑 → 首页不提醒；半小时没动静 → 提醒
+    assert.equal((await ok('dashboard')).timerOk, true);
+    clock.add(31);
+    assert.equal((await ok('dashboard')).timerOk, false);
+  });
+});
+
+test('营业数据：最近 N 天每天的收入和单数、卖得最好的面包', async () => {
+  await withClock('2026-11-11 23:50', async (clock) => {
+    const s = await setupShop();
+    const buy = async (items) => {
+      as('cust');
+      const o = await ok('createOrder', { type: 'dinein', tableId: s.table, items });
+      await ok('payOrder', { id: o._id });
+      as('boss');
+      return o;
+    };
+    const roll = (qty) => ({ productId: s.p1, skuId: s.sku(s.p1, 1), qty }); // 海盐卷 四个装 42 元，不限量
+    const cinnamon = (qty) => ({ productId: s.p2, skuId: s.sku(s.p2, 0), qty }); // 肉桂卷 18 元
+
+    await buy([roll(1)]);                       // 11-11 23:50  42
+    clock.set('2026-11-12 00:05');
+    await buy([roll(2), cinnamon(1)]);          // 11-12        102
+    const part = await buy([roll(1)]);          // 11-12        42，退 10
+    await ok('refundOrder', { id: part._id, amount: 1000 });
+    clock.set('2026-11-13 10:00');
+    const gone = await buy([cinnamon(1)]);      // 11-13        18，整单退
+    await ok('refundOrder', { id: gone._id });
+    await buy([roll(1)]);                       // 11-13        42
+    as('cust');
+    await ok('createOrder', { type: 'dinein', tableId: s.table, items: [roll(5)] }); // 没付款，不算
+
+    as('boss');
+    const r = await ok('stats', { days: 7 });
+    assert.equal(r.days.length, 7);
+    assert.deepEqual(r.days.map((d) => d.date), ['11-07', '11-08', '11-09', '11-10', '11-11', '11-12', '11-13']);
+    assert.deepEqual(r.days.slice(4), [
+      { date: '11-11', income: 4200, count: 1 },
+      { date: '11-12', income: 10200 + 4200 - 1000, count: 2 },
+      { date: '11-13', income: 4200, count: 2 },
+    ]);
+    assert.equal(r.income, 4200 + 13400 + 4200);
+    assert.equal(r.count, 5);
+    assert.deepEqual(r.top, [{ name: '海盐卷', qty: 5, amount: 21000 }, { name: '肉桂卷', qty: 1, amount: 1800 }], '整单退掉的不算卖出去');
+    // 今天的数和首页「今天」对得上
+    const dash = await ok('dashboard');
+    assert.deepEqual([dash.todayIncome, dash.todayCount], [r.days[6].income, r.days[6].count]);
+
+    assert.equal((await ok('stats', { days: 30 })).days.length, 30);
+    assert.equal((await ok('stats', { days: 999 })).days.length, 31);
+    assert.equal((await ok('stats', {})).days.length, 7);
+    as('cust');
+    await fail('stats', { days: 7 }, /没有管理权限/);
+  });
+});
+
+test('自取时间：不能选已经过去的时间（刚过几分钟的不算）', async () => {
+  await withClock('2026-11-13 15:00', async () => {
+    const s = await setupShop();
+    as('cust');
+    const at = (pickupTime) => ({ type: 'pickup', pickupTime, items: [{ productId: s.p1, skuId: s.sku(s.p1, 1), qty: 1 }] });
+    await fail('createOrder', at('10:00'), /已经过了/);
+    await fail('createOrder', at('14:49'), /已经过了/);
+    assert.equal((await ok('createOrder', at('14:55'))).pickupTime, '14:55', '选好时间到付款之间过了几分钟，不拦');
+    assert.equal((await ok('createOrder', at('15:00'))).pickupTime, '15:00');
+    assert.equal((await ok('createOrder', at('18:30'))).pickupTime, '18:30');
+    assert.equal((await ok('createOrder', at(''))).pickupTime, '', '不选时间 = 尽快');
+    // 被拦住的单不会扣库存
+    as('boss');
+    await ok('saveProduct', { product: { _id: s.p2, skus: [{ id: s.sku(s.p2, 0), name: '默认', price: 1800, stock: 2 }] } });
+    as('cust');
+    await fail('createOrder', { type: 'pickup', pickupTime: '09:00', items: [{ productId: s.p2, skuId: s.sku(s.p2, 0), qty: 1 }] }, /已经过了/);
+    assert.equal((await ok('menu', { mode: 'pickup' })).products.find((p) => p._id === s.p2).skus[0].stock, 2);
+  });
 });

@@ -1,5 +1,6 @@
 @import "../admin.wxss";
 .top { padding: 24rpx 32rpx 0; }
+.auto { padding: 6rpx 32rpx 0; }
 .info { margin: 0 20rpx; }
 .name { font-size: 30rpx; font-weight: 600; }
 .tags { margin: 6rpx 0; }

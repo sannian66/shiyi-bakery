@@ -86,6 +86,13 @@ const icons = {
     ink('M40,82 L40,134 L120,134 L120,82', { w: 4.5 }) +
     ink('M20,82 L80,26 L140,82Z', { w: 4.5 }) +
     ink('M68,134 L68,102 L92,102 L92,134', { w: 3.6 }),
+  // 营业数据：三根一根比一根高的柱子
+  stats: () =>
+    wash('M34,94 L56,94 L56,128 L34,128Z', '#bcd6ee') +
+    wash('M69,68 L91,68 L91,128 L69,128Z', '#e6b06c') +
+    wash('M104,42 L126,42 L126,128 L104,128Z', '#d99a4e') +
+    ink('M34,128 L34,94 L56,94 L56,128 M69,128 L69,68 L91,68 L91,128 M104,128 L104,42 L126,42 L126,128') +
+    ink('M20,128 L142,128', { w: 2.4 }),
 };
 for (const [name, fn] of Object.entries(icons)) fs.writeFileSync(path.join(out, name + '.svg'), svg(S, S, fn()));
 console.log(Object.keys(icons).join(' '));

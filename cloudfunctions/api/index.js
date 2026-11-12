@@ -1,6 +1,6 @@
 // 十一的面包 · 业务云函数入口
 // 小程序端统一调用：wx.cloud.callFunction({ name: 'api', data: { action, ...params } })
-const { cloud, ensureCollections, BizError, getSettings } = require('./lib/common');
+const { cloud, C, now, getDoc, ensureCollections, BizError, getSettings } = require('./lib/common');
 const catalog = require('./lib/catalog');
 const orders = require('./lib/orders');
 const admin = require('./lib/admin');
@@ -28,6 +28,7 @@ const PUBLIC = {
 // 仅管理员
 const ADMIN = {
   dashboard: () => admin.dashboard(),
+  stats: (p) => admin.stats(p),
   products: () => catalog.adminProducts(),
   saveProduct: (p) => catalog.saveProduct(p),
   deleteProduct: (p) => catalog.deleteProduct(p),
@@ -54,14 +55,28 @@ const ADMIN = {
   staff: (p, u) => admin.staff(u),
   removeStaff: (p, u) => admin.removeStaff(u, p),
   renameStaff: (p, u) => admin.renameStaff(u, p),
+  // 下面三个只有店主能用（函数里面会再检查一次）
+  transferOwner: (p, u) => admin.transferOwner(u, p),
+  inviteInfo: (p, u) => admin.inviteInfo(u),
+  setInviteCode: (p, u) => admin.setInviteCode(u, p),
 };
 
+/** 定时任务（每 2 分钟一次）：取消超时未付款的订单、到点自动补货。各做各的，一个出错不连累另一个 */
+async function timerJob() {
+  await ensureCollections();
+  const out = { cancelled: 0, autoCompleted: 0, restocked: null };
+  try {
+    // 心跳：店铺管理首页靠它判断定时任务有没有在运行。10 分钟写一次就够了
+    const beat = await getDoc('counters', 'timer');
+    if (!beat || beat.at < now() - 10 * 60e3) await C('counters').doc('timer').set({ data: { at: now() } });
+  } catch (e) { console.error('timer heartbeat', e); }
+  try { Object.assign(out, await orders.expireJob()); } catch (e) { console.error('expireJob', e); }
+  try { out.restocked = await catalog.autoRestock(); } catch (e) { console.error('autoRestock', e); }
+  return out;
+}
+
 exports.main = async (event, context) => {
-  // 定时触发器：清理超时未付款订单
-  if (event && event.Type === 'Timer') {
-    await ensureCollections();
-    return orders.expireJob();
-  }
+  if (event && event.Type === 'Timer') return timerJob();
   const ctx = cloud.getWXContext();
   const openid = ctx.OPENID;
 
