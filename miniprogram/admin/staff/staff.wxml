@@ -1,4 +1,4 @@
-<view class="tip small muted">新店员：打开小程序「我的」页，连续点 5 下最底部的小字，输入邀请码即可加入。邀请码在云函数 shop.config.js 里设置。</view>
+<view class="tip small muted">新店员：打开小程序「我的」页，连续点 5 下最底部的小字，输入邀请码即可加入。邀请码在云函数 shop.config.js 里设置；连续输错 5 次要等 1 小时才能再试。</view>
 <view class="adm-list">
   <view wx:for="{{list}}" wx:key="_id" class="item">
     <view class="flex1">

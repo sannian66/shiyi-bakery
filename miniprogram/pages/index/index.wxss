@@ -19,6 +19,13 @@
 .door-s { font-size: 21rpx; color: var(--muted); margin-top: 4rpx; }
 .door-closed { position: absolute; inset: 0; background: rgba(246, 241, 232, 0.7); display: flex; align-items: center; justify-content: center; }
 
+/* 外带窗口（到店自取）：两扇门下面一条矮矮的窗口 */
+.takeaway { position: relative; display: flex; align-items: center; margin: 20rpx 32rpx 0; padding: 12rpx 30rpx 12rpx 20rpx; background: var(--card); overflow: hidden; }
+.takeaway-ico { width: 76rpx; height: 76rpx; flex-shrink: 0; margin-right: 10rpx; }
+.takeaway-t { font-size: 36rpx; margin-right: 16rpx; flex-shrink: 0; }
+.takeaway .door-s { margin-top: 6rpx; }
+.takeaway-go { font-size: 32rpx; margin-left: 12rpx; }
+
 .board {
   position: relative; margin: 36rpx 40rpx 0; padding: 36rpx 34rpx 30rpx; background: #fdf9ee;
   box-shadow: 0 6rpx 14rpx rgba(47, 42, 38, 0.08); transform: rotate(-1deg);

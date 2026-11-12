@@ -7,6 +7,10 @@
         <image class="mode-ico" src="/images/dinein.png" mode="aspectFit" />
         <text class="hand">堂食</text>
       </view>
+      <view class="mode {{mode === 'pickup' ? 'on' : ''}}" data-mode="pickup" bindtap="switchMode">
+        <image class="mode-ico" src="/images/pickup.png" mode="aspectFit" />
+        <text class="hand">自取</text>
+      </view>
       <view class="mode {{mode === 'mail' ? 'on' : ''}}" data-mode="mail" bindtap="switchMode">
         <image class="mode-ico" src="/images/mail.png" mode="aspectFit" />
         <text class="hand">邮寄</text>
@@ -16,13 +20,14 @@
       <block wx:if="{{tableName}}"><text class="stamp blue">{{tableName}}</text></block>
       <block wx:else><text class="muted small">扫桌码 ›</text></block>
     </view>
+    <view wx:elif="{{mode === 'pickup'}}" class="mail-note small muted ellipsis">先下单，晚点来拿</view>
     <view wx:else class="mail-note small muted ellipsis">
       <block wx:if="{{settings.freeShippingOver > 0}}">满 {{f.money(settings.freeShippingOver)}} 包邮 · </block>{{settings.mailNote}}
     </view>
   </view>
 
   <view wx:if="{{loading && !sections.length}}" class="loading hand">正在出炉…</view>
-  <empty wx:elif="{{!sections.length}}" text="{{mode === 'mail' ? '暂时没有可以邮寄的面包' : '今天的面包还没上架'}}" />
+  <empty wx:elif="{{!sections.length}}" text="{{mode === 'mail' ? '暂时没有可以邮寄的面包' : mode === 'pickup' ? '暂时没有可以自取的面包' : '今天的面包还没上架'}}" />
 
   <view wx:else class="body">
     <!-- 左：分类 -->

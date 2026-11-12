@@ -1,7 +1,7 @@
 // wx-server-sdk 的内存版替身，只实现本项目用到的接口，用于本地跑业务逻辑测试
 let store = {};
 let idSeq = 1;
-const state = { openid: 'user_A', payCalls: [], paidOrders: new Set() };
+const state = { openid: 'user_A', payCalls: [], paidOrders: new Set(), msgCalls: [], msgFail: false };
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
 const CMD = Symbol('cmd');
@@ -78,10 +78,20 @@ module.exports = {
     async closeOrder() { return {}; },
     async refund(p) { state.payCalls.push({ refund: p }); return { returnCode: 'SUCCESS', result_code: 'SUCCESS' }; },
   },
-  openapi: { wxacode: { async getUnlimited() { return { buffer: Buffer.from('png') }; } } },
+  openapi: {
+    wxacode: { async getUnlimited() { return { buffer: Buffer.from('png') }; } },
+    // 订阅消息：msgFail 为 true 时模拟「顾客没点允许」（43101）
+    subscribeMessage: {
+      async send(p) {
+        if (state.msgFail) throw Object.assign(new Error('user refuse to accept the msg'), { errCode: 43101 });
+        state.msgCalls.push(p);
+        return { errCode: 0 };
+      },
+    },
+  },
   async uploadFile({ cloudPath }) { return { fileID: 'cloud://' + cloudPath }; },
   async callFunction() { return {}; },
   __state: state,
-  __reset() { store = {}; idSeq = 1; state.payCalls = []; state.paidOrders = new Set(); },
+  __reset() { store = {}; idSeq = 1; state.payCalls = []; state.paidOrders = new Set(); state.msgCalls = []; state.msgFail = false; },
   __store: () => store,
 };

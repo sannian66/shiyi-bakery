@@ -1,13 +1,18 @@
 // 商品、分类、桌台、开团 —— 顾客侧只读 + 管理侧增删改
-const { C, _, bad, now, getDoc, getAll, str, int } = require('./common');
+const { C, _, bad, now, txn, getDoc, getAll, str, int } = require('./common');
 
-const PRODUCT_FIELDS = ['name', 'subtitle', 'description', 'images', 'categoryId', 'dinein', 'mail', 'onSale', 'sort', 'skus'];
+const PRODUCT_FIELDS = ['name', 'subtitle', 'description', 'images', 'categoryId', 'dinein', 'pickup', 'mail', 'onSale', 'sort', 'skus'];
+
+/** 能不能到店自取：没单独设置过的老商品，跟着「堂食可点」走 */
+const canPickup = (p) => (p.pickup == null ? !!p.dinein : !!p.pickup);
+/** 每种下单方式能买哪些商品 */
+const CHANNEL = { dinein: (p) => !!p.dinein, pickup: canPickup, mail: (p) => !!p.mail };
 
 /** 顾客视角：去掉库存精确数字之外的内部字段 */
 function publicProduct(p) {
   return {
     _id: p._id, name: p.name, subtitle: p.subtitle || '', description: p.description || '',
-    images: p.images || [], categoryId: p.categoryId || '', dinein: !!p.dinein, mail: !!p.mail, sort: p.sort || 0,
+    images: p.images || [], categoryId: p.categoryId || '', dinein: !!p.dinein, pickup: canPickup(p), mail: !!p.mail, sort: p.sort || 0,
     skus: (p.skus || []).map((s) => ({ id: s.id, name: s.name, price: s.price, stock: s.stock == null ? null : Math.max(0, s.stock) })),
   };
 }
@@ -19,7 +24,7 @@ async function menu({ mode }) {
     getAll(C('categories')),
     getAll(C('products').where({ onSale: true })),
   ]);
-  const list = prods.filter((p) => (mode === 'mail' ? p.mail : p.dinein)).sort(byWeight).map(publicProduct);
+  const list = prods.filter(CHANNEL[mode] || CHANNEL.dinein).sort(byWeight).map(publicProduct);
   const used = new Set(list.map((p) => p.categoryId));
   const categories = cats.sort(byWeight).filter((c) => used.has(c._id));
   if (list.some((p) => !p.categoryId || !cats.find((c) => c._id === p.categoryId))) categories.push({ _id: '', name: '其他' });
@@ -86,13 +91,34 @@ function cleanSkus(skus) {
     const price = int(s.price, -1);
     if (price < 1) bad(`「${s.name || '默认'}」价格要大于 0`);
     const stock = s.stock === '' || s.stock == null ? null : Math.max(0, int(s.stock));
-    return { id, name: str(s.name, 20) || '默认', price, stock };
+    // 每日数量：每天出炉几个。填了的规格，点「一键补货」时库存会恢复成这个数；null = 不参与补货
+    const dailyStock = s.dailyStock === '' || s.dailyStock == null ? null : Math.max(0, int(s.dailyStock));
+    return { id, name: str(s.name, 20) || '默认', price, stock, dailyStock };
   });
 }
 
 async function adminProducts() {
   const [cats, prods] = await Promise.all([getAll(C('categories')), getAll(C('products'))]);
-  return { categories: cats.sort(byWeight), products: prods.sort(byWeight) };
+  return { categories: cats.sort(byWeight), products: prods.sort(byWeight).map((p) => ({ ...p, pickup: canPickup(p) })) };
+}
+
+/** 一键补货：把填了「每日数量」的规格，库存恢复成每日数量（每天出炉后点一下） */
+async function restock() {
+  const prods = await getAll(C('products'));
+  let products = 0, skus = 0;
+  for (const p of prods) {
+    if (!(p.skus || []).some((s) => s.dailyStock != null)) continue;
+    // 放进事务里重新读一次，避免和顾客同时下单扣库存互相覆盖
+    const n = await txn(async (tx) => {
+      const cur = (await tx.collection('products').doc(p._id).get().catch(() => ({}))).data;
+      if (!cur) return 0;
+      const next = cur.skus.map((s) => (s.dailyStock != null ? { ...s, stock: s.dailyStock } : s));
+      await tx.collection('products').doc(p._id).update({ data: { skus: next, updatedAt: now() } });
+      return next.filter((s) => s.dailyStock != null).length;
+    });
+    if (n) { products++; skus += n; }
+  }
+  return { products, skus };
 }
 
 async function saveProduct({ product }) {
@@ -104,7 +130,7 @@ async function saveProduct({ product }) {
   if ('description' in data) data.description = str(data.description, 1000);
   if ('images' in data) data.images = (Array.isArray(data.images) ? data.images : []).slice(0, 9).map((x) => str(x, 300));
   if ('categoryId' in data) data.categoryId = str(data.categoryId, 64);
-  for (const k of ['dinein', 'mail', 'onSale']) if (k in data) data[k] = !!data[k];
+  for (const k of ['dinein', 'pickup', 'mail', 'onSale']) if (k in data) data[k] = !!data[k];
   if ('sort' in data) data.sort = int(data.sort);
   if ('skus' in data) data.skus = cleanSkus(data.skus);
   data.updatedAt = now();
@@ -215,7 +241,7 @@ async function closeGroup({ id, closed }) {
 }
 
 module.exports = {
-  menu, home, groupList, groupDetail, tableInfo, groupState, publicProduct,
-  adminProducts, saveProduct, deleteProduct, saveCategory, deleteCategory,
+  menu, home, groupList, groupDetail, tableInfo, groupState, publicProduct, canPickup,
+  adminProducts, saveProduct, deleteProduct, restock, saveCategory, deleteCategory,
   tables, saveTable, deleteTable, adminGroups, saveGroup, closeGroup,
 };

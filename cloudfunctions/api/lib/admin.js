@@ -1,8 +1,9 @@
 // 店员 / 订单处理 / 统计 / 桌码 / 设置
 const crypto = require('crypto');
-const { cloud, C, _, bad, now, cnDayStart, getDoc, getAll, getSettings, cleanSettings, str, int } = require('./common');
+const { cloud, C, _, bad, now, txn, cnDayStart, getDoc, getAll, getSettings, cleanSettings, str, int } = require('./common');
 const { PAID_STATES, stripOrder } = require('./orders');
 const pay = require('./pay');
+const notify = require('./notify');
 const shop = require('../shop.config');
 
 // ---------- 身份 ----------
@@ -13,13 +14,40 @@ async function login(openid) {
     await C('users').doc(openid).set({ data: u });
   }
   const settings = await getSettings();
-  return { isAdmin: u.role === 'admin', settings, mockPay: pay.isMock() };
+  return { isAdmin: u.role === 'admin', settings, mockPay: pay.isMock(), tmplIds: notify.tmplIds() };
 }
 
+// 邀请码输对就是管理员（能退款、能看顾客电话地址），所以要防「一个个试」：
+// 同一个微信连续输错 JOIN_MAX_FAILS 次，锁 JOIN_LOCK_MIN 分钟，锁定期间输对也不算。
+const JOIN_MAX_FAILS = 5;
+const JOIN_LOCK_MIN = 60;
+const weakInviteCode = () => String(shop.ADMIN_INVITE_CODE || '').length < 6;
+
 async function joinAdmin(openid, { code, nickname }) {
-  if (str(code, 32) !== String(shop.ADMIN_INVITE_CODE)) bad('邀请码不对');
-  await C('users').doc(openid).set({ data: { role: 'admin', nickname: str(nickname, 20) || '店员', createdAt: now() } });
-  return { isAdmin: true };
+  const t = now();
+  const real = String(shop.ADMIN_INVITE_CODE || '');
+  // 「查次数 → 比对 → 记一笔」放在同一个事务里：同时发很多次请求也只能一次一次地算，绕不过次数限制。
+  // 注意事务里不能直接抛错（会把刚记的失败次数一起回滚），所以先把结果带出来再报错。
+  const r = await txn(async (tx) => {
+    const ref = tx.collection('users').doc(openid);
+    const u = (await ref.get().catch(() => ({}))).data;
+    if (u && u.joinLockedUntil > t) return { lockedMin: Math.ceil((u.joinLockedUntil - t) / 60e3) };
+    if (real && str(code, 32) === real) {
+      await ref.set({ data: { role: 'admin', nickname: str(nickname, 20) || '店员', createdAt: t } });
+      return { ok: true };
+    }
+    // 上一次输错已经是很久以前的事（超过锁定时长）就重新计数，偶尔手滑不会攻成一次锁定
+    const recent = u && u.joinFailAt > t - JOIN_LOCK_MIN * 60e3;
+    const fails = (recent ? u.joinFails || 0 : 0) + 1;
+    const lock = fails >= JOIN_MAX_FAILS;
+    const patch = { joinFails: lock ? 0 : fails, joinFailAt: t, joinLockedUntil: lock ? t + JOIN_LOCK_MIN * 60e3 : 0 };
+    if (u) await ref.update({ data: patch });
+    else await ref.set({ data: { role: 'customer', createdAt: t, ...patch } });
+    return { left: JOIN_MAX_FAILS - fails, lockedMin: lock ? JOIN_LOCK_MIN : 0 };
+  });
+  if (r.ok) return { isAdmin: true };
+  if (r.lockedMin) bad(`输错太多次了，请 ${r.lockedMin} 分钟后再试`);
+  bad(`邀请码不对，还能试 ${r.left} 次`);
 }
 
 async function isAdmin(openid) {
@@ -42,12 +70,15 @@ async function renameStaff(openid, { nickname }) {
   return { ok: true };
 }
 
+// 在店里交付的订单（有取餐号、不用快递）：堂食、到店自取
+const IN_STORE = ['dinein', 'pickup'];
+
 // ---------- 统计 ----------
 async function dashboard() {
   const start = cnDayStart();
   const [todayOrders, dinein, ship, unpaid] = await Promise.all([
     getAll(C('orders').where({ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']) }), 500),
-    C('orders').where({ type: 'dinein', status: 'paid' }).count(),
+    C('orders').where({ type: _.in(IN_STORE), status: 'paid' }).count(),
     C('orders').where({ type: _.in(['mail', 'group']), status: 'paid' }).count(),
     C('orders').where({ status: 'unpaid' }).count(),
   ]);
@@ -59,12 +90,13 @@ async function dashboard() {
     pendingShip: ship.total,
     unpaid: unpaid.total,
     mockPay: pay.isMock(),
+    weakInviteCode: weakInviteCode(),
   };
 }
 
 // ---------- 订单 ----------
 const ADMIN_TABS = {
-  dinein: { type: 'dinein', status: 'paid' },           // 待出餐
+  dinein: { type: _.in(IN_STORE), status: 'paid' },     // 待出餐（堂食 + 到店自取）
   ship: { type: _.in(['mail', 'group']), status: 'paid' }, // 待发货
   shipped: { status: 'shipped' },
   done: { status: _.in(['completed', 'refunded']) },
@@ -97,22 +129,37 @@ async function deleteOrder({ id }) {
   return { ok: true };
 }
 
+/** 堂食：已出餐；自取：顾客已取走。订单完成 */
 async function serveOrder({ id }) {
   const o = await getDoc('orders', id);
-  if (!o || o.type !== 'dinein' || o.status !== 'paid') bad('订单状态不对');
+  if (!o || !IN_STORE.includes(o.type) || o.status !== 'paid') bad('订单状态不对');
   await C('orders').doc(id).update({ data: { status: 'completed', finishedAt: now() } });
-  return { ok: true };
+  // 堂食出餐时提醒顾客；自取的单在「备好了」那一步提醒，取走时人就在店里，不用再发
+  const notified = o.type === 'dinein' ? await notify.send('ready', o) : false;
+  return { ok: true, notified };
+}
+
+/** 自取：面包备好了，通知顾客可以来拿（订单仍是「已付款」，等顾客取走再完成） */
+async function readyOrder({ id }) {
+  const o = await getDoc('orders', id);
+  if (!o || o.type !== 'pickup' || o.status !== 'paid') bad('订单状态不对');
+  if (o.readyAt) return { ok: true, notified: false }; // 重复点不会重复打扰顾客
+  await C('orders').doc(id).update({ data: { readyAt: now() } });
+  return { ok: true, notified: await notify.send('ready', o) };
 }
 
 async function shipOrder({ id, expressCompany, expressNo }) {
   const o = await getDoc('orders', id);
-  if (!o || o.type === 'dinein' || !['paid', 'shipped'].includes(o.status)) bad('订单状态不对');
+  if (!o || !['mail', 'group'].includes(o.type) || !['paid', 'shipped'].includes(o.status)) bad('订单状态不对');
   const no = str(expressNo, 40);
   if (!no) bad('请填写快递单号');
+  const company = str(expressCompany, 20) || '顺丰速运';
   await C('orders').doc(id).update({
-    data: { status: 'shipped', expressCompany: str(expressCompany, 20) || '顺丰速运', expressNo: no, shippedAt: o.shippedAt || now() },
+    data: { status: 'shipped', expressCompany: company, expressNo: no, shippedAt: o.shippedAt || now() },
   });
-  return { ok: true };
+  // 只在第一次发货时通知；之后改单号不重复打扰（顾客每次授权也只够发一条）
+  const notified = o.status === 'paid' ? await notify.send('shipped', { ...o, expressCompany: company, expressNo: no }) : false;
+  return { ok: true, notified };
 }
 
 async function completeOrder({ id }) {
@@ -188,5 +235,5 @@ async function saveSettings({ settings }) {
 
 module.exports = {
   login, joinAdmin, isAdmin, staff, removeStaff, renameStaff, dashboard,
-  adminOrders, adminOrder, serveOrder, shipOrder, completeOrder, refundOrder, deleteOrder, groupSummary, tableQrcode, saveSettings,
+  adminOrders, adminOrder, serveOrder, readyOrder, shipOrder, completeOrder, refundOrder, deleteOrder, groupSummary, tableQrcode, saveSettings,
 };

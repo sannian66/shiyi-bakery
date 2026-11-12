@@ -69,7 +69,7 @@ Page({
   goGroup(e) { wx.navigateTo({ url: '/pages/group/group?id=' + e.currentTarget.dataset.id }); },
   goProduct(e) {
     const p = this.data.featured[e.currentTarget.dataset.i];
-    app.globalData.menuMode = p.dinein ? 'dinein' : 'mail';
+    app.globalData.menuMode = p.dinein ? 'dinein' : p.pickup ? 'pickup' : 'mail';
     wx.switchTab({ url: '/pages/menu/menu' });
   },
   openMap() {

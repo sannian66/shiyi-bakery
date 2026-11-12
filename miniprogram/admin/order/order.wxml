@@ -2,9 +2,21 @@
 <view wx:if="{{o}}" class="page">
   <view class="head">
     <view class="hand st">{{o.statusText}}</view>
-    <view wx:if="{{o.type === 'dinein'}}" class="row" style="justify-content: center; gap: 20rpx">
-      <text class="num pk">{{o.pickupNo}}</text><text class="stamp blue">{{o.tableName}}</text>
+    <view wx:if="{{o.inStore}}" class="row" style="justify-content: center; gap: 20rpx">
+      <text class="num pk">{{o.pickupNo}}</text>
+      <text wx:if="{{o.type === 'pickup'}}" class="stamp blue">自取</text>
+      <text wx:else class="stamp blue">{{o.tableName}}</text>
     </view>
+  </view>
+
+  <!-- 自取：几点来拿、怎么联系 -->
+  <view wx:if="{{o.type === 'pickup'}}" class="card">
+    <view class="between">
+      <text class="hand" style="font-size: 34rpx">{{o.pickupTimeText}}</text>
+      <text wx:if="{{o.pickupPhone}}" class="muted" bindtap="callPickup">{{o.pickupPhone}} ☎</text>
+      <text wx:else class="muted small">没留电话</text>
+    </view>
+    <view wx:if="{{o.readyAt}}" class="small muted" style="margin-top: 8rpx">{{o.readyText}} 已备好，等顾客来取</view>
   </view>
 
   <view wx:if="{{o.address}}" class="card">
@@ -17,14 +29,14 @@
   </view>
 
   <view class="card">
-    <view class="row"><text class="chip {{o.type === 'dinein' ? 'sky' : 'crust'}}">{{o.typeText}}</text><text wx:if="{{o.groupTitle}}" class="small muted">{{o.groupTitle}}</text></view>
+    <view class="row"><text class="chip {{o.inStore ? 'sky' : 'crust'}}">{{o.typeText}}</text><text wx:if="{{o.groupTitle}}" class="small muted">{{o.groupTitle}}</text></view>
     <view wx:for="{{o.items}}" wx:key="skuId" class="it">
       <text class="flex1">{{item.name}}<text wx:if="{{item.skuName !== '默认'}}" class="muted"> · {{item.skuName}}</text></text>
       <text class="num">× {{item.qty}}</text>
       <text class="amt">¥{{f.money(item.price * item.qty)}}</text>
     </view>
     <view class="dash"></view>
-    <view wx:if="{{o.type !== 'dinein'}}" class="between small"><text class="muted">邮费</text><text>¥{{f.money(o.shippingFee)}}</text></view>
+    <view wx:if="{{!o.inStore}}" class="between small"><text class="muted">邮费</text><text>¥{{f.money(o.shippingFee)}}</text></view>
     <view class="between"><text class="muted">实收</text><price value="{{o.total}}" size="md" /></view>
     <view wx:if="{{o.refundAmount}}" class="between small" style="color: var(--stamp)"><text>已退款</text><text>-¥{{f.money(o.refundAmount)}}</text></view>
   </view>
@@ -42,8 +54,16 @@
   <view style="height: 180rpx"></view>
   <view class="bottom-bar">
     <text wx:if="{{(o.status === 'paid' || o.status === 'shipped' || o.status === 'completed') && !o.refundAmount}}" class="op danger" bindtap="refund">退款</text>
+    <text wx:if="{{o.deletable}}" class="op danger" bindtap="remove">删除订单</text>
     <view class="flex1"></view>
     <view wx:if="{{o.type === 'dinein' && o.status === 'paid'}}" class="btn" bindtap="serve">已出餐</view>
+    <block wx:elif="{{o.type === 'pickup' && o.status === 'paid'}}">
+      <view wx:if="{{o.readyAt}}" class="btn" bindtap="serve">顾客已取走</view>
+      <block wx:else>
+        <view class="btn ghost small" bindtap="serve">已取走</view>
+        <view class="btn small" style="margin-left: 16rpx" bindtap="ready">备好了，通知来取</view>
+      </block>
+    </block>
     <view wx:elif="{{o.status === 'paid'}}" class="btn" bindtap="openShip">填单号发货</view>
     <block wx:elif="{{o.status === 'shipped'}}">
       <view class="btn ghost small" bindtap="openShip">改单号</view>

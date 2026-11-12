@@ -25,11 +25,16 @@ const STATUS = {
   unpaid: '待付款', paid: '已付款', shipped: '已发货', completed: '已完成', cancelled: '已取消', refunded: '已退款',
 };
 function statusText(o) {
-  if (o.status === 'paid') return o.type === 'dinein' ? '制作中' : '待发货';
+  if (o.status === 'paid') {
+    if (o.type === 'dinein') return '制作中';
+    if (o.type === 'pickup') return o.readyAt ? '已备好' : '备货中';
+    return '待发货';
+  }
   if (o.status === 'completed' && o.type === 'dinein') return '已出餐';
+  if (o.status === 'completed' && o.type === 'pickup') return '已取走';
   return STATUS[o.status] || o.status;
 }
-const TYPE = { dinein: '堂食', mail: '邮寄', group: '团购' };
+const TYPE = { dinein: '堂食', pickup: '自取', mail: '邮寄', group: '团购' };
 
 function decorateOrder(o) {
   const count = o.items.reduce((n, i) => n + i.qty, 0);
@@ -37,6 +42,8 @@ function decorateOrder(o) {
     ...o,
     statusText: statusText(o),
     typeText: TYPE[o.type],
+    inStore: o.type === 'dinein' || o.type === 'pickup', // 在店里交付：有取餐号，没有邮费和快递
+    pickupTimeText: o.type === 'pickup' ? (o.pickupTime ? o.pickupTime + ' 来取' : '尽快来取') : '',
     count,
     createdText: time(o.createdAt),
     paidText: time(o.paidAt),

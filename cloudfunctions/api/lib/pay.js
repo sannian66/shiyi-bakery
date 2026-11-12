@@ -13,7 +13,7 @@ function wxTime(ts) {
   return new Date(ts + 8 * 3600e3).toISOString().replace(/\D/g, '').slice(0, 14);
 }
 
-const TYPE_NAME = { dinein: '堂食', mail: '邮寄', group: '团购' };
+const TYPE_NAME = { dinein: '堂食', pickup: '自取', mail: '邮寄', group: '团购' };
 
 async function unifiedOrder(order, openid, ctx) {
   const first = order.items[0];

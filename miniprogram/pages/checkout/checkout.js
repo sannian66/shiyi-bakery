@@ -1,10 +1,17 @@
-// 结算页：堂食 / 邮寄 / 团购 共用
+// 结算页：堂食 / 自取 / 邮寄 / 团购 共用
 const app = getApp();
 const api = require('../../utils/api');
 const cart = require('../../utils/cart');
 const pay = require('../../utils/pay');
+const notify = require('../../utils/notify');
+const { pad } = require('../../utils/util');
 
 const ADDR_KEY = 'last_address';
+const PHONE_KEY = 'pickup_phone';
+/** 要快递的订单才需要地址和邮费 */
+const needAddress = (type) => type === 'mail' || type === 'group';
+/** 这种订单好了之后发哪种微信通知 */
+const notifyKind = (type) => (needAddress(type) ? 'shipped' : 'ready');
 
 Page({
   data: {
@@ -17,10 +24,14 @@ Page({
     total: 0,
     tableName: '',
     address: null,
+    pickupTime: '',   // 自取：几点来拿，空 = 尽快
+    pickupPhone: '',  // 自取：联系电话（选填）
+    nowTime: '',
     remark: '',
     settings: null,
     submitting: false,
     mockPay: false,
+    canNotify: false,
   },
 
   onLoad(o) {
@@ -29,12 +40,16 @@ Page({
     this.scope = scope;
     const sum = cart.summary(scope);
     const g = app.globalData;
+    const d = new Date();
     this.setData({
       type, groupId: o.groupId || '', lines: sum.lines, goods: sum.total,
       tableName: g.tableName, settings: g.settings, mockPay: g.mockPay,
-      address: type === 'dinein' ? null : wx.getStorageSync(ADDR_KEY) || null,
+      address: needAddress(type) ? wx.getStorageSync(ADDR_KEY) || null : null,
+      pickupPhone: type === 'pickup' ? wx.getStorageSync(PHONE_KEY) || '' : '',
+      nowTime: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
+      canNotify: notify.available(notifyKind(type)),
     });
-    wx.setNavigationBarTitle({ title: { dinein: '确认堂食订单', mail: '确认邮寄订单', group: '确认接龙' }[type] });
+    wx.setNavigationBarTitle({ title: { dinein: '确认堂食订单', pickup: '确认自取订单', mail: '确认邮寄订单', group: '确认接龙' }[type] });
     if (type === 'group') this.loadGroup(o.groupId);
     else this.calc();
   },
@@ -50,7 +65,7 @@ Page({
   calc() {
     const { type, goods, settings, group } = this.data;
     let fee = 0;
-    if (type !== 'dinein' && settings) {
+    if (needAddress(type) && settings) {
       if (type === 'group' && group && group.freeShipping) fee = 0;
       else if (settings.freeShippingOver > 0 && goods >= settings.freeShippingOver) fee = 0;
       else fee = settings.shippingFee;
@@ -73,12 +88,18 @@ Page({
   },
 
   onRemark(e) { this.setData({ remark: e.detail.value }); },
+  onPickupTime(e) { this.setData({ pickupTime: e.detail.value }); },
+  clearPickupTime() { this.setData({ pickupTime: '' }); },
+  onPickupPhone(e) { this.setData({ pickupPhone: e.detail.value }); },
 
   async submit() {
-    const { type, lines, address, remark, groupId, submitting } = this.data;
+    const { type, lines, address, remark, groupId, submitting, pickupTime, pickupPhone } = this.data;
     if (submitting) return;
-    if (type !== 'dinein' && !address) { this.chooseAddress(); return; }
+    if (needAddress(type) && !address) { this.chooseAddress(); return; }
     this.setData({ submitting: true });
+    // 请顾客允许微信通知。微信规定必须紧跟在点击之后问，所以放在下单之前；云端没配模板时不会弹窗
+    await notify.ask(notifyKind(type));
+    if (type === 'pickup') wx.setStorageSync(PHONE_KEY, pickupPhone);
     let order;
     try {
       order = await api.call('createOrder', {
@@ -87,6 +108,8 @@ Page({
         tableId: app.globalData.tableId,
         address,
         remark,
+        pickupTime,
+        pickupPhone,
         items: lines.map((l) => ({ productId: l.productId, skuId: l.skuId, qty: l.qty })),
       }, { loading: '下单中' });
     } catch (e) {

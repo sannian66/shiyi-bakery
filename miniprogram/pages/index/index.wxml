@@ -40,6 +40,15 @@
     </view>
   </view>
 
+  <!-- 外带窗口：到店自取 -->
+  <view class="takeaway wobble" hover-class="door-hover" data-mode="pickup" bindtap="goMenu">
+    <image class="takeaway-ico" src="/images/pickup.png" mode="aspectFit" />
+    <text class="takeaway-t hand">打包带走</text>
+    <text class="door-s flex1">自取 · 先下单，晚点来店里拿</text>
+    <text class="hand takeaway-go">→</text>
+    <view wx:if="{{settings && settings.pickupOpen === false}}" class="door-closed"><text class="stamp ink">暂停</text></view>
+  </view>
+
   <!-- 店主小黑板：公告 -->
   <view wx:if="{{settings.notice}}" class="board">
     <view class="pin"></view>

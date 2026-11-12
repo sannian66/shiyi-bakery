@@ -202,6 +202,7 @@ Page({
     const { mode, sum, tableId, settings } = this.data;
     if (!sum.count) return;
     if (mode === 'dinein' && settings && !settings.dineinOpen) return wx.showToast({ title: '堂食暂停接单', icon: 'none' });
+    if (mode === 'pickup' && settings && settings.pickupOpen === false) return wx.showToast({ title: '自取暂停接单', icon: 'none' });
     if (mode === 'mail' && settings && !settings.mailOpen) return wx.showToast({ title: '邮寄暂停接单', icon: 'none' });
     if (mode === 'dinein' && !tableId) {
       wx.showModal({ title: '先扫一下桌码', content: '每张桌子上都有二维码，扫码后我们才知道把面包送到哪', confirmText: '去扫码', success: (r) => r.confirm && this.scanTable() });

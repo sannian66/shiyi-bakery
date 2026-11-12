@@ -6,7 +6,8 @@ App({
     isAdmin: false,
     settings: null,
     mockPay: false,
-    menuMode: 'dinein', // 点单页当前模式：dinein 堂食 / mail 邮寄
+    tmplIds: {},        // 微信通知的模板 ID（云端配置了才有）：ready 出餐/可取货、shipped 已发货
+    menuMode: 'dinein', // 点单页当前模式：dinein 堂食 / pickup 到店自取 / mail 邮寄
     tableId: '',        // 扫桌码带来的桌号
     tableName: '',
   },
@@ -35,7 +36,7 @@ App({
   async login() {
     try {
       const r = await api.call('login', {}, { silent: true });
-      Object.assign(this.globalData, { isAdmin: r.isAdmin, settings: r.settings, mockPay: r.mockPay });
+      Object.assign(this.globalData, { isAdmin: r.isAdmin, settings: r.settings, mockPay: r.mockPay, tmplIds: r.tmplIds || {} });
       return r;
     } catch (e) {
       return null;

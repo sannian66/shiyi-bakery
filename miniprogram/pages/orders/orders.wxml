@@ -7,7 +7,7 @@
   <view wx:for="{{list}}" wx:key="_id" class="order" data-id="{{item._id}}" bindtap="open">
     <view class="between">
       <view class="row">
-        <text class="chip {{item.type === 'dinein' ? 'sky' : 'crust'}}">{{item.typeText}}</text>
+        <text class="chip {{item.inStore ? 'sky' : 'crust'}}">{{item.typeText}}</text>
         <text class="small muted">{{item.createdText}}</text>
       </view>
       <text class="st hand st-{{item.status}}">{{item.statusText}}</text>
@@ -22,7 +22,7 @@
         <view class="small muted">共 {{item.count}} 件</view>
       </view>
     </view>
-    <view wx:if="{{item.type === 'dinein' && item.pickupNo && item.status === 'paid'}}" class="small pk">取餐号 <text class="num">{{item.pickupNo}}</text> · {{item.tableName}}</view>
+    <view wx:if="{{item.inStore && item.pickupNo && item.status === 'paid'}}" class="small pk">取餐号 <text class="num">{{item.pickupNo}}</text> · {{item.type === 'pickup' ? item.pickupTimeText : item.tableName}}</view>
   </view>
 
   <empty wx:if="{{!loading && !list.length}}" text="还没有订单">

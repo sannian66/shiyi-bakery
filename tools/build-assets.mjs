@@ -28,7 +28,7 @@ for (const [script, name, width] of jobs) {
   await png(f, path.join(img, name + '.png'), width);
 }
 run('icons.mjs', tmp);
-for (const name of ['dinein', 'mail', 'group', 'order', 'shop', 'manage', 'contact', 'address', 'empty', 'bread', 'upload']) {
+for (const name of ['dinein', 'pickup', 'mail', 'group', 'order', 'shop', 'manage', 'contact', 'address', 'empty', 'bread', 'upload']) {
   await png(path.join(tmp, name + '.svg'), path.join(img, name + '.png'), 160 * 2);
 }
 

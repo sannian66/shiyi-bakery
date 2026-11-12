@@ -2,6 +2,8 @@
 <view class="page">
   <view wx:if="{{d.mockPay}}" class="warn small">⚠ 当前是「模拟支付」测试模式，顾客付款不会真的扣钱。正式营业前请按部署指南开通微信支付。</view>
 
+  <view wx:if="{{d.weakInviteCode}}" class="warn small">⚠ 店员邀请码太短，容易被猜到。请换成 6 位以上的码（在云函数的店铺配置里改，改完重新部署）。</view>
+
   <view class="today">
     <view class="hand today-t">今天</view>
     <view class="stats">
@@ -21,6 +23,7 @@
 
   <view class="card">
     <view class="switch-row"><text>堂食接单</text><switch color="#2f2a26" checked="{{settings.dineinOpen}}" data-key="dineinOpen" bindchange="toggle" /></view>
+    <view class="switch-row"><text>自取接单</text><switch color="#2f2a26" checked="{{settings.pickupOpen}}" data-key="pickupOpen" bindchange="toggle" /></view>
     <view class="switch-row"><text>邮寄接单</text><switch color="#2f2a26" checked="{{settings.mailOpen}}" data-key="mailOpen" bindchange="toggle" /></view>
   </view>
 

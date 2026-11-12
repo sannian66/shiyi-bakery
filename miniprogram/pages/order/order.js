@@ -3,7 +3,7 @@ const pay = require('../../utils/pay');
 const { decorateOrder, countdown } = require('../../utils/util');
 
 Page({
-  data: { o: null, left: '' },
+  data: { o: null, left: '', shop: null },
 
   onLoad(q) {
     this.id = q.id;
@@ -16,15 +16,17 @@ Page({
 
   async load() {
     try {
+      const app = getApp();
+      await app.ready; // 从微信通知直接点进来时，要等登录完成才有店铺信息
       const o = decorateOrder(await api.call('order', { id: this.id }));
-      this.setData({ o });
+      this.setData({ o, shop: app.globalData.settings });
       clearInterval(this.timer);
       if (o.status === 'unpaid') {
         this.tick();
         this.timer = setInterval(() => this.tick(), 1000);
       }
-      // 刚下完单的堂食订单：轮询一下，等店员出餐时自动刷新
-      if (o.type === 'dinein' && o.status === 'paid') {
+      // 堂食 / 自取订单：轮询一下，店员出餐或备好时自动刷新
+      if (o.inStore && o.status === 'paid') {
         this.timer = setInterval(() => this.poll(), 15000);
       }
     } catch (e) {}
@@ -39,9 +41,12 @@ Page({
   async poll() {
     try {
       const o = await api.call('order', { id: this.id }, { silent: true });
-      if (o.status !== this.data.o.status) {
+      const cur = this.data.o;
+      const becameReady = !!o.readyAt && !cur.readyAt;
+      if (o.status !== cur.status || becameReady) {
         this.load();
-        if (o.status === 'completed') wx.vibrateLong();
+        // 堂食出餐了 / 自取的面包备好了：震一下提醒
+        if (becameReady || (o.type === 'dinein' && o.status === 'completed')) wx.vibrateLong();
       }
     } catch (e) {}
   },
@@ -84,6 +89,11 @@ Page({
       getApp().globalData.menuMode = o.type;
       wx.switchTab({ url: '/pages/menu/menu' });
     }
+  },
+
+  openMap() {
+    const s = this.data.shop;
+    if (s && s.latitude) wx.openLocation({ latitude: s.latitude, longitude: s.longitude, name: s.shopName, address: s.address });
   },
 
   contact() {

@@ -1,7 +1,7 @@
 // 下单 / 取消 / 付款确认 / 订单查询 / 超时处理
 const crypto = require('crypto');
 const { C, _, bad, now, txn, cnDate, cnDayStart, getDoc, getAll, getSettings, str, int } = require('./common');
-const { groupState } = require('./catalog');
+const { groupState, canPickup } = require('./catalog');
 const pay = require('./pay');
 const shop = require('../shop.config');
 
@@ -47,8 +47,12 @@ function normalizeItems(items) {
   return [...map].map(([k, qty]) => { const [productId, skuId] = k.split('|'); return { productId, skuId, qty }; });
 }
 
-async function createOrder(openid, { type, items, tableId, groupId, address, remark }) {
-  if (!['dinein', 'mail', 'group'].includes(type)) bad('订单类型不对');
+/** 到店自取时顾客填的「几点来拿」，只接受 HH:mm，其它一律当作「尽快」 */
+const cleanPickupTime = (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || '')) ? String(v) : '');
+const cleanPhone = (v) => str(v, 20).replace(/[^\d+\- ]/g, '');
+
+async function createOrder(openid, { type, items, tableId, groupId, address, remark, pickupTime, pickupPhone }) {
+  if (!['dinein', 'pickup', 'mail', 'group'].includes(type)) bad('订单类型不对');
   if (pay.unavailable()) bad('小店暂未开通在线收款，请到店付款');
   const settings = await getSettings();
   const lines = normalizeItems(items);
@@ -59,6 +63,8 @@ async function createOrder(openid, { type, items, tableId, groupId, address, rem
     if (!settings.dineinOpen) bad('堂食暂停接单啦');
     table = await getDoc('tables', tableId);
     if (!table || table.deleted) bad('请先扫桌上的二维码');
+  } else if (type === 'pickup') {
+    if (!settings.pickupOpen) bad('自取暂停接单啦');
   } else {
     if (type === 'mail' && !settings.mailOpen) bad('邮寄暂停接单啦');
     addr = cleanAddress(address);
@@ -92,6 +98,7 @@ async function createOrder(openid, { type, items, tableId, groupId, address, rem
         const p = (await tx.collection('products').doc(pid).get().catch(() => ({}))).data;
         if (!p || !p.onSale) bad('有商品已下架，请刷新菜单');
         if (type === 'dinein' && !p.dinein) bad(`「${p.name}」不支持堂食`);
+        if (type === 'pickup' && !canPickup(p)) bad(`「${p.name}」不支持自取`);
         if (type === 'mail' && !p.mail) bad(`「${p.name}」不支持邮寄`);
         const skus = p.skus.map((s) => ({ ...s }));
         for (const l of ls) {
@@ -108,13 +115,16 @@ async function createOrder(openid, { type, items, tableId, groupId, address, rem
     }
 
     const goods = snap.reduce((s, l) => s + l.price * l.qty, 0);
-    const fee = type === 'dinein' ? 0 : shippingFeeOf(goods, settings, freeShipping);
+    const fee = type === 'dinein' || type === 'pickup' ? 0 : shippingFeeOf(goods, settings, freeShipping);
     const doc = {
       orderNo, openid, type, status: 'unpaid',
       tableId: table ? table._id : '', tableName: table ? table.name : '',
       groupId: group ? group._id : '', groupTitle: group ? group.title : '', shipNote: group ? group.shipNote || '' : '',
       items: snap, goodsAmount: goods, shippingFee: fee, total: goods + fee,
       address: addr, remark: str(remark, 100), pickupNo: '',
+      // 到店自取：顾客填的到店时间（空 = 尽快）和联系电话（选填）
+      pickupTime: type === 'pickup' ? cleanPickupTime(pickupTime) : '',
+      pickupPhone: type === 'pickup' ? cleanPhone(pickupPhone) : '',
       createdAt: t, expireAt: t + shop.UNPAID_TIMEOUT_MIN * 60e3,
     };
     await tx.collection('orders').doc(orderNo).set({ data: doc });
@@ -161,7 +171,7 @@ async function cancelUnpaid(orderNo, reason) {
   });
 }
 
-/** 支付成功入账（幂等）。堂食订单分配当日取餐号 */
+/** 支付成功入账（幂等）。堂食和自取订单分配当日取餐号（两者共用一个序号，不会重号） */
 async function markPaid(orderNo, transactionId) {
   return txn(async (tx) => {
     const o = (await tx.collection('orders').doc(orderNo).get().catch(() => ({}))).data;
@@ -169,7 +179,7 @@ async function markPaid(orderNo, transactionId) {
     if (o.status !== 'unpaid' && o.status !== 'cancelled') return false; // 已处理过
     const data = { status: 'paid', paidAt: now(), transactionId: transactionId || '' };
     if (o.status === 'cancelled') data.paidAfterCancel = true; // 极端情况：超时取消后又付款成功，提醒店员核对库存
-    if (o.type === 'dinein') {
+    if (o.type === 'dinein' || o.type === 'pickup') {
       const key = 'pickup-' + cnDate();
       const c = (await tx.collection('counters').doc(key).get().catch(() => ({}))).data;
       const seq = (c ? c.seq : 0) + 1;

@@ -82,6 +82,7 @@ const DEFAULT_SETTINGS = {
   phone: '',
   hours: '10:00 – 19:00',
   dineinOpen: true,
+  pickupOpen: true,         // 到店自取：先下单，晚点来店里拿
   mailOpen: true,
   shippingFee: 1200,        // 固定邮费（分）
   freeShippingOver: 12800,  // 满多少包邮（分），0 = 不包邮

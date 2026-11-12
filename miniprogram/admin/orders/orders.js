@@ -42,7 +42,7 @@ Page({
       const known = new Set(this.data.list.map((o) => o._id));
       if (r.some((o) => !known.has(o._id))) {
         wx.vibrateLong();
-        wx.showToast({ title: '有新的堂食订单', icon: 'none' });
+        wx.showToast({ title: '有新订单', icon: 'none' });
         this.setData({ list: r.map(decorateOrder), noMore: r.length < 20 });
         this.page = 1;
       }
@@ -51,11 +51,28 @@ Page({
 
   open(e) { wx.navigateTo({ url: '/admin/order/order?id=' + e.currentTarget.dataset.id }); },
 
+  // 堂食：已出餐；自取：顾客已取走。「全部」页里只更新这一条，其它页直接从待办里拿掉
   serve(e) {
     const id = e.currentTarget.dataset.id;
-    api.call('serveOrder', { id }).then(() => {
-      wx.showToast({ title: '已出餐', icon: 'success' });
-      this.setData({ list: this.data.list.filter((o) => o._id !== id) });
+    const cur = this.data.list.find((o) => o._id === id);
+    const pickup = cur && cur.type === 'pickup';
+    api.call('serveOrder', { id }).then((r) => {
+      wx.showToast({ title: pickup ? '已取走' : r.notified ? '已出餐，已通知顾客' : '已出餐', icon: 'none' });
+      if (this.data.tab === 'all') this.patch(id, { status: 'completed' });
+      else this.setData({ list: this.data.list.filter((o) => o._id !== id) });
     }).catch(() => {});
+  },
+
+  // 自取：面包备好了，通知顾客来拿（单子还留在待办里，等顾客取走）
+  ready(e) {
+    const id = e.currentTarget.dataset.id;
+    api.call('readyOrder', { id }).then((r) => {
+      wx.showToast({ title: r.notified ? '已通知顾客来取' : '已标记备好', icon: 'none' });
+      this.patch(id, { readyAt: Date.now() });
+    }).catch(() => {});
+  },
+
+  patch(id, change) {
+    this.setData({ list: this.data.list.map((o) => (o._id === id ? decorateOrder({ ...o, ...change }) : o)) });
   },
 });

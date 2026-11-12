@@ -1,7 +1,9 @@
 .page { padding-top: 10rpx; }
 .where { display: flex; align-items: center; justify-content: space-between; }
 .where-t { font-size: 38rpx; margin-bottom: 10rpx; }
-.where-ico { width: 110rpx; height: 110rpx; }
+.where-ico { width: 110rpx; height: 110rpx; flex-shrink: 0; }
+.link-op { color: var(--sky-deep); font-size: 24rpx; padding-left: 20rpx; flex-shrink: 0; }
+.notify-tip { margin-top: 16rpx; }
 
 /* 信封 */
 .envelope {

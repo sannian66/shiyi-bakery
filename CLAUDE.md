@@ -1,6 +1,6 @@
 # 十一的面包 · 微信小程序
 
-面包店小程序：手机上传商品、堂食扫桌码点单、邮寄（常驻商城 + 限时开团接龙）、微信支付收款。
+面包店小程序：手机上传商品、堂食扫桌码点单、到店自取、邮寄（常驻商城 + 限时开团接龙）、微信支付收款。
 用户（店主）不写代码，所有回复、提问、说明用**中文**，避免术语。
 
 ## 架构
@@ -8,15 +8,21 @@
 - 业务全部在一个云函数 `api` 里，按 `action` 分发（`cloudfunctions/api/index.js`）：
   - `PUBLIC` 表：顾客可调；`ADMIN` 表：需 `users.role === 'admin'`。
   - `lib/catalog.js` 商品/分类/桌台/开团，`lib/orders.js` 下单/库存/支付状态/定时任务，
-    `lib/admin.js` 订单处理/统计/退款/桌码/设置，`lib/pay.js` 云支付 `cloud.cloudPay`。
+    `lib/admin.js` 订单处理/统计/退款/桌码/设置，`lib/pay.js` 云支付 `cloud.cloudPay`，
+    `lib/notify.js` 微信订阅消息（出餐 / 自取备好 / 发货时通知顾客，失败只记日志、不影响操作）。
 - `payNotify` 云函数只做转发：收到回调 → 调 `api` 的 `__payNotify` → **查单确认后**才入账（不信任回调内容）。
-- 店铺上线配置集中在 `cloudfunctions/api/shop.config.js`（商户号、模拟支付开关、店员邀请码）。
-  没商户号时 `MOCK_PAY: true` 走模拟支付；`false` 且没商户号则拒绝下单。
+- 店铺上线配置集中在 `cloudfunctions/api/shop.config.js`（商户号、模拟支付开关、店员邀请码、通知模板 `NOTIFY`）。
+  没商户号时 `MOCK_PAY: true` 走模拟支付；`false` 且没商户号则拒绝下单。`NOTIFY` 的模板 ID 留空则不发通知、小程序端也不弹授权。
+- 邀请码防猜：`joinAdmin` 在事务里记失败次数，同一 openid 连错 5 次锁 1 小时；邀请码少于 6 位时店铺管理首页会提醒。
 
 ## 数据（云数据库集合，首次调用自动创建）
-`users`(_id=openid) · `categories` · `products`(含 `skus[]`：id/name/price 分/stock null=不限) ·
+`users`(_id=openid) · `categories` · `products`(含 `skus[]`：id/name/price 分/stock null=不限/dailyStock 每日数量 null=不补货) ·
 `tables`(_id 为短 ID，用作桌码 scene `t=<id>`) · `groups`(开团，`items[]` 含团购价/限量/sold) ·
 `orders`(_id=orderNo；status: unpaid→paid→shipped→completed / cancelled / refunded) · `settings`(doc `shop`) · `counters`(每日取餐号)
+- 订单 `type`：`dinein` 堂食 / `pickup` 到店自取 / `mail` 邮寄 / `group` 团购。堂食和自取都在店里交付：共用当日取餐号、没有邮费，
+  都在「待出餐」里处理；自取多一步 `readyAt`（备好了、通知来取），取走后才 `completed`。
+- 商品的售卖方式：`dinein` / `pickup` / `mail` 三个开关；老商品没有 `pickup` 字段时跟着 `dinein` 走（`catalog.canPickup`）。
+- 一键补货 `restock`：把填了 `dailyStock` 的规格的 `stock` 恢复成 `dailyStock`。
 - 金额一律用「分」存储；前端展示用 `utils/fmt.wxs` / `utils/util.js` 的 `money()`。
 - 库存/团量在下单事务里扣减，取消/超时在事务里返还。业务错误用 `bad()` 抛 `BizError`，经 `txn()` 原样回传给顾客。
 

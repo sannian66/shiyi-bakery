@@ -40,17 +40,20 @@
       <input wx:if="{{multi}}" class="sku-name" value="{{item.name}}" data-i="{{index}}" data-k="name" bindinput="onSku" placeholder="规格名，如 整只/半只" placeholder-class="placeholder" maxlength="20" />
       <view class="sku-row">
         <view class="sku-col"><text class="small muted">价格（元）</text><input type="digit" class="sku-in" value="{{item.price}}" data-i="{{index}}" data-k="price" bindinput="onSku" placeholder="0" placeholder-class="placeholder" /></view>
-        <view class="sku-col"><text class="small muted">库存（空=不限）</text><input type="number" class="sku-in" value="{{item.stock}}" data-i="{{index}}" data-k="stock" bindinput="onSku" placeholder="不限" placeholder-class="placeholder" /></view>
+        <view class="sku-col"><text class="small muted">今日库存</text><input type="number" class="sku-in" value="{{item.stock}}" data-i="{{index}}" data-k="stock" bindinput="onSku" placeholder="不限" placeholder-class="placeholder" /></view>
+        <view class="sku-col"><text class="small muted">每日数量</text><input type="number" class="sku-in" value="{{item.dailyStock}}" data-i="{{index}}" data-k="dailyStock" bindinput="onSku" placeholder="不补" placeholder-class="placeholder" /></view>
         <text wx:if="{{multi && skus.length > 1}}" class="op danger" data-i="{{index}}" bindtap="delSku">删除</text>
       </view>
     </view>
     <view wx:if="{{multi}}" class="add-sku" bindtap="addSku">+ 再加一个规格</view>
-    <view class="field-tip">库存是「今天能卖多少」，卖完自动显示售罄；每天出炉后改一下就行。</view>
+    <view class="field-tip">今日库存：今天还能卖几个，留空 = 不限量，卖完自动显示售罄。</view>
+    <view class="field-tip">每日数量：每天出炉几个。填了之后，每天在商品管理点一下「一键补货」，今日库存就恢复成这个数；留空 = 不参与补货。</view>
   </view>
 
   <!-- 售卖方式 -->
   <view class="card">
     <view class="switch-row"><view><view>堂食可点</view><view class="field-tip">店里扫桌码能点到</view></view><switch color="#2f2a26" checked="{{p.dinein}}" data-k="dinein" bindchange="onSwitch" /></view>
+    <view class="switch-row"><view><view>可以自取</view><view class="field-tip">顾客先下单付款，晚点来店里拿</view></view><switch color="#2f2a26" checked="{{p.pickup}}" data-k="pickup" bindchange="onSwitch" /></view>
     <view class="switch-row"><view><view>可以邮寄</view><view class="field-tip">出现在「邮寄」菜单里，随时可下单</view></view><switch color="#2f2a26" checked="{{p.mail}}" data-k="mail" bindchange="onSwitch" /></view>
     <view class="switch-row"><view><view>上架</view><view class="field-tip">关掉就暂时不卖，不会删除</view></view><switch color="#2f2a26" checked="{{p.onSale}}" data-k="onSale" bindchange="onSwitch" /></view>
     <view class="field"><text class="field-label">排序</text><input type="number" class="field-input" value="{{p.sort}}" data-k="sort" bindinput="onInput" placeholder="数字越大越靠前" placeholder-class="placeholder" /></view>

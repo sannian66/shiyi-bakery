@@ -8,8 +8,8 @@
 .desc-field { align-items: flex-start; }
 .sku { padding: 18rpx 0; border-bottom: 2rpx dashed var(--line); }
 .sku-name { font-size: 30rpx; padding: 8rpx 0 12rpx; }
-.sku-row { display: flex; align-items: flex-end; gap: 24rpx; }
-.sku-col { flex: 1; }
+.sku-row { display: flex; align-items: flex-end; gap: 18rpx; }
+.sku-col { flex: 1; min-width: 0; }
 .sku-in { margin-top: 6rpx; padding: 10rpx 16rpx; background: var(--paper); border-radius: 8rpx; font-size: 32rpx; }
 .add-sku { padding: 22rpx 0 6rpx; color: var(--sky-deep); text-align: center; }
 .field-tip { margin-top: 14rpx; }

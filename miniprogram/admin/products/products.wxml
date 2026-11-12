@@ -1,7 +1,7 @@
 <wxs src="/utils/fmt.wxs" module="f" />
 <view class="between top">
   <text class="muted small">共 {{total}} 个商品 · 点库存可以快速改</text>
-  <text class="op" bindtap="manageCats">管理分类</text>
+  <view class="row"><text class="op" bindtap="restock">一键补货</text><text class="op" bindtap="manageCats">管理分类</text></view>
 </view>
 <view wx:for="{{groups}}" wx:for-item="g" wx:key="index" wx:if="{{g.items.length}}" class="adm-list">
   <view class="adm-section">{{g.cat.name}}</view>
@@ -10,7 +10,7 @@
     <view class="flex1 info">
       <view class="ellipsis name">{{item.name}}</view>
       <view class="small tags">
-        <text wx:if="{{item.dinein}}" class="chip sky">堂食</text><text wx:if="{{item.mail}}" class="chip crust">邮寄</text>
+        <text wx:if="{{item.dinein}}" class="chip sky">堂食</text><text wx:if="{{item.pickup}}" class="chip sky">自取</text><text wx:if="{{item.mail}}" class="chip crust">邮寄</text>
         <text wx:if="{{!item.onSale}}" class="chip">已下架</text>
       </view>
       <view class="row">

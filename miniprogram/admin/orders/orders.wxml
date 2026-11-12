@@ -8,7 +8,12 @@
   <view wx:for="{{list}}" wx:key="_id" class="o" data-id="{{item._id}}" bindtap="open">
     <view class="between">
       <view class="row">
-        <block wx:if="{{item.type === 'dinein'}}">
+        <block wx:if="{{item.type === 'pickup'}}">
+          <text class="num pk">{{item.pickupNo}}</text>
+          <text class="stamp blue tbl">自取</text>
+          <text class="small muted" style="margin-left: 16rpx">{{item.pickupTimeText}}</text>
+        </block>
+        <block wx:elif="{{item.type === 'dinein'}}">
           <text class="num pk">{{item.pickupNo}}</text>
           <text class="stamp blue tbl">{{item.tableName}}</text>
         </block>
@@ -30,6 +35,8 @@
     <view class="between foot">
       <text class="small muted">{{item.statusText}} · ¥{{f.money(item.total)}}<text wx:if="{{item.groupTitle}}"> · {{item.groupTitle}}</text></text>
       <view wx:if="{{item.type === 'dinein' && item.status === 'paid'}}" class="btn small" catchtap="serve" data-id="{{item._id}}">已出餐</view>
+      <view wx:elif="{{item.type === 'pickup' && item.status === 'paid' && !item.readyAt}}" class="btn small" catchtap="ready" data-id="{{item._id}}">备好了</view>
+      <view wx:elif="{{item.type === 'pickup' && item.status === 'paid'}}" class="btn small ghost" catchtap="serve" data-id="{{item._id}}">已取走</view>
       <view wx:elif="{{item.status === 'paid'}}" class="btn small ghost">去发货 ›</view>
     </view>
   </view>

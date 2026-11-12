@@ -67,6 +67,18 @@ const icons = {
     wash('M30,40 L130,40 L130,124 L30,124Z', '#bcd6ee', { opacity: 0.7 }) +
     ink('M30,40 L130,40 L130,124 L30,124Z', { w: 2 }) +
     ink('M80,62 L80,104 M59,83 L101,83', { w: 2.6 }),
+  // 自取：纸袋里露出一根法棍和一只小圆包
+  pickup: () =>
+    wash('M88,72 L108,22 C113,10 130,17 125,30 L108,78Z', '#d99a4e') +
+    ink('M88,72 L108,22 C113,10 130,17 125,30 L108,78') +
+    ink('M106,38 l11,6 M100,52 l11,6', { w: 1.5 }) +
+    wash('M46,70 C46,44 84,44 84,70Z', '#e6b06c') +
+    ink('M46,70 C46,44 84,44 84,70') +
+    ink('M56,58 q9,-7 18,0', { w: 1.5 }) +
+    wash('M34,66 L126,66 L118,138 L42,138Z', '#dcc29a', { opacity: 0.95 }) +
+    ink('M34,66 L126,66 L118,138 L42,138Z') +
+    ink('M34,66 L50,80 L110,80 L126,66', { w: 1.6 }) +
+    wash(ellipseD(80, 110, 13, 13), '#fbf8f2', { opacity: 1 }) + ink(ellipseD(80, 110, 13, 13), { w: 1.5 }),
 };
 for (const [name, fn] of Object.entries(icons)) fs.writeFileSync(path.join(out, name + '.svg'), svg(S, S, fn()));
 console.log(Object.keys(icons).join(' '));

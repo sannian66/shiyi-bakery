@@ -15,7 +15,10 @@ Page({
         p.priceText = p.skus.map((s) => s.price).reduce((a, b) => Math.min(a, b));
         p.stockText = p.skus.every((s) => s.stock == null) ? '不限量' : '库存 ' + p.skus.map((s) => (s.stock == null ? '∞' : s.stock)).join('/');
         p.soldOut = p.skus.every((s) => s.stock === 0);
+        // 单规格商品顺手显示每日数量，方便看出「一键补货」会补到多少
+        if (p.skus.length === 1 && p.skus[0].dailyStock != null) p.stockText += ' · 每日 ' + p.skus[0].dailyStock;
       }));
+      this.dailyCount = products.filter((p) => p.skus.some((s) => s.dailyStock != null)).length;
       this.setData({ groups: list, categories, total: products.length, loaded: true });
     } catch (e) {}
   },
@@ -45,6 +48,30 @@ Page({
       await api.call('saveProduct', { product: { _id: p._id, skus: [{ ...p.skus[0], stock }] } });
       this.load();
     } catch (err) {}
+  },
+
+  // 一键补货：把填了「每日数量」的商品，库存恢复成每日数量（每天出炉后点一下）
+  restock() {
+    const n = this.dailyCount || 0;
+    if (!n) {
+      wx.showModal({
+        title: '还没有设置每日数量', showCancel: false, confirmText: '知道了',
+        content: '先点进商品，在「每日数量」里填上每天出炉几个。之后每天点一下「一键补货」，库存就会恢复成这个数。',
+      });
+      return;
+    }
+    wx.showModal({
+      title: '一键补货？', confirmText: '补货',
+      content: `会把 ${n} 个商品的库存恢复成各自的「每日数量」，没填每日数量的商品不变。`,
+      success: async (r) => {
+        if (!r.confirm) return;
+        try {
+          const res = await api.call('restock', {}, { loading: '补货中' });
+          wx.showToast({ title: `已补货 ${res.products} 个商品`, icon: 'none' });
+          this.load();
+        } catch (e) {}
+      },
+    });
   },
 
   findProduct(id) {

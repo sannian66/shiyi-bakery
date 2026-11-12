@@ -1,6 +1,6 @@
 {
   "permissions": {
-    "openapi": ["wxacode.getUnlimited"]
+    "openapi": ["wxacode.getUnlimited", "subscribeMessage.send"]
   },
   "triggers": [
     {
