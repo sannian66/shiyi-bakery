@@ -88,7 +88,13 @@
       <view style="width: 24rpx"></view>
       <stepper value="{{item.qty}}" max="{{item.max === null ? 99 : item.max}}" data-pid="{{item.productId}}" data-sid="{{item.skuId}}" bind:change="cartChange" />
     </view>
-    <view style="height: 180rpx"></view>
+    <view slot="footer" class="cart-foot">
+      <view class="cart-foot-sum">
+        <text class="muted small">共 {{sum.count}} 件</text>
+        <price value="{{sum.total}}" size="md" />
+      </view>
+      <view class="btn" hover-class="btn-hover" bindtap="checkout">去结算</view>
+    </view>
   </sheet>
 
   <!-- 商品详情 -->

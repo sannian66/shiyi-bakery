@@ -49,6 +49,9 @@
 
 .cart-head { display: flex; justify-content: flex-end; padding: 0 36rpx; }
 .cart-line { display: flex; align-items: center; padding: 22rpx 36rpx; border-bottom: 2rpx dashed var(--line); }
+/* 弹层里的结算条：弹层本身盖住了页面底部那条托盘，所以自己带一个「去结算」 */
+.cart-foot { display: flex; align-items: center; gap: 24rpx; padding: 22rpx 36rpx 26rpx; border-top: 2rpx dashed var(--line); }
+.cart-foot-sum { flex: 1; display: flex; align-items: baseline; gap: 14rpx; }
 
 .d-swiper { height: 560rpx; }
 .d-img { width: 100%; height: 100%; background: var(--paper-2); }

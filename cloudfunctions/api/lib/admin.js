@@ -86,6 +86,17 @@ async function adminOrder({ id }) {
   return stripOrder(o);
 }
 
+// 删除订单：只允许删已经结束的单（未付款/已取消/已完成/已退款），
+// 还在「待出餐 / 待发货 / 已发货」的单必须先处理完，避免把正在进行的生意删掉。
+const DELETABLE = ['unpaid', 'cancelled', 'completed', 'refunded'];
+async function deleteOrder({ id }) {
+  const o = await getDoc('orders', id);
+  if (!o) bad('订单不存在');
+  if (!DELETABLE.includes(o.status)) bad('这单还没处理完，先出餐或发货，再删除');
+  await C('orders').doc(id).remove();
+  return { ok: true };
+}
+
 async function serveOrder({ id }) {
   const o = await getDoc('orders', id);
   if (!o || o.type !== 'dinein' || o.status !== 'paid') bad('订单状态不对');
@@ -177,5 +188,5 @@ async function saveSettings({ settings }) {
 
 module.exports = {
   login, joinAdmin, isAdmin, staff, removeStaff, renameStaff, dashboard,
-  adminOrders, adminOrder, serveOrder, shipOrder, completeOrder, refundOrder, groupSummary, tableQrcode, saveSettings,
+  adminOrders, adminOrder, serveOrder, shipOrder, completeOrder, refundOrder, deleteOrder, groupSummary, tableQrcode, saveSettings,
 };

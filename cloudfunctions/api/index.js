@@ -47,6 +47,7 @@ const ADMIN = {
   shipOrder: (p) => admin.shipOrder(p),
   completeOrder: (p) => admin.completeOrder(p),
   refundOrder: (p, u) => admin.refundOrder(u, p),
+  deleteOrder: (p) => admin.deleteOrder(p),
   saveSettings: (p) => admin.saveSettings(p),
   staff: (p, u) => admin.staff(u),
   removeStaff: (p, u) => admin.removeStaff(u, p),

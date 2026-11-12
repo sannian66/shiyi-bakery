@@ -234,3 +234,16 @@ test('管理：至少保留一个管理员、商品校验', async () => {
   await fail('saveProduct', { product: { name: 'x', skus: [{ price: 0 }] } }, /价格/);
   await fail('saveProduct', { product: { name: 'x', skus: [] } }, /规格/);
 });
+
+test('删除订单：进行中的单拦住，已结束的单能删', async () => {
+  const s = await setupShop();
+  as('cust');
+  const o = await ok('createOrder', { type: 'dinein', tableId: s.table, items: [{ productId: s.p1, skuId: s.sku(s.p1, 0), qty: 1 }] });
+  await ok('payOrder', { id: o._id }); // 付完款就是「待出餐」，不能删
+  as('boss');
+  await fail('deleteOrder', { id: o._id }, /还没处理完/);
+  await ok('serveOrder', { id: o._id }); // 出餐后已成结束态，可以删
+  await ok('deleteOrder', { id: o._id });
+  await fail('adminOrder', { id: o._id }, /不存在/);
+  await fail('deleteOrder', { id: o._id }, /不存在/);
+});
