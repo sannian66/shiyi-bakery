@@ -1,4 +1,4 @@
-<view class="bar">
+<view class="bar" wx:if="{{!hidden}}">
   <view wx:for="{{list}}" wx:key="path" class="item {{selected === index ? 'on' : ''}}" data-i="{{index}}" bindtap="go">
     <view class="wash"></view>
     <text class="t">{{item.text}}</text>

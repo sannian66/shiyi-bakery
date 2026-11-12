@@ -3,6 +3,7 @@ Component({
   data: {
     selected: 0,
     badge: 0,
+    hidden: false, // 弹层打开时由 components/sheet 设成 true（自定义 tabBar 是独立层级，压不住它）
     list: [
       { path: '/pages/index/index', text: '首页' },
       { path: '/pages/menu/menu', text: '点单' },
