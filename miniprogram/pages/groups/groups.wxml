@@ -23,3 +23,4 @@
 </view>
 <empty wx:if="{{loaded && !list.length}}" text="最近没有开团，过几天再来看看" />
 <view style="height: 60rpx"></view>
+<home-btn />

@@ -19,3 +19,4 @@
 </empty>
 <view style="height: 200rpx"></view>
 <view class="fab" bindtap="add">+</view>
+<home-btn />

@@ -19,3 +19,4 @@
     <view class="btn block" bindtap="saveQr">保存到相册</view>
   </view>
 </sheet>
+<home-btn />

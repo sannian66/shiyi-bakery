@@ -2,8 +2,8 @@ const api = require('../../utils/api');
 const { decorateOrder, money, time } = require('../../utils/util');
 
 const EXPRESS = ['顺丰速运', '京东快递', '中通快递', '圆通速递', '韵达快递', 'EMS', '其他'];
-// 只有已经结束的单能删（和云端的规则一致）：未付款 / 已取消 / 已完成 / 已退款
-const DELETABLE = ['unpaid', 'cancelled', 'completed', 'refunded'];
+// 只有已经结束的单能删（和云端的规则一致）：已取消 / 已完成 / 已退款
+const DELETABLE = ['cancelled', 'completed', 'refunded'];
 
 Page({
   data: { o: null, express: EXPRESS, expIndex: 0, expressNo: '', shipOpen: false },

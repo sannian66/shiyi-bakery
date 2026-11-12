@@ -9,3 +9,4 @@
     <text class="op danger" data-i="{{index}}" bindtap="remove">移除</text>
   </view>
 </view>
+<home-btn />

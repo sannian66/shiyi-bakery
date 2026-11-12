@@ -1,0 +1,15 @@
+/* 贴着屏幕左边的小书签。宽度 54rpx，比各页内容的左边距（最窄 58rpx）还窄，所以不会压住图片和文字；
+   层级低于弹层（900），弹层打开时会被遮罩盖住；位置在底部操作条和「+」按钮的上方 */
+.home {
+  position: fixed; left: 0; bottom: calc(env(safe-area-inset-bottom) + 236rpx); z-index: 30;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  width: 54rpx; height: 104rpx; padding-right: 2rpx; box-sizing: border-box;
+  background: #fbf8f2; border: 3rpx solid #2f2a26; border-left: none;
+  border-radius: 0 30rpx 36rpx 0 / 0 26rpx 46rpx 0;
+  box-shadow: 3rpx 5rpx 0 rgba(47, 42, 38, 0.12);
+}
+/* 按钮本身比较窄，上下各多给一点可点区域，手指更容易点中（不往右扩，免得抢了旁边内容的点击） */
+.home::after { content: ''; position: absolute; left: 0; right: -4rpx; top: -18rpx; bottom: -18rpx; }
+.ico { width: 38rpx; height: 38rpx; }
+.t { margin-top: 2rpx; font-size: 20rpx; line-height: 1.2; color: #5b524a; white-space: nowrap; }
+.hv { background: #efe7d9; }

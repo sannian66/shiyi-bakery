@@ -50,3 +50,4 @@
     <button class="share" open-type="share"><text class="hand">分享</text></button>
   </view>
 </view>
+<home-btn />

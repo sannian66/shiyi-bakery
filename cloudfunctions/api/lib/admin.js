@@ -118,12 +118,14 @@ async function adminOrder({ id }) {
   return stripOrder(o);
 }
 
-// 删除订单：只允许删已经结束的单（未付款/已取消/已完成/已退款），
-// 还在「待出餐 / 待发货 / 已发货」的单必须先处理完，避免把正在进行的生意删掉。
-const DELETABLE = ['unpaid', 'cancelled', 'completed', 'refunded'];
+// 删除订单：只允许删已经结束的单（已取消/已完成/已退款）。
+// 还在「待出餐 / 待发货 / 已发货」的单必须先处理完，避免把正在进行的生意删掉；
+// 未付款的单也不能删：它还占着库存，要等超时自动取消（库存那时才还回去）之后再删。
+const DELETABLE = ['cancelled', 'completed', 'refunded'];
 async function deleteOrder({ id }) {
   const o = await getDoc('orders', id);
   if (!o) bad('订单不存在');
+  if (o.status === 'unpaid') bad('这单还没付款，超时会自动取消，取消后再删');
   if (!DELETABLE.includes(o.status)) bad('这单还没处理完，先出餐或发货，再删除');
   await C('orders').doc(id).remove();
   return { ok: true };

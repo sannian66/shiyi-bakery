@@ -65,3 +65,4 @@
     <button class="btn block" hover-class="btn-hover" disabled="{{saving || uploading}}" bindtap="save">{{id ? '保存' : '上架'}}</button>
   </view>
 </view>
+<home-btn />

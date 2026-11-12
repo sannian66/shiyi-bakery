@@ -20,3 +20,4 @@
   <view style="height: 180rpx"></view>
   <view class="bottom-bar"><view class="btn block" bindtap="save">保存</view></view>
 </view>
+<home-btn />

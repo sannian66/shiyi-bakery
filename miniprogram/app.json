@@ -52,7 +52,8 @@
     "price": "/components/price/price",
     "sheet": "/components/sheet/sheet",
     "stepper": "/components/stepper/stepper",
-    "empty": "/components/empty/empty"
+    "empty": "/components/empty/empty",
+    "home-btn": "/components/home-btn/home-btn"
   },
   "requiredPrivateInfos": ["chooseAddress", "chooseLocation"],
   "permission": {},

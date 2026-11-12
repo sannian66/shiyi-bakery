@@ -79,6 +79,13 @@ const icons = {
     ink('M34,66 L126,66 L118,138 L42,138Z') +
     ink('M34,66 L50,80 L110,80 L126,66', { w: 1.6 }) +
     wash(ellipseD(80, 110, 13, 13), '#fbf8f2', { opacity: 1 }) + ink(ellipseD(80, 110, 13, 13), { w: 1.5 }),
+  // 回首页：小房子（显示得很小，所以线条画粗一点）
+  home: () =>
+    wash('M40,78 L120,78 L120,134 L40,134Z', '#fbf8f2', { opacity: 1 }) +
+    wash('M20,82 L80,26 L140,82Z', '#e6b06c') +
+    ink('M40,82 L40,134 L120,134 L120,82', { w: 4.5 }) +
+    ink('M20,82 L80,26 L140,82Z', { w: 4.5 }) +
+    ink('M68,134 L68,102 L92,102 L92,134', { w: 3.6 }),
 };
 for (const [name, fn] of Object.entries(icons)) fs.writeFileSync(path.join(out, name + '.svg'), svg(S, S, fn()));
 console.log(Object.keys(icons).join(' '));

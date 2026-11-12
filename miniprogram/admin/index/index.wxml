@@ -37,3 +37,4 @@
     <view class="m" data-url="/admin/staff/staff" bindtap="go"><image src="/images/manage.png" mode="aspectFit" /><text class="hand">店员</text></view>
   </view>
 </view>
+<home-btn />

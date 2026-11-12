@@ -54,3 +54,4 @@
     <view slot="footer" style="padding: 20rpx 36rpx"><view class="btn block" bindtap="confirmPick">选好了</view></view>
   </sheet>
 </view>
+<home-btn />

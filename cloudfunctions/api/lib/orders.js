@@ -266,7 +266,7 @@ async function orderDetail(openid, { id }) {
 
 function stripOrder(o) {
   const { openid, transactionId, ...rest } = o;
-  return rest;
+  return { ...rest, mock: transactionId === 'MOCK' }; // 支付流水号不外传，只告诉页面这是不是模拟支付的测试单
 }
 
 // ---------- 定时任务 ----------

@@ -43,3 +43,4 @@
   <empty wx:if="{{!loading && !list.length}}" text="{{tab === 'dinein' ? '没有待出餐的单，歇会儿' : '没有订单'}}" />
 </view>
 <view style="height: 60rpx"></view>
+<home-btn />

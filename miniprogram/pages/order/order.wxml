@@ -105,3 +105,4 @@
     <view wx:else class="btn ghost small" bindtap="again">再来一单</view>
   </view>
 </view>
+<home-btn />

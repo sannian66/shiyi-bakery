@@ -1,0 +1,4 @@
+<view class="home" hover-class="hv" bindtap="go">
+  <image class="ico" src="/images/home.png" mode="aspectFit" />
+  <text class="t">首页</text>
+</view>

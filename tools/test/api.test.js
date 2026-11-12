@@ -238,10 +238,27 @@ test('管理：至少保留一个管理员、商品校验', async () => {
 test('删除订单：进行中的单拦住，已结束的单能删', async () => {
   const s = await setupShop();
   as('cust');
+  const stock = async () => (await ok('menu', { mode: 'dinein' })).products.find((p) => p._id === s.p1).skus[0].stock;
+  // 未付款的单还占着库存：不能删，否则库存就还不回来了；取消（库存还回去）之后才能删
+  const u = await ok('createOrder', { type: 'dinein', tableId: s.table, items: [{ productId: s.p1, skuId: s.sku(s.p1, 0), qty: 2 }] });
+  assert.equal(await stock(), 3);
+  as('boss');
+  await fail('deleteOrder', { id: u._id }, /还没付款/);
+  as('cust');
+  await ok('cancelOrder', { id: u._id });
+  assert.equal(await stock(), 5);
+  as('boss');
+  await ok('deleteOrder', { id: u._id });
+  assert.equal(await stock(), 5, '删除已取消的单不会动库存');
+
+  as('cust');
   const o = await ok('createOrder', { type: 'dinein', tableId: s.table, items: [{ productId: s.p1, skuId: s.sku(s.p1, 0), qty: 1 }] });
   await ok('payOrder', { id: o._id }); // 付完款就是「待出餐」，不能删
   as('boss');
   await fail('deleteOrder', { id: o._id }, /还没处理完/);
+  const shown = await ok('adminOrder', { id: o._id });
+  assert.equal(shown.mock, true, '模拟支付的单带「测试单」标记');
+  assert.equal('transactionId' in shown, false, '支付流水号不外传');
   await ok('serveOrder', { id: o._id }); // 出餐后已成结束态，可以删
   await ok('deleteOrder', { id: o._id });
   await fail('adminOrder', { id: o._id }, /不存在/);

@@ -30,6 +30,7 @@
 参考图 `docs/参考风格图.jpg`，**只参考风格，不照抄布局**：米白纸底、深棕钢笔线、天空蓝水彩、面包皮色，简约 + 手绘。
 - 设计变量和通用类在 `miniprogram/app.wxss`（`.wobble` 不规则手绘边框、`.stamp` 盖章、`.hand` 手写字）。
 - 首页概念是「面包店橱窗」，结算地址是「信封」，订单是「小票」，团购是「票根」，购物车叫「托盘」。
+- 不带底栏的页面（结算、订单详情、开团、所有店铺管理页）末尾都放一个 `<home-btn />`（左侧小书签，点了回首页）；新增这类页面时记得加。
 - 手写字体 `.hand` 是 **龙藏体子集**（只含代码里出现过的字），**动态文字（商品名等）不要用 `.hand`**。
   新增固定文案后要重跑 `node tools/build-assets.mjs` 重新生成子集（需先 `sh tools/fetch-fonts.sh` 下载原字体）。
 - 插画全部是代码生成的 SVG（`tools/art/*.mjs`，roughjs 抖动线 + SVG 滤镜水彩），由 `tools/build-assets.mjs` 导出到 `miniprogram/images/`。

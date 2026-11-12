@@ -93,3 +93,4 @@
     <button class="btn" hover-class="btn-hover" disabled="{{submitting || !lines.length}}" bindtap="submit">{{type === 'group' ? '接龙并付款' : '付款'}}</button>
   </view>
 </view>
+<home-btn />

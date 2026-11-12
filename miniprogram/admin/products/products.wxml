@@ -24,3 +24,4 @@
 <empty wx:if="{{loaded && !total}}" text="还没有商品，先上新一个吧" />
 <view style="height: 200rpx"></view>
 <view class="fab" bindtap="add">+</view>
+<home-btn />
