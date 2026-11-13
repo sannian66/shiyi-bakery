@@ -69,7 +69,7 @@
   </view>
 
   <!-- 托盘（购物车）条 -->
-  <view class="tray {{sum.count ? 'has' : ''}}">
+  <view class="tray {{sum.count ? 'has' : ''}} {{trayLift ? 'lift' : ''}}">
     <view class="tray-ico" bindtap="toggleCart">
       <image src="/images/tray.png" mode="aspectFit" />
       <text wx:if="{{sum.count}}" class="tray-n">{{sum.count}}</text>
@@ -81,24 +81,18 @@
     <view class="btn small {{sum.count ? '' : 'disabled'}}" hover-class="btn-hover" bindtap="checkout">去结算</view>
   </view>
 
-  <!-- 托盘明细 -->
-  <sheet show="{{cartOpen}}" title="我的托盘" bind:close="closeCart">
-    <view class="cart-head"><text class="muted small" bindtap="clearCart">清空</text></view>
+  <!-- 托盘明细：从托盘条上方展开的抽屉，底栏和托盘条都留在外面 -->
+  <sheet show="{{cartOpen}}" title="我的托盘" drawer hide-tab-bar="{{false}}" bind:close="closeCart">
+    <view class="cart-head"><text class="muted small">共 {{sum.count}} 件</text><text class="muted small" bindtap="clearCart">清空</text></view>
     <view wx:for="{{sum.lines}}" wx:key="skuId" class="cart-line">
-      <view class="flex1">
+      <image class="cart-thumb" src="{{f.img(item.image)}}" mode="aspectFill" />
+      <view class="flex1 cart-name">
         <view>{{item.name}}</view>
         <view wx:if="{{item.skuName !== '默认'}}" class="muted small">{{item.skuName}}</view>
       </view>
       <price value="{{item.price * item.qty}}" size="sm" />
       <view style="width: 24rpx"></view>
       <stepper value="{{item.qty}}" max="{{item.max === null ? 99 : item.max}}" data-pid="{{item.productId}}" data-sid="{{item.skuId}}" bind:change="cartChange" />
-    </view>
-    <view slot="footer" class="cart-foot">
-      <view class="cart-foot-sum">
-        <text class="muted small">共 {{sum.count}} 件</text>
-        <price value="{{sum.total}}" size="md" />
-      </view>
-      <view class="btn" hover-class="btn-hover" bindtap="checkout">去结算</view>
     </view>
   </sheet>
 

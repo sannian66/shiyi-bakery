@@ -3,15 +3,23 @@ Component({
   properties: {
     show: { type: Boolean, value: false },
     title: { type: String, value: '' },
+    // 贴着屏幕底部弹出（默认）：要藏起底栏，不然会被底栏压住、遮罩也盖不到底栏
+    hideTabBar: { type: Boolean, value: true },
+    // 抽屉：从托盘条上方展开，留出底栏和托盘条，不遮住它们
+    drawer: { type: Boolean, value: false },
   },
   observers: {
-    // 自定义 tabBar 是独立层级（页面里的 z-index 盖不住它），弹层打开时要主动把它藏起来，
-    // 不然底部按钮会被底栏压住、遮罩也盖不到底栏。
+    // 自定义 tabBar 是独立层级（页面里的 z-index 盖不住它），贴着底部弹出的弹层打开时要主动把它藏起来
     show(v) {
+      // 抽屉不藏底栏；顺便把之前别的弹层藏起来的底栏放回来
+      if (!this.data.hideTabBar) { this.toggleTabBar(false); return; }
       this.toggleTabBar(!!v);
     },
   },
   lifetimes: {
+    attached() {
+      if (!this.data.hideTabBar) this.toggleTabBar(false);
+    },
     detached() {
       if (this.data.show) this.toggleTabBar(false);
     },

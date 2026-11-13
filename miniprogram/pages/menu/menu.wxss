@@ -47,12 +47,15 @@
 .tray:not(.has) .tray-ico image { opacity: 0.45; }
 .tray-n { position: absolute; top: 4rpx; right: 14rpx; min-width: 34rpx; height: 34rpx; line-height: 34rpx; padding: 0 8rpx; box-sizing: border-box; text-align: center; border-radius: 34rpx; background: var(--stamp); color: #fff; font-size: 22rpx; }
 .tray-sum { flex: 1; }
+/* 抽屉展开和收起的过程中，托盘条压在抽屉上面：抽屉像从托盘条里抽出来 / 收回去，
+   不会从托盘条上面滑过去。这时托盘条也浮在遮罩上面，还能点（再点一下收起、点「去结算」直接走） */
+.tray.lift { z-index: 910; }
 
-.cart-head { display: flex; justify-content: flex-end; padding: 0 36rpx; }
-.cart-line { display: flex; align-items: center; padding: 22rpx 36rpx; border-bottom: 2rpx dashed var(--line); }
-/* 弹层里的结算条：弹层本身盖住了页面底部那条托盘，所以自己带一个「去结算」 */
-.cart-foot { display: flex; align-items: center; gap: 24rpx; padding: 22rpx 36rpx 26rpx; border-top: 2rpx dashed var(--line); }
-.cart-foot-sum { flex: 1; display: flex; align-items: baseline; gap: 14rpx; }
+.cart-head { display: flex; justify-content: space-between; padding: 0 36rpx 6rpx; }
+.cart-line { display: flex; align-items: center; padding: 20rpx 36rpx; border-bottom: 2rpx dashed var(--line); }
+.cart-line:last-child { border-bottom: none; }
+.cart-thumb { width: 84rpx; height: 84rpx; border-radius: 12rpx; background: var(--paper-2); margin-right: 20rpx; flex-shrink: 0; }
+.cart-name { margin-right: 16rpx; }
 
 .d-swiper { height: 560rpx; }
 .d-img { width: 100%; height: 100%; background: var(--paper-2); }

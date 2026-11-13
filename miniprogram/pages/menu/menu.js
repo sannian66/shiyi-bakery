@@ -16,6 +16,7 @@ Page({
     scrollInto: '',
     sum: { count: 0, total: 0, lines: [], byProduct: {}, bySku: {} },
     cartOpen: false,
+    trayLift: false,   // 托盘条临时浮在抽屉上面（展开 / 收起动画期间）
     detail: null,      // 当前打开的商品
     detailSku: 0,
     detailQty: 1,
@@ -38,6 +39,11 @@ Page({
     else this.refreshCart();
   },
 
+  onHide() {
+    clearTimeout(this.liftTimer);
+    if (this.data.cartOpen || this.data.trayLift) this.setData({ cartOpen: false, trayLift: false });
+  },
+  onUnload() { clearTimeout(this.liftTimer); },
   onPullDownRefresh() { this.loadMenu().then(() => wx.stopPullDownRefresh()); },
 
   async loadTable(id) {
@@ -136,7 +142,8 @@ Page({
   // ---------- 购物车 ----------
   refreshCart() {
     const sum = cart.summary(this.data.mode);
-    this.setData({ sum, cartOpen: this.data.cartOpen && sum.count > 0 });
+    const keep = this.data.cartOpen && sum.count > 0;
+    this.setData({ sum, cartOpen: keep, trayLift: keep });
     const bar = typeof this.getTabBar === 'function' && this.getTabBar();
     if (bar) bar.setData({ badge: sum.count });
   },
@@ -167,8 +174,18 @@ Page({
     this.refreshCart();
   },
 
-  toggleCart() { if (this.data.sum.count) this.setData({ cartOpen: !this.data.cartOpen }); },
-  closeCart() { this.setData({ cartOpen: false }); },
+  toggleCart() {
+    if (!this.data.sum.count) return;
+    if (this.data.cartOpen) return this.closeCart();
+    clearTimeout(this.liftTimer);
+    this.setData({ cartOpen: true, trayLift: true });
+  },
+  // 收起时托盘条继续压在上面，等滑下去了再放回去，动画就不会从托盘条上面滑过
+  closeCart() {
+    this.setData({ cartOpen: false });
+    clearTimeout(this.liftTimer);
+    this.liftTimer = setTimeout(() => this.setData({ trayLift: false }), 320);
+  },
   clearCart() {
     wx.showModal({
       title: '清空托盘？', confirmText: '清空', confirmColor: '#c9573d',

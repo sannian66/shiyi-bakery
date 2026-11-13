@@ -6,6 +6,18 @@
   padding-bottom: env(safe-area-inset-bottom);
 }
 .sheet.on { transform: translateY(0); }
+/* 抽屉：不贴屏幕底部，而是从托盘条（130rpx + 104rpx）上方展开，底栏和托盘条都露在外面 */
+.sheet.drawer {
+  left: 24rpx; right: 24rpx; bottom: calc(250rpx + env(safe-area-inset-bottom));
+  max-height: 58vh; padding-bottom: 0;
+  border: 3rpx solid #2f2a26; border-radius: 28rpx 22rpx 24rpx 20rpx;
+  box-shadow: 6rpx 8rpx 0 rgba(47, 42, 38, 0.12);
+  /* 收起时要整块滑到屏幕下面（只滑 105% 自己身高的话，会卡在底栏上方露出一截） */
+  transform: translateY(calc(100% + 300rpx)); pointer-events: none;
+  transition: transform 0.25s ease-out;
+}
+.sheet.drawer.on { transform: translateY(0); pointer-events: auto; }
+.sheet.drawer .body { max-height: 46vh; }
 .head { display: flex; align-items: center; justify-content: space-between; padding: 30rpx 36rpx 10rpx; }
 .title { font-size: 36rpx; font-family: "ShiyiHand", "Kaiti SC", serif; }
 .x { font-size: 48rpx; color: #9a8c7c; line-height: 1; padding: 0 0 0 30rpx; }
