@@ -77,13 +77,10 @@ async function lazyMaintenance() {
 
 /** 定时任务（每 2 分钟一次）：取消超时未付款的订单、到点自动补货。各做各的，一个出错不连累另一个 */
 async function timerJob() {
-  await ensureCollections();
   const out = { cancelled: 0, autoCompleted: 0, restocked: null };
-  try {
-    // 心跳：店铺管理首页靠它判断定时任务有没有在运行。10 分钟写一次就够了
-    const beat = await getDoc('counters', 'timer');
-    if (!beat || beat.at < now() - 10 * 60e3) await C('counters').doc('timer').set({ data: { at: now() } });
-  } catch (e) { console.error('timer heartbeat', e); }
+  // 心跳最先写（就一次写）：店铺管理首页靠它判断定时任务有没有在运行。
+  // 云函数默认只给 3 秒，建表检查之类的慢活儿放到后面，别耽误心跳
+  try { await C('counters').doc('timer').set({ data: { at: now() } }); } catch (e) { console.error('timer heartbeat', e); }
   try { Object.assign(out, await orders.expireJob()); } catch (e) { console.error('expireJob', e); }
   try { out.restocked = await catalog.autoRestock(); } catch (e) { console.error('autoRestock', e); }
   return out;
