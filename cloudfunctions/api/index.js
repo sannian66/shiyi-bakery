@@ -61,6 +61,20 @@ const ADMIN = {
   setInviteCode: (p, u) => admin.setInviteCode(u, p),
 };
 
+/**
+ * 顺手做一次后台维护：取消超时未付款的订单、到点自动补货（各做各的，一个出错不连累另一个）。
+ * 触发器在跑时用不着它（有 10 分钟内的心跳就跳过）；触发器没上传时，店主/店员打开管理页就顺带做一次，
+ * 这样不传触发器也能自动补货、释放超时订单的库存。2 分钟最多做一次，不影响速度。
+ */
+async function lazyMaintenance() {
+  const [beat, last] = await Promise.all([getDoc('counters', 'timer'), getDoc('counters', 'maintenance')]);
+  if (beat && beat.at > now() - 10 * 60e3) return;      // 定时触发器在跑，交给它
+  if (last && last.at > now() - 2 * 60e3) return;       // 刚做过
+  await C('counters').doc('maintenance').set({ data: { at: now() } });
+  try { await orders.expireJob(); } catch (e) { console.error('lazy expire', e); }
+  try { await catalog.autoRestock(); } catch (e) { console.error('lazy restock', e); }
+}
+
 /** 定时任务（每 2 分钟一次）：取消超时未付款的订单、到点自动补货。各做各的，一个出错不连累另一个 */
 async function timerJob() {
   await ensureCollections();
@@ -93,6 +107,7 @@ exports.main = async (event, context) => {
     if (!fn && ADMIN[action]) {
       if (!(await admin.isAdmin(openid))) throw new BizError('没有管理权限', 403);
       fn = ADMIN[action];
+      await lazyMaintenance(); // 店员打开管理页时顺带处理（触发器没上传时的兜底）
     }
     if (!fn) throw new BizError('未知操作：' + action, 404);
     return { ok: true, data: await fn(params, openid, ctx) };

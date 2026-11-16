@@ -4,7 +4,7 @@
 
   <view wx:if="{{d.weakInviteCode}}" class="warn small" data-url="/admin/staff/staff" bindtap="go">⚠ 店员邀请码太短，容易被猜到。请店主到「店员」里换一个 6 位以上的。</view>
 
-  <view wx:if="{{d && d.timerOk === false}}" class="warn small">⚠ 自动任务没有在运行：超时没付款的订单不会自动取消，每天自动补货也不会执行。请按上线指南第 2 步，给 api 云函数「上传触发器」。</view>
+  <view wx:if="{{d && d.timerOk === false}}" class="warn small">⚠ 定时触发器还没上传：现在只有店员打开店铺管理时才会顺带取消超时订单、自动补货。想让它在没人打开小程序时也自动跑，请右键 cloudfunctions/api →「上传触发器」（只需一次）。</view>
 
   <view class="today">
     <view class="between" data-url="/admin/stats/stats" bindtap="go"><text class="hand today-t">今天</text><text class="small muted">近 7 天 / 30 天 ›</text></view>

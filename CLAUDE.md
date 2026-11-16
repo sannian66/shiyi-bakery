@@ -19,6 +19,8 @@
   店主在手机上换的邀请码存在 `settings/secret`（不在 `getSettings()` 返回里），优先于 `shop.config.js` 里的。
 - 定时触发器（每 2 分钟，`index.js` 的 `timerJob`）：取消超时未付款订单 + 每天自动补货（`settings.autoRestockTime`，当天是否补过记在
   `counters/auto-restock`）+ 写心跳 `counters/timer`（超过 30 分钟没心跳，店铺管理首页提醒触发器没上传）。
+- 触发器没上传时的兜底：任何 `ADMIN` 动作执行前会调 `lazyMaintenance()`（同样做取消超时订单 + 自动补货）；
+  10 分钟内有触发器心跳就跳过，否则 2 分钟最多做一次（`counters/maintenance`）。顾客的动作不会触发。
 - 云函数默认超时只有 3 秒：需要读写多条数据的动作（`stats`、`restock`）要并行取数，不要一条条排队。
 
 ## 数据（云数据库集合，首次调用自动创建）

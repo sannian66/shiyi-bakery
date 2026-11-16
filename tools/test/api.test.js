@@ -648,6 +648,8 @@ test('每天自动补货：到点补一次，一天只补一次；新设的时�
     assert.equal(await stock(), 8);
 
     // 上午 9 点把时间改成 08:00：今天已经过了，不会一保存就补，明天 8 点才开始
+    clock.set('2026-11-15 07:00');
+    await timer();               // 当天 07:00 已经补过一次
     await sell(4);
     clock.set('2026-11-15 09:00');
     await ok('saveSettings', { settings: { autoRestockTime: '08:00' } });
@@ -670,6 +672,45 @@ test('每天自动补货：到点补一次，一天只补一次；新设的时�
     assert.equal((await ok('dashboard')).timerOk, true);
     clock.add(31);
     assert.equal((await ok('dashboard')).timerOk, false);
+  });
+});
+
+test('没有定时触发器时，店员打开管理页也会取消超时订单、自动补货', async () => {
+  await withClock('2026-11-13 06:00', async (clock) => {
+    const s = await setupShop();
+    as('boss');
+    await ok('saveProduct', { product: { _id: s.p1, skus: [{ id: s.sku(s.p1, 0), name: '单个', price: 1200, stock: 5, dailyStock: 8 }, { id: s.sku(s.p1, 1), name: '四个装', price: 4200, stock: null }] } });
+    await ok('saveSettings', { settings: { autoRestockTime: '07:00' } });
+
+    // 顾客下单不付款，占着 2 份库存
+    as('cust');
+    const o = await ok('createOrder', { type: 'dinein', tableId: s.table, items: [{ productId: s.p1, skuId: s.sku(s.p1, 0), qty: 2 }] });
+    const menuStock = async () => (await ok('menu', { mode: 'dinein' })).products.find((p) => p._id === s.p1).skus[0].stock;
+    const adminStock = async () => (await ok('products')).products.find((p) => p._id === s.p1).skus[0].stock;
+
+    // 过了 15 分钟：顾客自己刷菜单不会顺带取消（只有店员的管理操作会）
+    clock.set('2026-11-13 08:20');
+    assert.equal(await menuStock(), 3);
+    assert.equal((await ok('order', { id: o._id })).status, 'unpaid');
+
+    // 老板打开店铺管理：超时的单被取消（库存归还），再按每日数量补货
+    as('boss');
+    await ok('dashboard');
+    assert.equal((await ok('adminOrder', { id: o._id })).status, 'cancelled');
+    assert.equal(await adminStock(), 8);
+
+    // 2 分钟内再打开一次：不会重复做
+    clock.add(60);
+    await ok('dashboard');
+    assert.equal(await adminStock(), 8);
+
+    // 定时触发器在跑（10 分钟内有心跳）时，管理操作就不再顺带做
+    clock.add(5 * 60e3);
+    await timer();
+    await ok('saveProduct', { product: { _id: s.p1, skus: [{ id: s.sku(s.p1, 0), name: '单个', price: 1200, stock: 2, dailyStock: 8 }, { id: s.sku(s.p1, 1), name: '四个装', price: 4200, stock: null }] } });
+    clock.add(60);
+    await ok('dashboard');
+    assert.equal(await adminStock(), 2, '有触发器时交给触发器，管理页不重复补货');
   });
 });
 
