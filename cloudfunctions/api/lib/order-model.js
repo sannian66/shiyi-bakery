@@ -62,6 +62,31 @@ function lineReservedAt(order, line) {
 const isOldBatch = (sku, reservedAt) => sku.dailyStock != null && !!sku.restockedAt && !!reservedAt && reservedAt < sku.restockedAt;
 
 /**
+ * P2-2：一行里的数量可能分几次占用（下单时、改单加量时、补货顺延时）。行上 reservations=[{qty, at}] 按时间从早到晚，
+ * 合计等于行数量（含已退部分）；退款和改单减量都按“先早后晚”消耗，所以已退的是最早的那几份。
+ * 没有 reservations 的行视为整行一个批次，时间取 fallbackAt 或 lineReservedAt。
+ */
+function lineBatches(order, line, fallbackAt) {
+  const list = Array.isArray(line.reservations) ? line.reservations.map((b) => ({ qty: whole(b && b.qty), at: b && b.at || 0 })).filter((b) => b.qty > 0) : [];
+  if (list.length) return list;
+  return [{ qty: whole(line.qty), at: fallbackAt || lineReservedAt(order, line) }];
+}
+/** 跳过前 offset 份后取 qty 份；批次记录不足时按最早的批次计（宁可少返今天的库存，也不多返）。 */
+function takeBatches(batches, offset, qty) {
+  const out = []; let skip = Math.max(0, whole(offset)), need = Math.max(0, whole(qty));
+  for (const b of batches) {
+    if (need <= 0) break;
+    const used = Math.min(skip, b.qty); skip -= used;
+    const n = Math.min(b.qty - used, need);
+    if (n > 0) { out.push({ qty: n, at: b.at }); need -= n; }
+  }
+  if (need > 0) out.push({ qty: need, at: (batches[0] || {}).at || 0 });
+  return out;
+}
+/** 行上尚未退款的批次（已退的按先早后晚消耗）。 */
+const liveBatches = (order, line) => takeBatches(lineBatches(order, line), whole(line.refundedQty), whole(line.qty) - whole(line.refundedQty));
+
+/**
  * RO6：云数据库事务写冲突。平台对热点文档（团、热门商品、取餐号计数）并发写时会抛冲突，SDK 自身重试耗尽后交给业务。
  * 这里识别后按同一参数重试（下单、核销等都按请求号/状态幂等），仍冲突返回 BUSY 业务错误与可重试提示，不再落到 500。
  */
@@ -84,6 +109,6 @@ async function withTxRetry(run, { tries = 3, message = BUSY_MESSAGE, waitMs = 60
 
 module.exports = {
   PAID_STATES, FULFILLMENTS, LABELS, LOCK_FIELDS, LEGACY_LOCK_FIELDS, hasFinancialLock, normalizeFulfillment, sourceOf, fulfillmentOf, modeOf,
-  orderShape, isInStore, isDelivery, isMockOrder, remaining, statusAfterUnlock, lineReservedAt, isOldBatch,
+  orderShape, isInStore, isDelivery, isMockOrder, remaining, statusAfterUnlock, lineReservedAt, isOldBatch, lineBatches, takeBatches, liveBatches,
   isTxConflict, withTxRetry, BUSY_MESSAGE,
 };

@@ -211,6 +211,18 @@ async function reservationTimes(tx, order, lines) {
   }
   return lines.map((l) => l.reservedAt || changeAt || lineReservedAt(order, l));
 }
+/**
+ * P2-2：这次返还的数量分别属于哪几批占用。改单暂占/减量自带 batches（恰好是这几份）；
+ * 否则按订单原行的 reservations，跳过已退的最早几份后取；都没有时整份按 fallbackAt。
+ */
+function returnBatches(order, l, fallbackAt) {
+  const qty = Math.max(0, Math.round(Number(l.qty) || 0));
+  if (Array.isArray(l.batches) && l.batches.length) return model.takeBatches(l.batches.map((b) => ({ qty: int(b.qty), at: b.at || 0 })), 0, qty);
+  const src = (order.items || []).find((x) => (l.lineId ? x.lineId === l.lineId : x.productId === l.productId && x.skuId === l.skuId));
+  if (!src || !Array.isArray(src.reservations) || !src.reservations.length) return [{ qty, at: fallbackAt }];
+  const offset = Math.max(0, Math.min(int(src.refundedQty), int(src.qty) - qty));
+  return model.takeBatches(model.lineBatches(order, src), offset, qty);
+}
 async function adjustStock(tx, order, lines, direction) {
   const selection = orderShape(order); const sign = direction === 'reserve' ? -1 : 1;
   if (selection.source === 'group') {
@@ -232,10 +244,12 @@ async function adjustStock(tx, order, lines, direction) {
       if (l.productId !== id) continue;
       const s = skus.find((x) => x.id === l.skuId); if (!s) bad('原规格库存不存在，需要核对');
       if (s.stock == null) continue;
-      // 每日补货已把库存重置为当天出炉数：补货前占用（且未被补货顺延）的数量属于旧批次，返还时不再叠加到今天。
-      if (direction === 'return' && isOldBatch(s, times[i])) continue;
-      if (direction === 'reserve' && s.stock < l.qty) bad('商品库存不足');
-      s.stock += sign * l.qty;
+      if (direction === 'reserve') {
+        if (s.stock < l.qty) bad('商品库存不足');
+        s.stock -= l.qty; continue;
+      }
+      // 每日补货已把库存重置为当天出炉数：补货前占用（且未被补货顺延）的批次属于旧批次，返还时不再叠加到今天（P2-2 按批次逐段判断）。
+      for (const b of returnBatches(order, l, times[i])) if (!isOldBatch(s, b.at)) s.stock += b.qty;
     }
     await tx.collection('products').doc(id).update({ data: { skus } });
   }

@@ -93,3 +93,101 @@ test('P1-1 店主保存商品/团购时可设 maxPerOrder，没传时沿用原�
   assert.equal(p.skus[0].maxPerOrder, 4, '编辑页没传上限时不清掉');
   await assert.rejects(buy('alice', 5, 'cap'), /每单最多买 4 份/);
 });
+
+// ---------- P2-1 / P2-2 / P2-3 / P3-4 补货批次 ----------
+test('X2/P2-1 补货时间在商品事务内取：先于补货提交的订单被顺延，不被覆盖；取消后不超过日产', async () => {
+  const T = clock;
+  clock = T + 5; const o = await buy('alice', 3, 'race'); assert.equal(await stock(), 7);
+  clock = T + 10; // 补货事务晚于订单提交
+  const r = await catalog.restock();
+  assert.equal(r.carried, 3); assert.equal(await stock(), 7, '订单 3 份从今天这一炉扣');
+  assert.equal((await read('products', 'p')).skus[0].restockedAt, T + 10);
+  clock = T + 20; await orders.cancelUnpaid(o._id, 'timeout');
+  assert.equal(await stock(), 10, '取消返还后等于日产');
+});
+
+test('X3/P2-2 补货后改单加量：行内按批次记账，整行退款只返还改单新增的那份', async () => {
+  const o = await buy('alice', 2, 'o'); await finance.payOrder('alice', { id: o._id });
+  assert.equal(await stock(), 8);
+  clock += 3600e3; await catalog.restock(); assert.equal(await stock(), 10);
+  clock += 60e3;
+  const c = await changes.createOrderChange('boss', { id: o._id, requestId: 'c1', items: [{ productId: 'p', skuId: 's', qty: 3 }] });
+  mock.__state.openid = 'alice'; await changes.payChange('alice', { id: c._id });
+  assert.equal(await stock(), 9, '只新增 1 份从今天扣');
+  const line = (await read('orders', o._id)).items[0];
+  assert.deepEqual(line.reservations.map((b) => b.qty), [2, 1]);
+  await finance.refundOrder('boss', { id: o._id, requestId: 'f1', items: [{ lineId: line.lineId, qty: 3 }], reason: 'x' });
+  assert.equal(await stock(), 10, '旧批次 2 份不返还到今天');
+});
+
+test('P2-2 部分退款按先早后晚消耗批次：先退 1 份不返今天，再退 2 份返还新增那份', async () => {
+  const o = await buy('alice', 2, 'o'); await finance.payOrder('alice', { id: o._id });
+  clock += 3600e3; await catalog.restock();
+  clock += 60e3;
+  const c = await changes.createOrderChange('boss', { id: o._id, requestId: 'c1', items: [{ productId: 'p', skuId: 's', qty: 3 }] });
+  mock.__state.openid = 'alice'; await changes.payChange('alice', { id: c._id });
+  const line = (await read('orders', o._id)).items[0];
+  await finance.refundOrder('boss', { id: o._id, requestId: 'f1', items: [{ lineId: line.lineId, qty: 1 }], reason: 'x' });
+  assert.equal(await stock(), 9);
+  await finance.refundOrder('boss', { id: o._id, requestId: 'f2', items: [{ lineId: line.lineId, qty: 2 }], reason: 'x' });
+  assert.equal(await stock(), 10);
+});
+
+test('P2-2 改单减量去掉最早的批次，撤销加量的改单按暂占批次返还', async () => {
+  const o = await buy('alice', 2, 'o'); await finance.payOrder('alice', { id: o._id });
+  clock += 3600e3; await catalog.restock();
+  clock += 60e3;
+  const c = await changes.createOrderChange('boss', { id: o._id, requestId: 'c1', items: [{ productId: 'p', skuId: 's', qty: 4 }] });
+  assert.equal(c.status, 'awaiting_payment'); assert.equal(await stock(), 8);
+  await changes.cancelOrderChange('boss', { id: c._id });
+  assert.equal(await stock(), 10, '撤销后返还暂占的 2 份');
+  const d = await changes.createOrderChange('boss', { id: o._id, requestId: 'c2', items: [{ productId: 'p', skuId: 's', qty: 1 }] });
+  assert.equal(d.status, 'applied');
+  assert.equal(await stock(), 10, '减掉的是补货前的旧批次，不返今天');
+});
+
+test('P2-3 自动补货受预算约束：超时停下记 pending，下一轮续补，补完和顺延完才标记 done', async () => {
+  for (let i = 0; i < 25; i++) await put('products', 'm' + String(i).padStart(2, '0'), { name: '面包' + i, onSale: true, pickup: true, skus: [{ id: 'x', name: '原味', price: 900, stock: 0, dailyStock: 5 }] });
+  await put('settings', 'shop', { autoRestockTime: '00:00' });
+  const o = await buy('alice', 2, 'u'); // 补货前的未付款单
+  clock += 60e3;
+  const tick = Date.now, deadline = clock + 3e3;
+  Date.now = () => (clock += 250); // 每读一次时钟过 0.25 秒：补到一半时预算用完
+  const first = await catalog.autoRestock({ deadline });
+  Date.now = tick;
+  assert.equal(first.partial, true);
+  let state = await read('counters', 'auto-restock');
+  assert.equal(state.done, false); assert.ok(state.pending.length > 0 && state.pending.length < 26);
+  clock += 120e3;
+  const second = await catalog.autoRestock({ deadline: clock + 50e3 });
+  assert.ok(!second.partial);
+  state = await read('counters', 'auto-restock');
+  assert.equal(state.done, true); assert.deepEqual(state.pending, []);
+  for (let i = 0; i < 25; i++) assert.equal((await read('products', 'm' + String(i).padStart(2, '0'))).skus[0].stock, 5);
+  assert.equal(await stock(), 8, '未付款单 2 份顺延到今天');
+  assert.equal((await read('orders', o._id)).items[0].reservedAt, (await read('products', 'p')).skus[0].restockedAt);
+  clock += 120e3;
+  assert.equal(await catalog.autoRestock({ deadline: clock + 50e3 }), null, '补完后当天不再补');
+  assert.equal(await stock(), 8, '不会重补把卖掉的加回去');
+});
+
+test('P2-3 补货进行中（租约未到期）另一轮不重复补；被杀后租约过期由下一轮续跑', async () => {
+  await put('settings', 'shop', { autoRestockTime: '00:00' });
+  await put('counters', 'auto-restock', { date: common.cnDate(), pending: ['p'], failed: [], retries: 0, times: {}, done: false, leaseUntil: clock + 60e3 });
+  await put('products', 'p', { ...(await read('products', 'p')), skus: [{ id: 's', name: '单个', price: 1200, stock: 3, dailyStock: 10 }] });
+  assert.equal(await catalog.autoRestock({ deadline: clock + 50e3 }), null);
+  assert.equal(await stock(), 3);
+  clock += 70e3;
+  assert.equal((await catalog.autoRestock({ deadline: clock + 50e3 })).products, 1);
+  assert.equal(await stock(), 10);
+});
+
+test('P3-4 顺延分页读全：超过一页（100 单）的未付款单全部顺延', async () => {
+  shop.UNPAID_ORDER_LIMIT = 0;
+  await put('products', 'p', { ...(await read('products', 'p')), skus: [{ id: 's', name: '单个', price: 1200, stock: 500, dailyStock: 500 }] });
+  for (let i = 0; i < 130; i++) await put('orders', 'U' + String(i).padStart(3, '0'), { openid: 'x', status: 'unpaid', source: 'menu', fulfillment: 'pickup', createdAt: clock - 1000 + i,
+    items: [{ productId: 'p', skuId: 's', qty: 1, lineId: 'p:s', inventorySource: 'product', reservedAt: clock - 1000 + i }] });
+  clock += 60e3;
+  const r = await catalog.restock();
+  assert.equal(r.carried, 130); assert.equal(await stock(), 370);
+});
