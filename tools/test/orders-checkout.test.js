@@ -145,3 +145,15 @@ test('超时取消按到期先后处理，查单失败的单退避 5 分钟，�
     assert.equal((await orders.expireJob()).cancelled, 30);
   } finally { cp.queryOrder = realQuery; }
 });
+
+test('C11 订单返回 shipmentStatus：按后端 logisticsStatus 换算给前端状态文字使用', async () => {
+  const o = await placed();
+  const shown = async (patch) => { await patchOrder(o._id, patch); return (await orders.orderDetail('alice', { id: o._id })).shipmentStatus; };
+  assert.equal(await shown({}), '');
+  assert.equal(await shown({ status: 'paid', shipmentId: 'S1', logisticsStatus: 'queued' }), '');
+  assert.equal(await shown({ logisticsStatus: 'waybill_created' }), 'created');
+  assert.equal(await shown({ logisticsStatus: 'awaiting_pickup' }), 'waiting_pickup');
+  assert.equal(await shown({ logisticsStatus: 'courier_waiting' }), 'waiting_pickup');
+  assert.equal(await shown({ logisticsStatus: 'in_transit' }), 'delivering');
+  assert.equal(await shown({ shipmentId: '', logisticsStatus: 'cancelled' }), '');
+});

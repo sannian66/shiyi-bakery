@@ -24,8 +24,8 @@ const byWeight = (a, b) => (b.sort || 0) - (a.sort || 0) || (a.createdAt || 0) -
 
 async function menu({ mode }) {
   const [cats, prods] = await Promise.all([
-    getAll(C('categories')),
-    getAll(C('products').where({ onSale: true })),
+    getAll(C('categories').orderBy('_id', 'asc')),
+    getAll(C('products').where({ onSale: true }).orderBy('_id', 'asc')),
   ]);
   const pick = mode === 'mail' ? CHANNEL.takeout : CHANNEL[mode] || CHANNEL.dinein;
   const list = prods.filter((p) => !p.archived && pick(p)).sort(byWeight).map(publicProduct);
@@ -37,11 +37,11 @@ async function menu({ mode }) {
 
 async function home() {
   const t = now();
-  const [prods, groups] = await Promise.all([
-    C('products').where({ onSale: true, archived: _.neq(true) }).orderBy('sort', 'desc').limit(6).get(),
+  const [prods, groups, settings] = await Promise.all([
+    C('products').where({ onSale: true, archived: _.neq(true) }).orderBy('sort', 'desc').orderBy('_id', 'asc').limit(6).get(),
     C('groups').where({ closed: false, endAt: _.gt(t) }).orderBy('endAt', 'asc').limit(5).get(),
+    getSettings(),
   ]);
-  const settings = await getSettings();
   const featured = prods.data.filter((p) => !p.archived).map(publicProduct);
   const ids = settings.heroProductIds && settings.heroProductIds.length ? settings.heroProductIds : settings.heroProductId ? [settings.heroProductId] : [];
   const chosen = await Promise.all(ids.map((id) => getDoc('products', id)));
@@ -141,7 +141,7 @@ async function txGet(tx, coll, id) {
 }
 
 async function adminProducts() {
-  const [cats, prods] = await Promise.all([getAll(C('categories')), getAll(C('products'))]);
+  const [cats, prods] = await Promise.all([getAll(C('categories').orderBy('_id', 'asc')), getAll(C('products').orderBy('_id', 'asc'))]);
   const { autoRestockTime } = await getSettings();
   return { categories: cats.sort(byWeight), products: prods.filter((p) => !p.archived).sort(byWeight).map((p) => ({ ...p, skus: (p.skus || []).filter((s) => !s.archived), pickup: canPickup(p), delivery: canDeliver(p) })), autoRestockTime };
 }
@@ -295,8 +295,8 @@ async function deleteTable({ id }) {
 }
 
 // ---------- 开团（管理） ----------
-async function adminGroups() {
-  const r = await C('groups').orderBy('createdAt', 'desc').limit(50).get();
+async function adminGroups({ page = 0 } = {}) {
+  const r = await C('groups').orderBy('createdAt', 'desc').orderBy('_id', 'desc').skip(Math.max(0, int(page)) * 50).limit(50).get();
   return r.data.map((g) => ({ ...publicGroup(g), closed: !!g.closed }));
 }
 
@@ -323,7 +323,7 @@ async function saveGroup({ group, requestId }) {
     products.set(id, p);
   }
   // 品类快照：截团后按品类汇总要用
-  const cats = new Map((await getAll(C('categories'))).map((c) => [c._id, c.name]));
+  const cats = new Map((await getAll(C('categories').orderBy('_id', 'asc'))).map((c) => [c._id, c.name]));
   const items = g.items.map((i) => {
     const p = products.get(i.productId);
     const sku = (p.skus || []).find((s) => s.id === i.skuId);
@@ -382,7 +382,7 @@ async function closeGroup({ id, closed }) {
 }
 
 module.exports = {
-  menu, home, groupList, groupDetail, tableInfo, groupState, publicProduct, canPickup, canDeliver,
+  menu, home, groupList, groupDetail, tableInfo, groupState, canPickup, canDeliver,
   adminProducts, saveProduct, adjustProductStock, deleteProduct, restock, autoRestock, saveCategory, deleteCategory,
   tables, saveTable, deleteTable, adminGroups, saveGroup, closeGroup,
 };

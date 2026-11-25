@@ -1,6 +1,6 @@
 // 订单来源、点单模式及履约方式独立保存；价格和库存以云端为准。
 const crypto = require('crypto');
-const { C, _, bad, BizError, now, txn, cnHM, isHM, cnDayStart, getDoc, getAll, getSettings, str, int } = require('./common');
+const { C, _, bad, BizError, now, txn, cnHM, isHM, getDoc, getAll, getSettings, str, int } = require('./common');
 const { groupState, canPickup, canDeliver } = require('./catalog');
 const pricing = require('./pricing');
 const pay = require('./pay');
@@ -90,12 +90,9 @@ function bill(lines, policy, selection, address) {
     promotion: promo ? { kind: 'fullReduce', threshold: promo.threshold, reduce: promo.reduce, label: promo.label } : null,
     total: goodsAmount - discountAmount + shippingFee, delivery };
 }
-async function providerReady(kind) {
-  try { return await require('./fulfillment').providerReady(kind); }
-  catch (e) { if (e.code === 'MODULE_NOT_FOUND') return { ready: false, reason: '配送接口尚未配置' }; throw e; }
-}
+const providerReady = (kind) => require('./fulfillment').providerReady(kind);
 async function snapshotLines(tx, selection, requested, group, { checkStock = true, originalPrices, ignoreChannel = false } = {}) {
-  const cats = selection.source === 'group' ? [] : await getAll(C('categories'));
+  const cats = selection.source === 'group' ? [] : await getAll(C('categories').orderBy('_id', 'asc'));
   const result = [];
   for (const l of requested) {
     let p, sku;
@@ -285,11 +282,6 @@ async function cancelUnpaid(orderNo, reason, expectedPaymentId) {
     if (p) await tx.collection('payments').doc(p._id).update({ data: { status: 'cancelled' } }); return true;
   });
 }
-async function markPaid(orderNo, transactionId) {
-  const o = await getDoc('orders', orderNo); if (!o) return false;
-  const p = await txn((tx) => require('./finance').ensureLegacyPayment(tx, o));
-  return require('./finance').markPaymentPaid(o.currentPaymentId || p._id, transactionId || 'MOCK');
-}
 const verifyAndMarkPaid = (id) => require('./finance').verifyPayment(id);
 const payOrder = (openid, params, ctx) => require('./finance').payOrder(openid, params, ctx);
 async function confirmPay(openid, { id }) {
@@ -316,9 +308,11 @@ async function confirmReceive(openid, { id }) {
     await tx.collection('orders').doc(id).update({ data: { status: 'completed', finishedAt: now() } }); return { ok: true };
   });
 }
+// 前端按 shipmentStatus 显示「已创建运单 · 待交寄 / 配送中」；后端实际写的是 logisticsStatus，这里统一换算。
+const SHIPMENT_STATUS = { waybill_created: 'created', printing: 'created', print_failed: 'created', awaiting_pickup: 'waiting_pickup', courier_waiting: 'waiting_pickup', in_transit: 'delivering' };
 function stripOrder(order) {
   const o = orderShape(order); const { openid, transactionId, requestSignature, ...rest } = o;
-  return { ...rest, mock: !!o.mock || transactionId === 'MOCK', paidAmount: o.paidAmount || (PAID_STATES.includes(o.status) || o.status === 'refunded' ? o.total : 0),
+  return { ...rest, shipmentStatus: o.shipmentId ? SHIPMENT_STATUS[o.logisticsStatus] || '' : '', mock: !!o.mock || transactionId === 'MOCK', paidAmount: o.paidAmount || (PAID_STATES.includes(o.status) || o.status === 'refunded' ? o.total : 0),
     netPaidAmount: Math.max(0, (o.paidAmount || (PAID_STATES.includes(o.status) || o.status === 'refunded' ? o.total : 0)) - (o.refundAmount || 0)) };
 }
 async function enrichOrder(o) { return { ...stripOrder(o), ...await require('./finance').orderFinance(o) }; }
@@ -377,6 +371,6 @@ async function autoCompleteJob() {
   return autoCompleted;
 }
 module.exports = { PAID_STATES, LABELS, QUOTE_TTL_MS, orderShape, selectionOf, cleanAddress, normalizeItems, pricingPolicy, bill,
-  snapshotLines, groupIn, adjustStock, createOrder, checkoutQuote, quoteSend, cancelUnpaid, releaseStock, markPaid,
+  snapshotLines, groupIn, adjustStock, createOrder, checkoutQuote, quoteSend, cancelUnpaid, releaseStock,
   verifyAndMarkPaid, payOrder, confirmPay, cancelOrder, confirmReceive, myOrders, orderDetail, stripOrder, enrichOrder,
-  expireJob, shippingFeeOf, cnDayStart, getAll };
+  expireJob };

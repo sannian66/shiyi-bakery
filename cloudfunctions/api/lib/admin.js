@@ -450,5 +450,5 @@ async function saveSettings({ settings }, openid) {
 module.exports = {
   login, joinAdmin, isAdmin, staff, removeStaff, renameStaff, transferOwner, inviteInfo, setInviteCode, dashboard, stats,
   adminOrders, adminOrder, serveOrder, readyOrder, shipOrder, completeOrder, refundOrder, deleteOrder, groupSummary, tableQrcode, saveSettings,
-  requireOwner, ownerOf, restoreOrder,
+  requireOwner, restoreOrder,
 };

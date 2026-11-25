@@ -146,3 +146,11 @@ test('F7 顾客不能列出全部桌码，只能凭扫码桌码解析单桌；�
   const list = await call('tableList', {}, 'boss');
   assert.deepEqual(list.data, [{ _id: t._id, name: '1号桌' }]);
 });
+
+test('C16 后台团列表按 createdAt+_id 稳定分页，旧团可翻页看到', async () => {
+  for (let i = 0; i < 55; i++) await put('groups', 'g' + String(i).padStart(2, '0'), { title: '团' + i, startAt: 1, endAt: 2, items: [], createdAt: i % 3 });
+  const first = await catalog.adminGroups({ page: 0 }), second = await catalog.adminGroups({ page: 1 });
+  assert.equal(first.length, 50); assert.equal(second.length, 5);
+  assert.equal(new Set([...first, ...second].map((g) => g._id)).size, 55);
+  assert.equal((await call('adminGroups', { page: 1 })).data.length, 5);
+});

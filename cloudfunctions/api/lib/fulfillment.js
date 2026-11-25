@@ -40,9 +40,6 @@ function assertPaid(o) {
   if (isMockOrder(o) && !require('./pay').isMock()) bad('模拟付款订单不能用于正式制作、核销或配送');
   if (hasFinancialLock(o)) bad('订单正在改单或退款，请处理完成后再履约');
 }
-function assertRefundableShipment(o) {
-  if (o.shipmentId && !o.shippedAt && !['shipped', 'completed'].includes(o.status)) bad('请先取消配送任务，再退款商品');
-}
 function assertDeliveryPayment(o, config, kind) {
   // 快递100面单没有本项目可用的沙箱；模拟付款只能进入达达明确的测试商户环境。
   if (isMockOrder(o) && (kind === 'express' || config.environment !== 'sandbox' || !require('./pay').isMock())) bad('模拟付款订单不能创建正式运单；请使用真实付款订单或跑腿测试环境');
@@ -665,6 +662,6 @@ module.exports = {
   startPreparation, readyOrder, verificationPreview, verifyOrder, verificationQrcode, extendPickup,
   fulfillmentOrders, fulfillmentOptions, createShipmentBatch, shipmentBatch, runShipmentBatch, retryShipmentBatch,
   reprintShipment, cancelShipment, confirmShipmentCancellation, markShipmentHandover,
-  integrationSettings, saveIntegrationSettings, providerReady, availability, buildMergeGroups, assertRefundableShipment,
+  integrationSettings, saveIntegrationSettings, providerReady, availability, buildMergeGroups,
   maintenance, handleCallback,
 };
