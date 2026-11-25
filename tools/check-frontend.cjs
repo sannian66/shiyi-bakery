@@ -293,7 +293,7 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   e.api((action) => action === 'products' ? { categories: [], products: [{ _id: 'P1', name: '面包', images: [], dinein: true, skus: [{ id: 's1', name: '默认', price: 500, stock: 7 }] }] } : {});
   await edit.onLoad({ id: 'P1' }); edit.onSku(ev({ i: 0, k: 'stock' }, { value: '10' })); await edit.save();
   const saved = e.calls.find((c) => c.action === 'saveProduct').params;
-  assert.equal(saved.product.skus[0].stock, 10); assert.equal(saved.product.skus[0].stockBase, 7); assert.ok(!saved.requestId);
+  assert.equal(saved.product.skus[0].stock, 10); assert.equal(saved.product.skus[0].stockBase, 7); assert.ok(saved.requestId, '评审2-UI #1：编辑也带请求号');
   const n = harness(), create = n.page('admin/product-edit/product-edit'); let attempts = 0;
   n.api((action) => { if (action === 'products') return { categories: [], products: [] }; if (action === 'saveProduct') { attempts++; if (attempts === 1) throw new Error('网络不太好'); } return {}; });
   await create.onLoad({}); create.onInput(ev({ k: 'name' }, { value: '新面包' })); create.onSku(ev({ i: 0, k: 'price' }, { value: '5' }));
@@ -501,6 +501,41 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   }
   assert.ok(hovered / taps >= 0.95, '点按反馈覆盖率 ' + hovered + '/' + taps);
  });
+ // ===== 评审2-UI 第三轮回归用例（#编号对应 docs/审计/评审2-UI.md） =====
+ await test('评审2-UI #1/#16/#31 商品编辑：成功后保持禁用、编辑带请求号、加载失败与找不到商品有错误态', async () => {
+  const h = harness();
+  const product = { _id: 'p1', name: '卷', subtitle: '', description: '', images: [], categoryId: 'c1', dinein: true, pickup: true, delivery: true, mail: false, onSale: true, sort: 0, skus: [{ id: 's', name: '默认', price: 1200, stock: 5 }] };
+  let fail = false;
+  h.api(async (action) => { if (action === 'products') { if (fail) throw Object.assign(new Error('网络不太好，请重试'), {}); return { categories: [{ _id: 'c1', name: '欧包' }], products: [product] }; } return { _id: 'p1' }; });
+  const p = h.page('admin/product-edit/product-edit');
+  p.onLoad({ id: 'p1' }); await new Promise((r) => setImmediate(r));
+  assert.equal(p.data.loaded, true); assert.equal(p.data.skus[0].stockBase, 5);
+  p.onSku(ev({ i: 0, k: 'stock' }, { value: '8' }));
+  await p.save(); await p.save();
+  const saves = h.calls.filter((c) => c.action === 'saveProduct');
+  assert.equal(saves.length, 1, '成功后再点保存不会再发请求');
+  assert.ok(/^product-edit/.test(saves[0].params.requestId), '编辑也带请求号');
+  assert.equal(saves[0].params.product.skus[0].stockBase, 5);
+  assert.equal(p.data.saved, true); assert.equal(p.data.saving, false);
+  // 网络失败保留请求号，业务拒绝换新号
+  const h2 = harness(); let mode = 'net';
+  h2.api(async (action) => { if (action === 'products') return { categories: [], products: [product] }; if (mode === 'net') throw new Error('x'); throw Object.assign(new Error('库存已经变化'), { code: 'STOCK_CHANGED' }); });
+  const p2 = h2.page('admin/product-edit/product-edit'); p2.onLoad({ id: 'p1' }); await new Promise((r) => setImmediate(r));
+  await p2.save(); const r1 = p2.saveRequestId; assert.ok(r1); assert.equal(p2.data.saving, false);
+  await p2.save(); assert.equal(h2.calls.filter((c) => c.action === 'saveProduct')[1].params.requestId, r1, '网络不确定时沿用同一请求号去重');
+  mode = 'biz'; await p2.save(); assert.equal(p2.saveRequestId, null, '业务拒绝后换新请求号');
+  // 找不到商品 / 加载失败
+  const h3 = harness(); h3.api(async () => ({ categories: [], products: [] }));
+  const p3 = h3.page('admin/product-edit/product-edit'); p3.onLoad({ id: 'gone' }); await new Promise((r) => setImmediate(r));
+  assert.ok(p3.data.loadError && p3.data.missing); await p3.save(); assert.equal(h3.calls.filter((c) => c.action === 'saveProduct').length, 0, '找不到商品时不能保存');
+  const h4 = harness(); h4.api(async () => { throw new Error('x'); });
+  const p4 = h4.page('admin/product-edit/product-edit'); p4.onLoad({ id: 'p1' }); await new Promise((r) => setImmediate(r));
+  assert.ok(p4.data.loadError && !p4.data.missing); await p4.save(); assert.equal(h4.calls.filter((c) => c.action === 'saveProduct').length, 0);
+  const wxml = fs.readFileSync(path.join(ROOT, 'admin/product-edit/product-edit.wxml'), 'utf8');
+  assert.ok(/wx:elif="\{\{loadError\}\}"/.test(wxml) && /bindtap="load"/.test(wxml) && /saved/.test(wxml), '错误态和保存后禁用在页面上');
+  assert.ok(/enableAlertBeforeUnload/.test(fs.readFileSync(path.join(ROOT, 'admin/product-edit/product-edit.js'), 'utf8')), '#31 未保存离开提醒');
+ });
+ /* UI3_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
 })().catch(e=>{console.error(e);process.exitCode=1});

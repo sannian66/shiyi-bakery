@@ -18,34 +18,59 @@ Page({
     catIndex: -1,
     uploading: false,
     saving: false,
+    saved: false,
+    loaded: false,
+    loadError: '',
+    missing: false,
   },
 
-  async onLoad(q) {
-    if (q.id) {
-      this.setData({ id: q.id });
+  onLoad(q) {
+    this.q = q || {};
+    if (this.q.id) {
+      this.setData({ id: this.q.id });
       wx.setNavigationBarTitle({ title: '编辑商品' });
     }
+    return this.load();
+  },
+
+  /** 加载分类与商品。编辑时找不到商品或加载失败：显示错误态并禁用保存，免得把空表单当成原商品保存（评审2-UI #16） */
+  async load() {
+    const q = this.q || {};
+    this.setData({ loadError: '', loaded: false });
     try {
       const { categories, products } = await api.call('products', {}, { loading: true });
-      const data = { categories };
+      const data = { categories, loaded: true };
       if (q.id) {
         const p = products.find((x) => x._id === q.id);
-        if (p) {
-          data.p = p;
-          data.skus = p.skus.map((s) => ({
-            id: s.id, name: s.name, price: yuan(s.price),
-            stock: s.stock == null ? '' : String(s.stock),
-            stockBase: s.stock == null ? null : s.stock,
-            dailyStock: s.dailyStock == null ? '' : String(s.dailyStock),
-          }));
-          data.multi = p.skus.length > 1 || p.skus[0].name !== '默认';
-          data.catIndex = categories.findIndex((c) => c._id === p.categoryId);
-        }
+        if (!p) return this.setData({ loadError: '没有找到这个商品，可能已经归档', missing: true });
+        data.p = p;
+        data.skus = p.skus.map((s) => ({
+          id: s.id, name: s.name, price: yuan(s.price),
+          stock: s.stock == null ? '' : String(s.stock),
+          stockBase: s.stock == null ? null : s.stock,
+          dailyStock: s.dailyStock == null ? '' : String(s.dailyStock),
+        }));
+        data.multi = p.skus.length > 1 || p.skus[0].name !== '默认';
+        data.catIndex = categories.findIndex((c) => c._id === p.categoryId);
       } else if (q.categoryId) {
         data.catIndex = categories.findIndex((c) => c._id === q.categoryId);
       }
       this.setData(data);
-    } catch (e) {}
+    } catch (e) {
+      this.setData({ loadError: q.id ? '商品资料没加载出来，请重试' : '分类没加载出来，请重试' });
+    }
+  },
+  backToList() { wx.navigateBack({ fail: () => wx.redirectTo({ url: '/admin/products/products' }) }); },
+
+  /** 表单改动后开启“未保存离开”提醒（评审2-UI #31） */
+  markDirty() {
+    if (this.dirty) return;
+    this.dirty = true;
+    if (wx.enableAlertBeforeUnload) wx.enableAlertBeforeUnload({ message: '商品还没保存，确定离开？' });
+  },
+  clearDirty() {
+    this.dirty = false;
+    if (wx.disableAlertBeforeUnload) wx.disableAlertBeforeUnload();
   },
 
   // ---- 图片 ----
@@ -59,6 +84,7 @@ Page({
     try {
       const ids = await uploadImages(paths);
       this.setData({ 'p.images': this.data.p.images.concat(ids) });
+      this.markDirty();
     } catch (e) {
       wx.hideLoading();
       // 部分成功的图片保留，免得重新选
@@ -76,16 +102,16 @@ Page({
       success: ({ tapIndex }) => {
         const act = i === 0 ? ['view', 'del'][tapIndex] : ['view', 'cover', 'del'][tapIndex];
         if (act === 'view') wx.previewImage({ current: imgs[i], urls: imgs });
-        if (act === 'cover') { const [x] = imgs.splice(i, 1); imgs.unshift(x); this.setData({ 'p.images': imgs }); }
-        if (act === 'del') { imgs.splice(i, 1); this.setData({ 'p.images': imgs }); }
+        if (act === 'cover') { const [x] = imgs.splice(i, 1); imgs.unshift(x); this.setData({ 'p.images': imgs }); this.markDirty(); }
+        if (act === 'del') { imgs.splice(i, 1); this.setData({ 'p.images': imgs }); this.markDirty(); }
       },
     });
   },
 
   // ---- 基本字段 ----
-  onInput(e) { this.setData({ ['p.' + e.currentTarget.dataset.k]: e.detail.value }); },
-  onSwitch(e) { this.setData({ ['p.' + e.currentTarget.dataset.k]: e.detail.value }); },
-  onCat(e) { this.setData({ catIndex: Number(e.detail.value) }); },
+  onInput(e) { this.setData({ ['p.' + e.currentTarget.dataset.k]: e.detail.value }); this.markDirty(); },
+  onSwitch(e) { this.setData({ ['p.' + e.currentTarget.dataset.k]: e.detail.value }); this.markDirty(); },
+  onCat(e) { this.setData({ catIndex: Number(e.detail.value) }); this.markDirty(); },
   async newCategory() {
     const r = await new Promise((res) => wx.showModal({ title: '新建分类', editable: true, placeholderText: '比如：欧包 / 甜品 / 吐司', success: res }));
     if (!r.confirm || !r.content.trim()) return;
@@ -103,22 +129,26 @@ Page({
     if (multi && skus.length === 1 && skus[0].name === '默认') skus = [{ ...skus[0], name: '' }];
     if (!multi) skus = [{ ...skus[0], name: '默认' }];
     this.setData({ multi, skus });
+    this.markDirty();
   },
   onSku(e) {
     const { i, k } = e.currentTarget.dataset;
     this.setData({ [`skus[${i}].${k}`]: e.detail.value });
+    this.markDirty();
   },
-  addSku() { this.setData({ skus: this.data.skus.concat(newSku('')) }); },
+  addSku() { this.setData({ skus: this.data.skus.concat(newSku('')) }); this.markDirty(); },
   delSku(e) {
     const skus = this.data.skus.slice();
     skus.splice(e.currentTarget.dataset.i, 1);
     this.setData({ skus });
+    this.markDirty();
   },
 
   // ---- 保存 ----
   async save() {
-    if (this.data.saving) return; // 防连点
-    const { p, skus, multi, categories, catIndex, id, uploading } = this.data;
+    if (this.data.saving || this.data.saved) return; // 防连点；保存成功后直到离开页面都不能再点（评审2-UI #1）
+    const { p, skus, multi, categories, catIndex, id, uploading, loaded, loadError } = this.data;
+    if (!loaded || loadError) return wx.showToast({ title: '资料还没加载好，请先重新加载', icon: 'none' });
     if (uploading) return wx.showToast({ title: '图片还在上传', icon: 'none' });
     if (!p.name.trim()) return wx.showToast({ title: '给面包起个名字吧', icon: 'none' });
     if (!p.dinein && !p.pickup && !p.delivery && !p.mail) return wx.showToast({ title: '堂食、自取、外卖、邮寄至少开一个', icon: 'none' });
@@ -135,15 +165,20 @@ Page({
       // 过渡期仍发送 stock，旧后端照旧整值保存（契约 C2）
       skus: skus.map((s) => ({ id: s.id, name: multi ? s.name.trim() : '默认', price: fen(s.price), stock: qty(s.stock), stockBase: s.id ? (s.stockBase === undefined ? null : s.stockBase) : null, dailyStock: qty(s.dailyStock) })),
     };
-    // 新建商品带 requestId：超时后重点保存不会重复上架（F8）；同一页面重试沿用同一个号
-    if (!id) this.createRequestId = this.createRequestId || requestId('product');
+    // 新建和编辑都带 requestId：超时后重点保存不会重复上架，也不会把库存增减量叠加两次（F8、评审2-UI #1）。
+    // 同一页面在成功前沿用同一个号；后端明确拒绝（未写入）时换新号，网络不确定时保留原号以便去重。
+    this.saveRequestId = this.saveRequestId || requestId(id ? 'product-edit' : 'product');
     this.setData({ saving: true });
     try {
-      await api.call('saveProduct', id ? { product } : { product, requestId: this.createRequestId }, { loading: '保存中' });
+      await api.call('saveProduct', { product, requestId: this.saveRequestId }, { loading: '保存中' });
+      this.clearDirty();
+      this.setData({ saved: true, saving: false }); // saved 让按钮保持禁用直到离开
       wx.showToast({ title: id ? '已保存' : '上架成功', icon: 'success' });
-      setTimeout(() => wx.navigateBack({ fail: () => wx.redirectTo({ url: '/admin/products/products' }) }), 700);
-    } catch (e) {}
-    this.setData({ saving: false });
+      setTimeout(() => this.backToList(), 700);
+    } catch (e) {
+      if (e && e.code) this.saveRequestId = null; // 业务拒绝：本次没有写入
+      this.setData({ saving: false });
+    }
   },
 
   remove() {

@@ -66,9 +66,9 @@ async function createOrderChange(operator, params) {
   const signature = JSON.stringify({ orderId: params.id, items: params.items, address: params.address, remark: params.remark });
   const c = await txn(async (tx) => {
     const old = await finance.read(tx, 'order_changes', id);
-    if (old) { if (old.signature !== signature) bad('同一次改单请求内容不一致'); return old; }
+    if (old) { if (old.signature !== signature) bad('同一次改单请求内容不一致', 'CHANGE_REQUEST_MISMATCH'); return old; }
     const p = await previewIn(tx, params); const o = p.o;
-    if (params.quoteToken && params.quoteToken !== p.quoteToken) bad('报价已变化，请重新预览后确认');
+    if (params.quoteToken && params.quoteToken !== p.quoteToken) bad('报价已变化，请重新预览后确认', 'CHANGE_QUOTE_CHANGED');
     if (p.difference < 0) finance.assertRefundAllowed(-p.difference, ownerOk);
     await finance.ensureLegacyPayment(tx, o);
     await orders.adjustStock(tx, o, p.reservedItems, 'reserve');

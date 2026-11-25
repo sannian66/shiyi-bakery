@@ -1,6 +1,11 @@
 <wxs src="/utils/theme.wxs" module="ui" />
 <mock-banner />
-<view class="page">
+<view wx:if="{{!loaded && !loadError}}" class="state-loading" aria-label="加载中"><view class="skel skel-card"></view><view class="skel skel-card short"></view></view>
+<empty wx:elif="{{loadError}}" plain="{{true}}" text="{{loadError}}">
+  <view wx:if="{{missing}}" class="btn small ghost" hover-class="btn-hover" aria-role="button" bindtap="backToList">回商品列表</view>
+  <view wx:else class="btn small ghost" hover-class="btn-hover" aria-role="button" bindtap="load">重新加载</view>
+</empty>
+<view wx:else class="page">
   <!-- 图片 -->
   <view class="card">
     <view class="between"><text class="hand card-title">照片</text><text class="small muted">第一张是封面，最多 9 张</text></view>
@@ -101,7 +106,7 @@
   <view wx:if="{{id}}" class="center" style="padding: 20rpx 0 40rpx"><text class="op danger" bindtap="remove" hover-class="tap-dim">归档这个商品</text></view>
   <view class="bottom-bar-space"></view>
   <view class="bottom-bar">
-    <button class="btn block" hover-class="btn-hover" disabled="{{saving || uploading}}" bindtap="save">{{id ? '保存' : '上架'}}</button>
+    <button class="btn block" hover-class="btn-hover" disabled="{{saving || saved || uploading}}" bindtap="save">{{id ? '保存' : '上架'}}</button>
   </view>
 </view>
 <home-btn />

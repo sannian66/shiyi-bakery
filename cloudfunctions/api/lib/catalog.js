@@ -136,6 +136,8 @@ function mergeSkus(currentSkus, cleaned) {
   next.push(...(currentSkus || []).filter((s) => !active.has(s.id)).map((s) => ({ ...s, archived: true })));
   return next;
 }
+/** 每个商品保留最近几次编辑请求号，用于识别重复保存 */
+const EDIT_REQUEST_KEEP = 10;
 const requestDocId = (prefix, requestId) => prefix + crypto.createHash('sha256').update(prefix + ':' + str(requestId, 100)).digest('hex').slice(0, 28);
 
 async function adminProducts() {
@@ -283,12 +285,18 @@ async function saveProduct({ product, requestId }) {
 
   if (p._id) {
     // 事务内读当前库存再合并，打开编辑页到保存之间顾客买走的数量不会被加回去。
-    await txn(async (tx) => {
+    // 编辑带 requestId：同一次保存（连点、超时重试）只合并一次库存增减量，重复请求直接返回（评审2-UI #1）。
+    const rid = str(requestId, 100);
+    return txn(async (tx) => {
       const old = await txGet(tx, 'products', p._id);
       if (!old || old.archived) bad('商品不存在');
-      await tx.collection('products').doc(p._id).update({ data: skus ? { ...data, skus: mergeSkus(old.skus, skus) } : data });
+      const seen = Array.isArray(old.editRequestIds) ? old.editRequestIds : [];
+      if (rid && seen.includes(rid)) return { _id: p._id, duplicate: true };
+      const patch = skus ? { ...data, skus: mergeSkus(old.skus, skus) } : { ...data };
+      if (rid) patch.editRequestIds = seen.concat(rid).slice(-EDIT_REQUEST_KEEP);
+      await tx.collection('products').doc(p._id).update({ data: patch });
+      return { _id: p._id };
     });
-    return { _id: p._id };
   }
   if (!data.name || !skus) bad('请填写商品名称和价格');
   const doc = { subtitle: '', description: '', images: [], categoryId: '', dinein: true, mail: false, onSale: true, sort: 0, ...data,
