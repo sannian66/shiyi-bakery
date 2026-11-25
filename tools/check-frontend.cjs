@@ -221,7 +221,8 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
  });
  await test('倒计时每秒只提交变化的字段，不整体重提团列表', async () => {
   const h = harness(), p = h.page('pages/index/index'), now = Date.now();
-  h.api(() => ({ groups: [{ _id: 'a', startAt: now - 1000, endAt: now + 3 * 86400e3, items: [{ price: 1 }] }, { _id: 'b', startAt: now - 1000, endAt: now + 90e3, items: [{ price: 1 }] }] }));
+  // 团 a 截止时间取整点中间，避免跨「小时」边界时文案变化导致用例偶发失败
+  h.api(() => ({ groups: [{ _id: 'a', startAt: now - 1000, endAt: now + 3 * 86400e3 + 30 * 60e3, items: [{ price: 1 }] }, { _id: 'b', startAt: now - 1000, endAt: now + 90e3, items: [{ price: 1 }] }] }));
   await p.load(); assert.equal(p.data.groups.length, 2); assert.ok(p.data.groups[1].cd);
   const patches = []; const raw = p.setData; p.setData = (patch) => { patches.push(Object.keys(patch)); raw(patch); };
   p.data.groups[1].cd = 'stale'; p.tick();
