@@ -1,12 +1,12 @@
 <wxs src="/utils/fmt.wxs" module="f" />
 <mock-banner />
-<view class="tabs">
-  <view wx:for="{{tabs}}" wx:key="key" class="tab {{tab === item.key ? 'on' : ''}}" data-k="{{item.key}}" bindtap="switchTab">{{item.name}}</view>
+<view class="tabs" aria-role="tablist">
+  <view wx:for="{{tabs}}" wx:key="key" class="tab {{tab === item.key ? 'on' : ''}}" aria-role="tab" aria-selected="{{tab === item.key}}" hover-class="tap-dim" data-k="{{item.key}}" bindtap="switchTab">{{item.name}}</view>
 </view>
 
 <view class="list {{stale ? 'dim' : ''}}">
   <block wx:if="{{loading && !list.length}}"><view wx:for="{{[1, 2, 3]}}" wx:key="*this" class="skel skel-card skel-list"></view></block>
-  <view wx:for="{{list}}" wx:key="_id" class="order" data-id="{{item._id}}" bindtap="open">
+  <view wx:for="{{list}}" wx:key="_id" class="order" hover-class="tap-hover" hover-stay-time="80" aria-role="button" data-id="{{item._id}}" bindtap="open">
     <view class="between">
       <view class="row">
         <text class="chip {{item.inStore ? 'sky' : 'crust'}}">{{item.typeText}}</text>
@@ -27,9 +27,14 @@
     <view wx:if="{{item.inStore && item.pickupNo && item.status === 'paid'}}" class="small pk">取餐号 <text class="num">{{item.pickupNo}}</text> · {{item.fulfillment === 'pickup' ? item.pickupTimeText : item.tableName}}</view>
   </view>
 
-  <empty wx:if="{{!loading && !list.length}}" text="还没有订单">
-    <view class="btn small ghost" bindtap="goMenu">去挑面包</view>
+  <!-- 加载失败与“没有订单”分开（RU1）：弱网下不能让已付款的顾客以为订单丢了 -->
+  <empty wx:if="{{loadError && !list.length}}" plain="{{true}}" text="订单没拿到：{{loadError}}">
+    <view class="btn small ghost" hover-class="btn-hover" bindtap="retry">再试一次</view>
   </empty>
+  <empty wx:elif="{{!loading && !list.length}}" text="还没有订单">
+    <view class="btn small ghost" hover-class="btn-hover" bindtap="goMenu">去挑面包</view>
+  </empty>
+  <view wx:if="{{loadError && list.length}}" class="state-error" bindtap="retry" hover-class="tap-dim">订单没刷新成功 · 点这里再试</view>
   <view wx:if="{{list.length && noMore}}" class="center muted small no-more">— 没有更多了 —</view>
 </view>
 <view class="tabbar-space"></view>

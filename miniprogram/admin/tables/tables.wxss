@@ -1,7 +1,7 @@
 @import "../admin.wxss";
-.tip { margin: 24rpx 32rpx; line-height: 1.7; }
-.nm { font-size: 36rpx; }
-.qr-box { padding: 10rpx 60rpx 50rpx; }
-.qr-card { display: flex; flex-direction: column; align-items: center; padding: 40rpx; margin-bottom: 30rpx; background: #fff; border-radius: 16rpx; }
+.tip { margin: var(--sp-3) var(--sp-4); line-height: 1.7; }
+.nm { font-size: var(--fs-h3); }
+.qr-box { padding: var(--sp-1) var(--sp-6) var(--sp-5); }
+.qr-card { display: flex; flex-direction: column; align-items: center; padding: var(--sp-4h); margin-bottom: var(--sp-4); background: #fff; border-radius: var(--r-sm); }
 .qr { width: 460rpx; height: 460rpx; }
-.qr-t { margin-top: 20rpx; font-size: 36rpx; }
+.qr-t { margin-top: var(--sp-2h); font-size: var(--fs-h3); }

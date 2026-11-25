@@ -1,13 +1,13 @@
 @import "../admin.wxss";
-.o { margin: 20rpx 32rpx; padding: 24rpx 28rpx; background: var(--card); border-radius: var(--r-sm); }
-.pk { font-size: 52rpx; line-height: 1; margin-right: 18rpx; }
-.tbl { font-size: 26rpx; }
-.items { margin: 18rpx 0 6rpx; padding: 12rpx 0; border-top: 2rpx dashed var(--line); border-bottom: 2rpx dashed var(--line); }
-.it { display: flex; padding: 6rpx 0; font-size: 30rpx; }
-.qty { font-size: 34rpx; }
-.remark { margin-top: 10rpx; padding: 10rpx 16rpx; background: var(--stamp-a10); color: var(--stamp-ink); border-radius: var(--r-xs); }
-.foot { margin-top: 16rpx; }
-.auto-tip { padding-top: 10rpx; }
-.pk-time { margin-left: 16rpx; }
+.o { margin: var(--sp-2h) var(--sp-4); padding: var(--sp-3) var(--sp-4); background: var(--card); border-radius: var(--r-sm); }
+.pk { font-size: var(--fs-h1); line-height: 1; margin-right: var(--sp-2); }
+.tbl { font-size: var(--fs-body); }
+.items { margin: var(--sp-2) 0 var(--sp-1); padding: var(--sp-1h) 0; border-top: 2rpx dashed var(--line); border-bottom: 2rpx dashed var(--line); }
+.it { display: flex; padding: var(--sp-1) 0; font-size: var(--fs-lead); }
+.qty { font-size: var(--fs-h3); }
+.remark { margin-top: var(--sp-1); padding: var(--sp-1) var(--sp-2); background: var(--stamp-a10); color: var(--stamp-ink); border-radius: var(--r-xs); }
+.foot { margin-top: var(--sp-2); }
+.auto-tip { padding-top: var(--sp-1); }
+.pk-time { margin-left: var(--sp-2); }
 /* 状态推进按钮用标准高度，厨房里一下点中（U8/U21） */
-.act-btn { padding: 0 40rpx; }
+.act-btn { padding: 0 var(--sp-4h); }

@@ -1,10 +1,12 @@
-<view class="mask {{show ? 'on' : ''}}" bindtap="close" catchtouchmove="noop"></view>
-<view class="sheet {{show ? 'on' : ''}} {{drawer ? 'drawer' : ''}}">
+<!-- 读屏（RU21）：遮罩不可读；弹层关闭时整体对读屏隐藏，打开时声明为对话框 -->
+<view class="mask {{show ? 'on' : ''}}" aria-hidden="true" bindtap="close" catchtouchmove="noop"></view>
+<view class="sheet {{show ? 'on' : ''}} {{drawer ? 'drawer' : ''}}" aria-hidden="{{!show}}" aria-role="dialog" aria-modal="{{show}}" aria-label="{{title || label}}">
+  <view wx:if="{{!drawer}}" class="grip" aria-hidden="true"></view>
   <view class="head" wx:if="{{title}}">
     <text class="title {{handTitle ? '' : 'plain'}}">{{title}}</text>
-    <view class="x" bindtap="close">×</view>
+    <view class="x" aria-role="button" aria-label="关闭" hover-class="x-hv" bindtap="close">×</view>
   </view>
-  <view wx:if="{{!title && !drawer}}" class="float-x" bindtap="close">×</view>
+  <view wx:if="{{!title && !drawer}}" class="float-x" aria-role="button" aria-label="关闭" hover-class="x-hv" bindtap="close">×</view>
   <scroll-view scroll-y class="body"><slot></slot></scroll-view>
   <slot name="footer"></slot>
 </view>

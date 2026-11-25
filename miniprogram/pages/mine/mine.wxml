@@ -1,7 +1,7 @@
 <mock-banner />
 <view class="page">
   <view class="hello">
-    <image class="logo" src="/images/logo.png" mode="aspectFit" />
+    <image class="logo" src="/images/logo.png" mode="aspectFit" aria-hidden="true" />
     <view>
       <view class="hand hi">你好呀，面包朋友</view>
       <view class="muted small">{{settings.slogan}}</view>
@@ -9,7 +9,7 @@
   </view>
 
   <view wx:if="{{isAdmin}}" class="admin wobble" hover-class="admin-hover" bindtap="goAdmin">
-    <image class="ico" src="/images/manage.png" mode="aspectFit" />
+    <image class="ico" src="/images/manage.png" mode="aspectFit" aria-hidden="true" />
     <view class="flex1">
       <view class="hand admin-t">店铺管理</view>
       <view class="small muted">上新面包 · 处理订单 · 开团</view>
@@ -17,17 +17,17 @@
     <text class="hand">→</text>
   </view>
 
-  <view class="card" bindtap="goMember"><view class="between"><text>会员中心</text><text class="muted small">等级 · 余额 · 充值 →</text></view></view>
+  <view class="card" bindtap="goMember" hover-class="tap-dim"><view class="between"><text>会员中心</text><text class="muted small">等级 · 余额 · 充值 →</text></view></view>
   <view class="grid">
-    <view class="cell" bindtap="goOrders"><image src="/images/order.png" mode="aspectFit" /><text class="hand">我的订单</text></view>
-    <view class="cell" bindtap="goGroups"><image src="/images/group.png" mode="aspectFit" /><text class="hand">开团接龙</text></view>
-    <view class="cell" bindtap="address"><image src="/images/address.png" mode="aspectFit" /><text class="hand">收货地址</text></view>
-    <view class="cell" bindtap="call"><image src="/images/contact.png" mode="aspectFit" /><text class="hand">联系店家</text></view>
+    <view class="cell" bindtap="goOrders" hover-class="tap-dim"><image src="/images/order.png" mode="aspectFit" aria-hidden="true" /><text class="hand">我的订单</text></view>
+    <view class="cell" bindtap="goGroups" hover-class="tap-dim"><image src="/images/group.png" mode="aspectFit" aria-hidden="true" /><text class="hand">开团接龙</text></view>
+    <view class="cell" bindtap="address" hover-class="tap-dim"><image src="/images/address.png" mode="aspectFit" aria-hidden="true" /><text class="hand">收货地址</text></view>
+    <view class="cell" bindtap="call" hover-class="tap-dim"><image src="/images/contact.png" mode="aspectFit" aria-hidden="true" /><text class="hand">联系店家</text></view>
   </view>
 
   <view class="card shop" wx:if="{{settings.address || settings.hours}}">
-    <view class="row" bindtap="openMap">
-      <image class="shop-ico" src="/images/shop.png" mode="aspectFit" />
+    <view class="row" bindtap="openMap" hover-class="tap-dim">
+      <image class="shop-ico" src="/images/shop.png" mode="aspectFit" aria-hidden="true" />
       <view class="flex1">
         <view>{{settings.address || '十一的面包'}}</view>
         <view class="small muted">营业 {{settings.hours}}</view>
@@ -42,9 +42,15 @@
 
   <sheet show="{{joinOpen}}" title="店员入口" bind:close="closeJoin">
     <view class="join">
-      <view class="field"><text class="field-label">邀请码</text><input class="field-input" value="{{code}}" bindinput="onCode" placeholder="向店主要" placeholder-class="placeholder" /></view>
-      <view class="field"><text class="field-label">称呼</text><input class="field-input" value="{{nickname}}" bindinput="onNick" placeholder="比如：十一" placeholder-class="placeholder" maxlength="20" /></view>
-      <view class="btn block" style="margin-top: 40rpx" bindtap="join">成为店员</view>
+      <view class="field">
+        <text class="field-label">邀请码</text>
+        <input class="field-input" value="{{code}}" bindinput="onCode" placeholder="向店主要" placeholder-class="placeholder" />
+      </view>
+      <view class="field">
+        <text class="field-label">称呼</text>
+        <input class="field-input" value="{{nickname}}" bindinput="onNick" placeholder="比如：十一" placeholder-class="placeholder" maxlength="20" />
+      </view>
+      <view class="btn block join-btn {{joining ? 'disabled' : ''}}" aria-role="button" aria-disabled="{{joining}}" hover-class="{{joining ? 'none' : 'btn-hover'}}" bindtap="join">{{joining ? '加入中…' : '成为店员'}}</view>
     </view>
   </sheet>
 </view>

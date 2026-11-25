@@ -1,9 +1,11 @@
 @import "../admin.wxss";
-.top { padding: 24rpx 32rpx 0; }
-.auto { padding: 6rpx 32rpx 0; }
-.info { margin: 0 20rpx; }
-.name { font-size: 30rpx; font-weight: 600; }
-.tags { margin: 6rpx 0; }
-.num { font-size: 32rpx; }
-.stock { margin-left: 20rpx; padding: 2rpx 14rpx; color: var(--ink-2); background: var(--paper); border-radius: 20rpx; }
+.top { padding: var(--sp-3) var(--sp-4) 0; }
+.auto { padding: var(--sp-1) var(--sp-4) 0; }
+.info { margin: 0 var(--sp-2h); }
+.name { font-size: var(--fs-lead); font-weight: 600; }
+.tags { margin: var(--sp-1) 0; }
+.num { font-size: var(--fs-lead); }
+.stock { position: relative; margin-left: var(--sp-2h); padding: var(--sp-1h) var(--sp-2h); color: var(--ink-2); background: var(--paper); border: 2rpx solid var(--line-ui); border-radius: var(--r-md); }
+/* 店员最常点的快捷操作：可点区域外扩到 ≥88rpx（RU13） */
+.stock::after { content: ''; position: absolute; left: -8rpx; right: -8rpx; top: -16rpx; bottom: -16rpx; }
 .stock.out { color: var(--stamp-ink); }

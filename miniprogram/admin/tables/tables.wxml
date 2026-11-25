@@ -2,14 +2,14 @@
 <view class="tip small muted">每张桌子一个二维码，顾客扫码后点单会自动带上桌号。生成后保存到相册，打印贴在桌上即可。</view>
 <view class="adm-list">
   <view wx:for="{{list}}" wx:key="_id" class="item">
-    <text class="flex1 nm dyn-name" data-i="{{index}}" bindtap="rename">{{item.name}}</text>
-    <text class="op" data-i="{{index}}" bindtap="qrcode">二维码</text>
-    <text class="op danger" data-i="{{index}}" bindtap="del">删除</text>
+    <text class="flex1 nm dyn-name" data-i="{{index}}" bindtap="rename" hover-class="tap-dim">{{item.name}}</text>
+    <text class="op" data-i="{{index}}" bindtap="qrcode" hover-class="tap-dim">二维码</text>
+    <text class="op danger" data-i="{{index}}" bindtap="del" hover-class="tap-dim">删除</text>
   </view>
 </view>
 <empty wx:if="{{!list.length}}" text="还没有桌台" />
 <view style="height: 200rpx"></view>
-<view class="fab" bindtap="add">+</view>
+<view class="fab" bindtap="add" hover-class="tap-dim">+</view>
 
 <sheet show="{{!!qr}}" title="{{qrName}}" hand-title="{{false}}" bind:close="closeQr">
   <view class="qr-box">
@@ -17,7 +17,7 @@
       <image src="{{qr}}" mode="aspectFit" class="qr" show-menu-by-longpress />
       <view class="qr-t dyn-name">{{qrName}} · 扫码点单</view>
     </view>
-    <view class="btn block" bindtap="saveQr">保存到相册</view>
+    <view class="btn block" bindtap="saveQr" hover-class="btn-hover">保存到相册</view>
   </view>
 </sheet>
 <home-btn />

@@ -1,8 +1,10 @@
 @import "../admin.wxss";
-.tip { margin: 24rpx 32rpx; line-height: 1.7; }
-.nm { font-size: 34rpx; }
-.owner { margin: 0 0 0 14rpx; }
+.tip { margin: var(--sp-3) var(--sp-4); line-height: 1.7; }
+.nm { font-size: var(--fs-h3); }
+.owner { margin: 0 0 0 var(--sp-2); }
 /* 邀请码是随时会变的内容，不用手写字体；字母间距拉开，方便照着念给店员 */
-.code { display: block; margin: 14rpx 0 6rpx; font-size: 52rpx; font-weight: 600; letter-spacing: 8rpx; word-break: break-all; }
+.code { display: block; margin: var(--sp-2) 0 var(--sp-1); font-size: var(--fs-h1); font-weight: 600; letter-spacing: 8rpx; word-break: break-all; }
 .op.first { padding-left: 0; }
-.code-tip { margin-top: 14rpx; line-height: 1.7; }
+.code-tip { margin-top: var(--sp-2); line-height: 1.7; }
+
+.share-join { margin-top: var(--sp-2); }

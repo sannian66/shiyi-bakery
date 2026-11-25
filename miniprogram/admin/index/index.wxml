@@ -1,51 +1,70 @@
 <wxs src="/utils/fmt.wxs" module="f" />
+<wxs src="/utils/theme.wxs" module="ui" />
 <view class="page">
   <view wx:if="{{d.mockPay}}" class="warn small">⚠ 当前是「模拟支付」测试模式，顾客付款不会真的扣钱。正式营业前请按部署指南开通微信支付。</view>
 
-  <view wx:if="{{d.weakInviteCode}}" class="warn small" data-url="/admin/staff/staff" bindtap="go">⚠ 店员邀请码太短，容易被猜到。请店主到「店员」里换一个 6 位以上的。</view>
+  <view wx:if="{{d.weakInviteCode}}" class="warn small" hover-class="tap-dim" data-url="/admin/staff/staff" bindtap="go">⚠ 店员邀请码太短，容易被猜到。请店主到「店员」里换一个 6 位以上的。</view>
 
   <view wx:if="{{d && d.timerOk === false}}" class="warn small">⚠ 近30分钟未收到定时任务心跳，请检查api触发器和云函数日志。当前打开后台时会兜底执行订单维护与自动补货。</view>
 
-  <view class="today">
-    <view class="between" data-url="/admin/stats/stats" bindtap="go"><text class="hand today-t">今天</text><text class="small muted">近 7 天 / 30 天 ›</text></view>
-    <view class="stats">
-      <view class="stat"><text class="num big">¥{{f.money(d.todayIncome)}}</text><text class="muted small">收入</text></view>
-      <view class="stat"><text class="num big">{{d.todayCount || 0}}</text><text class="muted small">单</text></view>
-    </view>
+  <!-- 数据到达前不显示 ¥0 / 0 单 / 全部“关”的假状态（RU2）：骨架 → 数据 / 错误 + 重试 -->
+  <view wx:if="{{!d && !loadError}}" class="state-loading">
+    <view class="skel skel-card short"></view>
+    <view class="skel skel-card short"></view>
+    <view class="skel skel-card"></view>
   </view>
+  <empty wx:elif="{{!d}}" plain="{{true}}" text="后台数据没拿到：{{loadError}}">
+    <view class="btn small ghost" hover-class="btn-hover" bindtap="load">重新加载</view>
+  </empty>
+  <block wx:else>
+    <view class="today">
+      <view class="between" hover-class="tap-dim" data-url="/admin/stats/stats" bindtap="go"><text class="hand today-t">今天</text><text class="small muted">近 7 天 / 30 天 ›</text></view>
+      <view class="stats">
+        <view class="stat"><text class="num big">¥{{f.money(d.todayIncome)}}</text><text class="muted small">收入</text></view>
+        <view class="stat"><text class="num big">{{d.todayCount || 0}}</text><text class="muted small">单</text></view>
+      </view>
+    </view>
 
-  <view wx:if="{{d.testCount}}" class="card small muted">另有 {{d.testCount}} 笔测试单，未计入收入。</view>
-  <view class="todo">
-    <view class="todo-i" data-url="/admin/orders/orders?tab=dinein" bindtap="go">
-      <text class="num todo-n {{d.pendingDinein ? 'hot' : ''}}">{{d.pendingDinein || 0}}</text><text class="hand">待出餐</text>
+    <view wx:if="{{d.testCount}}" class="card small muted">另有 {{d.testCount}} 笔测试单，未计入收入。</view>
+    <view class="todo">
+      <view class="todo-i" hover-class="tap-hover" aria-role="button" data-url="/admin/orders/orders?tab=dinein" bindtap="go">
+        <text class="num todo-n {{d.pendingDinein ? 'hot' : ''}}">{{d.pendingDinein || 0}}</text><text class="hand">待出餐</text>
+      </view>
+      <view class="todo-i" hover-class="tap-hover" aria-role="button" data-url="/admin/orders/orders?tab=delivery" bindtap="go">
+        <text class="num todo-n {{d.pendingDelivery ? 'hot' : ''}}">{{d.pendingDelivery || 0}}</text><text class="hand">待配送</text>
+      </view>
+      <view class="todo-i" hover-class="tap-hover" aria-role="button" data-url="/admin/orders/orders?tab=ship" bindtap="go">
+        <text class="num todo-n {{d.pendingShip ? 'hot' : ''}}">{{d.pendingShip || 0}}</text><text class="hand">待发货</text>
+      </view>
     </view>
-    <view class="todo-i" data-url="/admin/orders/orders?tab=delivery" bindtap="go">
-      <text class="num todo-n {{d.pendingDelivery ? 'hot' : ''}}">{{d.pendingDelivery || 0}}</text><text class="hand">待配送</text>
-    </view>
-    <view class="todo-i" data-url="/admin/orders/orders?tab=ship" bindtap="go">
-      <text class="num todo-n {{d.pendingShip ? 'hot' : ''}}">{{d.pendingShip || 0}}</text><text class="hand">待发货</text>
-    </view>
-  </view>
 
-  <view class="card">
-    <view class="switch-row"><text>堂食接单</text><switch color="#2f2a26" checked="{{settings.dineinOpen}}" data-key="dineinOpen" bindchange="toggle" /></view>
-    <view class="switch-row"><text>自取接单</text><switch color="#2f2a26" checked="{{settings.pickupOpen}}" data-key="pickupOpen" bindchange="toggle" /></view>
-    <view class="switch-row"><text>外卖接单</text><switch color="#2f2a26" checked="{{settings.deliveryOpen}}" data-key="deliveryOpen" bindchange="toggle" /></view>
-    <view class="switch-row"><text>团购邮寄</text><switch color="#2f2a26" checked="{{settings.mailOpen}}" data-key="mailOpen" bindchange="toggle" /></view>
-  </view>
+    <view wx:if="{{settingsError && !settings}}" class="card state-error" bindtap="load" hover-class="tap-dim">接单开关没读到，不显示开关以免误判 · 点这里重试</view>
+    <view wx:else class="card">
+      <view class="switch-row"><text>堂食接单</text><switch color="{{ui.ink}}" disabled="{{!settings || switching}}" checked="{{settings.dineinOpen}}" data-key="dineinOpen" bindchange="toggle" /></view>
+      <view class="switch-row"><text>自取接单</text><switch color="{{ui.ink}}" disabled="{{!settings || switching}}" checked="{{settings.pickupOpen}}" data-key="pickupOpen" bindchange="toggle" /></view>
+      <view class="switch-row"><text>外卖接单</text><switch color="{{ui.ink}}" disabled="{{!settings || switching}}" checked="{{settings.deliveryOpen}}" data-key="deliveryOpen" bindchange="toggle" /></view>
+      <view class="switch-row"><text>团购邮寄</text><switch color="{{ui.ink}}" disabled="{{!settings || switching}}" checked="{{settings.mailOpen}}" data-key="mailOpen" bindchange="toggle" /></view>
+    </view>
+  </block>
 
   <view class="menu">
-    <view class="m" data-url="/admin/fulfillment/fulfillment" bindtap="go"><image src="/images/mail.png" mode="aspectFit" /><text>发货管理</text></view>
-    <view class="m" data-url="/admin/verification/verification" bindtap="go"><image src="/images/pickup.png" mode="aspectFit" /><text>核销管理</text></view>
-    <view wx:if="{{isOwner}}" class="m" data-url="/admin/finance/finance" bindtap="go"><image src="/images/order.png" mode="aspectFit" /><text>资金流水</text></view>
-    <view class="m" data-url="/admin/product-edit/product-edit" bindtap="go"><image src="/images/upload.png" mode="aspectFit" /><text class="hand">上新面包</text></view>
-    <view class="m" data-url="/admin/products/products" bindtap="go"><image src="/images/bread.png" mode="aspectFit" /><text class="hand">商品管理</text></view>
-    <view class="m" data-url="/admin/groups/groups" bindtap="go"><image src="/images/group.png" mode="aspectFit" /><text class="hand">开团</text></view>
-    <view class="m" data-url="/admin/orders/orders?tab=all" bindtap="go"><image src="/images/order.png" mode="aspectFit" /><text class="hand">全部订单</text></view>
-    <view class="m" data-url="/admin/tables/tables" bindtap="go"><image src="/images/dinein.png" mode="aspectFit" /><text class="hand">桌码</text></view>
-    <view class="m" data-url="/admin/settings/settings" bindtap="go"><image src="/images/shop.png" mode="aspectFit" /><text class="hand">店铺设置</text></view>
-    <view class="m" data-url="/admin/staff/staff" bindtap="go"><image src="/images/manage.png" mode="aspectFit" /><text class="hand">店员</text></view>
-    <view class="m" data-url="/admin/stats/stats" bindtap="go"><image src="/images/stats.png" mode="aspectFit" /><text class="hand">营业数据</text></view>
+    <view class="m" hover-class="tap-hover" data-url="/admin/fulfillment/fulfillment" bindtap="go"><image aria-hidden="true" src="/images/mail.png" mode="aspectFit" /><text class="hand">发货管理</text></view>
+    <view class="m" hover-class="tap-hover" data-url="/admin/verification/verification" bindtap="go"><image aria-hidden="true" src="/images/pickup.png" mode="aspectFit" /><text class="hand">核销管理</text></view>
+    <view wx:if="{{isOwner}}" class="m" hover-class="tap-hover" data-url="/admin/finance/finance" bindtap="go">
+      <image aria-hidden="true" src="/images/order.png" mode="aspectFit" />
+      <text class="hand">资金流水</text>
+    </view>
+    <view class="m" hover-class="tap-hover" data-url="/admin/product-edit/product-edit" bindtap="go">
+      <image aria-hidden="true" src="/images/upload.png" mode="aspectFit" />
+      <text class="hand">上新面包</text>
+    </view>
+    <view class="m" hover-class="tap-hover" data-url="/admin/products/products" bindtap="go"><image aria-hidden="true" src="/images/bread.png" mode="aspectFit" /><text class="hand">商品管理</text></view>
+    <view class="m" hover-class="tap-hover" data-url="/admin/groups/groups" bindtap="go"><image aria-hidden="true" src="/images/group.png" mode="aspectFit" /><text class="hand">开团</text></view>
+    <view class="m" hover-class="tap-hover" data-url="/admin/orders/orders?tab=all" bindtap="go"><image aria-hidden="true" src="/images/order.png" mode="aspectFit" /><text class="hand">全部订单</text></view>
+    <view class="m" hover-class="tap-hover" data-url="/admin/tables/tables" bindtap="go"><image aria-hidden="true" src="/images/dinein.png" mode="aspectFit" /><text class="hand">桌码</text></view>
+    <view class="m" hover-class="tap-hover" data-url="/admin/settings/settings" bindtap="go"><image aria-hidden="true" src="/images/shop.png" mode="aspectFit" /><text class="hand">店铺设置</text></view>
+    <view class="m" hover-class="tap-hover" data-url="/admin/staff/staff" bindtap="go"><image aria-hidden="true" src="/images/manage.png" mode="aspectFit" /><text class="hand">店员</text></view>
+    <view class="m" hover-class="tap-hover" data-url="/admin/stats/stats" bindtap="go"><image aria-hidden="true" src="/images/stats.png" mode="aspectFit" /><text class="hand">营业数据</text></view>
   </view>
 </view>
 <home-btn />

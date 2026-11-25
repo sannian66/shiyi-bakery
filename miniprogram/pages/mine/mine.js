@@ -2,7 +2,10 @@ const app = getApp();
 const api = require('../../utils/api');
 
 Page({
-  data: { isAdmin: false, contactOpen: false, settings: null, joinOpen: false, code: '', nickname: '', tapCount: 0 },
+  data: { isAdmin: false, contactOpen: false, settings: null, joinOpen: false, joining: false, code: '', nickname: '', tapCount: 0 },
+
+  // 店主分享的店员邀请卡片带 ?join=1（RU26）：直接打开店员入口，隐藏手势保留
+  onLoad(q) { if (q && q.join === '1') this.setData({ joinOpen: true }); },
 
   async onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 3 });
@@ -32,12 +35,15 @@ Page({
   onCode(e) { this.setData({ code: e.detail.value }); },
   onNick(e) { this.setData({ nickname: e.detail.value }); },
   async join() {
+    if (this.data.joining) return;
+    if (!this.data.code.trim()) return wx.showToast({ title: '请输入邀请码', icon: 'none' });
+    this.setData({ joining: true });
     try {
       await api.call('joinAdmin', { code: this.data.code, nickname: this.data.nickname }, { loading: true });
       await app.login();
       app.globalData.isAdmin = true;
       this.setData({ isAdmin: true, joinOpen: false });
       wx.showToast({ title: '欢迎加入', icon: 'success' });
-    } catch (e) {}
+    } catch (e) {} finally { this.setData({ joining: false }); }
   },
 });

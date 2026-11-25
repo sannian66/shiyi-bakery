@@ -9,9 +9,9 @@ Page({
   async load() {
     try {
       await getApp().ensureLogin();
-      const wallet = await api.call('wallet');
+      const wallet = await api.call('wallet', {}, { silent: true });
       this.setData({ wallet, settings: getApp().globalData.settings || {}, error: '', amount: (wallet.topupTiers || []).includes(this.data.amount) ? this.data.amount : (wallet.topupTiers || [])[0] || 0, ledger: (wallet.ledger || []).filter((r) => !!r.mock === !!wallet.mock && (r.walletDelta || r.balanceDelta || 0) !== 0).map((r) => ({ ...r, label: ledgerLabel(r.type), timeText: time(r.createdAt, true), deltaText: ((r.walletDelta || r.balanceDelta || 0) > 0 ? '+' : '') + money(r.walletDelta || r.balanceDelta || 0) })), topups: (wallet.topups || []).map((t) => ({ ...t, timeText: time(t.createdAt, true), pending: !!t.mock === !!wallet.mock && (t.status === 'unpaid' || t.status === 'pending') && (!t.expireAt || t.expireAt > Date.now()), closed: t.status === 'cancelled' || (t.status === 'unpaid' && t.expireAt && t.expireAt <= Date.now()) })) });
-    } catch (e) { this.setData({ error: e.message }); }
+    } catch (e) { this.setData({ error: (e && e.message) || '网络不太好' }); }
   },
   selectAmount(e) { this.token = null; this.setData({ amount: Number(e.currentTarget.dataset.amount) }); },
   async recharge() {

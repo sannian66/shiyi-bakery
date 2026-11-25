@@ -10,7 +10,7 @@ const TABS = [
 ];
 
 Page({
-  data: { tabs: TABS, tab: 'dinein', list: [], loading: false, noMore: false, stale: false, autoRefresh: true, includeArchived: false },
+  data: { tabs: TABS, tab: 'dinein', list: [], loading: false, noMore: false, stale: false, autoRefresh: true, includeArchived: false, loadError: '' },
 
   onLoad(q) { if (q.tab) this.setData({ tab: q.tab }); },
   onShow() {
@@ -38,12 +38,18 @@ Page({
       this.page = page + 1;
       this.listKey = tab + '|' + includeArchived;
       const rows = r.map(decorateOrder);
-      if (reset) this.setData({ list: rows, noMore: r.length < 20, stale: false, loading: false });
+      if (reset) this.setData({ list: rows, noMore: r.length < 20, stale: false, loading: false, loadError: '' });
       else { const n = this.data.list.length, patch = { noMore: r.length < 20, loading: false }; rows.forEach((o, i) => { patch[`list[${n + i}]`] = o; }); this.setData(patch); }
     } catch (e) {
-      if (seq === this.fetchSeq) this.setData({ loading: false, stale: false });
+      if (seq !== this.fetchSeq) return;
+      // 失败不显示成“没有订单”（RU1 同类）
+      const loadError = (e && e.message) || '网络不太好';
+      // 同一条件下刷新失败保留旧列表；条件已切换时旧列表属于别的 tab，清掉
+      const sameKey = this.listKey === tab + '|' + includeArchived;
+      this.setData(reset && !sameKey ? { list: [], loading: false, stale: false, loadError } : { loading: false, stale: false, loadError });
     }
   },
+  retry() { if (!this.data.loading) this.reload(); },
 
   async checkNew() {
     if (this.data.loading) return;
@@ -63,6 +69,7 @@ Page({
     } catch (e) {}
   },
 
+  goFulfillment() { navigate('/admin/fulfillment/fulfillment'); },
   open(e) { navigate('/admin/order/order?id=' + e.currentTarget.dataset.id + '&includeArchived=' + (this.data.includeArchived ? '1' : '0')); },
   toggleArchived(e) { this.setData({ includeArchived: e.detail.value, tab: 'all' }); this.reload(); },
   async restore(e) { try { await api.call('restoreOrder', { id: e.currentTarget.dataset.id }, { loading: true }); await this.reload(); } catch (e) {} },

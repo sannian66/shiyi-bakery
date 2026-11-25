@@ -1,12 +1,15 @@
 @import "../admin.wxss";
-.stats { display: flex; justify-content: space-around; padding: 40rpx 20rpx 10rpx; }
-.big { font-size: 56rpx; }
-.bake { display: flex; align-items: center; padding: 12rpx 0; border-bottom: 2rpx dashed var(--line); font-size: 30rpx; }
-.qty { font-size: 40rpx; }
-.bar { padding: 10rpx 32rpx; }
-.check { width: 34rpx; height: 34rpx; line-height: 30rpx; text-align: center; margin-right: 10rpx; border: 3rpx solid var(--ink); border-radius: 8rpx; font-size: 22rpx; }
-.o { margin: 16rpx 32rpx; padding: 22rpx 26rpx; background: var(--card); border-radius: 12rpx; }
-.nm { font-size: 32rpx; }
+.stats { display: flex; justify-content: space-around; padding: var(--sp-4h) var(--sp-2h) var(--sp-1); }
+.big { font-size: var(--fs-h1); }
+.bake { display: flex; align-items: center; padding: var(--sp-1h) 0; border-bottom: 2rpx dashed var(--line); font-size: var(--fs-lead); }
+.qty { font-size: var(--fs-h2); }
+.bar { padding: var(--sp-1) var(--sp-4); }
+.check { width: 34rpx; height: 34rpx; line-height: 30rpx; text-align: center; margin-right: var(--sp-1); border: 3rpx solid var(--ink); border-radius: var(--r-xs); font-size: var(--fs-cap); }
+.o { margin: var(--sp-2) var(--sp-4); padding: var(--sp-3) var(--sp-3); background: var(--card); border-radius: var(--r-sm); }
+.nm { font-size: var(--fs-lead); }
 .hot { color: var(--stamp-ink); }
 
-.merge-group { border-top: 2rpx dashed var(--line); padding: 24rpx 0; line-height: 1.8; font-size: 28rpx; }
+.merge-group { border-top: 2rpx dashed var(--line); padding: var(--sp-3) 0; line-height: 1.8; font-size: var(--fs-body); }
+
+/* 整行可点，热区 ≥72rpx（RU13） */
+.only-row { min-height: 72rpx; }

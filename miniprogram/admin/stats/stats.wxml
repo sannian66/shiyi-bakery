@@ -1,10 +1,20 @@
 <wxs src="/utils/fmt.wxs" module="f" />
 <mock-banner />
 <!-- 时间范围：管下面所有的数 -->
-<view class="tabs">
-  <view wx:for="{{ranges}}" wx:key="days" class="tab {{days === item.days ? 'on' : ''}}" data-d="{{item.days}}" bindtap="switchRange">{{item.name}}</view>
+<view class="tabs" aria-role="tablist">
+  <view wx:for="{{ranges}}" wx:key="days" class="tab {{days === item.days ? 'on' : ''}}" aria-role="tab" aria-selected="{{days === item.days}}" hover-class="tap-dim" data-d="{{item.days}}" bindtap="switchRange">{{item.name}}</view>
 </view>
 
+<!-- 首次加载骨架 / 失败重试（RU3）；已有图表时切换范围失败只轻提示 -->
+<view wx:if="{{!s && !loadError}}" class="state-loading">
+  <view class="skel skel-card short"></view>
+  <view class="skel skel-card"></view>
+  <view class="skel skel-card short"></view>
+</view>
+<empty wx:elif="{{!s}}" plain="{{true}}" text="营业数据没拿到：{{loadError}}">
+  <view class="btn small ghost" hover-class="btn-hover" bindtap="load">重新加载</view>
+</empty>
+<view wx:elif="{{loadError}}" class="state-error" bindtap="load" hover-class="tap-dim">{{loadError}} · 当前显示的是上一次的数据，点这里重试</view>
 <view wx:if="{{s}}" class="page {{loading ? 'dim' : ''}}">
   <view class="kpis">
     <view class="kpi"><text class="muted small">收入</text><text class="num big">¥{{f.money(s.income)}}</text></view>
@@ -12,7 +22,12 @@
     <view class="kpi"><text class="muted small">商品客单价</text><text class="num big">¥{{f.money(s.avg)}}</text></view>
   </view>
 
-  <view class="card"><view class="between"><text>商品净销售</text><text>¥{{f.money(s.netSales)}}</text></view><view class="between"><text>退款金额</text><text>¥{{f.money(s.refundAmount)}}</text></view><view class="between"><text>微信净收支</text><text>¥{{f.money(s.cashFlow)}}</text></view><view class="small muted">充值不算商品销售，微信净收支按流水发生时间统计。</view></view>
+  <view class="card">
+    <view class="between"><text>商品净销售</text><text>¥{{f.money(s.netSales)}}</text></view>
+    <view class="between"><text>退款金额</text><text>¥{{f.money(s.refundAmount)}}</text></view>
+    <view class="between"><text>微信净收支</text><text>¥{{f.money(s.cashFlow)}}</text></view>
+    <view class="small muted">充值不算商品销售，微信净收支按流水发生时间统计。</view>
+  </view>
   <view wx:if="{{s.truncated}}" class="card small">当前范围订单较多，请缩小日期范围查看完整数据。</view>
   <view wx:if="{{s.testCount}}" class="card small muted">另有 {{s.testCount}} 笔测试单，未计入收入。</view>
   <empty wx:if="{{!s.count}}" text="这几天还没有订单" />
@@ -35,7 +50,7 @@
           <view class="grid" style="top: 50%"></view>
           <view class="grid base" style="top: 100%"></view>
           <view class="cols">
-            <view wx:for="{{bars}}" wx:key="date" class="col {{sel === index ? 'on' : ''}}" data-i="{{index}}" bindtap="pick">
+            <view wx:for="{{bars}}" wx:key="date" class="col {{sel === index ? 'on' : ''}}" aria-role="button" aria-label="{{item.date}}，收入{{f.money(item.income)}}元，{{item.count}}单" data-i="{{index}}" bindtap="pick" hover-class="tap-dim">
               <view class="bar" style="height: {{item.h}}%"></view>
             </view>
           </view>
@@ -58,16 +73,51 @@
       </view>
     </view>
 
-    <view wx:if="{{s.categories.length}}" class="card"><view class="card-title">品类汇总</view><view wx:for="{{s.categories}}" wx:key="id" class="tr"><text class="flex1">{{item.name}}</text><text class="td-n">{{item.qty}}份</text><text class="td-n">¥{{f.money(item.amount)}}</text></view></view>
-    <view wx:if="{{s.specifications.length}}" class="card"><view class="card-title">商品与规格</view><view wx:for="{{s.specifications}}" wx:key="id" class="tr"><text class="flex1">{{item.name}}</text><text class="td-n">{{item.qty}}份</text><text class="td-n">¥{{f.money(item.amount)}}</text></view></view>
-    <view class="card"><view class="card-title">订单来源</view><view wx:for="{{s.channels}}" wx:key="id" class="tr"><text class="flex1">{{item.name}}</text><text class="td-n">{{item.qty}}份</text><text class="td-n">¥{{f.money(item.amount)}}</text></view></view>
-    <view class="card"><view class="card-title">交付方式</view><view wx:for="{{s.fulfillments}}" wx:key="id" class="tr"><text class="flex1">{{item.name}}</text><text class="td-n">{{item.qty}}份</text><text class="td-n">¥{{f.money(item.amount)}}</text></view></view>
+    <view wx:if="{{s.categories.length}}" class="card">
+      <view class="card-title">品类汇总</view>
+      <view wx:for="{{s.categories}}" wx:key="id" class="tr">
+        <text class="flex1">{{item.name}}</text>
+        <text class="td-n">{{item.qty}}份</text>
+        <text class="td-n">¥{{f.money(item.amount)}}</text>
+      </view>
+    </view>
+    <view wx:if="{{s.specifications.length}}" class="card">
+      <view class="card-title">商品与规格</view>
+      <view wx:for="{{s.specifications}}" wx:key="id" class="tr">
+        <text class="flex1">{{item.name}}</text>
+        <text class="td-n">{{item.qty}}份</text>
+        <text class="td-n">¥{{f.money(item.amount)}}</text>
+      </view>
+    </view>
+    <view class="card">
+      <view class="card-title">订单来源</view>
+      <view wx:for="{{s.channels}}" wx:key="id" class="tr">
+        <text class="flex1">{{item.name}}</text>
+        <text class="td-n">{{item.qty}}份</text>
+        <text class="td-n">¥{{f.money(item.amount)}}</text>
+      </view>
+    </view>
+    <view class="card">
+      <view class="card-title">交付方式</view>
+      <view wx:for="{{s.fulfillments}}" wx:key="id" class="tr">
+        <text class="flex1">{{item.name}}</text>
+        <text class="td-n">{{item.qty}}份</text>
+        <text class="td-n">¥{{f.money(item.amount)}}</text>
+      </view>
+    </view>
     <!-- 每天明细（表格版） -->
     <view class="card">
-      <view class="between" bindtap="toggleTable"><text class="hand card-title" style="margin-bottom: 0">每天明细</text><text class="op">{{showTable ? '收起' : '展开'}}</text></view>
+      <view class="between" hover-class="tap-dim" aria-role="button" bindtap="toggleTable">
+        <text class="hand card-title" style="margin-bottom: 0">每天明细</text>
+        <text class="op">{{showTable ? '收起' : '展开'}}</text>
+      </view>
       <block wx:if="{{showTable}}">
         <view class="tr th"><text class="td-d">日期</text><text class="td-n">单数</text><text class="td-n">收入</text></view>
-        <view wx:for="{{table}}" wx:key="date" class="tr"><text class="td-d">{{item.date}}</text><text class="td-n">{{item.count}}</text><text class="td-n">¥{{f.money(item.income)}}</text></view>
+        <view wx:for="{{table}}" wx:key="date" class="tr">
+          <text class="td-d">{{item.date}}</text>
+          <text class="td-n">{{item.count}}</text>
+          <text class="td-n">¥{{f.money(item.income)}}</text>
+        </view>
       </block>
     </view>
   </block>

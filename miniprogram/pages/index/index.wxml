@@ -1,10 +1,11 @@
 <wxs src="/utils/fmt.wxs" module="f" />
+<wxs src="/utils/theme.wxs" module="ui" />
 <view class="page">
   <view style="height: {{statusBar}}px"></view>
 
   <!-- 店招 -->
   <view class="sign" style="padding-right: {{capsuleInset}}px">
-    <image class="logo" src="/images/hero-logo.png" mode="aspectFit" />
+    <image class="logo" src="/images/hero-logo.png" mode="aspectFit" aria-hidden="true" />
     <view class="sign-text">
       <text class="shop hand">十一的面包</text>
       <text class="en">Eleven's Bakery</text>
@@ -18,11 +19,25 @@
     <view class="date hand">{{dateText}}</view>
     <block wx:if="{{heroProducts.length}}">
       <view class="feature-head"><text class="feature-title hand">特色商品</text></view>
-      <swiper class="feature-swiper {{heroProducts.length > 1 ? 'multi' : ''}}" current="{{heroIndex}}" circular="{{heroProducts.length > 1}}" autoplay="{{heroProducts.length > 1}}" indicator-dots="{{heroProducts.length > 1}}" indicator-color="#dcc29a" indicator-active-color="#3d6a94" interval="5000" duration="450" bindchange="onHeroChange">
+      <swiper
+        class="feature-swiper {{heroProducts.length > 1 ? 'multi' : ''}}"
+        current="{{heroIndex}}"
+        circular="{{heroProducts.length > 1}}"
+        autoplay="{{heroProducts.length > 1}}"
+        indicator-dots="{{heroProducts.length > 1}}"
+        indicator-color="{{ui.lineUi}}"
+        indicator-active-color="{{ui.skyInk}}"
+        interval="5000"
+        duration="450"
+        bindchange="onHeroChange"
+      >
         <swiper-item wx:for="{{heroProducts}}" wx:key="_id">
-          <view class="feature-card" data-shelf="hero" data-i="{{index}}" bindtap="goProduct">
+          <view class="feature-card" hover-class="tap-dim" aria-role="button" data-shelf="hero" data-i="{{index}}" bindtap="goProduct">
             <image class="feature-image" src="{{f.img(item.heroImage)}}" mode="aspectFill" />
-            <view class="feature-meta"><text class="feature-name ellipsis">{{item.name}}</text><view class="feature-price"><price value="{{item.displayPrice}}" size="md" /><text wx:if="{{item.priceFrom}}" class="small muted"> 起</text></view></view>
+            <view class="feature-meta">
+              <text class="feature-name ellipsis">{{item.name}}</text>
+              <view class="feature-price"><price value="{{item.displayPrice}}" size="md" /><text wx:if="{{item.priceFrom}}" class="small muted"> 起</text></view>
+            </view>
           </view>
         </swiper-item>
       </swiper>
@@ -33,11 +48,11 @@
   <view wx:if="{{groups.length}}" class="block">
     <view class="block-head between">
       <text class="block-t hand">正在开团</text>
-      <text class="link" bindtap="goGroups">全部团 ›</text>
+      <text class="link" hover-class="tap-dim" bindtap="goGroups">全部团 ›</text>
     </view>
-    <view wx:for="{{groups}}" wx:key="_id" class="ticket" data-id="{{item._id}}" bindtap="goGroup">
+    <view wx:for="{{groups}}" wx:key="_id" class="ticket" hover-class="tap-dim" aria-role="button" data-id="{{item._id}}" bindtap="goGroup">
       <view class="ticket-l">
-        <image class="ticket-img" src="{{f.img(item.cover || item.items[0].image)}}" mode="aspectFill" />
+        <image class="ticket-img" aria-hidden="true" src="{{f.img(item.cover || item.items[0].image)}}" mode="aspectFill" />
       </view>
       <view class="ticket-r">
         <view class="ticket-title ellipsis">{{item.title}}</view>
@@ -60,21 +75,23 @@
 
   <!-- 两扇门：堂食 / 外卖 -->
   <view class="doors">
-    <view class="door wobble" hover-class="door-hover" data-mode="dinein" bindtap="goMenu">
-      <image class="door-ico" src="/images/dinein.png" mode="aspectFit" />
+    <view class="door wobble" hover-class="door-hover" aria-role="button" aria-label="进店坐坐，堂食点单{{settings && !settings.dineinOpen ? '，休息中' : ''}}" data-mode="dinein" bindtap="goMenu">
+      <image class="door-ico" aria-hidden="true" src="/images/dinein.png" mode="aspectFit" />
       <view>
         <view class="door-t hand">进店坐坐</view>
       </view>
       <view wx:if="{{settings && !settings.dineinOpen}}" class="door-closed"><text class="stamp ink">休息中</text></view>
     </view>
-    <view class="door wobble-2" hover-class="door-hover" data-mode="takeout" bindtap="goMenu">
-      <image class="door-ico" src="/images/mail.png" mode="aspectFit" />
+    <view class="door wobble-2" hover-class="door-hover" aria-role="button" aria-label="外卖跑腿，自取或配送{{settings && !settings.deliveryOpen && !settings.pickupOpen ? '，暂停' : ''}}" data-mode="takeout" bindtap="goMenu">
+      <image class="door-ico" aria-hidden="true" src="/images/mail.png" mode="aspectFit" />
       <view>
         <view class="door-t hand">外卖跑腿</view>
       </view>
       <view wx:if="{{settings && !settings.deliveryOpen && !settings.pickupOpen}}" class="door-closed"><text class="stamp ink">暂停</text></view>
     </view>
   </view>
+
+  <view wx:if="{{homeError}}" class="state-error home-error" aria-role="button" hover-class="tap-dim" bindtap="retryHome">今天的面包没加载出来 · 点这里重试</view>
 
   <!-- 店主小黑板：公告 -->
   <view wx:if="{{settings.notice}}" class="board">
@@ -87,8 +104,8 @@
   <view wx:if="{{featured.length}}" class="block">
     <view class="block-head"><text class="block-t hand">今日出炉</text></view>
     <scroll-view scroll-x class="shelf" enable-flex>
-      <view wx:for="{{featured}}" wx:key="_id" class="loaf" data-i="{{index}}" bindtap="goProduct">
-        <image class="loaf-img" src="{{f.img(item.images[0])}}" mode="aspectFill" />
+      <view wx:for="{{featured}}" wx:key="_id" class="loaf" hover-class="tap-dim" aria-role="button" data-i="{{index}}" bindtap="goProduct">
+        <image class="loaf-img" aria-hidden="true" src="{{f.img(item.images[0])}}" mode="aspectFill" />
         <view class="loaf-name ellipsis">{{item.name}}</view>
         <price value="{{item.skus[0].price}}" tag size="sm" />
       </view>
@@ -99,13 +116,22 @@
   <!-- 店铺信息：像一张小票 -->
   <view class="receipt">
     <view class="r-row" wx:if="{{settings.hours}}"><text class="r-k">营业</text><text>{{settings.hours}}</text></view>
-    <view class="r-row" wx:if="{{settings.address}}" bindtap="openMap"><text class="r-k">地址</text><text class="flex1">{{settings.address}}</text><text wx:if="{{settings.latitude}}" class="muted">导航 ›</text></view>
-    <view class="r-row" wx:if="{{settings.phone}}" bindtap="call"><text class="r-k">电话</text><text class="flex1">{{settings.phone}}</text><text class="muted">联系 ›</text></view>
+    <view class="r-row" wx:if="{{settings.address}}" hover-class="tap-hover" bindtap="openMap">
+      <text class="r-k">地址</text>
+      <text class="flex1">{{settings.address}}</text>
+      <text wx:if="{{settings.latitude}}" class="r-go">导航 ›</text>
+    </view>
+    <!-- 电话行直接拨号；下方“联系店家”打开电话 + 企业微信弹层，两个入口各司其职（RU22） -->
+    <view class="r-row" wx:if="{{settings.phone}}" hover-class="tap-hover" aria-role="button" aria-label="拨打店里电话 {{settings.phone}}" bindtap="dial">
+      <text class="r-k">电话</text>
+      <text class="flex1">{{settings.phone}}</text>
+      <text class="r-go">拨打 ›</text>
+    </view>
     <view class="r-slogan hand">{{settings.slogan || '每天只烤一炉，卖完就收工'}}</view>
   </view>
 
-  <view class="r-contact" bindtap="call">联系店家 · 电话 / 企业微信</view>
-  <view class="story-entry wobble" bindtap="goStory"><view>因为给家人，所以选择最好</view><view class="small muted">品牌故事 →</view></view>
+  <view class="r-contact" hover-class="tap-dim" aria-role="button" bindtap="call">联系店家 · 电话 / 企业微信</view>
+  <view class="story-entry wobble" hover-class="door-hover" aria-role="button" bindtap="goStory"><view>因为给家人，所以选择最好</view><view class="small muted">品牌故事 →</view></view>
   <contact-sheet settings="{{settings}}" show="{{contactOpen}}" bind:close="closeContact" />
   <view class="tabbar-space"></view>
 </view>

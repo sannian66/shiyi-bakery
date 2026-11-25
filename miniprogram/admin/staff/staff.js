@@ -80,4 +80,8 @@ Page({
       wx.showToast({ title: '邀请码已更换', icon: 'success' });
     } catch (e) {}
   },
+  // 店员入口卡片：打开即弹出「店员入口」，邀请码不放进卡片（RU26）
+  onShareAppMessage() {
+    return { title: '十一的面包 · 店员入口', path: '/pages/mine/mine?join=1' };
+  },
 });
