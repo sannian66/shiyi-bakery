@@ -203,7 +203,8 @@ test('P2-4 快递100/京东秒送：只有官方码表里明确拒绝的码算�
   const shipment = { carrier: 'zhongtong', businessId: 'B1', receiver: { name: '顾客', phone: '13900000000', province: '省', city: '市', district: '区', detail: '路' },
     items: [{ name: '可颂', qty: 1 }], weightKg: 1, orderIds: ['O1'], quoteId: 'Q1' };
   try {
-    for (const [code, uncertain] of [[500, true], [699, true], [697, true], [501, true], [-1, true], [12345, true], [400, false], [503, false], [602, false], [610, false]]) {
+    const k100Cases = [[500, true], [699, true], [697, true], [501, true], [-1, true], [12345, true], [400, false], [503, false], [602, false], [610, false]];
+    for (const [code, uncertain] of k100Cases) {
       http.postForm = async () => ({ success: false, code, message: 'x' });
       await assert.rejects(k100.create(config, shipment), (e) => e.uncertain === uncertain && e.providerCode === code, '快递100 ' + code);
     }
