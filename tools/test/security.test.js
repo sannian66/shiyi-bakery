@@ -12,6 +12,7 @@ const logisticsNotify = require('../../cloudfunctions/logisticsNotify');
 const printBridge = require('../../cloudfunctions/printBridge');
 const worker = require('../../cloudfunctions/fulfillmentWorker');
 
+const db = () => mock.database();
 const KEY = 'test-internal-key-0123456789';
 const as = (openid) => { mock.__state.openid = openid; };
 const call = (action, p = {}) => api.main({ action, ...p }, {});
@@ -93,4 +94,81 @@ test('P2-1：四个转发云函数都从环境变量带上共享密钥；未配�
     await payNotify.main({ outTradeNo: 'O2' });
     assert.ok(errors.some((e) => /INTERNAL_KEY 未配置/.test(e) && e.includes('payNotify')));
   } finally { mock.getWXContext = ctx; }
+});
+
+// ---------- P2-2 / P3-3 / P3-4：邀请码与店主 ----------
+async function openShop() {
+  as('boss'); await call('login');
+  assert.equal((await call('joinAdmin', { code: shop.ADMIN_INVITE_CODE, nickname: '店主' })).ok, true);
+}
+async function realMode(fn) {
+  // 正式环境：shop.config 的 ADMIN_INVITE_CODE 不再生效，只认店主生成的一次性码
+  shop.MOCK_PAY = false; shop.MCH_ID = '1900000109';
+  try { return await fn(); } finally { shop.MOCK_PAY = true; shop.MCH_ID = ''; }
+}
+
+test('P2-2：邀请码一次性、24 小时过期；正式环境不认 shop.config 里的固定码', async () => {
+  await openShop();
+  await realMode(async () => {
+    as('x1'); assert.equal((await call('joinAdmin', { code: shop.ADMIN_INVITE_CODE })).ok, false, '正式环境固定码无效');
+    as('boss');
+    const { code } = (await call('setInviteCode', { random: true })).data;
+    as('a1'); assert.equal((await call('joinAdmin', { code })).ok, true);
+    as('a2'); assert.equal((await call('joinAdmin', { code })).ok, false, '同一个码第二个人用不了');
+    as('boss');
+    const second = (await call('setInviteCode', { random: true })).data.code;
+    mock.__store().settings.secret.inviteExpiresAt = Date.now() - 1;
+    as('a3'); const r = await call('joinAdmin', { code: second });
+    assert.equal(r.ok, false); assert.match(r.msg, /已失效/);
+    as('boss'); assert.equal((await call('inviteInfo')).data.active, false);
+    // 旧数据：没有过期时间的永久邀请码按已过期处理
+    mock.__store().settings.secret = { _id: 'secret', inviteCode: 'Old5Code9x' };
+    as('a4'); assert.equal((await call('joinAdmin', { code: 'Old5Code9x' })).ok, false);
+  });
+});
+
+test('P2-2：全店失败计数，多个微信号叠加输错 20 次后暂停加入一小时，输对也不行', async () => {
+  await openShop();
+  as('boss'); const { code } = (await call('setInviteCode', { random: true })).data;
+  for (let i = 0; i < 20; i++) { as('bot' + i); await call('joinAdmin', { code: 'Wrong' + i + 'x' }); }
+  as('good');
+  const r = await call('joinAdmin', { code });
+  assert.equal(r.ok, false); assert.match(r.msg, /暂停/);
+  assert.ok(mock.__store().counters['join-fails-global'].lockedUntil > Date.now());
+  mock.__store().counters['join-fails-global'].lockedUntil = Date.now() - 1;
+  assert.equal((await call('joinAdmin', { code })).ok, true, '暂停到期后恢复');
+});
+
+test('P3-3：设置邀请码不会抹掉开店码使用记录等其他字段', async () => {
+  const saved = process.env.ADMIN_BOOTSTRAP_CODE;
+  try {
+    delete process.env.ADMIN_BOOTSTRAP_CODE;
+    await db().collection('settings').doc('secret').set({ data: { bootstrapCode: 'Open8Shop3k', quoteSecret: 'q' } });
+    as('boss'); assert.equal((await call('joinAdmin', { code: 'Open8Shop3k' })).ok, true);
+    await call('setInviteCode', { random: true });
+    const secret = mock.__store().settings.secret;
+    assert.equal(secret.bootstrapUsedBy, 'boss'); assert.ok(secret.bootstrapUsedAt); assert.equal(secret.bootstrapCode, '');
+    assert.equal(secret.quoteSecret, 'q'); assert.ok(secret.inviteCode);
+  } finally { process.env.ADMIN_BOOTSTRAP_CODE = saved; }
+});
+
+test('P3-4：转交店主在一个事务里完成，失败时两处标记都不变；读接口不写店主标记', async () => {
+  await openShop();
+  as('amy'); await call('joinAdmin', { code: shop.ADMIN_INVITE_CODE });
+  const users = mock.__store().users;
+  delete users.boss.owner;
+  as('boss'); await call('login'); await call('staff');
+  assert.equal(users.boss.owner, undefined, 'login/staff 读路径不补写标记');
+  // 模拟事务里第二次写失败：整体回滚
+  const realDb = db(); const run = realDb.runTransaction;
+  realDb.runTransaction = (fn) => run.call(realDb, (tx) => fn({ collection: (name) => {
+    const c = tx.collection(name); const doc = c.doc;
+    c.doc = (id) => { const ref = doc(id); if (name === 'users' && id === 'boss') ref.update = async () => { throw new Error('boom'); }; return ref; };
+    return c;
+  } }));
+  try { assert.equal((await call('transferOwner', { id: 'amy' })).ok, false); } finally { realDb.runTransaction = run; }
+  const after = mock.__store().users;
+  assert.equal(!!after.amy.owner, false); assert.equal(after.boss.owner, true, '补标记在事务前，事务回滚不影响');
+  assert.equal((await call('transferOwner', { id: 'amy' })).ok, true);
+  assert.equal(mock.__store().users.amy.owner, true); assert.equal(mock.__store().users.boss.owner, false);
 });
