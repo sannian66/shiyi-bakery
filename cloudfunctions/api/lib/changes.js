@@ -69,7 +69,8 @@ async function createOrderChange(operator, params) {
     if (old) { if (old.signature !== signature) bad('同一次改单请求内容不一致'); return old; }
     const p = await previewIn(tx, params); const o = p.o;
     if (params.quoteToken && params.quoteToken !== p.quoteToken) bad('报价已变化，请重新预览后确认');
-    if (p.difference < 0) finance.assertRefundAllowed(-p.difference, ownerOk);
+    // RM3：改单退差价同样计入店员单笔、本单累计与当日累计限额，不能用多次改单拆分绕过。
+    const staffCharge = p.difference < 0 ? await finance.chargeStaffRefund(tx, { operator, ownerOk, parts: [{ order: o, amount: -p.difference }] }) : null;
     await finance.ensureLegacyPayment(tx, o);
     await orders.adjustStock(tx, o, p.reservedItems, 'reserve');
     const status = p.difference > 0 ? 'awaiting_payment' : p.difference < 0 ? 'refunding' : 'ready';
@@ -85,7 +86,7 @@ async function createOrderChange(operator, params) {
       const refundId = 'F' + id; data.refundId = refundId;
       await finance.reserveRefund(tx, { id: refundId, signature: id, amount: -p.difference, purpose: 'change',
         changeId: id, orderId: o._id, openid: o.openid, operator, reason: '改单退差价', goodsAmount: 0, shippingAmount: 0,
-        items: [], requiresReturn: false, paymentIds: o.paymentIds || [o.orderNo || o._id] });
+        items: [], requiresReturn: false, staffCharge, paymentIds: o.paymentIds || [o.orderNo || o._id] });
     }
     await tx.collection('order_changes').doc(id).set({ data });
     await tx.collection('orders').doc(o._id).update({ data: { pendingChangeId: id, financialLock: true } });

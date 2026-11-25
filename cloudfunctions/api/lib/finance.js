@@ -123,6 +123,7 @@ async function changeConsumption(tx, openid, delta, levels, mockMode = pay.isMoc
 async function consumeWallet(tx, u, amount, { includeLegacy = false } = {}) {
   // 店主调减余额（includeLegacy）可以扣旧格式余额，用于把核对过的旧余额转成正式余额。
   const eligible = u.walletLots.filter((l) => !!l.mock === pay.isMock() || includeLegacy && l.legacy);
+  if (includeLegacy) eligible.sort((a, b) => (b.legacy ? 1 : 0) - (a.legacy ? 1 : 0)); // 先扣待核对的旧格式余额
   if (eligible.reduce((sum, l) => sum + (l.available || 0), 0) < amount) bad('余额不足，模拟余额不能用于正式订单，请微信全额支付或先充值');
   let left = amount; const allocations = [];
   for (const l of eligible) {
@@ -290,7 +291,12 @@ async function verifyPayment(paymentNo) {
   // 模拟付款记录从不向微信查单；正式付款记录无论当前是否切到模拟模式都必须查单，不能吞掉真实付款。
   if (!isLivePayment(p)) return { ok: false };
   const q = await pay.query(p.paymentNo || paymentNo); if (!q.paid) return { ok: false, state: q.state };
-  if (!Number.isSafeInteger(q.amount) || q.amount !== p.amount || q.paymentNo !== p.paymentNo || q.openid && q.openid !== p.openid) bad('微信付款金额或归属不一致，请核对');
+  if (!Number.isSafeInteger(q.amount) || q.amount !== p.amount || q.paymentNo !== p.paymentNo || q.openid && q.openid !== p.openid) {
+    // RM14：落库告警（首页资金告警读取 verifyErrorAt），再抛错等下一次核对。
+    await C('payments').doc(p._id).update({ data: { verifyErrorAt: now(), verifyError: '微信金额 ' + q.amount + ' / 记录 ' + p.amount } })
+      .catch(logFail('verify-mismatch', p._id));
+    bad('微信付款金额或归属不一致，请核对');
+  }
   await markPaymentPaid(paymentNo, q.transactionId, q); return { ok: true };
 }
 /** 微信侧可能已有此付款单时先查单再关单；已付款则入账并返回 paid，调用方不得取消。 */
@@ -895,7 +901,7 @@ async function financeLedger(operator, params = {}) {
   if (openid) conds.push({ openid });
   if (params.includeMock === false) conds.push({ mock: _.neq(true) });
   const where = _.and(conds);
-  const topupWhere = openid ? { openid } : { createdAt: _.gte(range.from) };
+  const topupWhere = openid ? { openid } : _.and([{ createdAt: _.gte(range.from) }, { createdAt: _.lt(range.to) }]);
   const [rowsRes, summary, topups] = await Promise.all([
     C('ledger').where(where).orderBy('createdAt', 'desc').orderBy('_id', 'desc').skip(page * size).limit(size + 1).get(),
     sumLedger(where),
@@ -999,6 +1005,23 @@ async function confirmNoWechatRefund(refundId, action) {
   }
   return getDoc('refunds', refundId);
 }
+/** 结案期间占住退款租约（与 processRefund 同一字段），防止定时任务同时向微信提交，造成撤销/线下已退后微信又退一次。 */
+async function claimRefundLease(refundId, token) {
+  return txn(async (tx) => {
+    const r = await read(tx, 'refunds', refundId);
+    if (!r) bad('退款记录不存在');
+    if (r.status === 'success' || r.status === 'cancelled') return false;
+    if (r.processingUntil > now() && r.processingToken !== token) bad('这笔退款正在处理中，请稍后再结案');
+    await tx.collection('refunds').doc(refundId).update({ data: { processingUntil: now() + 60000, processingToken: token } });
+    return true;
+  });
+}
+async function releaseRefundLease(refundId, token) {
+  await txn(async (tx) => {
+    const r = await read(tx, 'refunds', refundId);
+    if (r && r.processingToken === token && r.processingUntil) await tx.collection('refunds').doc(refundId).update({ data: { processingUntil: 0 } });
+  });
+}
 async function retryRefund(r) {
   for (let i = 0; i < r.allocations.length; i++) {
     const a = r.allocations[i];
@@ -1010,8 +1033,9 @@ async function retryRefund(r) {
   await txn(async (tx) => {
     const cur = await read(tx, 'refunds', r._id);
     if (!cur || !['failed', 'processing'].includes(cur.status)) bad('这笔退款已经结束');
+    // 同时交还结案租约，随后由 processRefund 重新抢占提交。
     await tx.collection('refunds').doc(r._id).update({ data: { status: 'processing', checkFails: 0, pendingPolls: 0, nextCheckAt: 0,
-      needsAttention: false, error: '', retriedAt: now() } });
+      needsAttention: false, error: '', retriedAt: now(), processingUntil: 0 } });
   });
   await processRefund(r._id);
 }
@@ -1081,15 +1105,22 @@ async function resolveRefund(operator, { id, action, note } = {}) {
   if (!RESOLVE_ACTIONS.includes(action)) bad('请选择重试、线下已退或撤销');
   note = str(note, 200);
   if (action !== 'retry' && note.length < 2) bad('请填写结案说明（如线下退款方式、凭证号或撤销原因）');
-  let r = await getDoc('refunds', id);
-  if (!r) bad('退款记录不存在');
-  if (r.status === 'success' || r.status === 'cancelled') return publicRefund(r);
-  r = await confirmNoWechatRefund(id, action);
-  if (r.allocations.every(allocDone)) { await finishRefund(id); return publicRefund(await getDoc('refunds', id)); }
-  r._id = id;
-  if (action === 'retry') await retryRefund(r);
-  else if (action === 'offline') await offlineRefund(r, operator, note);
-  else await cancelRefund(r, operator, note);
+  id = str(id, 64);
+  const first = await getDoc('refunds', id);
+  if (!first) bad('退款记录不存在');
+  if (first.status === 'success' || first.status === 'cancelled') return publicRefund(first);
+  const token = newId('resolve');
+  if (!await claimRefundLease(id, token)) return publicRefund(await getDoc('refunds', id));
+  try {
+    const r = await confirmNoWechatRefund(id, action);
+    r._id = id;
+    if (r.allocations.every(allocDone)) await finishRefund(id);
+    else if (action === 'retry') await retryRefund(r);
+    else if (action === 'offline') await offlineRefund(r, operator, note);
+    else await cancelRefund(r, operator, note);
+  } finally {
+    await releaseRefundLease(id, token);
+  }
   const done = await getDoc('refunds', id);
   if (done.shippingRefundBatchId) await processShippingRefundBatch(done.shippingRefundBatchId);
   return publicRefund(done);
@@ -1283,7 +1314,8 @@ async function checkCashLedger(range, add) {
 /** 逐笔核对一天的资金（默认昨天）；结果写 counters/funds-reconcile。operator 为空时由定时维护调用。 */
 async function fundsReconcile(operator, { day } = {}) {
   if (operator) await requireOwner(operator);
-  const start = day ? Number(day) : cnDayStart() - DAY_MS;
+  if (day !== undefined && day !== '' && (!Number.isSafeInteger(Number(day)) || Number(day) <= 0 || Number(day) > now())) bad('核对日期无效');
+  const start = day ? cnDayStart(Number(day)) : cnDayStart() - DAY_MS;
   const range = { from: start, to: start + DAY_MS };
   const anomalies = []; let anomalyCount = 0;
   const add = (kind, ref, expected, actual) => {
