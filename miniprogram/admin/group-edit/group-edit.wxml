@@ -12,10 +12,15 @@
       <picker mode="date" value="{{endDate}}" data-k="endDate" bindchange="onPick" class="dt">{{endDate}}</picker>
       <picker mode="time" value="{{endTime}}" data-k="endTime" bindchange="onPick" class="dt">{{endTime}}</picker>
     </view>
-    <view class="field"><text class="field-label">发货说明</text><input class="field-input" value="{{g.shipNote}}" data-k="shipNote" bindinput="onInput" placeholder="比如：11 月 20 日统一顺丰发出" placeholder-class="placeholder" maxlength="60" /></view>
+    <view class="field"><text class="field-label">结算交付说明</text><input class="field-input" value="{{g.shipNote}}" data-k="shipNote" bindinput="onInput" placeholder="比如：11 月 20 日统一顺丰发出" placeholder-class="placeholder" maxlength="60" /></view>
     <view class="switch-row"><view><view>本团包邮</view><view class="field-tip">关掉则按店铺邮费规则</view></view><switch color="#2f2a26" checked="{{g.freeShipping}}" data-k="freeShipping" bindchange="onSwitch" /></view>
   </view>
 
+  <view class="card"><view class="card-title">本团交付方式</view><checkbox-group bindchange="onFulfillment"><label class="delivery-choice"><checkbox value="dinein" checked="{{allowed.dinein}}" color="#2f2a26" />预约堂食</label><label class="delivery-choice"><checkbox value="pickup" checked="{{allowed.pickup}}" color="#2f2a26" />到店自取</label><label class="delivery-choice"><checkbox value="courier" checked="{{allowed.courier}}" color="#2f2a26" />跑腿配送</label><label class="delivery-choice"><checkbox value="express" checked="{{allowed.express}}" color="#2f2a26" />快递邮寄</label></checkbox-group>
+    <view class="field"><text class="field-label">到店日期</text><picker mode="date" value="{{pickupDate}}" data-k="pickupDate" bindchange="onPick">{{pickupDate}}</picker></view><view class="field"><text class="field-label">到店时间</text><picker mode="time" value="{{pickupStartTime}}" data-k="pickupStartTime" bindchange="onPick">{{pickupStartTime}}</picker><text> — </text><picker mode="time" value="{{pickupEndTime}}" data-k="pickupEndTime" bindchange="onPick">{{pickupEndTime}}</picker></view><view class="field-tip">预约堂食和自取使用这段时间；错过时间联系店铺处理。</view>
+    <view class="field"><text class="field-label">预计交寄</text><picker mode="date" value="{{shipDate}}" data-k="shipDate" bindchange="onPick">{{shipDate}}</picker><picker mode="time" value="{{shipTime}}" data-k="shipTime" bindchange="onPick">{{shipTime}}</picker></view>
+    <view class="field"><text class="field-label">默认快递</text><picker class="field-input" range="{{carriers}}" range-key="name" bindchange="onCarrier"><text>{{g.defaultCarrier || '选择已授权快递'}}</text></picker></view><view wx:if="{{!carriers.length}}" class="field-tip">快递授权由店主在发货管理中配置；发货批次可更换快递。</view>
+  </view>
   <view class="card">
     <view class="between"><text class="hand card-title">团购商品</text><text class="op" bindtap="openPick">+ 选商品</text></view>
     <view wx:for="{{items}}" wx:key="key" class="gi">
@@ -36,14 +41,15 @@
     <view class="between"><text class="hand card-title">封面</text><text class="small muted">不传就用第一个商品的图</text></view>
     <image wx:if="{{g.cover}}" class="cover" src="{{g.cover}}" mode="aspectFill" bindtap="pickCover" />
     <view wx:else class="cover add wobble" bindtap="pickCover"><text class="muted">+ 上传封面</text></view>
-    <textarea class="desc" value="{{g.description}}" data-k="description" bindinput="onInput" placeholder="团介绍：这期烤什么、怎么保存、注意事项…" placeholder-class="placeholder" maxlength="1000" auto-height />
+    <block-editor value="{{blocks}}" folder="groups" bind:change="onBlocks" />
   </view>
 
   <view style="height: 180rpx"></view>
   <view class="bottom-bar"><view class="btn block" bindtap="save">{{id ? '保存' : '开团'}}</view></view>
 
   <sheet show="{{pickOpen}}" title="选择团购商品" bind:close="closePick">
-    <view wx:for="{{candidates}}" wx:key="key" class="cand {{item.on ? 'on' : ''}}" data-i="{{index}}" bindtap="toggleCand">
+    <scroll-view scroll-x class="pick-cats"><text wx:for="{{pickCategories}}" wx:key="_id" class="pick-cat {{pickCat === item._id ? 'active' : ''}}" data-id="{{item._id}}" bindtap="pickCategory">{{item.name}}</text></scroll-view>
+    <view wx:for="{{visibleCandidates}}" wx:key="key" class="cand {{item.on ? 'on' : ''}}" data-key="{{item.key}}" bindtap="toggleCand">
       <view class="check">{{item.on ? '✓' : ''}}</view>
       <image class="thumb" src="{{f.img(item.image)}}" mode="aspectFill" />
       <text class="flex1">{{item.name}}<text wx:if="{{item.skuName !== '默认'}}" class="muted"> · {{item.skuName}}</text></text>

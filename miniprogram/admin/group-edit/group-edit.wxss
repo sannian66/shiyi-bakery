@@ -13,3 +13,8 @@
 .cand .thumb { width: 80rpx; height: 80rpx; }
 .cand.on { background: rgba(188, 214, 238, 0.35); }
 .check { width: 40rpx; height: 40rpx; line-height: 36rpx; text-align: center; border: 3rpx solid var(--ink); border-radius: 46% 54% 50% 50%; font-size: 26rpx; }
+
+.delivery-choice { display: inline-flex; align-items: center; width: 50%; box-sizing: border-box; padding: 14rpx 0; font-size: 26rpx; }
+.pick-cats { white-space: nowrap; padding: 18rpx 24rpx; box-sizing: border-box; }
+.pick-cat { display: inline-block; padding: 12rpx 20rpx; border-radius: 30rpx; background: var(--paper); margin-right: 12rpx; font-size: 26rpx; }
+.pick-cat.active { background: var(--sky); }

@@ -1,0 +1,3 @@
+.contact { padding: 0 36rpx 40rpx; text-align: center; }
+.contact-qr { width: 420rpx; height: 420rpx; max-width: 100%; }
+.contact .btn { margin-top: 28rpx; }

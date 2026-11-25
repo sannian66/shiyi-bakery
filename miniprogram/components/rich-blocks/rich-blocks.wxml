@@ -1,0 +1,6 @@
+<view class="rich">
+  <block wx:for="{{blocks}}" wx:key="id">
+    <image wx:if="{{item.type === 'image' && item.image}}" class="rich-image" src="{{item.image}}" mode="widthFix" data-src="{{item.image}}" bindtap="preview" show-menu-by-longpress />
+    <text wx:elif="{{item.type !== 'image'}}" user-select class="rich-text {{item.type === 'heading' ? 'rich-heading' : ''}} {{item.bold ? 'rich-bold' : ''}}">{{item.text}}</text>
+  </block>
+</view>
