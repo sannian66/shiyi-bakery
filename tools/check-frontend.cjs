@@ -40,7 +40,7 @@ function harness(){
  api.isCode=load(path.join(ROOT,'utils/api.js')).isCode;
  return {page,load,app,wx,storage,events,calls,timers,stack,api(fn){apiFn=fn}};
 }
-let passed=0;async function test(name,fn){await fn();passed++;console.log('PASS '+name)}
+let passed=0,finished=false;process.on('exit',()=>{if(!finished){console.error('FAIL 前端检查未跑完（有用例的 Promise 未结束），已通过 '+passed+' 项');process.exitCode=1}});async function test(name,fn){await fn();passed++;console.log('PASS '+name)}
 const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve}};
 (async()=>{
  await test('WXML 表达式拒绝实体运算符和不支持的 JavaScript 语法', () => {
@@ -225,7 +225,7 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   await p.load(); assert.equal(p.data.groups.length, 2); assert.ok(p.data.groups[1].cd);
   const patches = []; const raw = p.setData; p.setData = (patch) => { patches.push(Object.keys(patch)); raw(patch); };
   p.data.groups[1].cd = 'stale'; p.tick();
-  console.log('DBG', JSON.stringify(patches), JSON.stringify(p.data.groups.map(g=>[g.cd,g.state]))); assert.equal(patches.length, 1); assert.ok(patches[0].every((k) => /^groups\[\d+\]\.(cd|state)$/.test(k)), '只应提交倒计时路径：' + patches[0]); assert.ok(patches[0].includes('groups[1].cd')); assert.ok(!patches[0].includes('groups[0].cd'));
+  assert.equal(patches.length, 1); assert.ok(patches[0].every((k) => /^groups\[\d+\]\.(cd|state)$/.test(k)), '只应提交倒计时路径：' + patches[0]); assert.ok(patches[0].includes('groups[1].cd')); assert.ok(!patches[0].includes('groups[0].cd'));
   patches.length = 0; p.tick(); assert.ok(patches.length <= 1 && (!patches[0] || !patches[0].includes('groups')), '没有变化时不提交整个数组');
   const g = harness(), list = g.page('pages/groups/groups'); g.api(() => [{ _id: 'x', startAt: now - 1000, endAt: now + 90e3, items: [{ price: 1 }] }]);
   await list.load(); list.data.list[0].cd = 'stale'; const keys = []; const raw2 = list.setData; list.setData = (patch) => { keys.push(...Object.keys(patch)); raw2(patch); }; list.tick(); eq(keys, ['list[0].cd']);
@@ -283,7 +283,7 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
  });
  await test('店员退款超阈值提示需店主，商品编辑附 stockBase，新建带 requestId 防重复', async () => {
   const h = harness(), p = h.page('admin/order/order'); let modal;
-  h.wx.showModal = (r) => { modal = r; };
+  h.wx.showModal = (r) => { modal = r; if (r.success) r.success({ confirm: true }); };
   p.id = 'O1'; p.setData({ o: { shippingFee: 0, items: [{ productId: 'p', skuId: 's', qty: 1, price: 100 }], status: 'paid' } }); p.refund(); p.refundQty(ev({ i: 0 }, { value: '1' }));
   h.api((action) => { if (action === 'refundOrder') throw Object.assign(new Error('出错了'), { code: 'NEED_OWNER' }); return { items: [] }; });
   await p.submitRefund();
@@ -309,5 +309,5 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.ok(allowed.includes('pages/index/index'));
  });
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
- console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
+ finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
 })().catch(e=>{console.error(e);process.exitCode=1});

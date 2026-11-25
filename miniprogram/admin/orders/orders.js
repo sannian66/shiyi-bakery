@@ -36,6 +36,7 @@ Page({
       const r = await api.call('adminOrders', { tab, page, includeArchived });
       if (seq !== this.fetchSeq || tab !== this.data.tab || includeArchived !== this.data.includeArchived) return;
       this.page = page + 1;
+      this.listKey = tab + '|' + includeArchived;
       const rows = r.map(decorateOrder);
       if (reset) this.setData({ list: rows, noMore: r.length < 20, stale: false, loading: false });
       else { const n = this.data.list.length, patch = { noMore: r.length < 20, loading: false }; rows.forEach((o, i) => { patch[`list[${n + i}]`] = o; }); this.setData(patch); }
@@ -46,10 +47,12 @@ Page({
 
   async checkNew() {
     if (this.data.loading) return;
-    const seq = this.fetchSeq, tab = this.data.tab, includeArchived = this.data.includeArchived;
+    const seq = this.fetchSeq, tab = this.data.tab, includeArchived = this.data.includeArchived, key = tab + '|' + includeArchived;
+    // 当前列表不是按这组条件加载的（条件刚切换、新列表尚未采纳）：不用轮询结果覆盖（F5）
+    if (key !== this.listKey) return;
     try {
       const r = await api.call('adminOrders', { tab, page: 0, includeArchived }, { silent: true });
-      if (seq !== this.fetchSeq || tab !== this.data.tab || includeArchived !== this.data.includeArchived) return;
+      if (seq !== this.fetchSeq || key !== this.data.tab + '|' + this.data.includeArchived || key !== this.listKey) return;
       const known = new Set(this.data.list.map((o) => o._id));
       if (r.some((o) => !known.has(o._id))) {
         wx.vibrateLong();
