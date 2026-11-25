@@ -522,7 +522,7 @@ async function saveGroup({ group, requestId }) {
     allowedFulfillments: allowed, pickupStartAt, pickupEndAt,
     shipAt: int(g.shipAt == null ? old && old.shipAt : g.shipAt),
     defaultCarrier: str(g.defaultCarrier == null ? old && old.defaultCarrier : g.defaultCarrier, 40),
-    items, closed: !!g.closed, updatedAt: now(), schemaVersion: 3,
+    items, closed: g.closed === undefined ? !!(old && old.closed) : !!g.closed, updatedAt: now(), schemaVersion: 3, // P3-7：没传沿用原值
   };
   if (old) {
     await txn(async (tx) => {
@@ -548,6 +548,7 @@ async function saveGroup({ group, requestId }) {
 }
 
 async function closeGroup({ id, closed }) {
+  if (!str(id, 64) || !(await getDoc('groups', id))) bad('团不存在'); // P3-7
   await C('groups').doc(id).update({ data: { closed: closed !== false, updatedAt: now() } });
   return { ok: true };
 }

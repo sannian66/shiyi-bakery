@@ -515,6 +515,18 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   }
   assert.ok(hovered / taps >= 0.95, '点按反馈覆盖率 ' + hovered + '/' + taps);
  });
+ await test('P3-7 编辑已有团不带 closed（截团只走列表开关），新开团仍带 closed:false',async()=>{
+  const h=harness(),p=h.page('admin/group-edit/group-edit');h.api(()=>({}));
+  const base={g:{title:'周末团',description:'',cover:'',shipNote:'',freeShipping:false,allowedFulfillments:['express'],defaultCarrier:''},items:[{productId:'p',skuId:'s',name:'可颂',price:'10',stock:''}],startDate:'2026-11-26',startTime:'08:00',endDate:'2026-11-27',endTime:'08:00',closed:false,blocks:[],pickupDate:'',pickupStartTime:'',pickupEndTime:'',shipDate:'',shipTime:''};
+  p.setData({...base,id:'G1'});await p.save();
+  const edit=h.calls.find(c=>c.action==='saveGroup').params;assert.equal(edit.group._id,'G1');assert.ok(!('closed' in edit.group),'编辑不带 closed');
+  const n=harness(),q=n.page('admin/group-edit/group-edit');n.api(()=>({}));q.setData({...base,id:''});await q.save();
+  assert.equal(n.calls.find(c=>c.action==='saveGroup').params.group.closed,false);
+ });
+ await test('P3-8 自取时间：不选即“尽快”，提交空串；选了的时间原样提交给后端校验',async()=>{
+  const wxml=fs.readFileSync(path.join(ROOT,'pages/checkout/checkout.wxml'),'utf8');assert.ok(wxml.includes("pickupTime || '尽快（点这里选时间）'"),'未选时间显示“尽快”');
+  const h=harness(),p=h.page('pages/checkout/checkout');p.refreshQuote=()=>{};p.onPickupTime(ev({}, {value:'15:30'}));assert.equal(p.data.pickupTime,'15:30');p.clearPickupTime();assert.equal(p.data.pickupTime,'');
+ });
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
 })().catch(e=>{console.error(e);process.exitCode=1});
