@@ -1,0 +1,603 @@
+{
+  "description": "云数据库索引清单：在 云开发控制台 → 数据库 → 选择集合 → 索引管理 中逐条添加（非唯一）。来源：fix/orders 汇报（orders）与 docs/审计/code.md 第三节（code）合并去重。docs/上线指南.md 第8节由此文件生成，tools/test/indexes.test.js 校验两者一致。",
+  "indexes": [
+    {
+      "collection": "orders",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "expireAt",
+          "order": "asc"
+        }
+      ],
+      "for": "超时未付款自动取消（finance.expireUnpaidOrders）",
+      "source": "orders+code"
+    },
+    {
+      "collection": "orders",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "shippedAt",
+          "order": "asc"
+        }
+      ],
+      "for": "发货满10天自动确认收货（orders.autoCompleteJob）",
+      "source": "orders+code"
+    },
+    {
+      "collection": "orders",
+      "fields": [
+        {
+          "name": "openid",
+          "order": "asc"
+        },
+        {
+          "name": "archived",
+          "order": "asc"
+        },
+        {
+          "name": "createdAt",
+          "order": "desc"
+        }
+      ],
+      "for": "顾客「我的订单」全部标签（取代 openid+createdAt）",
+      "source": "orders"
+    },
+    {
+      "collection": "orders",
+      "fields": [
+        {
+          "name": "openid",
+          "order": "asc"
+        },
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "createdAt",
+          "order": "desc"
+        }
+      ],
+      "for": "顾客「我的订单」待付款/进行中/已完成",
+      "source": "orders+code"
+    },
+    {
+      "collection": "orders",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "archived",
+          "order": "asc"
+        },
+        {
+          "name": "paidAt",
+          "order": "asc"
+        }
+      ],
+      "for": "后台待处理订单、发货页按付款先后",
+      "source": "orders"
+    },
+    {
+      "collection": "orders",
+      "fields": [
+        {
+          "name": "groupId",
+          "order": "asc"
+        },
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "paidAt",
+          "order": "asc"
+        }
+      ],
+      "for": "团购汇总、发货页按团筛选",
+      "source": "orders+code"
+    },
+    {
+      "collection": "orders",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "archived",
+          "order": "asc"
+        },
+        {
+          "name": "fulfillment",
+          "order": "asc"
+        }
+      ],
+      "for": "后台待出餐/待配送/待发货计数与列表",
+      "source": "orders"
+    },
+    {
+      "collection": "orders",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "archived",
+          "order": "asc"
+        },
+        {
+          "name": "type",
+          "order": "asc"
+        }
+      ],
+      "for": "旧订单只有 type 字段的兼容查询",
+      "source": "orders"
+    },
+    {
+      "collection": "orders",
+      "fields": [
+        {
+          "name": "paidAt",
+          "order": "asc"
+        },
+        {
+          "name": "status",
+          "order": "asc"
+        }
+      ],
+      "for": "管理首页今日营业、营业分析",
+      "source": "orders+code"
+    },
+    {
+      "collection": "orders",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "archived",
+          "order": "asc"
+        },
+        {
+          "name": "createdAt",
+          "order": "desc"
+        }
+      ],
+      "for": "后台已发货/已完成/全部列表",
+      "source": "code"
+    },
+    {
+      "collection": "orders",
+      "fields": [
+        {
+          "name": "verificationCode",
+          "order": "asc"
+        }
+      ],
+      "for": "核销码查单（先建非唯一索引）",
+      "source": "code"
+    },
+    {
+      "collection": "payments",
+      "fields": [
+        {
+          "name": "orderId",
+          "order": "asc"
+        }
+      ],
+      "for": "订单详情的付款记录",
+      "source": "code"
+    },
+    {
+      "collection": "payments",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        }
+      ],
+      "for": "余额预占补偿（balance_reserved）",
+      "source": "code"
+    },
+    {
+      "collection": "payments",
+      "fields": [
+        {
+          "name": "automaticRefundRequired",
+          "order": "asc"
+        }
+      ],
+      "for": "取消后晚到付款自动退回",
+      "source": "code"
+    },
+    {
+      "collection": "refunds",
+      "fields": [
+        {
+          "name": "orderId",
+          "order": "asc"
+        }
+      ],
+      "for": "订单详情的退款记录",
+      "source": "code"
+    },
+    {
+      "collection": "refunds",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "createdAt",
+          "order": "asc"
+        }
+      ],
+      "for": "定时核对处理中的退款",
+      "source": "code"
+    },
+    {
+      "collection": "ledger",
+      "fields": [
+        {
+          "name": "createdAt",
+          "order": "asc"
+        },
+        {
+          "name": "mock",
+          "order": "asc"
+        }
+      ],
+      "for": "资金页、营业分析排除模拟流水",
+      "source": "orders+code"
+    },
+    {
+      "collection": "ledger",
+      "fields": [
+        {
+          "name": "openid",
+          "order": "asc"
+        },
+        {
+          "name": "createdAt",
+          "order": "desc"
+        }
+      ],
+      "for": "会员钱包明细、余额对账、资金页按顾客筛选",
+      "source": "code"
+    },
+    {
+      "collection": "topups",
+      "fields": [
+        {
+          "name": "openid",
+          "order": "asc"
+        },
+        {
+          "name": "createdAt",
+          "order": "desc"
+        }
+      ],
+      "for": "会员钱包充值记录、资金页按顾客筛选",
+      "source": "code"
+    },
+    {
+      "collection": "topups",
+      "fields": [
+        {
+          "name": "createdAt",
+          "order": "desc"
+        }
+      ],
+      "for": "资金页全部充值",
+      "source": "code"
+    },
+    {
+      "collection": "users",
+      "fields": [
+        {
+          "name": "role",
+          "order": "asc"
+        }
+      ],
+      "for": "店员与店主查询、首位店主判断",
+      "source": "orders+code"
+    },
+    {
+      "collection": "products",
+      "fields": [
+        {
+          "name": "onSale",
+          "order": "asc"
+        }
+      ],
+      "for": "菜单在售商品",
+      "source": "orders"
+    },
+    {
+      "collection": "products",
+      "fields": [
+        {
+          "name": "onSale",
+          "order": "asc"
+        },
+        {
+          "name": "archived",
+          "order": "asc"
+        },
+        {
+          "name": "sort",
+          "order": "desc"
+        }
+      ],
+      "for": "首页今日出炉",
+      "source": "code"
+    },
+    {
+      "collection": "products",
+      "fields": [
+        {
+          "name": "categoryId",
+          "order": "asc"
+        }
+      ],
+      "for": "删除分类时清空商品分类",
+      "source": "code"
+    },
+    {
+      "collection": "groups",
+      "fields": [
+        {
+          "name": "createdAt",
+          "order": "desc"
+        }
+      ],
+      "for": "后台团购列表分页",
+      "source": "orders+code"
+    },
+    {
+      "collection": "groups",
+      "fields": [
+        {
+          "name": "closed",
+          "order": "asc"
+        },
+        {
+          "name": "endAt",
+          "order": "asc"
+        }
+      ],
+      "for": "首页正在开团、团购列表",
+      "source": "code"
+    },
+    {
+      "collection": "groups",
+      "fields": [
+        {
+          "name": "endAt",
+          "order": "asc"
+        }
+      ],
+      "for": "团购列表（近3天结束的团）",
+      "source": "code"
+    },
+    {
+      "collection": "order_changes",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "expireAt",
+          "order": "asc"
+        }
+      ],
+      "for": "15分钟未补款撤销改单",
+      "source": "code"
+    },
+    {
+      "collection": "shipments",
+      "fields": [
+        {
+          "name": "state",
+          "order": "asc"
+        },
+        {
+          "name": "nextCheckAt",
+          "order": "asc"
+        },
+        {
+          "name": "updatedAt",
+          "order": "asc"
+        }
+      ],
+      "for": "履约 worker 取待推进运单",
+      "source": "orders+code"
+    },
+    {
+      "collection": "shipments",
+      "fields": [
+        {
+          "name": "fulfillment",
+          "order": "asc"
+        },
+        {
+          "name": "state",
+          "order": "asc"
+        },
+        {
+          "name": "nextCheckAt",
+          "order": "asc"
+        }
+      ],
+      "for": "跑腿在途件退避轮询",
+      "source": "orders+code"
+    },
+    {
+      "collection": "shipments",
+      "fields": [
+        {
+          "name": "createdAt",
+          "order": "desc"
+        }
+      ],
+      "for": "发货页运单列表",
+      "source": "orders+code"
+    },
+    {
+      "collection": "shipments",
+      "fields": [
+        {
+          "name": "groupId",
+          "order": "asc"
+        },
+        {
+          "name": "createdAt",
+          "order": "desc"
+        }
+      ],
+      "for": "发货页按团筛选运单",
+      "source": "orders+code"
+    },
+    {
+      "collection": "shipments",
+      "fields": [
+        {
+          "name": "state",
+          "order": "asc"
+        },
+        {
+          "name": "createdAt",
+          "order": "desc"
+        }
+      ],
+      "for": "发货页按状态筛选运单",
+      "source": "orders"
+    },
+    {
+      "collection": "shipments",
+      "fields": [
+        {
+          "name": "taskId",
+          "order": "asc"
+        }
+      ],
+      "for": "快递100回调查运单",
+      "source": "code"
+    },
+    {
+      "collection": "shipments",
+      "fields": [
+        {
+          "name": "waybill",
+          "order": "asc"
+        }
+      ],
+      "for": "快递100回调按运单号查运单",
+      "source": "code"
+    },
+    {
+      "collection": "shipment_batches",
+      "fields": [
+        {
+          "name": "createdAt",
+          "order": "desc"
+        }
+      ],
+      "for": "发货页合包批次",
+      "source": "orders+code"
+    },
+    {
+      "collection": "shipping_refund_batches",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        }
+      ],
+      "for": "合并邮费退款持久任务",
+      "source": "code"
+    },
+    {
+      "collection": "label_print_jobs",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "leaseUntil",
+          "order": "asc"
+        }
+      ],
+      "for": "标签任务超时标记",
+      "source": "code"
+    },
+    {
+      "collection": "label_print_jobs",
+      "fields": [
+        {
+          "name": "orderId",
+          "order": "asc"
+        },
+        {
+          "name": "createdAt",
+          "order": "desc"
+        }
+      ],
+      "for": "订单的标签任务",
+      "source": "code"
+    },
+    {
+      "collection": "label_print_jobs",
+      "fields": [
+        {
+          "name": "createdAt",
+          "order": "desc"
+        }
+      ],
+      "for": "标签任务列表",
+      "source": "code"
+    },
+    {
+      "collection": "label_printers",
+      "fields": [
+        {
+          "name": "revokedAt",
+          "order": "asc"
+        },
+        {
+          "name": "createdAt",
+          "order": "asc"
+        }
+      ],
+      "for": "已配对打印电脑列表",
+      "source": "code"
+    },
+    {
+      "collection": "tables",
+      "fields": [
+        {
+          "name": "deleted",
+          "order": "asc"
+        }
+      ],
+      "for": "桌台列表（数据量小，可选）",
+      "source": "orders+code"
+    }
+  ]
+}
