@@ -10,7 +10,7 @@ const timeLeft = (deadline) => !deadline || now() < deadline;
 // RO2：开始一项可能调用微信的工作前，剩余时间必须够它的最坏耗时（每次支付接口有 PAY_TIMEOUT_MS 显式超时）。
 const hasTime = (deadline, ms) => !deadline || deadline - now() >= ms;
 const WECHAT_STEP_MS = () => (pay.PAY_TIMEOUT_MS || 8e3);
-const EXPIRE_RESERVE_MS = 25e3; // 查单 + 关单 + 事务
+const EXPIRE_RESERVE_MS = () => 2 * WECHAT_STEP_MS() + 3e3; // 查单 + 关单 + 事务
 const REFUND_RESERVE_MS = () => 3 * WECHAT_STEP_MS() + 3e3; // 查退款 + 申请退款 + 复查
 // 维护队列退避（RM2/RC8）：第 1 次失败下一轮（约 2 分钟后）再查，之后 2、4、8… 分钟，最长 6 小时；连续失败 5 次标记需要关注。
 const RETRY_BASE_MS = 2 * 60e3;
@@ -332,7 +332,7 @@ async function expireUnpaidOrders({ deadline } = {}) {
     _.or([{ expireCheckAt: _.exists(false) }, { expireCheckAt: _.lte(t) }])])).orderBy('expireAt', 'asc').orderBy('_id', 'asc').limit(EXPIRE_BATCH).get();
   let cancelled = 0, deferred = 0, paid = 0;
   for (const o of list.data) {
-    if (!timeLeft(deadline)) break;
+    if (!hasTime(deadline, o.mock ? 2e3 : EXPIRE_RESERVE_MS())) break;
     try {
       const r = await settleUnpaidOrder(o, 'timeout');
       if (r.paid) paid++; else if (r.cancelled) cancelled++;
@@ -340,7 +340,7 @@ async function expireUnpaidOrders({ deadline } = {}) {
       deferred++;
       console.error('expire order deferred', o._id, e && e.message);
       await C('orders').doc(o._id).update({ data: { expireCheckAt: now() + EXPIRE_RETRY_MS, expireCheckFails: (o.expireCheckFails || 0) + 1,
-        expireCheckError: String(e && e.message || '查单失败').slice(0, 100) } }).catch(() => {});
+        expireCheckError: String(e && e.message || '查单失败').slice(0, 100) } }).catch(logFail('expire-defer', o._id));
     }
   }
   return { cancelled, deferred, paid };
@@ -394,8 +394,8 @@ async function payRecord(openid, paymentNo, method, ctx) {
       const u = await userIn(tx, openid); const allocations = await consumeWallet(tx, u, current.amount);
       await tx.collection('payments').doc(paymentNo).update({ data: { method: 'balance', walletAllocations: allocations, status: 'balance_reserved' } });
     });
-    try { await markPaymentPaid(paymentNo, 'BALANCE'); }
-    catch (e) { /* 不释放已扣资金；maintenance 将完成已占用付款，避免重复扣款。 */ throw e; }
+    // 失败也不释放已扣资金；maintenance 会完成已占用的付款，避免重复扣款。
+    await markPaymentPaid(paymentNo, 'BALANCE');
     return { paid: true, balance: walletSummary(await getDoc('users', openid)).balance };
   }
   if (pay.isMock()) {
@@ -425,7 +425,8 @@ async function payRecord(openid, paymentNo, method, ctx) {
   if (prepared.reuse) return { payment: prepared.reuse };
   let payment;
   try { payment = await pay.unifiedPayment(prepared.payment, openid, ctx); } catch (e) {
-    await C('payments').doc(paymentNo).update({ data: { initiateFailedAt: now(), initiateError: String(e && e.message || '').slice(0, 100) } }).catch(() => {});
+    await C('payments').doc(paymentNo).update({ data: { initiateFailedAt: now(), initiateError: String(e && e.message || '').slice(0, 100) } })
+      .catch(logFail('pay-initiate', paymentNo));
     throw e;
   }
   const still = await txn(async (tx) => {
@@ -434,7 +435,7 @@ async function payRecord(openid, paymentNo, method, ctx) {
     await tx.collection('payments').doc(paymentNo).update({ data: { initiatedAt: now(), wxPayment: payment } });
     return true;
   });
-  if (!still) { await pay.close(prepared.payment.paymentNo).catch(() => {}); bad('付款单已关闭或超时'); }
+  if (!still) { await pay.close(prepared.payment.paymentNo).catch(logFail('pay-close', paymentNo)); bad('付款单已关闭或超时'); }
   return { payment };
 }
 async function extendTargetExpire(tx, p, expireAt) {
@@ -461,15 +462,9 @@ function walletSummary(u) {
   const mockMode = pay.isMock();
   const availableBalance = lots.filter((l) => !!l.mock === mockMode).reduce((s, l) => s + (l.available || 0), 0);
   const frozenBalance = frozen.filter((l) => !!l.mock === mockMode).reduce((s, l) => s + (l.amount || 0), 0);
-  const testBalance = lots.filter((l) => l.mock).reduce((s, l) => s + (l.available || 0), 0) + frozen.filter((l) => l.mock).reduce((s, l) => s + (l.amount || 0), 0);
+  const testBalance = lots.filter((l) => l.mock).reduce((s, l) => s + (l.available || 0), 0)
+    + frozen.filter((l) => l.mock).reduce((s, l) => s + (l.amount || 0), 0);
   return { balance: availableBalance + frozenBalance, availableBalance, frozenBalance, totalBalance: u.balance || 0, testBalance };
-}
-async function allRows(query) {
-  const rows = new Map();
-  for (let skip = 0; ; skip += 100) {
-    const r = await query.skip(skip).limit(100).get(); r.data.forEach((row) => rows.set(row._id, row));
-    if (r.data.length < 100) return [...rows.values()];
-  }
 }
 // 顾客侧只返回白名单字段，不带店员/店主 openid（operator 等）。
 function publicLedgerRow(r) {
@@ -480,22 +475,26 @@ function publicRefund(r) {
   return { _id: r._id, status: r.status, purpose: r.purpose || '', amount: r.amount, goodsAmount: r.goodsAmount || 0, shippingAmount: r.shippingAmount || 0,
     orderId: r.orderId || '', topupId: r.topupId || '', changeId: r.changeId || '',
     reason: r.reason || '', requiresReturn: !!r.requiresReturn, stockReturned: !!r.stockReturned, stockReturnError: r.stockReturnError || '',
-    items: (r.items || []).map((l) => ({ lineId: l.lineId, productId: l.productId, skuId: l.skuId, qty: l.qty, amount: l.amount, returnedQty: l.returnedQty || 0 })),
+    items: (r.items || []).map((l) => ({ lineId: l.lineId, productId: l.productId, skuId: l.skuId, qty: l.qty, amount: l.amount,
+      returnedQty: l.returnedQty || 0 })),
     error: r.error || '', errCode: r.lastError && r.lastError.code || '', needsAttention: !!r.needsAttention, checkFails: r.checkFails || 0,
     nextCheckAt: r.nextCheckAt || 0, failedAt: r.failedAt || 0, resolution: r.resolution || '', resolutionNote: r.resolutionNote || '',
     createdAt: r.createdAt, finishedAt: r.finishedAt || 0 };
+}
+function publicTopup(t) {
+  return { _id: t._id, amount: t.amount, status: t.status, mock: !!t.mock, consumedAmount: t.consumedAmount || 0, refundedAmount: t.refundedAmount || 0,
+    pendingRefundAmount: t.pendingRefundAmount || 0, createdAt: t.createdAt, paidAt: t.paidAt || 0, expireAt: t.expireAt || 0 };
 }
 async function wallet(openid) {
   const [u, s, rows, topups] = await Promise.all([getDoc('users', openid), getSettings(),
     C('ledger').where({ openid }).orderBy('createdAt', 'desc').limit(50).get(), C('topups').where({ openid }).orderBy('createdAt', 'desc').limit(30).get()]);
   const summary = walletSummary(u || {});
-  const { balance, frozenBalance, availableBalance } = summary; const netConsumption = u && u[pay.isMock() ? 'mockNetConsumption' : 'netConsumption'] || 0;
+  const netConsumption = u && u[pay.isMock() ? 'mockNetConsumption' : 'netConsumption'] || 0;
   const level = u && u[pay.isMock() ? 'mockMemberLevel' : 'memberLevel'] || { id: 'base', name: '普通会员', threshold: 0 };
   return { ...summary, mock: pay.isMock(), netConsumption, level, levels: s.memberLevels,
     nextLevel: s.memberLevels.find((l) => l.threshold > Math.max(netConsumption, level.threshold)) || null,
     rechargeOpen: s.rechargeOpen && s.topupTiers.length > 0 && !pay.unavailable(), topupTiers: s.topupTiers,
-    ledger: rows.data.map(publicLedgerRow), topups: topups.data.map(({ _id, amount, status, mock, consumedAmount, refundedAmount, pendingRefundAmount, createdAt, paidAt, expireAt }) =>
-      ({ _id, amount, status, mock: !!mock, consumedAmount: consumedAmount || 0, refundedAmount: refundedAmount || 0, pendingRefundAmount: pendingRefundAmount || 0, createdAt, paidAt: paidAt || 0, expireAt: expireAt || 0 })) };
+    ledger: rows.data.map(publicLedgerRow), topups: topups.data.map(publicTopup) };
 }
 async function createTopup(openid, { amount, requestId }) {
   const s = await getSettings(); amount = money(amount);
