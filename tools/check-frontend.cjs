@@ -345,6 +345,14 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   for (const file of files(ROOT).filter((f) => /\.(wxml|wxss|js|json)$/.test(f))) assert.ok(!/\/images\/hero\.png|images\/hero\.png/.test(fs.readFileSync(file, 'utf8')), path.relative(ROOT, file) + ' 仍引用 hero.png');
   assert.ok(fs.readFileSync(path.join(ROOT, 'pages/index/index.wxml'), 'utf8').includes('/images/hero-logo.png'));
  });
+ await test('测试选桌只对店员开放（tableList 为店员接口），顾客在体验版也走扫码', () => {
+  const h = harness(), p = h.page('pages/menu/menu'); let scanned = 0;
+  h.wx.getAccountInfoSync = () => ({ miniProgram: { envVersion: 'trial' } }); h.wx.scanCode = () => { scanned++; };
+  h.app.globalData.isAdmin = false; p.scanTable();
+  assert.equal(h.calls.filter((c) => c.action === 'tableList').length, 0); assert.equal(scanned, 1);
+  h.app.globalData.isAdmin = true; h.api(() => []); p.scanTable();
+  assert.equal(h.calls.filter((c) => c.action === 'tableList').length, 1); assert.equal(scanned, 1);
+ });
  await test('sitemap 只收录公开页面，后台与交易页不收录', () => {
   const sitemap = JSON.parse(fs.readFileSync(path.join(ROOT, 'sitemap.json'), 'utf8'));
   const rules = sitemap.rules; const last = rules.at(-1);

@@ -116,9 +116,9 @@ Page({
   },
 
   scanTable() {
-    // 开发版 / 体验版：桌码要发布后才能生成，这里允许直接选桌号来测试
+    // 开发版 / 体验版：桌码要发布后才能生成，店员可直接选桌号来测试（tableList 仅店员可调用，F7）；顾客照常扫码
     const env = wx.getAccountInfoSync().miniProgram.envVersion;
-    if (env !== 'release') {
+    if (env !== 'release' && app.globalData.isAdmin) {
       api.call('tableList').then((list) => {
         if (!list.length) return wx.showToast({ title: '先在店铺管理里添加桌台', icon: 'none' });
         wx.showActionSheet({
