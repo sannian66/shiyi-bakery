@@ -113,7 +113,9 @@ function cleanSkus(skus) {
     // stockBase：编辑页打开时读到的库存。带了才把「输入值 - 打开时的值」作为增减量；没带就不改已有规格的库存
     const hasBase = s && Object.prototype.hasOwnProperty.call(s, 'stockBase');
     const stockBase = !hasBase || s.stockBase === '' || s.stockBase == null ? null : Math.max(0, int(s.stockBase));
-    return { id, name: str(s.name, 20) || '默认', price, stock, dailyStock, hasBase, stockBase };
+    // P1-1：每单最多买几份（0 = 用 shop.config 的 MAX_QTY_PER_SKU）；没传就沿用原值
+    const cap = s.maxPerOrder === undefined ? {} : { maxPerOrder: Math.max(0, int(s.maxPerOrder)) };
+    return { id, name: str(s.name, 20) || '默认', price, stock, dailyStock, hasBase, stockBase, ...cap };
   });
 }
 const stockOf = (s) => (s && s.stock != null ? s.stock : null);
@@ -415,6 +417,7 @@ async function saveGroup({ group, requestId }) {
       productId: p._id, skuId: sku.id, name: p.name, skuName: sku.name, image: (p.images || [])[0] || '',
       categoryId: p.categoryId || '', categoryName: cats.get(p.categoryId) || '',
       price, originPrice: sku.price, stock, sold,
+      maxPerOrder: i.maxPerOrder === undefined ? prev && prev.maxPerOrder || 0 : Math.max(0, int(i.maxPerOrder)),
     };
   });
   const allowed = g.allowedFulfillments === undefined ? (old && old.allowedFulfillments || ['express'])

@@ -124,6 +124,7 @@ test('M8：fulfillmentWorker 与 api 同一来源规则，大写 Timer 也要校
 });
 
 test('M9：店员单笔退款超过阈值需店主，阈值为0时保持旧行为', async () => {
+  shop.UNPAID_ORDER_LIMIT = 0; shop.MAX_QTY_PER_SKU = 0; // 批量造数据，不测下单上限（P1-1 另有用例）
   const o = await pickup(20); await finance.payOrder('alice', { id: o._id });
   await assert.rejects(finance.refundOrder('staff', { id: o._id, items: [{ lineId: o.items[0].lineId, qty: 17 }] }), /需要店主/);
   assert.equal(store().orders[o._id].financialLock, undefined, '被拒的退款不留下锁');
@@ -214,6 +215,7 @@ test('C19/O11：定时任务50秒预算，超时的子任务跳过并在下一�
 });
 
 test('C19：超时取消在预算耗尽时停止，未处理的单留给下一轮', async () => {
+  shop.UNPAID_ORDER_LIMIT = 0; shop.MAX_QTY_PER_SKU = 0; // 批量造数据，不测下单上限（P1-1 另有用例）
   shop.MCH_ID = 'merchant'; shop.MOCK_PAY = false;
   try {
     const list = [];

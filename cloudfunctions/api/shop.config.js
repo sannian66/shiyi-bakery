@@ -30,6 +30,11 @@ module.exports = {
   // 未付款订单多少分钟后自动取消（释放库存）
   UNPAID_TIMEOUT_MIN: 15,
 
+  // 每位顾客同时最多几张未付款订单（超过提示先支付或取消上一单）。0 = 不限制
+  UNPAID_ORDER_LIMIT: 3,
+  // 每个规格一单最多买几份（商品规格或团购商品单独填了 maxPerOrder 时以那个为准）。0 = 只受库存和 99 份限制
+  MAX_QTY_PER_SKU: 10,
+
   // 桌码小程序码打开的版本：release 正式版 / trial 体验版 / develop 开发版
   QRCODE_ENV: 'release',
 

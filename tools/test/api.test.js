@@ -780,6 +780,7 @@ test('营业数据：最近 N 天每天的收入和单数、卖得最好的面�
 test('自取时间：不能选已经过去的时间（刚过几分钟的不算）', async () => {
   await withClock('2026-11-13 15:00', async () => {
     const s = await setupShop();
+    shop.UNPAID_ORDER_LIMIT = 0; shop.MAX_QTY_PER_SKU = 0; // 批量造数据，不测下单上限（P1-1 另有用例）
     as('cust');
     const at = (pickupTime) => ({ type: 'pickup', pickupTime, items: [{ productId: s.p1, skuId: s.sku(s.p1, 1), qty: 1 }] });
     await fail('createOrder', at('10:00'), /已经过了/);
@@ -799,6 +800,7 @@ test('自取时间：不能选已经过去的时间（刚过几分钟的不算�
 
 test('满减：每单独立、只取最高一档、不含运费、接龙也参加', async () => {
   const s = await setupShop();
+  shop.UNPAID_ORDER_LIMIT = 0; shop.MAX_QTY_PER_SKU = 0; // 批量造数据，不测下单上限（P1-1 另有用例）
   as('boss');
   await ok('saveSettings', { settings: { shippingFee: 1500, freeShippingOver: 0, fullReduceTiers: [{ over: 5000, off: 500 }, { over: 10000, off: 1200 }] } });
   const post = await postalGroup(s);

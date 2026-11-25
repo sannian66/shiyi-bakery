@@ -80,6 +80,7 @@ test('M1：已关过单的订单第二轮关单返回 ORDERCLOSED 也能完成�
 });
 
 test('M1/O2：超时任务按到期排序，失败的单推迟重查，100笔卡死单堵不住后来的超时单', async () => {
+  shop.UNPAID_ORDER_LIMIT = 0; shop.MAX_QTY_PER_SKU = 0; // 批量造数据，不测下单上限（P1-1 另有用例）
   live(); store().products.p.skus[0].stock = 1000;
   const zombies = [];
   for (let i = 0; i < 100; i++) {
