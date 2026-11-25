@@ -7,7 +7,26 @@ const shop = require('../shop.config');
 const STATE = { release: 'formal', trial: 'trial', develop: 'developer' };
 // 微信对每种字段的长度限制（超了整条消息会被拒）
 const LIMIT = { thing: 20, character_string: 32, phrase: 5, name: 10, number: 32, letter: 32, phone_number: 17, amount: 12 };
-const TYPE_NAME = { dinein: '堂食', pickup: '自取', mail: '邮寄', group: '团购' };
+// 文案按「来源 source + 履约方式 fulfillment」生成（C15），不再依赖旧字段 type：
+// 旧 type=delivery 没有名称、团购 type=group 会被误当成堂食。名称控制在 4 个字内，适配 phrase(5) 字段。
+const FULFILL_NAME = { dinein: '堂食', pickup: '自取', courier: '跑腿', express: '快递' };
+/** 订单的来源与履约方式，兼容旧 type=dinein|pickup|delivery|mail|group（与 orders.orderShape 同一规则） */
+function shapeOf(order) {
+  const source = order.source || (order.type === 'group' || order.groupId ? 'group' : 'menu');
+  const raw = order.fulfillment || order.type;
+  const fulfillment = ({ delivery: 'courier', mail: 'express', group: 'express', local: 'courier' })[raw] || raw || '';
+  return { source, fulfillment };
+}
+function typeName({ source, fulfillment }) {
+  const name = FULFILL_NAME[fulfillment] || '';
+  return source === 'group' ? '团购' + name : name;
+}
+function readyText({ source, fulfillment }, order) {
+  if (fulfillment === 'pickup') return { table: '到店自取', tip: source === 'group' ? '团购面包备好啦，请到店出示核销码领取' : '面包备好啦，请到店出示订单核销码领取' };
+  if (fulfillment === 'courier') return { table: '跑腿配送', tip: '面包备好啦，骑手取货后尽快送达' };
+  if (fulfillment === 'express') return { table: '快递邮寄', tip: '面包备好啦，打包后尽快寄出' };
+  return { table: order.tableName || (source === 'group' ? '团购堂食' : ''), tip: source === 'group' ? '团购面包出炉啦，请留意店员送餐' : '面包出炉啦，马上送到你桌上' };
+}
 
 const conf = (kind) => (shop.NOTIFY && shop.NOTIFY[kind]) || {};
 const enabled = (kind) => !!(conf(kind).id && Object.keys(conf(kind).fields || {}).length);
@@ -35,30 +54,30 @@ function itemsText(order) {
 
 function valuesOf(kind, order, settings) {
   const a = order.address || {};
+  const shape = shapeOf(order);
   const common = {
     items: itemsText(order),
     orderNo: order.orderNo,
     amount: (order.total / 100).toFixed(2) + '元',
     shop: settings.shopName,
-    type: TYPE_NAME[order.type] || '',
+    type: typeName(shape),
     time: cnTime(now()),
   };
   if (kind === 'shipped') {
     return {
       ...common,
-      expressCompany: order.expressCompany || '',
+      expressCompany: order.expressCompany || (shape.fulfillment === 'courier' ? '同城跑腿' : ''),
       expressNo: order.expressNo || '',
       receiver: a.name || '',
       address: `${a.province || ''}${a.city || ''}${a.district || ''}${a.detail || ''}`,
-      tip: '面包在路上啦，注意查收',
+      tip: shape.fulfillment === 'courier' ? '骑手已取货，面包马上送到' : '面包在路上啦，注意查收',
     };
   }
   return {
     ...common,
     pickupNo: order.pickupNo || '',
-    table: order.type === 'pickup' ? '到店自取' : order.tableName || '',
     address: settings.address || settings.shopName,
-    tip: order.type === 'pickup' ? '面包备好啦，到店报取餐号就能拿' : '面包出炉啦，马上送到你桌上',
+    ...readyText(shape, order),
   };
 }
 
@@ -92,4 +111,4 @@ async function send(kind, order) {
   }
 }
 
-module.exports = { tmplIds, send, enabled };
+module.exports = { tmplIds, send, enabled, valuesOf, shapeOf };
