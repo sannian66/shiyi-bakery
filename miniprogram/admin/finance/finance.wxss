@@ -1,0 +1,4 @@
+@import "../admin.wxss";
+.record { padding: 20rpx 0; border-top: 2rpx dashed var(--line); font-size: 26rpx; line-height: 1.7; }
+.summary .between { padding: 12rpx 0; font-size: 28rpx; }
+.summary .small { margin-top: 18rpx; line-height: 1.7; }

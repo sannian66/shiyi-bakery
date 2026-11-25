@@ -1,0 +1,32 @@
+<view class="page">
+  <view class="hand title">到店核销</view>
+  <view class="muted small">扫码后先核对订单，再确认核销。</view>
+  <view class="btn block scan" bindtap="scan">扫顾客核销码</view>
+  <view class="code-row"><input class="code-input" value="{{code}}" maxlength="100" placeholder="也可以手动输入核销码" bindinput="inputCode" /><view class="btn ghost" bindtap="preview">查单</view></view>
+  <view wx:if="{{error}}" class="error card">{{error}}</view>
+  <view wx:if="{{preview}}" class="card preview">
+    <view class="between"><text class="order-no">{{preview.order.orderNo}}</text><text class="status">{{preview.order.fulfillmentText || preview.order.typeText}}</text></view>
+    <view class="muted small">{{preview.order.groupTitle}}</view>
+    <view class="small window">领取时间：{{preview.startText}} — {{preview.endText}}</view>
+    <view wx:for="{{preview.order.items}}" wx:key="lineId" class="goods"><view><text>{{item.name}}</text><view class="muted small">{{item.skuName}}</view></view><view>× {{item.leftQty}}<view wx:if="{{item.refundedQty}}" class="muted small">已退 {{item.refundedQty}}</view></view></view>
+    <view class="muted small">请按上面的剩余数量核销。已退款商品不交付。</view>
+    <view wx:if="{{preview.reason}}" class="error">{{preview.reason}}</view>
+    <view wx:if="{{preview.canVerify}}" class="btn block confirm" bindtap="confirm">{{busy ? '处理中…' : preview.groupDinein ? '确认到店，核销并开始制作' : '确认已交付，完成核销'}}</view>
+    <view wx:if="{{preview.canExtend}}" class="btn ghost block confirm" bindtap="openExtend">与顾客确认后延长领取时间</view>
+    <view wx:if="{{extendOpen}}" class="extend-panel">
+      <view class="muted small">新的领取截止时间（北京时间）</view>
+      <view class="date-row"><picker mode="date" value="{{extendDate}}" start="{{today}}" bindchange="changeDate"><view class="picker">{{extendDate}} ›</view></picker><picker mode="time" value="{{extendTime}}" bindchange="changeTime"><view class="picker">{{extendTime}} ›</view></picker></view>
+      <view class="btn block" bindtap="extend">保存延长时间</view>
+    </view>
+    <view class="op detail" data-id="{{preview.order._id}}" bindtap="openOrder">查看完整订单 ›</view>
+  </view>
+  <view class="between section"><text class="hand">待到店订单</text><text class="op" bindtap="load">刷新</text></view>
+  <view wx:for="{{orders}}" wx:key="_id" class="card order" data-id="{{item._id}}" bindtap="chooseOrder">
+    <view class="between"><text>{{item.pickupNo ? '取餐号 ' + item.pickupNo : item.orderNo}}</text><text class="op">核对 ›</text></view>
+    <view class="muted small">{{item.groupTitle || item.typeText}} · {{item.preparationStatus === 'ready' ? '已备好' : item.preparationStatus === 'preparing' ? '制作中' : '待处理'}}</view>
+    <view wx:if="{{item.windowText}}" class="muted small">{{item.windowText}}</view>
+    <view wx:for="{{item.items}}" wx:for-item="it" wx:key="lineId" class="small">{{it.name}} · {{it.skuName}} ×{{it.leftQty}}</view>
+  </view>
+  <empty wx:if="{{!loading && !orders.length}}" text="没有待核销的到店订单" />
+  <home-btn />
+</view>

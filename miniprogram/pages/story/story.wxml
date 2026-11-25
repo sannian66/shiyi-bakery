@@ -1,0 +1,1 @@
+<view class="page"><view class="story-title">因为给家人，所以选择最好</view><rich-blocks wx:if="{{blocks.length}}" blocks="{{blocks}}" /><image wx:else class="story-image" src="{{image}}" mode="widthFix" bindtap="preview" show-menu-by-longpress /><view style="height: 100rpx"></view></view><home-btn />
