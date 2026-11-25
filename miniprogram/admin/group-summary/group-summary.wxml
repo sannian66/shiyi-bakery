@@ -69,7 +69,7 @@
       <text class="small {{item.status === 'paid' ? 'hot' : 'muted'}}">{{item.statusText}}</text>
     </view>
     <view class="small muted">{{item.addressText}}</view>
-    <view class="small" style="margin-top: 6rpx">
+    <view class="small mt-xs">
       <text wx:for="{{item.items}}" wx:for-item="it" wx:key="skuId">{{it.name}}<text wx:if="{{it.skuName !== '默认'}}">({{it.skuName}})</text>×{{it.qty - (it.refundedQty || 0)}}  </text>
     </view>
     <view wx:if="{{item.remark}}" class="small hot">备注：{{item.remark}}</view>

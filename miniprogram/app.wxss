@@ -259,3 +259,20 @@ textarea.field-input { height: 140rpx; width: 100%; }
 
 /* —— 读屏专用文字：视觉隐藏 —— */
 .sr-only { position: absolute; width: 1rpx; height: 1rpx; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* —— 间距工具类（评审2-UI #30）：替代后台页面里的内联 style，数值走间距令牌 —— */
+.spacer-100 { height: 100rpx; }
+.mb-3 { margin-bottom: var(--sp-3); }
+.mt-2 { margin-top: var(--sp-2); }
+.mt-3 { margin-top: var(--sp-3); }
+.pad-4 { padding: var(--sp-4); }
+.spacer-40 { height: var(--sp-4h); }
+.mt-xs { margin-top: var(--sp-xs); }
+.pt-2h { padding-top: var(--sp-2h); }
+.mt-1 { margin-top: var(--sp-1); }
+.spacer-200 { height: 200rpx; }
+.pad-foot { padding: var(--sp-2h) 0 var(--sp-4h); }
+.label-inline { width: auto; margin: 0 var(--sp-1h); }
+.tip-loose { margin-top: var(--sp-1h); line-height: 1.7; }
+.qr-thumb { width: 120rpx; height: 120rpx; }
+.mb-0 { margin-bottom: 0; }

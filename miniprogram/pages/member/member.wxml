@@ -8,9 +8,9 @@
     <view class="skel skel-card short"></view>
   </view>
   <empty wx:elif="{{!wallet}}" plain="{{true}}" text="会员信息没拿到：{{error}}">
-    <view class="btn small ghost" hover-class="btn-hover" bindtap="load">重新加载</view>
+    <view class="btn small ghost" hover-class="btn-hover" bindtap="load" aria-role="button">重新加载</view>
   </empty>
-  <view wx:elif="{{error}}" class="state-error" bindtap="load" hover-class="tap-dim">余额可能不是最新的 · 点这里刷新</view>
+  <view wx:elif="{{error}}" class="state-error" bindtap="load" hover-class="tap-dim" aria-role="button">余额可能不是最新的 · 点这里刷新</view>
   <block wx:if="{{wallet}}">
     <view class="card member-card">
       <view class="between"><text class="member-level">{{wallet.level.name || '普通会员'}}</text><text class="small muted">会员中心</text></view>
@@ -43,14 +43,14 @@
       <button wx:else class="btn block" loading="{{busy}}" disabled="{{busy || !amount}}" bindtap="recharge">微信充值 ¥{{f.money(amount)}}</button>
     </block>
     <view class="small muted mt-16">等额充值，余额用于本店消费，不能转账。未消费充值本金退款请联系店铺审核。</view>
-    <view class="link" hover-class="tap-dim" bindtap="contact">联系店铺 →</view>
+    <view class="link" hover-class="tap-dim" bindtap="contact" aria-role="button">联系店铺 →</view>
   </view>
   <view wx:if="{{topups.length}}" class="card">
     <view class="card-title">充值记录</view>
     <view wx:for="{{topups}}" wx:key="_id" class="record">
       <view class="between">
         <text>充值 ¥{{f.money(item.amount)}}<text wx:if="{{item.mock}}" class="small muted"> · 测试</text></text>
-        <text wx:if="{{item.pending}}" class="link {{busy ? 'tap-dim' : ''}}" aria-disabled="{{busy}}" hover-class="tap-dim" data-id="{{item._id}}" bindtap="continueTopup">继续付款</text>
+        <text wx:if="{{item.pending}}" class="link {{busy ? 'tap-dim' : ''}}" aria-disabled="{{busy}}" hover-class="tap-dim" data-id="{{item._id}}" bindtap="continueTopup" aria-role="button">继续付款</text>
         <text wx:else class="small muted">{{item.status === 'paid' ? '已到账' : item.status === 'refunded' ? '已退款' : item.closed ? '已关闭' : item.mock && item.status === 'unpaid' ? '测试未付款' : '处理中'}}</text>
       </view>
       <view class="small muted">{{item.timeText}}<text wx:if="{{item.refundedAmount}}"> · 已退 ¥{{f.money(item.refundedAmount)}}</text></view>

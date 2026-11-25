@@ -84,7 +84,7 @@
         <view wx:if="{{item.sold}}" class="small muted">已接龙 {{item.sold}} 份</view>
       </view>
     </view>
-    <view wx:if="{{!items.length}}" class="center muted small" style="padding: 30rpx" bindtap="openPick" hover-class="tap-dim">还没选商品，点这里选</view>
+    <view wx:if="{{!items.length}}" class="center muted small pad-4" bindtap="openPick" hover-class="tap-dim">还没选商品，点这里选</view>
   </view>
 
   <view class="card">
@@ -119,7 +119,7 @@
       <text class="muted">¥{{f.money(item.originPrice)}}</text>
     </view>
     <empty wx:if="{{!candidates.length}}" text="先去上新几个商品吧" />
-    <view style="height: 40rpx"></view>
+    <view class="spacer-40"></view>
     <view slot="footer" class="pick-foot"><view class="btn block" hover-class="btn-hover" bindtap="confirmPick">选好了</view></view>
   </sheet>
 </view>

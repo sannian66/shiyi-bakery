@@ -6,7 +6,7 @@
   <view class="skel skel-card"></view>
   <view class="skel skel-card short"></view>
 </view>
-<empty wx:elif="{{!g}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" bindtap="load" hover-class="btn-hover">重新加载</view></empty>
+<empty wx:elif="{{!g}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" bindtap="load" hover-class="btn-hover" aria-role="button">重新加载</view></empty>
 <view wx:else class="page">
   <image wx:if="{{g.cover}}" class="cover" src="{{g.cover}}" mode="aspectFill" />
   <view class="head">
@@ -24,12 +24,21 @@
 <view wx:elif="{{g.description}}" class="desc"><text user-select>{{g.description}}</text></view>
   </view>
 
-  <scroll-view scroll-x class="group-cats">
-    <text wx:for="{{categories}}" wx:key="_id" class="group-cat {{activeCat === item._id ? 'active' : ''}}" data-id="{{item._id}}" bindtap="pickCategory" hover-class="tap-dim">{{item.name}}</text>
+  <scroll-view scroll-x class="group-cats" aria-role="tablist" aria-label="团购分类">
+    <text
+      wx:for="{{categories}}"
+      wx:key="_id"
+      class="group-cat {{activeCat === item._id ? 'active' : ''}}"
+      data-id="{{item._id}}"
+      bindtap="pickCategory"
+      hover-class="tap-dim"
+      aria-role="tab"
+      aria-selected="{{activeCat === item._id}}"
+    >{{item.name}}</text>
   </scroll-view>
   <view class="items">
     <view wx:for="{{visibleItems}}" wx:key="skuId" class="it">
-      <image class="it-img" src="{{f.img(item.image)}}" mode="aspectFill" data-src="{{item.image}}" bindtap="preview" />
+      <image class="it-img" src="{{f.img(item.image)}}" mode="aspectFill" data-src="{{item.image}}" bindtap="preview" aria-role="button" aria-label="查看大图" />
       <view class="it-body">
         <view class="it-name">{{item.name}}</view>
         <view wx:if="{{item.skuName !== '默认'}}" class="small muted">{{item.skuName}}</view>

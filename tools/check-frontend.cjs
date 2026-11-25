@@ -748,6 +748,47 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const wxml = fs.readFileSync(path.join(ROOT, 'admin/order/order.wxml'), 'utf8');
   for (const act of ['restore', 'cancelChange', 'remove']) assert.ok(new RegExp('is-busy[^>]*bindtap="' + act + '"').test(wxml), act + ' 有禁用态');
  });
+ await test('评审2-UI #12/#19/#20/#25/#30 兼容与可达性静态规则：无 inset、顾客页关键布局不用 flex gap、热区、读屏语义、弹层拦拖动、后台无内联间距', async () => {
+  const strip = (c) => c.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const f of files(ROOT).filter((x) => x.endsWith('.wxss'))) assert.ok(!/(^|[;{\s])inset\s*:/.test(strip(fs.readFileSync(f, 'utf8'))), path.relative(ROOT, f) + ' 不要用 inset，改四边 0');
+  for (const rel of ['pages/index/index.wxss', 'pages/menu/menu.wxss', 'pages/checkout/checkout.wxss', 'pages/groups/groups.wxss', 'pages/member/member.wxss', 'pages/group/group.wxss']) {
+   const code = strip(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+   for (const m of code.matchAll(/([^{}]+)\{([^}]*)\}/g)) if (/display:\s*flex/.test(m[2])) assert.ok(!/(^|;)\s*gap\s*:/.test(m[2]), rel + ' ' + m[1].trim() + ' 的 flex 布局不要用 gap');
+  }
+  const css = (rel) => strip(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+  assert.ok(/\.mode::after, \.table::after/.test(css('pages/menu/menu.wxss')) && /\.group-cat::after/.test(css('pages/group/group.wxss')), '#19 伪元素扩热区');
+  assert.ok(/\.mode-chip \{[^}]*min-height: var\(--hit\)/.test(css('pages/checkout/checkout.wxss')) && /\.fulfill \{[^}]*min-height: var\(--hit\)/.test(css('pages/checkout/checkout.wxss')) && /\.r-row \{[^}]*min-height: var\(--hit\)/.test(css('pages/index/index.wxss')));
+  assert.ok(/right: calc\(54rpx - var\(--hit/.test(css('components/home-btn/home-btn.wxss')), '书签热区 88rpx 宽');
+  // #20 顾客页与组件：可点的 view/text/image 都有 aria-role
+  for (const f of files(ROOT).filter((x) => x.endsWith('.wxml') && /^(pages|components)/.test(path.relative(ROOT, x)))) {
+   const code = fs.readFileSync(f, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+   for (const m of code.matchAll(/<(?:view|text|image)\b((?:[^<>"']|"[^"]*"|'[^']*')*)>/g)) {
+    if (!/\b(?:bind|catch):?tap=/.test(m[1]) || /aria-hidden="true"/.test(m[1]) || /bindtap="secret"/.test(m[1])) continue;
+    assert.ok(/aria-role=/.test(m[1]), path.relative(ROOT, f) + ' 可点元素缺 aria-role：' + m[1].trim().slice(0, 60));
+   }
+  }
+  assert.ok(/aria-role="tab"[\s\S]*aria-selected="\{\{activeCat === item\._id\}\}"/.test(fs.readFileSync(path.join(ROOT, 'pages/group/group.wxml'), 'utf8')), '团购分类有 tab 语义');
+  const sheet = fs.readFileSync(path.join(ROOT, 'components/sheet/sheet.wxml'), 'utf8');
+  assert.ok(/class="head"[^>]*catchtouchmove="noop"/.test(sheet) && /foot-wrap" catchtouchmove="noop"/.test(sheet) && !/<scroll-view[^>]*catchtouchmove/.test(sheet), '#25 头尾拦拖动，body 照常滚动');
+  for (const f of files(path.join(ROOT, 'admin')).filter((x) => x.endsWith('.wxml'))) {
+   for (const m of fs.readFileSync(f, 'utf8').matchAll(/\sstyle="([^"]*)"/g)) assert.ok(/\{\{|transform|^top:/.test(m[1]), path.relative(ROOT, f) + ' 内联样式请改用类和令牌：' + m[1]);
+  }
+ });
+ await test('评审2-UI #21/#22/#23 自定义口号不用 .hand；故事包内图不调预览且有文字替代；订单列表返回时保留分页', async () => {
+  const idx = fs.readFileSync(path.join(ROOT, 'pages/index/index.wxml'), 'utf8');
+  assert.ok(/wx:if="\{\{settings\.slogan\}\}" class="r-slogan">\{\{settings\.slogan\}\}/.test(idx) && !/class="r-slogan hand">\{\{settings/.test(idx));
+  const h = harness(); let previewed = 0; h.wx.previewImage = () => { previewed++; };
+  h.app.refreshSettings = async () => ({}); const st = h.page('pages/story/story'); await st.onLoad();
+  assert.equal(st.data.canPreview, false); st.preview(); assert.equal(previewed, 0, '包内图不调 previewImage');
+  h.app.refreshSettings = async () => ({ brandStoryImage: 'cloud://env/story.jpg' }); await st.onLoad(); st.preview(); assert.equal(previewed, 1);
+  assert.ok(/class="sr-only"/.test(fs.readFileSync(path.join(ROOT, 'pages/story/story.wxml'), 'utf8')));
+  const o = harness(); const pageOf = (p) => Array.from({ length: p < 2 ? 20 : 5 }, (_, i) => ({ _id: p + '-' + i, status: 'paid', items: [], createdAt: 1 }));
+  o.api(async (action, params) => pageOf(params.page));
+  const list = o.page('pages/orders/orders'); list.onShow(); await new Promise((r) => setImmediate(r));
+  await list.fetch(); await list.fetch(); assert.equal(list.data.list.length, 45); assert.equal(list.page, 3);
+  o.calls.length = 0; list.onShow(); await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r));
+  assert.equal(list.data.list.length, 45, '返回时不截回第 1 页'); assert.deepEqual(o.calls.map((c) => c.params.page).sort(), [0, 1, 2]); assert.equal(list.page, 3);
+ });
  /* UI3_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

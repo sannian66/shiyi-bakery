@@ -1,7 +1,9 @@
 .page { height: 100vh; display: flex; flex-direction: column; }
 /* 测试模式横幅放进 flex 列，不再把整页撑高（RU16） */
 mock-banner { flex-shrink: 0; }
-.top { display: flex; align-items: center; justify-content: space-between; padding: var(--sp-2) var(--sp-4) var(--sp-2h); gap: var(--sp-2h); }
+/* 评审2-UI #12：iOS 14.5 以下不支持 flex gap，关键布局改用 margin */
+.top { display: flex; align-items: center; justify-content: space-between; padding: var(--sp-2) var(--sp-4) var(--sp-2h); }
+.top .table, .top .mail-note { margin-left: var(--sp-2h); }
 .modes { display: flex; padding: var(--sp-1); background: var(--paper-2); border-radius: 60rpx 14rpx 60rpx 14rpx; flex-shrink: 0; }
 /* 堂食 / 外卖并排，给右边的桌号留位置 */
 .mode { display: flex; align-items: center; min-height: 72rpx; box-sizing: border-box; padding: var(--sp-1h) var(--sp-3); font-size: var(--fs-lead); color: var(--ink-2); border-radius: 50rpx 12rpx 50rpx 12rpx; transition: background-color 0.2s, color 0.2s, box-shadow 0.2s; }
@@ -83,9 +85,11 @@ mock-banner { flex-shrink: 0; }
 .d-body { padding: var(--sp-4) var(--sp-4) var(--sp-2h); }
 .d-name { font-size: var(--fs-h2); font-weight: 600; flex: 1; margin-right: var(--sp-2h); }
 .d-sub { margin-top: var(--sp-1); }
-.d-skus { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-4) 0 var(--sp-1); }
+.d-skus { display: flex; flex-wrap: wrap; margin: var(--sp-4) 0 calc(var(--sp-1) - var(--sp-2)); }
+.d-skus .sku { margin: 0 var(--sp-2) var(--sp-2) 0; }
 .sku { padding: var(--sp-2) var(--sp-4); border: 3rpx solid var(--line-ui); border-radius: 40rpx 10rpx 40rpx 10rpx; color: var(--ink-2); }
 .sku.on { border-color: var(--ink); color: var(--ink); background: var(--sky-a45); }
 .sku.off { border-style: dashed; color: var(--muted); background: var(--paper); }
 .d-desc { margin: var(--sp-3) 0 var(--sp-2); padding: var(--sp-3) var(--sp-3); background: var(--card); border-radius: var(--r-sm); color: var(--ink-2); font-size: var(--fs-body); line-height: 1.8; white-space: pre-wrap; }
-.d-foot { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-2h) var(--sp-4) var(--sp-3); border-top: 2rpx solid var(--line); }
+.d-foot { display: flex; align-items: center; padding: var(--sp-2h) var(--sp-4) var(--sp-3); border-top: 2rpx solid var(--line); }
+.d-foot .btn { margin-left: var(--sp-4); }

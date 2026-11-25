@@ -26,7 +26,7 @@
 
   <view wx:if="{{loading && !sections.length}}" class="loading hand">正在出炉…</view>
   <empty wx:elif="{{loadError && !sections.length}}" plain="{{true}}" text="菜单没拿到，{{loadError}}">
-    <view class="btn small ghost" hover-class="btn-hover" bindtap="loadMenu">再试一次</view>
+    <view class="btn small ghost" hover-class="btn-hover" bindtap="loadMenu" aria-role="button">再试一次</view>
   </empty>
   <empty wx:elif="{{!sections.length}}" text="{{mode === 'takeout' ? '暂时没有可以外卖的商品' : '今天的商品还没上架'}}" />
 
@@ -53,7 +53,7 @@
       <view id="top"></view>
       <view wx:for="{{sections}}" wx:for-item="sec" wx:for-index="si" wx:key="si" class="section" id="sec-{{si}}">
         <view class="sec-title">{{sec.cat.name}}</view>
-        <view wx:for="{{sec.products}}" wx:for-item="p" wx:key="_id" class="goods-item" hover-class="tap-hover" hover-stay-time="80" data-id="{{p._id}}" bindtap="openDetail">
+        <view wx:for="{{sec.products}}" wx:for-item="p" wx:key="_id" class="goods-item" hover-class="tap-hover" hover-stay-time="80" data-id="{{p._id}}" bindtap="openDetail" aria-role="button">
           <view class="pic-wrap">
             <image class="pic" src="{{f.img(p.images[0])}}" mode="aspectFill" lazy-load />
             <view wx:if="{{p.skus.length === 1 && p.skus[0].stock === 0}}" class="soldout"><text class="stamp ink">售罄</text></view>
@@ -131,7 +131,7 @@
     <block wx:if="{{detail}}">
       <swiper class="d-swiper" indicator-dots="{{detail.images.length > 1}}" indicator-color="{{ui.lineUi}}" indicator-active-color="{{ui.ink}}" circular>
         <swiper-item wx:for="{{detail.images.length ? detail.images : ['']}}" wx:key="*this">
-          <image class="d-img" src="{{f.img(item)}}" mode="aspectFill" data-src="{{item}}" bindtap="previewImg" />
+          <image class="d-img" src="{{f.img(item)}}" mode="aspectFill" data-src="{{item}}" bindtap="previewImg" aria-role="button" aria-label="查看大图" />
         </swiper-item>
       </swiper>
       <view class="d-body">

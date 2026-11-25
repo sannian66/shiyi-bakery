@@ -1,7 +1,7 @@
 <wxs src="/utils/theme.wxs" module="ui" />
 <mock-banner />
 <view class="page adm-page">
-  <view class="between" style="margin-bottom:24rpx">
+  <view class="between mb-3">
     <text class="hand">发货与跑腿管理</text>
     <text wx:if="{{isOwner}}" class="op" bindtap="toggleConfig" hover-class="tap-dim">{{configOpen ? '收起配置' : '接口与打印机'}}</text>
   </view>
@@ -165,7 +165,7 @@
         <view class="muted small">{{item.label}}</view>
       </view>
     </view>
-    <view class="small" style="margin-top:16rpx">{{item.receiver.province}}{{item.receiver.city}}{{item.receiver.district}} {{item.receiver.detail}}</view>
+    <view class="small mt-2">{{item.receiver.province}}{{item.receiver.city}}{{item.receiver.district}} {{item.receiver.detail}}</view>
     <view wx:for="{{item.items}}" wx:for-item="it" wx:key="skuId" class="item-row small">{{it.name}} · {{it.skuName}} ×{{it.qty}}</view>
     <view class="muted small">已收邮费／配送费：¥{{item.shippingText}}；合并后可在订单页退差额</view>
     <view wx:if="{{item.blockedReason}}" class="error small">{{item.blockedReason}}</view>
@@ -173,13 +173,13 @@
     <view wx:for="{{item.orders}}" wx:for-item="o" wx:key="_id" class="order-ref" hover-class="tap-dim" data-id="{{o._id}}" bindtap="openOrder">{{o.orderNo}} · {{o.statusText}} ›</view>
   </view>
   <empty wx:if="{{!loading && !groups.length}}" text="没有待安排的配送订单" />
-  <view wx:if="{{activeBatch}}" class="card" style="margin-top:28rpx">
+  <view wx:if="{{activeBatch}}" class="card mt-3">
     <view class="hand">本次任务</view>
     <view class="muted small">{{activeBatch.done}} / {{activeBatch.total}}组已处理，{{activeBatch.failed}}组需要处理</view>
     <view wx:for="{{activeBatch.shipments}}" wx:key="_id" class="batch-row small">{{item.receiver.name}} · {{item.stateText}}<view wx:if="{{item.error}}" class="error">{{item.error}}</view></view>
   </view>
   <view class="adm-section">运单与配送记录</view>
-  <view wx:for="{{shipments}}" wx:key="_id" class="card" style="margin-bottom:24rpx">
+  <view wx:for="{{shipments}}" wx:key="_id" class="card mb-3">
     <view class="between">
       <text>{{item.receiver.name}} · {{item.fulfillment === 'express' ? '快递' : '跑腿'}}</text>
       <text class="status">{{item.stateText}}</text>

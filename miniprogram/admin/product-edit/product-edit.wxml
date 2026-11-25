@@ -103,7 +103,7 @@
     </view>
   </view>
 
-  <view wx:if="{{id}}" class="center" style="padding: 20rpx 0 40rpx"><text class="op danger" bindtap="remove" hover-class="tap-dim">归档这个商品</text></view>
+  <view wx:if="{{id}}" class="center pad-foot"><text class="op danger" bindtap="remove" hover-class="tap-dim">归档这个商品</text></view>
   <view class="bottom-bar-space"></view>
   <view class="bottom-bar">
     <button class="btn block" hover-class="btn-hover" disabled="{{saving || saved || uploading}}" bindtap="save">{{id ? '保存' : '上架'}}</button>

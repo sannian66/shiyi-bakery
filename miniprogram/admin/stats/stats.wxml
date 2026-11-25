@@ -108,7 +108,7 @@
     <!-- 每天明细（表格版） -->
     <view class="card">
       <view class="between" hover-class="tap-dim" aria-role="button" bindtap="toggleTable">
-        <text class="hand card-title" style="margin-bottom: 0">每天明细</text>
+        <text class="hand card-title mb-0">每天明细</text>
         <text class="op">{{showTable ? '收起' : '展开'}}</text>
       </view>
       <block wx:if="{{showTable}}">

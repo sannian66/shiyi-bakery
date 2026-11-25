@@ -8,7 +8,7 @@
   </view>
 </view>
 <empty wx:if="{{!list.length}}" text="还没有桌台" />
-<view style="height: 200rpx"></view>
+<view class="spacer-200"></view>
 <view class="fab" bindtap="add" hover-class="tap-dim">+</view>
 
 <sheet show="{{!!qr}}" title="{{qrName}}" hand-title="{{false}}" bind:close="closeQr">

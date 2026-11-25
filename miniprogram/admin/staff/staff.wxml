@@ -3,7 +3,7 @@
 
 <!-- 邀请码：只有店主能看到和更换 -->
 <view wx:if="{{isOwner}}" class="card">
-  <view class="between"><text class="hand card-title" style="margin-bottom: 0">店员邀请码</text><text class="op" hover-class="tap-dim" bindtap="copyCode">复制</text></view>
+  <view class="between"><text class="hand card-title mb-0">店员邀请码</text><text class="op" hover-class="tap-dim" bindtap="copyCode">复制</text></view>
   <text class="code" user-select>{{code || '…'}}</text>
   <view class="row"><text class="op first" hover-class="tap-dim" bindtap="randomCode">换一个随机的</text><text class="op" hover-class="tap-dim" bindtap="customCode">自己定一个</text></view>
   <!-- 转发店员入口卡片（RU26）：卡片只带入口，不带邀请码；邀请码另外私下告诉新店员 -->

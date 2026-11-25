@@ -80,6 +80,6 @@
     <view wx:if="{{hasMore}}" class="small muted">{{loadingMore ? '加载中…' : '上滑加载更多记录'}}</view>
     <view wx:elif="{{rows.length}}" class="small muted">没有更多了</view>
   </view>
-  <view style="height: 100rpx"></view>
+  <view class="spacer-100"></view>
 </view><home-btn />
 <privacy-sheet />

@@ -63,7 +63,7 @@
     <view wx:if="{{source === 'menu'}}" class="field">
       <text class="field-label">几点来拿</text>
       <picker class="field-input" mode="time" start="{{nowTime}}" value="{{pickupTime || nowTime}}" bindchange="onPickupTime">{{pickupTime || '尽快（点这里选时间）'}}</picker>
-      <text wx:if="{{pickupTime}}" class="link" hover-class="tap-dim" bindtap="clearPickupTime">尽快</text>
+      <text wx:if="{{pickupTime}}" class="link" hover-class="tap-dim" bindtap="clearPickupTime" aria-role="button">尽快</text>
     </view>
     <view class="field">
       <text class="field-label">联系电话</text>
@@ -94,7 +94,7 @@
       <text class="field-label">详细门牌</text>
       <input class="field-input" value="{{ship.room}}" data-k="room" bindinput="onShipInput" placeholder="楼栋、单元、房间号" placeholder-class="placeholder" />
     </view>
-    <view class="link wx-addr" hover-class="tap-dim" bindtap="useWechatAddress">用微信收货地址填入收件人 ›</view>
+    <view class="link wx-addr" hover-class="tap-dim" bindtap="useWechatAddress" aria-role="button">用微信收货地址填入收件人 ›</view>
   </view>
   <view wx:elif="{{fulfillment === 'express'}}" class="envelope" id="need-address" hover-class="tap-dim" aria-role="button" bindtap="chooseAddress">
     <view class="env-stamp" aria-hidden="true"><image src="/images/mail.png" mode="aspectFit" aria-hidden="true" /></view>
@@ -150,7 +150,7 @@
         bindtap="{{insufficient && method !== 'balance' ? 'goRecharge' : 'chooseMethod'}}"
       >余额支付整单<text wx:if="{{insufficient}}" class="small link-text"> · 余额不足，去充值 ›</text></view>
     </view>
-    <view class="link recharge-link" hover-class="tap-dim" bindtap="goRecharge">查看余额 / 先充值 ›</view>
+    <view class="link recharge-link" hover-class="tap-dim" bindtap="goRecharge" aria-role="button">查看余额 / 先充值 ›</view>
   </view>
   <view class="tip small muted">付款后不能自行修改订单，需要修改请联系店铺。</view>
   <view class="bottom-bar-space"></view>

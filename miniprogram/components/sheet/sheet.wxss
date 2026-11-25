@@ -29,3 +29,4 @@
 .float-x { position: absolute; right: 24rpx; top: 24rpx; z-index: 2; width: 64rpx; height: 64rpx; border-radius: 50%; background: rgba(246, 241, 232, 0.9); display: flex; align-items: center; justify-content: center; font-size: var(--fs-h2, 40rpx); color: var(--ink, #2f2a26); }
 .float-x::after { content: ''; position: absolute; left: -12rpx; right: -12rpx; top: -12rpx; bottom: -12rpx; }
 .body { flex: 1; min-height: 0; max-height: 70vh; }
+.foot-wrap { flex-shrink: 0; }

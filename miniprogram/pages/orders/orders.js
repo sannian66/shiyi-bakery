@@ -14,7 +14,21 @@ Page({
 
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 2, badge: cart.trayCount(getApp().globalData.menuMode) });
-    this.reload();
+    // 从详情返回时只刷新已加载的范围，不把翻到第 3 页的列表截回第 1 页（评审2-UI #23）
+    if ((this.page || 0) > 1 && this.listTab === this.data.tab && this.data.list.length) this.refreshLoaded();
+    else this.reload();
+  },
+  /** 按已加载的页数重新拉取并整体替换（状态更新），保留分页位置 */
+  async refreshLoaded() {
+    const seq = this.fetchSeq = (this.fetchSeq || 0) + 1, tab = this.data.tab, pages = this.page;
+    try {
+      const all = await Promise.all(Array.from({ length: pages }, (_, page) => api.call('myOrders', { tab, page }, { silent: true })));
+      if (seq !== this.fetchSeq || tab !== this.data.tab) return;
+      const last = all[all.length - 1] || [];
+      this.setData({ list: [].concat(...all).map(decorateOrder), noMore: last.length < 20, loadError: '' });
+    } catch (e) {
+      if (seq === this.fetchSeq) this.setData({ loadError: (e && e.message) || '网络不太好' }); // 保留旧列表，显示可点的失败条
+    }
   },
   onPullDownRefresh() { this.reload().then(() => wx.stopPullDownRefresh()); },
   retry() { if (!this.data.loading) this.reload(); },
