@@ -52,8 +52,15 @@
               <price value="{{p.skus[0].price}}" size="sm" />
               <text wx:if="{{p.skus.length > 1}}" class="from muted">起</text>
               <view class="flex1"></view>
-              <view wx:if="{{p.skus.length > 1}}" class="pick" hover-class="btn-hover" aria-role="button" aria-label="{{p.name}}选规格{{sum.byProduct[p._id] ? '，已选' + sum.byProduct[p._id] + '份' : ''}}" catchtap="openDetail" data-id="{{p._id}}">
-                选规格<text wx:if="{{sum.byProduct[p._id]}}" class="dot">{{sum.byProduct[p._id]}}</text>
+              <view
+                wx:if="{{p.skus.length > 1}}"
+                class="pick"
+                hover-class="btn-hover"
+                aria-role="button"
+                aria-label="{{p.name}}选规格{{sum.byProduct[p._id] ? '，已选' + sum.byProduct[p._id] + '份' : ''}}"
+                catchtap="openDetail"
+                data-id="{{p._id}}"
+              >选规格<text wx:if="{{sum.byProduct[p._id]}}" class="dot">{{sum.byProduct[p._id]}}</text>
               </view>
               <stepper
                 wx:elif="{{p.skus[0].stock !== 0}}"
@@ -115,8 +122,17 @@
         </view>
         <view wx:if="{{detail.subtitle}}" class="muted d-sub">{{detail.subtitle}}</view>
         <view wx:if="{{detail.skus.length > 1}}" class="d-skus">
-          <view wx:for="{{detail.skus}}" wx:key="id" class="sku {{detailSku === index ? 'on' : ''}} {{item.stock === 0 ? 'off' : ''}}" aria-role="radio" aria-checked="{{detailSku === index}}" aria-disabled="{{item.stock === 0}}" hover-class="{{item.stock === 0 ? 'none' : 'tap-dim'}}" data-i="{{index}}" bindtap="{{item.stock === 0 ? '' : 'pickSku'}}">
-            {{item.name}}<text wx:if="{{item.stock === 0}}"> · 售罄</text>
+          <view
+            wx:for="{{detail.skus}}"
+            wx:key="id"
+            class="sku {{detailSku === index ? 'on' : ''}} {{item.stock === 0 ? 'off' : ''}}"
+            aria-role="radio"
+            aria-checked="{{detailSku === index}}"
+            aria-disabled="{{item.stock === 0}}"
+            hover-class="{{item.stock === 0 ? 'none' : 'tap-dim'}}"
+            data-i="{{index}}"
+            bindtap="{{item.stock === 0 ? '' : 'pickSku'}}"
+          >{{item.name}}<text wx:if="{{item.stock === 0}}"> · 售罄</text>
           </view>
         </view>
         <view wx:if="{{detail.description}}" class="d-desc">

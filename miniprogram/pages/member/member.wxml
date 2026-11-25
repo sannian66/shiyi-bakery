@@ -28,7 +28,16 @@
     <view wx:if="{{!wallet.rechargeOpen}}" class="muted small">店铺暂未开放充值</view>
     <block wx:else>
       <view class="amounts" aria-role="radiogroup" aria-label="充值金额">
-        <view wx:for="{{wallet.topupTiers}}" wx:key="*this" class="amount {{amount === item ? 'on' : ''}}" aria-role="radio" aria-checked="{{amount === item}}" hover-class="tap-hover" data-amount="{{item}}" bindtap="selectAmount">¥{{f.money(item)}}</view>
+        <view
+          wx:for="{{wallet.topupTiers}}"
+          wx:key="*this"
+          class="amount {{amount === item ? 'on' : ''}}"
+          aria-role="radio"
+          aria-checked="{{amount === item}}"
+          hover-class="tap-hover"
+          data-amount="{{item}}"
+          bindtap="selectAmount"
+        >¥{{f.money(item)}}</view>
       </view>
       <view wx:if="{{!wallet.topupTiers.length}}" class="small muted">店铺尚未设置充值档位</view>
       <button wx:else class="btn block" loading="{{busy}}" disabled="{{busy || !amount}}" bindtap="recharge">微信充值 ¥{{f.money(amount)}}</button>

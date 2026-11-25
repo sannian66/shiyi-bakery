@@ -361,6 +361,143 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   for (const page of allowed) assert.ok(!/^admin\/|checkout|pages\/order\/|member|mine|orders/.test(page), '不应收录 ' + page);
   assert.ok(allowed.includes('pages/index/index'));
  });
+ // ===== UI 第二轮（RU1–RU26）：加载/错误态、结算引导、读屏语义、令牌与对比度 =====
+ await test('RU1 顾客订单列表：失败显示错误与重试而不是“还没有订单”，同 tab 刷新失败保留旧列表', async () => {
+  const h = harness(), p = h.page('pages/orders/orders');
+  h.api(() => { throw new Error('网络不太好'); });
+  await p.reload();
+  assert.equal(p.data.loadError, '网络不太好'); assert.equal(p.data.list.length, 0); assert.equal(p.data.loading, false);
+  h.api(() => [{ _id: 'O1', status: 'paid', items: [] }]); p.retry(); await new Promise((r) => setImmediate(r));
+  eq(p.data.list.map((o) => o._id), ['O1']); assert.equal(p.data.loadError, '');
+  h.api(() => { throw new Error('超时'); }); await p.reload();
+  eq(p.data.list.map((o) => o._id), ['O1'], '同一 tab 刷新失败不清空已加载的订单'); assert.equal(p.data.loadError, '超时');
+  p.switchTab(ev({ k: 'done' })); await new Promise((r) => setImmediate(r));
+  assert.equal(p.data.list.length, 0, '切到别的 tab 失败时不留上一个 tab 的订单');
+  const tpl = fs.readFileSync(path.join(ROOT, 'pages/orders/orders.wxml'), 'utf8');
+  assert.ok(tpl.indexOf('loadError && !list.length') < tpl.indexOf('还没有订单'), '失败分支在空列表分支之前');
+  assert.ok(/wx:elif="\{\{!loading && !list.length\}\}" text="还没有订单"/.test(tpl));
+  const a = harness(), admin = a.page('admin/orders/orders'); a.api(() => { throw new Error('断网'); });
+  await admin.reload(); assert.equal(admin.data.loadError, '断网');
+  assert.ok(fs.readFileSync(path.join(ROOT, 'admin/orders/orders.wxml'), 'utf8').includes('catchtap="goFulfillment"'), 'RU17 去发货直达发货页');
+  admin.goFulfillment(); eq(a.events.at(-1), ['navigate', '/admin/fulfillment/fulfillment']);
+ });
+ await test('RU2 后台首页：数据未到不显示 ¥0/全关开关，失败给重试，设置失败不显示开关；暂停接单需确认', async () => {
+  const h = harness(), p = h.page('admin/index/index');
+  const tpl = fs.readFileSync(path.join(ROOT, 'admin/index/index.wxml'), 'utf8');
+  assert.ok(tpl.includes('wx:if="{{!d && !loadError}}" class="state-loading"') && tpl.includes('<empty wx:elif="{{!d}}"'), '骨架与错误态包住数据');
+  assert.ok(tpl.indexOf('state-loading') < tpl.indexOf('todayIncome'), '收入数字在数据分支内');
+  assert.equal((tpl.match(/<switch [^>]*disabled="\{\{!settings \|\| switching\}\}"/g) || []).length, 4, '四个接单开关在设置到达前禁用');
+  h.api(() => { throw new Error('网络不太好'); }); await p.load();
+  assert.equal(p.data.d, null); assert.equal(p.data.loadError, '网络不太好');
+  h.api((action) => { if (action === 'settings') throw new Error('超时'); return { todayIncome: 100 }; }); await p.load();
+  assert.equal(p.data.d.todayIncome, 100); assert.equal(p.data.settings, null); assert.equal(p.data.settingsError, true);
+  h.api((action) => (action === 'settings' ? { dineinOpen: true } : { todayIncome: 100 })); await p.load();
+  assert.equal(p.data.settingsError, false); assert.equal(p.data.settings.dineinOpen, true);
+  let modal; h.wx.showModal = (r) => { modal = r; r.success({ confirm: false }); };
+  await p.toggle(ev({ key: 'dineinOpen' }, { value: false }));
+  assert.ok(/暂停/.test(modal.title)); assert.equal(h.calls.filter((c) => c.action === 'saveSettings').length, 0, '取消确认不保存'); assert.equal(p.data.settings.dineinOpen, true, '开关拨回原状态');
+  h.wx.showModal = (r) => r.success({ confirm: true }); h.api(() => ({ dineinOpen: true, pickupOpen: true }));
+  await p.toggle(ev({ key: 'pickupOpen' }, { value: true })); assert.equal(h.calls.filter((c) => c.action === 'saveSettings').length, 1, '打开不需要确认');
+  const h403 = harness(), back = h403.page('admin/index/index'); h403.api(() => { throw Object.assign(new Error('无权限'), { code: 403 }); }); await back.load(); eq(h403.events.at(-1), ['back']);
+ });
+ await test('RU3 首页、会员、商品管理、营业数据：失败有可见的重试，不是一片空白或静默', async () => {
+  const h = harness(), home = h.page('pages/index/index'); h.api(() => { throw new Error('x'); });
+  await home.load(); assert.equal(home.data.homeError, true);
+  h.api(() => ({ groups: [], featured: [] })); home.retryHome(); await new Promise((r) => setImmediate(r)); assert.equal(home.data.homeError, false);
+  assert.ok(fs.readFileSync(path.join(ROOT, 'pages/index/index.wxml'), 'utf8').includes('bindtap="retryHome"'));
+  const cases = [['pages/member/member', 'error', 'wx:if="{{!wallet && !error}}" class="state-loading"'], ['admin/products/products', 'loadError', 'wx:if="{{!loaded && !loadError}}" class="state-loading"'], ['admin/stats/stats', 'loadError', 'wx:if="{{!s && !loadError}}" class="state-loading"']];
+  for (const [route, key, skeleton] of cases) {
+   const x = harness(), page = x.page(route); x.api(() => { throw new Error('断网'); });
+   await page.load(); assert.equal(page.data[key], '断网', route + ' 失败信息');
+   const tpl = fs.readFileSync(path.join(ROOT, route + '.wxml'), 'utf8');
+   assert.ok(tpl.includes(skeleton), route + ' 首次加载骨架'); assert.ok(/<empty wx:elif=[^>]*plain="\{\{true\}\}"[^>]*>\s*<view class="btn small ghost"[^>]*bindtap="load"/.test(tpl), route + ' 失败态带重新加载');
+  }
+ });
+ await test('RU6–8 结算：缺桌码给按钮，未就绪点付款提示缺项并滚到该项，不可用方式不切换', async () => {
+  const h = harness(), p = h.page('pages/checkout/checkout'); let scrolled; h.wx.pageScrollTo = (o) => { scrolled = o.selector; };
+  h.app.globalData.tableId = '';
+  p.setData({ mode: 'dinein', fulfillment: 'dinein', source: 'menu', quoteReady: false, quoting: false }); p.updateHint();
+  await p.submit();
+  assert.equal(h.calls.filter((c) => c.action === 'createOrder').length, 0);
+  assert.ok(h.events.some((e) => e[0] === 'toast' && e[1].title === '还差：桌码')); assert.equal(scrolled, '#need-table');
+  p.setData({ mode: 'takeout', fulfillment: 'courier', ship: { name: '顾客', lat: 1, lng: 2 } }); p.updateHint(); await p.submit(); assert.equal(scrolled, '#need-phone');
+  p.setData({ quoting: true }); scrolled = null; await p.submit(); assert.equal(scrolled, null, '核对费用中只提示稍等');
+  const tpl = fs.readFileSync(path.join(ROOT, 'pages/checkout/checkout.wxml'), 'utf8');
+  assert.ok(tpl.includes('disabled="{{submitting}}"') && !tpl.includes('!quoteReady}}" loading'), '付款按钮只在提交中禁用');
+  assert.ok(tpl.includes('扫桌上的二维码') && tpl.includes('class="small hint'), '缺桌码按钮与两行缺项提示');
+  for (const id of ['table', 'location', 'name', 'phone', 'address', 'fulfill']) assert.ok(tpl.includes('id="need-' + id + '"'), '缺项锚点 ' + id);
+  p.setData({ quoting: false, fulfillment: 'pickup', options: [{ fulfillment: 'pickup', available: true }, { fulfillment: 'courier', available: false, reason: '超出配送范围' }] });
+  p.chooseFulfillment(ev({ f: 'courier' })); assert.equal(p.data.fulfillment, 'pickup', '不可用方式不切换');
+  assert.equal(h.events.at(-1)[1].title, '超出配送范围');
+  assert.ok(tpl.includes("item.available === false ? 'off' : ''"), '不可用方式有置灰样式');
+ });
+ await test('RU9 跑腿：地图位置与门牌分开，改门牌不改标题，提交仍拼成原 detail 字段', async () => {
+  const h = harness(), p = h.page('pages/checkout/checkout'); p.scope = 'takeout'; p.token = 't';
+  h.wx.chooseLocation = (o) => o.success({ latitude: 1, longitude: 2, address: '北京市朝阳区某路 8 号', name: '某小区' });
+  p.setData({ mode: 'takeout', fulfillment: 'courier', ship: { name: '顾客', phone: '13800000000', room: '' } });
+  h.api(() => ({ fulfillment: 'courier', total: 100, options: [{ fulfillment: 'courier', available: true }] }));
+  p.chooseShipLocation(); p.onShipInput(ev({ k: 'room' }, { value: '3 栋 502' }));
+  assert.equal(p.data.ship.address, '北京市朝阳区某路 8 号'); assert.equal(p.data.ship.poiName, '某小区'); assert.equal(p.data.ship.room, '3 栋 502');
+  const payload = p.payload().address;
+  assert.equal(payload.detail, '北京市朝阳区某路 8 号 某小区 3 栋 502'); eq(Object.keys(payload).sort(), ['detail', 'lat', 'lng', 'name', 'phone', 'poiName']);
+  p.onShipInput(ev({ k: 'room' }, { value: '' })); assert.equal(p.data.ship.poiName, '某小区', '清空门牌不影响地图位置');
+  const legacy = harness(); legacy.storage.set('last_ship', { name: 'A', phone: '13800000000', detail: '旧地址 小区', lat: 1, lng: 2 });
+  const old = legacy.page('pages/checkout/checkout'); legacy.api(() => ({ total: 1, options: [] })); await old.onLoad({ mode: 'takeout', fulfillment: 'courier' });
+  assert.equal(old.data.ship.address, '旧地址 小区'); assert.equal(old.data.ship.room, ''); assert.equal(old.payload().address.detail, '旧地址 小区');
+  const tpl = fs.readFileSync(path.join(ROOT, 'pages/checkout/checkout.wxml'), 'utf8'); assert.ok(tpl.includes('value="{{ship.room}}" data-k="room"') && !tpl.includes('value="{{ship.detail}}"'));
+ });
+ await test('RU15/RU26 后台退款数量用 stepper 夹在可退范围；店员入口卡片 ?join=1 打开入口', async () => {
+  const tpl = fs.readFileSync(path.join(ROOT, 'admin/order/order.wxml'), 'utf8');
+  assert.ok(/<stepper value="\{\{item.selectedQty\}\}" min="0" max="\{\{item.maxQty\}\}"[^>]*bind:change="refundQty"/.test(tpl)); assert.ok(!tpl.includes('qty-input'));
+  assert.ok(tpl.includes('placeholder="省"') && tpl.includes('type="number" maxlength="11" value="{{changeAddress.phone}}"'));
+  const h = harness(), p = h.page('admin/order/order'); p.setData({ refundLines: [{ maxQty: 2, selectedQty: 0, price: 100, qty: 2 }], o: { items: [], shippingFee: 0 } });
+  p.refundQty(ev({ i: 0 }, { value: 5, delta: 1 })); assert.equal(p.data.refundLines[0].selectedQty, 2);
+  const m = harness(), mine = m.page('pages/mine/mine'); mine.onLoad({ join: '1' }); assert.equal(mine.data.joinOpen, true);
+  await mine.join(); assert.equal(m.calls.length, 0, '没填邀请码不提交');
+  const s = harness(), staff = s.page('admin/staff/staff'); eq(staff.onShareAppMessage().path, '/pages/mine/mine?join=1');
+ });
+ await test('RU4/RU21 读屏最小集：stepper、弹层、底栏、自绘复选、选择项都有语义', () => {
+  const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+  const stepper = read('components/stepper/stepper.wxml'); assert.ok(stepper.includes('减少一份') && stepper.includes('加一份') && stepper.includes('aria-role="button"'));
+  const sheet = read('components/sheet/sheet.wxml'); assert.ok(sheet.includes('aria-role="dialog"') && sheet.includes('aria-hidden="{{!show}}"') && sheet.includes('aria-label="关闭"') && sheet.includes('class="grip"'));
+  const bar = read('custom-tab-bar/index.wxml'); assert.ok(bar.includes('aria-role="tab"') && bar.includes('aria-selected="{{selected === index}}"'));
+  for (const rel of ['admin/fulfillment/fulfillment.wxml', 'admin/group-edit/group-edit.wxml', 'admin/group-summary/group-summary.wxml']) assert.ok(read(rel).includes('aria-role="checkbox"'), rel + ' 自绘复选');
+  assert.ok(read('pages/checkout/checkout.wxml').includes('aria-role="radio"') && read('pages/order/order.wxml').includes('aria-role="radio"'));
+  assert.ok(!read('pages/order/order.wxml').includes('取 餐 号'), '取餐号不用空格拉开');
+  const all = files(ROOT).filter((f) => f.endsWith('.wxml')).map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+  assert.ok((all.match(/aria-/g) || []).length >= 100, 'aria 标注数量');
+ });
+ await test('RU5/RU10–12/RU25 令牌、对比度、点按反馈与 WXML 可维护性静态规则', () => {
+  const app = fs.readFileSync(path.join(ROOT, 'app.wxss'), 'utf8');
+  const tok = (name) => { const m = app.match(new RegExp('--' + name + ':\\s*(#[0-9a-fA-F]{6})')); assert.ok(m, '缺少颜色令牌 --' + name); return m[1]; };
+  // WCAG 2.x 相对亮度
+  const linear = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  const lum = (hex) => { const c = [1, 3, 5].map((i) => linear(parseInt(hex.slice(i, i + 2), 16) / 255)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const ratio = (a, b) => { const x = lum(tok(a)), y = lum(tok(b)); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  for (const [fg, bg] of [['ink', 'paper'], ['ink-2', 'paper-2'], ['muted', 'paper'], ['muted', 'card'], ['sky-ink', 'paper'], ['sky-ink', 'card'], ['stamp-ink', 'paper'], ['stamp-ink', 'card'], ['leaf', 'card']]) assert.ok(ratio(fg, bg) >= 4.5, fg + ' / ' + bg + ' 文字对比度 ' + ratio(fg, bg).toFixed(2));
+  for (const [fg, bg] of [['line-ui', 'paper'], ['line-ui', 'card'], ['line-ui', 'paper-2'], ['crust-deep', 'paper-2']]) assert.ok(ratio(fg, bg) >= 3, fg + ' / ' + bg + ' 非文字对比度 ' + ratio(fg, bg).toFixed(2));
+  const rule = (sel) => { const m = app.match(new RegExp('\\n' + sel.replace(/\./g, '\\.') + '\\s*\\{([^}]*)\\}')); assert.ok(m, '缺少规则 ' + sel); return m[1]; };
+  assert.ok(!/opacity/.test(rule('.stamp')) && /--stamp-ink/.test(rule('.stamp')), '盖章不降透明度、字用 stamp-ink');
+  assert.ok(!/opacity/.test(rule('.choice.off')) && /dashed/.test(rule('.choice.off')), '不可选项用虚线不降透明度');
+  assert.ok(/--line-ui/.test(rule('.choice')), '未选中选项边框用 --line-ui');
+  assert.ok(/--muted/.test(rule('.placeholder')));
+  const wxss = files(ROOT).filter((f) => f.endsWith('.wxss') && !f.includes(path.sep + 'styles' + path.sep));
+  for (const f of wxss) {
+   const code = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+   assert.ok(!/font-size:\s*\d+rpx/.test(code), path.relative(ROOT, f) + ': 字号请用 --fs-* 令牌');
+  }
+  const menu = fs.readFileSync(path.join(ROOT, 'pages/menu/menu.wxss'), 'utf8'), sheet = fs.readFileSync(path.join(ROOT, 'components/sheet/sheet.wxss'), 'utf8');
+  assert.ok(menu.includes('bottom: var(--tray-bottom)') && menu.includes('height: var(--tray-h)') && sheet.includes('var(--tray-bottom'), '托盘与抽屉由布局令牌推出');
+  assert.ok(fs.readFileSync(path.join(ROOT, 'pages/menu/menu.wxml'), 'utf8').indexOf('<mock-banner') > fs.readFileSync(path.join(ROOT, 'pages/menu/menu.wxml'), 'utf8').indexOf('<view class="page">'), 'RU16 菜单页横幅在 flex 列内');
+  let taps = 0, hovered = 0;
+  for (const f of files(ROOT).filter((x) => x.endsWith('.wxml'))) {
+   const code = fs.readFileSync(f, 'utf8').replace(/<!--[\s\S]*?-->/g, ''), rel = path.relative(ROOT, f);
+   code.split('\n').forEach((line, i) => assert.ok(line.length <= 240, rel + ':' + (i + 1) + ' 行长 ' + line.length + ' 超过 240，请按元素换行'));
+   for (const m of code.matchAll(/\{\{[\s\S]*?\}\}|(?:color|indicator-color|indicator-active-color)="(#[0-9a-fA-F]{3,8})"/g)) assert.ok(!m[1], rel + ': WXML 里不要写死颜色 ' + m[1] + '，用 /utils/theme.wxs');
+   for (const m of code.matchAll(/<(?:view|text)\b((?:[^<>"']|"[^"]*"|'[^']*')*)>/g)) if (/\b(?:bind|catch):?tap=/.test(m[1])) { taps++; if (/hover-class=/.test(m[1])) hovered++; }
+  }
+  assert.ok(hovered / taps >= 0.95, '点按反馈覆盖率 ' + hovered + '/' + taps);
+ });
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
 })().catch(e=>{console.error(e);process.exitCode=1});

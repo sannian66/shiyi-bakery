@@ -96,7 +96,16 @@
 
   <sheet show="{{pickOpen}}" title="选择团购商品" bind:close="closePick">
     <scroll-view scroll-x class="pick-cats">
-      <text wx:for="{{pickCategories}}" wx:key="_id" class="pick-cat {{pickCat === item._id ? 'active' : ''}}" aria-role="tab" aria-selected="{{pickCat === item._id}}" data-id="{{item._id}}" bindtap="pickCategory" hover-class="tap-dim">{{item.name}}</text>
+      <text
+        wx:for="{{pickCategories}}"
+        wx:key="_id"
+        class="pick-cat {{pickCat === item._id ? 'active' : ''}}"
+        aria-role="tab"
+        aria-selected="{{pickCat === item._id}}"
+        data-id="{{item._id}}"
+        bindtap="pickCategory"
+        hover-class="tap-dim"
+      >{{item.name}}</text>
     </scroll-view>
     <view wx:for="{{visibleCandidates}}" wx:key="key" class="cand {{item.on ? 'on' : ''}}" aria-role="checkbox" aria-checked="{{!!item.on}}" hover-class="tap-hover" data-key="{{item.key}}" bindtap="toggleCand">
       <view class="check" aria-hidden="true">{{item.on ? '✓' : ''}}</view>

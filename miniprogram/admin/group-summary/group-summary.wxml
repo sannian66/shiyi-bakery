@@ -28,7 +28,15 @@
     <view wx:for="{{s.mergeGroups}}" wx:for-item="group" wx:for-index="gi" wx:key="id" class="merge-group">
       <view>{{group.label}}</view>
       <view class="small muted">{{group.receiver.name}} {{group.receiver.phone}} {{group.receiver.detail}}</view>
-      <view wx:for="{{group.orders}}" wx:for-item="order" wx:key="_id" class="small" data-id="{{order._id}}" bindtap="open" hover-class="tap-dim">订单 {{order.orderNo}} · {{order.statusText}}<text wx:if="{{order.remark}}"> · {{order.remark}}</text></view>
+      <view
+        wx:for="{{group.orders}}"
+        wx:for-item="order"
+        wx:key="_id"
+        class="small"
+        data-id="{{order._id}}"
+        bindtap="open"
+        hover-class="tap-dim"
+      >订单 {{order.orderNo}} · {{order.statusText}}<text wx:if="{{order.remark}}"> · {{order.remark}}</text></view>
       <view wx:for="{{group.items}}" wx:for-item="line" wx:key="skuId" class="between small">
         <text>{{line.name}} {{line.skuName}}</text>
         <text>×{{line.qty}}</text>

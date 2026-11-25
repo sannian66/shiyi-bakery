@@ -140,9 +140,7 @@
         hover-class="tap-hover"
         data-method="balance"
         bindtap="{{insufficient && method !== 'balance' ? 'goRecharge' : 'chooseMethod'}}"
-      >
-        余额支付整单<text wx:if="{{insufficient}}" class="small link-text"> · 余额不足，去充值 ›</text>
-      </view>
+      >余额支付整单<text wx:if="{{insufficient}}" class="small link-text"> · 余额不足，去充值 ›</text></view>
     </view>
     <view class="link recharge-link" hover-class="tap-dim" bindtap="goRecharge">查看余额 / 先充值 ›</view>
   </view>

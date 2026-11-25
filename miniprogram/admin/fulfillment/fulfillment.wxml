@@ -196,14 +196,26 @@
       <view wx:if="{{item.canReprint}}" class="btn small ghost" data-id="{{item._id}}" bindtap="reprint" hover-class="btn-hover">复打原面单</view>
       <view wx:if="{{item.canHandover}}" class="btn small" data-id="{{item._id}}" bindtap="handover" hover-class="btn-hover">已交给快递</view>
       <view wx:if="{{item.canCancel}}" class="btn small ghost" data-id="{{item._id}}" bindtap="cancel" hover-class="btn-hover">取消任务</view>
-      <view wx:if="{{isOwner && (item.state === 'cancellation_check' || item.state === 'exception' || item.state === 'reconcile')}}" class="btn small ghost" data-id="{{item._id}}" bindtap="confirmCancel" hover-class="btn-hover">平台核对后确认取消</view>
+      <view
+        wx:if="{{isOwner && (item.state === 'cancellation_check' || item.state === 'exception' || item.state === 'reconcile')}}"
+        class="btn small ghost"
+        data-id="{{item._id}}"
+        bindtap="confirmCancel"
+        hover-class="btn-hover"
+      >平台核对后确认取消</view>
     </view>
   </view>
   <view class="bottom-bar-space"></view>
   <!-- 批量主按钮固定在底部，选中数实时显示，不用滚到长列表最后（U32） -->
   <view class="bottom-bar">
     <text class="flex1 small">已选 {{selectedCount}} 组</text>
-    <view class="btn {{selectedCount && !busy ? '' : 'disabled'}}" aria-role="button" aria-disabled="{{!selectedCount || busy}}" hover-class="{{selectedCount && !busy ? 'btn-hover' : 'none'}}" bindtap="startBatch">{{busy ? '任务处理中…' : kind === 'express' ? '取号并打印面单' : '发起跑腿配送'}}</view>
+    <view
+      class="btn {{selectedCount && !busy ? '' : 'disabled'}}"
+      aria-role="button"
+      aria-disabled="{{!selectedCount || busy}}"
+      hover-class="{{selectedCount && !busy ? 'btn-hover' : 'none'}}"
+      bindtap="startBatch"
+    >{{busy ? '任务处理中…' : kind === 'express' ? '取号并打印面单' : '发起跑腿配送'}}</view>
   </view>
   <home-btn />
 </view>

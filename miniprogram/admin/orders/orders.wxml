@@ -45,9 +45,7 @@
         hover-class="btn-hover"
         catchtap="start"
         data-id="{{item._id}}"
-      >
-        开始制作
-      </view>
+      >开始制作</view>
       <view wx:elif="{{item.status === 'paid' && !item.locked && item.preparationStatus === 'preparing'}}" class="btn act-btn" hover-class="btn-hover" catchtap="ready" data-id="{{item._id}}">已备好</view>
       <view wx:elif="{{item.fulfillment === 'dinein' && item.status === 'paid' && item.readyAt && !item.locked}}" class="btn act-btn" hover-class="btn-hover" catchtap="serve" data-id="{{item._id}}">已出餐</view>
       <view wx:elif="{{item.inStore && item.status === 'paid' && !item.locked}}" class="btn small ghost" hover-class="btn-hover" catchtap="verify" data-id="{{item._id}}">核销</view>

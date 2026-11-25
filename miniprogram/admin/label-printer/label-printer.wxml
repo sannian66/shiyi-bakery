@@ -16,7 +16,12 @@
     </picker>
     <view wx:else class="small muted">请店主先配对店内打印电脑。</view>
     <view wx:if="{{pendingPrint}}" class="small muted pending">上次提交结果尚未确认，重试会沿用原任务，避免重复创建。</view>
-    <button class="btn block print-button" loading="{{busy}}" disabled="{{busy || (!canPrint && !pendingPrint) || (!devices.length && !pendingPrint)}}" bindtap="print">{{pendingPrint ? '重试提交标签任务' : jobs.length ? '再次打印商品标签' : '打印商品标签'}}</button>
+    <button
+      class="btn block print-button"
+      loading="{{busy}}"
+      disabled="{{busy || (!canPrint && !pendingPrint) || (!devices.length && !pendingPrint)}}"
+      bindtap="print"
+    >{{pendingPrint ? '重试提交标签任务' : jobs.length ? '再次打印商品标签' : '打印商品标签'}}</button>
   </view>
   <view class="adm-section">店内打印电脑</view>
   <view wx:for="{{devices}}" wx:key="id" class="card device">

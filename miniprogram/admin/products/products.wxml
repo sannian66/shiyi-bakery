@@ -30,7 +30,14 @@
       </view>
       <view class="row">
         <text class="num">¥{{f.money(item.priceText)}}</text><text wx:if="{{item.skus.length > 1}}" class="small muted">起</text>
-        <text class="stock small {{item.soldOut ? 'out' : ''}}" hover-class="tap-dim" aria-role="button" aria-label="改库存，当前{{item.soldOut ? '已售罄' : item.stockText}}" catchtap="quickStock" data-id="{{item._id}}">{{item.soldOut ? '已售罄' : item.stockText}} ✎</text>
+        <text
+          class="stock small {{item.soldOut ? 'out' : ''}}"
+          hover-class="tap-dim"
+          aria-role="button"
+          aria-label="改库存，当前{{item.soldOut ? '已售罄' : item.stockText}}"
+          catchtap="quickStock"
+          data-id="{{item._id}}"
+        >{{item.soldOut ? '已售罄' : item.stockText}} ✎</text>
       </view>
     </view>
     <text class="op" hover-class="tap-dim" catchtap="toggleSale" data-id="{{item._id}}" data-on="{{item.onSale}}">{{item.onSale ? '下架' : '上架'}}</text>
