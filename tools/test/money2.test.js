@@ -524,3 +524,94 @@ test('接口：resolveRefund / fundsReconcile / fundsAlerts 仅店主；refundIs
   const staffBig = await (async () => { shop.STAFF_REFUND_LIMIT = 100; return call('staff', 'refundOrder', { id: o._id, items: [{ lineId: lineOf(o), qty: 1 }], requestId: 'big' }); })();
   assert.equal(staffBig.ok, false); assert.equal(staffBig.code, 'NEED_OWNER');
 });
+
+// ---------- 评审 P1：店员连续小额退款拆单绕过（三处调用点都在事务内查本单累计与当日累计） ----------
+async function mergedPair(shippingFee = 1000) {
+  const address = { name: '收件人', phone: '13800000000', province: '浙江省', city: '杭州市', district: '西湖区', detail: '测试路1号' };
+  const ids = [];
+  for (let i = 0; i < 2; i++) {
+    const id = 'G' + i + Math.random().toString(36).slice(2, 8);
+    await put('orders', id, { orderNo: id, openid: 'alice', source: 'group', mode: 'takeout', fulfillment: 'express', groupId: 'g1', status: 'paid',
+      address, items: [], shippingFee, total: shippingFee, paidAmount: shippingFee, refundAmount: 0, paymentIds: [id], currentPaymentId: id,
+      mock: true, transactionId: 'MOCK', createdAt: Date.now() + i, schemaVersion: 3 });
+    await put('payments', id, { paymentNo: id, amount: shippingFee, openid: 'alice', purpose: 'order', targetId: id, orderId: id, method: 'wechat',
+      status: 'paid', transactionId: 'MOCK', environment: 'mock', mock: true, paidAt: Date.now(), refundedAmount: 0, reservedRefundAmount: 0 });
+    ids.push(id);
+  }
+  return ids;
+}
+test('评审P1：店员连续小额退款被拦——同一订单逐份退、跨订单累计、改单退差价、合并退邮费都计入同一当日累计', async () => {
+  shop.STAFF_REFUND_LIMIT = 2500; shop.STAFF_DAILY_REFUND_LIMIT = 4000;
+  // 1) 同一订单连续小额：每次 1 份（12 元）都低于单笔上限，第 3 份时本单累计 36 元 > 25 元被拦
+  const a = await mockPaid(5);
+  await finance.refundOrder('staff', { id: a._id, items: [{ lineId: lineOf(a), qty: 1 }], requestId: 'a1' });
+  await finance.refundOrder('staff', { id: a._id, items: [{ lineId: lineOf(a), qty: 1 }], requestId: 'a2' });
+  await assert.rejects(finance.refundOrder('staff', { id: a._id, items: [{ lineId: lineOf(a), qty: 1 }], requestId: 'a3' }),
+    (e) => e.code === 'NEED_OWNER' && /本单店员累计/.test(e.message));
+  assert.equal(store().orders[a._id].opRefundTotal, 2400);
+  // 2) 改单退差价：每次退 12 元，同样计入（当日累计已 24 元，再退 12 元到 36 元）
+  const b = await mockPaid(3);
+  await changes.createOrderChange('staff', { id: b._id, items: [{ productId: 'p', skuId: 's', qty: 2 }], requestId: 'b1' });
+  assert.equal(store().orders[b._id].opRefundTotal, 1200);
+  // 3) 合并退邮费：再退 6 元会让当日累计 42 元 > 40 元，被拦且不留下任务和锁
+  const pair = await mergedPair(1000);
+  await assert.rejects(finance.refundMergedShipping('staff', { orderIds: pair, expectedShippingAmount: 1400, requestId: 'm1' }),
+    (e) => e.code === 'NEED_OWNER' && /今日店员累计/.test(e.message));
+  assert.equal(Object.keys(store().shipping_refund_batches || {}).length, 0);
+  assert.ok(pair.every((id) => !store().orders[id].financialLock && !store().orders[id].opRefundTotal));
+  // 4) 合并退邮费金额在当日剩余额度内可以完成，并计入各单累计与当日累计
+  const ok = await finance.refundMergedShipping('staff', { orderIds: pair, expectedShippingAmount: 1600, requestId: 'm2' });
+  assert.equal(ok.status, 'success'); assert.equal(ok.refundAmount, 400);
+  const dayId = 'staff-refund-' + cnDate() + '-' + crypto.createHash('sha256').update('staff').digest('hex').slice(0, 16);
+  assert.equal(store().counters[dayId].amount, 4000);
+  // 5) 当日累计已满：任何一处再退 1 份都要店主
+  const c = await mockPaid(1);
+  await assert.rejects(finance.refundOrder('staff', { id: c._id, items: [{ lineId: lineOf(c), qty: 1 }], requestId: 'c1' }), (e) => e.code === 'NEED_OWNER');
+  await assert.rejects(changes.createOrderChange('staff', { id: b._id, items: [{ productId: 'p', skuId: 's', qty: 1 }], requestId: 'b2' }), (e) => e.code === 'NEED_OWNER');
+  // 店主不受限，也不占店员额度
+  await finance.refundOrder('boss', { id: c._id, items: [{ lineId: lineOf(c), qty: 1 }], requestId: 'boss' });
+  assert.equal(store().counters[dayId].amount, 4000);
+  // 另一位店员有自己的当日额度
+  await put('users', 'staff2', { role: 'admin', createdAt: 3 });
+  const d = await mockPaid(1);
+  assert.equal((await finance.refundOrder('staff2', { id: d._id, items: [{ lineId: lineOf(d), qty: 1 }], requestId: 'd1' })).status, 'success');
+});
+
+// ---------- 评审 P2：NEED_OWNER 前后端约定 ----------
+test('评审P2：店员超限经 api 入口返回 ok:false、code 字符串 NEED_OWNER（不是数字 403），前端 api.isCode 能识别', async () => {
+  shop.STAFF_REFUND_LIMIT = 1000;
+  const o = await mockPaid(2);
+  const call = async (openid, action, params = {}) => { mock.__state.openid = openid; return api.main({ action, ...params }, {}); };
+  const results = [
+    await call('staff', 'refundOrder', { id: o._id, items: [{ lineId: lineOf(o), qty: 2 }], requestId: 'x' }),
+    await call('staff', 'createOrderChange', { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 1 }], requestId: 'y' })];
+  // 前端 utils/api.js 的错误构造与 isCode（与小程序同一份代码）
+  const fe = require(path.resolve(__dirname, '../../miniprogram/utils/api.js'));
+  for (const r of results) {
+    assert.equal(r.ok, false); assert.equal(r.code, 'NEED_OWNER'); assert.match(r.msg, /店主/);
+    const e = Object.assign(new Error(r.msg), { code: r.code || 400, errCode: r.errCode || r.bizCode || (typeof r.code === 'string' ? r.code : ''), data: r.data });
+    assert.equal(fe.isCode(e, 'NEED_OWNER'), true);
+  }
+  const owner = await call('boss', 'refundOrder', { id: o._id, items: [{ lineId: lineOf(o), qty: 2 }], requestId: 'z' });
+  assert.equal(owner.ok, true);
+});
+
+// ---------- 评审 P3：维护中的失败写失败记录，不只打 console ----------
+test('评审P3：资金维护中处理失败写入 errors 失败记录（含范围、单号与原因），不静默吞掉', async () => {
+  const o = await livePaid();
+  queryOverride = () => ({ returnCode: 'SUCCESS', resultCode: 'SUCCESS', refund_status_0: 'PROCESSING' });
+  const r = await finance.refundOrder('boss', { id: o._id, items: [{ lineId: lineOf(o), qty: 1 }], requestId: 'p3' });
+  queryOverride = null; store().refunds[r._id].nextCheckAt = 0;
+  mock.__state.getHook = (coll, id) => (coll === 'payments' && id === o._id ? new Error('数据库超时') : null);
+  await finance.maintenance({ deadline: Date.now() + 40e3 });
+  mock.__state.getHook = null;
+  const errs = Object.values(store().errors || {});
+  assert.ok(errs.some((e) => e.refId === r._id && /数据库超时/.test(e.msg)), JSON.stringify(errs));
+  // 超时取消查单失败也写记录
+  const u = await create(1); store().orders[u._id].expireAt = Date.now() - 1;
+  mock.__state.payHooks.queryOrder = () => ({ returnCode: 'FAIL', returnMsg: '系统错误' });
+  store().payments[u._id].initiatedAt = Date.now();
+  await finance.expireUnpaidOrders({ deadline: Date.now() + 40e3 });
+  assert.ok(Object.values(store().errors).some((e) => e.scope === 'expire' && e.refId === u._id), '超时取消失败写入 errors');
+  assert.ok(store().orders[u._id].expireCheckAt > Date.now());
+});

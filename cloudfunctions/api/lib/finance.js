@@ -343,7 +343,7 @@ async function expireUnpaidOrders({ deadline } = {}) {
       if (r.paid) paid++; else if (r.cancelled) cancelled++;
     } catch (e) {
       deferred++;
-      console.error('expire order deferred', o._id, e && e.message);
+      await logError('expire', o._id, e);
       await C('orders').doc(o._id).update({ data: { expireCheckAt: now() + EXPIRE_RETRY_MS, expireCheckFails: (o.expireCheckFails || 0) + 1,
         expireCheckError: String(e && e.message || '查单失败').slice(0, 100) } }).catch(logFail('expire-defer', o._id));
     }
