@@ -74,11 +74,10 @@ page {
   /* 布局常量（底栏 110、托盘条 104、底部操作条 20+88+20）：托盘、抽屉、书签、占位都由它们推出（RU10） */
   --hit: 88rpx;
   --tabbar-h: 110rpx;
-  --tabbar-gap: 20rpx;     /* 底栏离屏幕底边 */
   --tray-h: 104rpx;
   --tray-gap: 20rpx;       /* 托盘条与底栏的间隙 */
   --bottom-bar-h: 128rpx;
-  --tray-bottom: calc(var(--tabbar-gap) + var(--tabbar-h) + var(--tray-gap) + env(safe-area-inset-bottom));
+  --tray-bottom: calc(var(--tabbar-h) + var(--tray-gap) + env(safe-area-inset-bottom));
   background: var(--paper);
   color: var(--ink);
   font-size: var(--fs-body);
@@ -170,7 +169,7 @@ textarea.field-input { height: 140rpx; width: 100%; }
 .flex1 { flex: 1; min-width: 0; }
 .ellipsis { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .center { text-align: center; }
-.tabbar-space { height: calc(var(--tabbar-gap) + var(--tabbar-h) + var(--sp-4) + env(safe-area-inset-bottom)); }
+.tabbar-space { height: calc(var(--tabbar-h) + var(--sp-4) + env(safe-area-inset-bottom)); }
 /* 底部操作条占位：128 + 24 + 安全区（U12，替代各页 style="height:180rpx"） */
 .bottom-bar-space { height: calc(var(--bottom-bar-h) + var(--sp-3) + env(safe-area-inset-bottom)); }
 .space-60 { height: 60rpx; }

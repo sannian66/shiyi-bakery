@@ -41,7 +41,14 @@
         <view class="it-foot">
           <price value="{{item.price}}" origin="{{item.originPrice}}" size="sm" />
           <view class="flex1"></view>
-          <stepper wx:if="{{state === 'active' && f.left(item.stock, item.sold) !== 0}}" value="{{sum.bySku[item.productId + '|' + item.skuId] || 0}}" max="{{item.stock === null ? 99 : f.left(item.stock, item.sold)}}" data-i="{{item.originalIndex}}" bind:change="change" />
+          <stepper
+            wx:if="{{state === 'active' && f.left(item.stock, item.sold) !== 0}}"
+            value="{{sum.bySku[item.productId + '|' + item.skuId] || 0}}"
+            max="{{item.stock === null ? 99 : f.left(item.stock, item.sold)}}"
+            label="{{item.name}}"
+            data-i="{{item.originalIndex}}"
+            bind:change="change"
+          />
         </view>
       </view>
     </view>

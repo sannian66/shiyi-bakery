@@ -1,12 +1,16 @@
 .page { height: 100vh; display: flex; flex-direction: column; }
+/* 测试模式横幅放进 flex 列，不再把整页撑高（RU16） */
+mock-banner { flex-shrink: 0; }
 .top { display: flex; align-items: center; justify-content: space-between; padding: var(--sp-2) var(--sp-4) var(--sp-2h); gap: var(--sp-2h); }
 .modes { display: flex; padding: var(--sp-1); background: var(--paper-2); border-radius: 60rpx 14rpx 60rpx 14rpx; flex-shrink: 0; }
 /* 堂食 / 外卖并排，给右边的桌号留位置 */
-.mode { display: flex; align-items: center; min-height: 72rpx; box-sizing: border-box; padding: var(--sp-1h) var(--sp-3); font-size: var(--fs-lead); color: var(--muted); border-radius: 50rpx 12rpx 50rpx 12rpx; transition: background-color 0.2s, color 0.2s, box-shadow 0.2s; }
+.mode { display: flex; align-items: center; min-height: 72rpx; box-sizing: border-box; padding: var(--sp-1h) var(--sp-3); font-size: var(--fs-lead); color: var(--ink-2); border-radius: 50rpx 12rpx 50rpx 12rpx; transition: background-color 0.2s, color 0.2s, box-shadow 0.2s; }
 .mode.on { background: var(--card); color: var(--ink); box-shadow: var(--shadow-paper); }
 .mode-ico { width: 44rpx; height: 44rpx; margin-right: var(--sp-1); opacity: 0.4; }
 .mode.on .mode-ico { opacity: 1; }
-.table { flex-shrink: 0; }
+/* 桌号 / 扫桌码热区 ≥72rpx（RU6） */
+.table { flex-shrink: 0; min-height: 72rpx; display: flex; align-items: center; padding: 0 var(--sp-1); }
+.table-scan { color: var(--sky-ink); font-size: var(--fs-body); }
 .mail-note { flex: 1; text-align: right; }
 .loading { text-align: center; padding-top: 200rpx; font-size: var(--fs-h3); color: var(--muted); }
 
@@ -21,7 +25,7 @@
 .goods { flex: 1; height: 100%; }
 .section { padding: 0 var(--sp-4) 0 var(--sp-3); }
 .sec-title { padding: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-body); color: var(--muted); }
-.goods-item { display: flex; padding: var(--sp-2h) 0; }
+.goods-item { display: flex; padding: var(--sp-2h) 0; border-radius: var(--r-sm); }
 .pic-wrap { position: relative; width: 180rpx; height: 180rpx; flex-shrink: 0; }
 .pic { width: 100%; height: 100%; background: var(--paper-2); border-radius: 22rpx 8rpx 26rpx 10rpx; }
 .soldout { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--paper-a70); border-radius: 22rpx 8rpx 26rpx 10rpx; }
@@ -30,18 +34,19 @@
 .sub { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-1); }
 .foot { margin-top: auto; display: flex; align-items: center; }
 .from { font-size: var(--fs-cap); margin-left: var(--sp-xs); }
-.pick { position: relative; padding: var(--sp-1h) var(--sp-3); font-size: var(--fs-sm); background: var(--ink); color: var(--paper); border-radius: 40rpx 10rpx 40rpx 10rpx; }
+.pick { position: relative; display: inline-flex; align-items: center; min-height: 64rpx; box-sizing: border-box; padding: 0 var(--sp-3); font-size: var(--fs-sm); background: var(--ink); color: var(--paper); border-radius: 40rpx 10rpx 40rpx 10rpx; }
 .dot { position: absolute; top: -14rpx; right: -10rpx; min-width: 34rpx; height: 34rpx; line-height: 34rpx; padding: 0 var(--sp-1); box-sizing: border-box; text-align: center; border-radius: 34rpx; background: var(--stamp-ink); color: #fff; font-size: var(--fs-cap); }
 .end { text-align: center; padding: var(--sp-4h) 0; font-size: var(--fs-body); }
 
 /* 托盘条（浮在自定义 tabBar 上方） */
 .tray {
-  position: fixed; left: 24rpx; right: 24rpx; bottom: calc(130rpx + env(safe-area-inset-bottom)); z-index: 40;
-  display: flex; align-items: center; height: 104rpx; padding: 0 var(--sp-2) 0 0;
+  position: fixed; left: var(--sp-3); right: var(--sp-3); bottom: var(--tray-bottom); z-index: 40;
+  display: flex; align-items: center; height: var(--tray-h); padding: 0 var(--sp-2) 0 0;
   background: var(--card); border: 3rpx solid var(--ink);
   border-radius: 255rpx 24rpx 225rpx 24rpx / 24rpx 225rpx 24rpx 255rpx;
   box-shadow: var(--shadow-hand);
 }
+.pick::after { content: ''; position: absolute; left: -8rpx; right: -8rpx; top: -12rpx; bottom: -12rpx; }
 .tray-ico { position: relative; width: 130rpx; height: 100%; display: flex; align-items: center; justify-content: center; }
 .tray-ico image { width: 96rpx; height: 96rpx; margin-top: -30rpx; }
 .tray:not(.has) .tray-ico image { opacity: 0.45; }
@@ -50,10 +55,11 @@
 .tray-n { position: absolute; top: 4rpx; right: 14rpx; min-width: 34rpx; height: 34rpx; line-height: 34rpx; padding: 0 var(--sp-1); box-sizing: border-box; text-align: center; border-radius: 34rpx; background: var(--stamp-ink); color: #fff; font-size: var(--fs-cap); }
 .tray-sum { flex: 1; }
 .tray-btn { height: 80rpx; padding: 0 var(--sp-4); font-size: var(--fs-lead); }
+/* 视觉 80rpx，可点区域外扩到 ≥88rpx（RU13） */
+.tray-btn::after { content: ''; position: absolute; left: 0; right: 0; top: -8rpx; bottom: -8rpx; }
 /* 分类栏、商品栏底部留出底栏 + 托盘条 + 安全区，最后的分类不被托盘条盖住（U13） */
-.menu-end-space { height: calc(110rpx + 104rpx + 60rpx + env(safe-area-inset-bottom)); flex-shrink: 0; }
-.cart-gap { width: 24rpx; flex-shrink: 0; }
-.cart-head .link { min-height: 56rpx; }
+.menu-end-space { height: calc(var(--tabbar-h) + var(--tray-gap) + var(--tray-h) + var(--sp-4h) + env(safe-area-inset-bottom)); flex-shrink: 0; }
+.cart-gap { width: var(--sp-3); flex-shrink: 0; }
 /* 抽屉展开和收起的过程中，托盘条压在抽屉上面：抽屉像从托盘条里抽出来 / 收回去，
    不会从托盘条上面滑过去。这时托盘条也浮在遮罩上面，还能点（再点一下收起、点「去结算」直接走） */
 .tray.lift { z-index: 910; }
@@ -70,8 +76,8 @@
 .d-name { font-size: var(--fs-h2); font-weight: 600; flex: 1; margin-right: var(--sp-2h); }
 .d-sub { margin-top: var(--sp-1); }
 .d-skus { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-4) 0 var(--sp-1); }
-.sku { padding: var(--sp-2) var(--sp-4); border: 3rpx solid var(--line); border-radius: 40rpx 10rpx 40rpx 10rpx; color: var(--ink-2); }
+.sku { padding: var(--sp-2) var(--sp-4); border: 3rpx solid var(--line-ui); border-radius: 40rpx 10rpx 40rpx 10rpx; color: var(--ink-2); }
 .sku.on { border-color: var(--ink); color: var(--ink); background: var(--sky-a45); }
-.sku.off { opacity: 0.4; }
+.sku.off { border-style: dashed; color: var(--muted); background: var(--paper); }
 .d-desc { margin: var(--sp-3) 0 var(--sp-2); padding: var(--sp-3) var(--sp-3); background: var(--card); border-radius: 10rpx; color: var(--ink-2); font-size: var(--fs-body); line-height: 1.8; white-space: pre-wrap; }
 .d-foot { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-2h) var(--sp-4) var(--sp-3); border-top: 2rpx solid var(--line); }

@@ -9,6 +9,8 @@ Component({
     hideTabBar: { type: Boolean, value: true },
     // 抽屉：从托盘条上方展开，留出底栏和托盘条，不遮住它们
     drawer: { type: Boolean, value: false },
+    // 无标题弹层（如商品详情）的读屏名称
+    label: { type: String, value: '' },
   },
   observers: {
     // 自定义 tabBar 是独立层级（页面里的 z-index 盖不住它），贴着底部弹出的弹层打开时要主动把它藏起来
