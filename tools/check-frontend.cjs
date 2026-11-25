@@ -546,6 +546,84 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
    assert.equal(p.data.changePreview === null, reset, code + ' 是否作废预览'); assert.equal(p.changeToken === null, reset); assert.equal(p.data.busy, false);
   }
  });
+ await test('评审2-UI #2 切换堂食/外卖：先清空旧菜单禁止加购，加载失败显示错误态；已有菜单刷新失败显示失败条', async () => {
+  const h = harness(); const tick = () => new Promise((r) => setImmediate(r));
+  const dine = { categories: [{ _id: 'c', name: '面包' }], products: [{ _id: 'd1', name: '只堂食', categoryId: 'c', images: [], skus: [{ id: 's', name: '默认', price: 800, stock: 5 }] }] };
+  let gate = null;
+  h.api(async (action, params) => { if (action === 'menu') { if (params.mode === 'takeout') { gate = defer(); await gate.promise; throw new Error('网络不太好'); } return dine; } return {}; });
+  const p = h.page('pages/menu/menu');
+  await p.onShow(); await tick();
+  assert.equal(p.data.sections.length, 1);
+  p.switchMode(ev({ mode: 'takeout' }));
+  assert.equal(p.data.mode, 'takeout'); assert.equal(p.data.sections.length, 0, '切换后旧菜单立即清空'); assert.equal(p.products.length, 0);
+  p.quickChange(ev({ id: 'd1' }, { delta: 1 })); p.openDetail(ev({ id: 'd1' }));
+  const cart = h.load(path.join(ROOT, 'utils/cart.js'));
+  assert.equal(cart.summary('takeout').count, 0, '旧模式商品不会进新模式托盘'); assert.equal(p.data.detail, null);
+  gate.resolve(); await tick(); await tick();
+  assert.ok(p.data.loadError, '切换后加载失败：显示错误态和重试'); assert.equal(p.data.sections.length, 0);
+  // 已有菜单时刷新失败：保留菜单并显示失败条
+  const h2 = harness(); let fail = false;
+  h2.api(async (action) => { if (action === 'menu') { if (fail) throw new Error('超时'); return dine; } return {}; });
+  const p2 = h2.page('pages/menu/menu'); await p2.onShow(); await tick();
+  fail = true; await p2.loadMenu();
+  assert.equal(p2.data.sections.length, 1); assert.equal(p2.data.refreshError, '超时'); assert.equal(p2.data.loadError, '');
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/menu/menu.wxml'), 'utf8');
+  assert.ok(/refreshError && sections.length/.test(wxml), '失败条在页面上');
+ });
+ await test('评审2-UI #3/#4 菜单营业状态条与结算禁用；回到点单页超过 60 秒重新拉菜单，scroll-view 下拉刷新', async () => {
+  const st = h0 => h0.load(path.join(ROOT, 'utils/shop-status.js'));
+  const h = harness(), S = st(h);
+  const ts = Date.UTC(2026, 10, 26, 2, 0) ; // 北京时间 周四 10:00
+  assert.equal(S.menuStatus({ dineinOpen: true }, 'dinein', ts).open, true);
+  assert.match(S.menuStatus({ temporarilyClosed: true, pauseReason: '店主外出' }, 'dinein', ts).text, /店主外出/);
+  assert.equal(S.menuStatus({ dineinOpen: false }, 'dinein', ts).open, false);
+  assert.equal(S.menuStatus({ pickupOpen: false, deliveryOpen: true }, 'takeout', ts).open, true, '外卖：自取或跑腿有一个开着就算开放');
+  assert.equal(S.menuStatus({ pickupOpen: false, deliveryOpen: false }, 'takeout', ts).text, '外卖暂停接单');
+  const sched = { scheduleEnabled: true, openingHours: [{ day: 4, slots: [{ start: '14:00', end: '18:00' }] }, { day: 5, slots: [{ start: '08:00', end: '12:00' }] }] };
+  assert.equal(S.menuStatus(sched, 'dinein', ts).text, '休息中 · 今天 14:00 开始接单');
+  assert.equal(S.menuStatus(sched, 'dinein', Date.UTC(2026, 10, 26, 11, 0)).text, '休息中 · 明天 08:00 开始接单');
+  assert.equal(S.menuStatus(sched, 'dinein', Date.UTC(2026, 10, 26, 7, 0)).open, true);
+  // 页面：休息中禁止去结算
+  h.app.globalData.settings = { temporarilyClosed: true, pauseReason: '临时休息' };
+  const dine = { categories: [{ _id: 'c', name: '面包' }], products: [{ _id: 'd1', name: '卷', categoryId: 'c', images: [], skus: [{ id: 's', name: '默认', price: 800, stock: 5 }] }] };
+  let loads = 0; h.api(async (action) => { if (action === 'menu') { loads++; return dine; } return {}; });
+  h.app.refreshSettings = async () => h.app.globalData.settings;
+  const p = h.page('pages/menu/menu'); await p.onShow(); await new Promise((r) => setImmediate(r));
+  assert.equal(p.data.status.open, false); p.setData({ tableId: 't1' });
+  p.quickChange(ev({ id: 'd1' }, { delta: 1 })); p.checkout();
+  assert.ok(!h.events.some((e) => e[0] === 'navigate'), '休息中不进结算'); assert.ok(h.events.some((e) => e[0] === 'toast' && /临时休息/.test(e[1].title)));
+  await p.onShow(); assert.equal(loads, 1, '60 秒内回来不重复拉菜单');
+  p.loadedAt = Date.now() - 61e3; await p.onShow(); await new Promise((r) => setImmediate(r)); assert.equal(loads, 2, '超过 60 秒回来重新拉菜单');
+  await p.onRefresh(); assert.equal(loads, 3); assert.equal(p.data.refreshing, false);
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/menu/menu.wxml'), 'utf8');
+  assert.ok(/refresher-enabled/.test(wxml) && /bindrefresherrefresh="onRefresh"/.test(wxml) && /status.open/.test(wxml) && /closed-bar/.test(wxml));
+  assert.ok(!/onPullDownRefresh/.test(fs.readFileSync(path.join(ROOT, 'pages/menu/menu.js'), 'utf8')), 'disableScroll 页面不留死代码');
+ });
+ await test('评审2-UI #5 “起”价取可售规格最低价，菜单、团列表、首页共用', async () => {
+  const h = harness(), { lowest } = h.load(path.join(ROOT, 'utils/price-range.js'));
+  assert.deepEqual(clone(lowest([{ price: 1800, stock: 3 }, { price: 1200, stock: 0 }, { price: 1500, stock: null }])), { price: 1500, varies: true }, '售罄规格不算');
+  assert.equal(lowest([{ price: 900, stock: 0 }, { price: 700, stock: 0 }]).price, 700, '全部售罄退回全部最低价');
+  assert.equal(lowest([{ price: 900, stock: 10, sold: 10, originPrice: 1200 }, { price: 1100, stock: 10, sold: 2, originPrice: 1500 }]).origin, 1500, '团购按 stock-sold 判断，划线价跟着最低价那件');
+  assert.equal(lowest([{ price: 900 }, { price: 900 }]).varies, false, '同价不标“起”');
+  for (const rel of ['pages/menu/menu.wxml', 'pages/groups/groups.wxml', 'pages/index/index.wxml']) {
+   const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+   assert.ok(!/skus\[0\]\.price|items\[0\]\.price/.test(code), rel + ' 不再用第一个规格的价格');
+   assert.ok(/fromPrice/.test(code) && /priceVaries/.test(code), rel);
+  }
+ });
+ await test('评审2-UI #18/#24 托盘被同步修改时告诉顾客；各 tab 页同步托盘角标', async () => {
+  const h = harness(), cart = h.load(path.join(ROOT, 'utils/cart.js'));
+  cart.change('takeout', { productId: 'a', skuId: 's', name: '海盐卷', skuName: '默认', price: 100, max: null }, 3);
+  cart.change('takeout', { productId: 'b', skuId: 's', name: '吐司', skuName: '整条', price: 100, max: null }, 2);
+  cart.change('takeout', { productId: 'c', skuId: 's', name: '可颂', skuName: '默认', price: 100, max: null }, 1);
+  const changes = cart.sync('takeout', [{ _id: 'a', name: '海盐卷', skus: [{ id: 's', name: '默认', price: 100, stock: 1 }] }, { _id: 'c', name: '可颂', skus: [{ id: 's', name: '默认', price: 100, stock: 0 }] }]);
+  assert.deepEqual(clone(changes.removed), ['吐司（整条）', '可颂']); assert.deepEqual(clone(changes.reduced), [{ name: '海盐卷', qty: 1 }]);
+  assert.match(cart.syncNotice(changes), /吐司（整条）、可颂 已售罄或下架/); assert.match(cart.syncNotice(changes), /海盐卷 只剩 1 份/);
+  assert.equal(cart.syncNotice({ removed: [], reduced: [] }), '');
+  assert.equal(cart.trayCount('takeout'), 1); assert.equal(cart.trayCount('pickup'), 1, '旧模式名归到外卖'); assert.equal(cart.trayCount('dinein'), 0);
+  for (const rel of ['pages/index/index.js', 'pages/orders/orders.js', 'pages/mine/mine.js']) assert.ok(/badge: cart\.trayCount/.test(fs.readFileSync(path.join(ROOT, rel), 'utf8')), rel + ' 同步角标');
+  assert.ok(/cart\.notifyChange/.test(fs.readFileSync(path.join(ROOT, 'pages/menu/menu.js'), 'utf8')) && /cart\.notifyChange/.test(fs.readFileSync(path.join(ROOT, 'pages/group/group.js'), 'utf8')));
+ });
  /* UI3_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
