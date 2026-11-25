@@ -13,7 +13,7 @@
 - `lib/orders.js`：订单来源/履约兼容、下单与库存、报价、取消；`lib/finance.js`：独立付款、原路退款、储值、追加流水、邮费退款任务及对账；`lib/changes.js`：后台改单、差价及暂占库存。
 - `lib/fulfillment.js`：核销、制作、合包、运单持久任务及物流状态；`lib/integrations/`：快递100、达达及HTTP适配；`lib/admin.js`：后台订单、统计、归档和权限；`lib/notify.js`：订阅通知，文案按 `source`+`fulfillment`（团购堂食/自取、跑腿、快递）生成，兼容旧 `type`，自取提示出示核销码。
 - `payNotify` 转发到 `api.__payNotify`，服务器查单确认金额与归属后入账。`logisticsNotify` 接收原始HTTP body，快递回调验签，达达回调后认证查询。内部入口拒绝携带OPENID的顾客调用。定时事件只认平台上下文 `SOURCE`：`api` 与 `fulfillmentWorker` 同一规则，`wx_trigger` 接受大小写 Type，大写 `Timer` 另允许 `wx_devtools`；无来源或伪造来源拒绝。
-- `fulfillmentWorker` 每分钟续跑运单；`api` 每2分钟取消超时单、补货、核对退款、撤销超时改单与对账。管理入口有维护兜底但不替代触发器。每轮维护有50秒预算，超时子任务留给下一轮。超时取消统一走 `finance.expireUnpaidOrders`（按 expireAt+_id 排序、每轮30单、查单失败按 `expireCheckAt` 退避5分钟），自动确认收货逐单事务重读并检查资金锁。共5个云函数（api、payNotify、fulfillmentWorker、logisticsNotify、printBridge），各自 `config.json` 固定 `timeout: 60`；云控制台最大超时60秒，不再按无法设置的120/180秒记载部署结果。
+- `fulfillmentWorker` 每分钟续跑运单；`api` 每2分钟取消超时单、补货、核对退款、撤销超时改单与对账。管理入口有维护兜底但不替代触发器。后台 `timerOk` 看最近30分钟内 `counters/timer.at` 是否更新：触发器存在不等于心跳健康。每轮维护有50秒预算，超时子任务留给下一轮。超时取消统一走 `finance.expireUnpaidOrders`（按 expireAt+_id 排序、每轮30单、查单失败按 `expireCheckAt` 退避5分钟），自动确认收货逐单事务重读并检查资金锁。共5个云函数（api、payNotify、fulfillmentWorker、logisticsNotify、printBridge），各自 `config.json` 固定 `timeout: 60`；云控制台最大超时60秒，不再按无法设置的120/180秒记载部署结果。
 - `shop.config.js` 配置商户号及通知模板；无商户号、`MOCK_PAY: true` 且当前云环境在 `MOCK_ENVS` 白名单内才是模拟（`MOCK_ENVS` 默认空，部署后需填测试环境ID，否则拒单），模拟时每个页面顶部显示“测试模式”横幅（`components/mock-banner`）；有商户号会真实收款，无商户号且false拒绝新下单。测试余额与正式余额隔离，模拟交易不计正式统计，模拟订单不能发往真实物流；达达sandbox可测试。
 - 物流配置及历史版本存 `settings/integrations` 和版本文档，不返回公共 `getSettings`。已创建运单使用原配置版本，不更换账号盲目重试。
 
@@ -23,7 +23,7 @@
 
 - 订单 `source=menu|group`，一级 `mode=dinein|takeout`，`fulfillment=dinein|pickup|courier|express`。保留旧 `type=dinein|pickup|delivery|mail|group` 读兼容；普通点单不能新建邮寄，历史订单继续处理。
 - 外卖菜单联合自取和跑腿可售商品，结算后端校验当前方式及各SKU可售性。跑腿默认5公里边界含5公里，费用由店主配置；普通超范围提示自取，团购可选已开放邮寄。
-- `checkoutQuote` 返回各方式可用性、原因、完整金额及 `quoteToken`（服务端签名，10分钟有效）。`createOrder` 必须带 `quoteToken`，提交重算；不一致或过期返回 `QUOTE_CHANGED` 并附新报价，前端弹窗确认新金额后换新 requestId 重提，取消则不下单；过期或失败不得付款。
+- `checkoutQuote` 返回各方式可用性、原因、完整金额及 `quoteToken`（服务端重算核对的报价指纹，非签名：sha256 摘要、没有密钥，防的是价格变化而非伪造；有效期10分钟，签发时间在凭证内、客户端可改，只作提示不作安全边界）。`createOrder` 必须带 `quoteToken`，提交重算；不一致或过期返回 `QUOTE_CHANGED` 并附新报价，前端弹窗确认新金额后换新 requestId 重提，取消则不下单；过期或失败不得付款。
 - 普通点单按每周北京时间时段及临时暂停开放；团购按每团窗口。团购堂食/自取有领取窗口，过期由店员延长或退款；堂食团购到店先核销再制作。
 - 商品保存SKU库存和每日数量。下单事务扣库存，取消事务返库；团购限量/sold独立于普通SKU。产品和旧SKU归档保留返库依据；改团不能抹掉sold或移除已售品。
 - 订单保存行ID、分类、原单价、优惠分摊、费用规则和库存来源快照。原单价不变，新增品用当前价/团价；改单按原活动规则重算差价。
@@ -56,30 +56,31 @@
 ## 验证与文档
 
 ```sh
-npm test                                   # 内存SDK业务测试（= node --test tools/test/*.test.js），不产生真实支付或物流费用
+npm ci                                     # 首次：安装 ESLint、Prettier、madge（只用于本地和 CI）
+npm test                                   # 内存SDK业务测试，等同 node --test tools/test/*.test.js；不产生真实支付或物流费用
 node tools/check-frontend.cjs              # 页面交互、路由、事件及静态检查（npm run check:frontend）
-npm run lint                               # ESLint（需先在根目录 npm ci）
-npm run verify                             # 依次运行以上三项
+npm run lint                               # ESLint：error 即失败；warning 按规则不得超过 tools/lint-baseline.json
+npm run check:cycles                       # madge 循环依赖：只允许 tools/check-cycles.cjs 里登记的存量循环
+npm run verify                             # 依次运行以上四项
+npm run test:coverage                      # 云函数覆盖率门槛（Node 22.8+ 内置覆盖率；行94/分支79/函数86，只许升）
 node tools/build-assets.mjs --fonts-only   # 刷新固定文案字体
 node tools/build-assets.mjs                # 会重新生成其他插画，需确有素材变更再运行
 ```
 
-改业务后运行对应测试并检查页面路由、事件、JS/JSON与云函数接口契约；收尾运行完整测试。没有微信开发者工具或真实设备时，不能声称真机、微信支付、地图扫码、通知或打印已验证。改云函数后提醒用户上传部署。
+- 测试命令只用 `npm test` 或 `node --test tools/test/*.test.js`（必须带 `*.test.js`：只写目录在 Node 22 上会报 Cannot find module）。测试和检查的数量不要写进文档，以 `npm test` / `check-frontend` 的输出为准。
+- 只跑部分测试：`node tools/test/run-tests.cjs fulfillment.test.js`（按完整文件名精确匹配，可省略 `.test.js`）。
+- Node 版本：云函数线上运行时为 Nodejs16.13（`package.json` 的 `engines` 与 CI 最低版本），云函数代码不得用 16.13 没有的语法和全局对象（ESLint 已拦截 `structuredClone`、`fetch`）；本地开发建议 Node 22（`.nvmrc`）。Node 16 没有 `node:test`，`npm test` 自动改用 `tools/test/run-tests.cjs` 的逐文件兼容层；CI 在 16.13/18/22 上跑，并核对 16.13 与 22 的用例总数一致。lint、循环依赖检查需要 Node 18.18+。
+- 门禁只许变严：消掉 warning 后运行 `node tools/check-lint.cjs --update` 收紧基线；消掉循环后从 `tools/check-cycles.cjs` 的 `BASELINE` 删除。不要为让 CI 通过而提高基线或登记新循环。
 
-2026-11-17部署与验证状态（保留11月16日页面验收结果）：
+改业务后运行对应测试并检查页面路由、事件、JS/JSON与云函数接口契约；收尾运行完整测试。没有微信开发者工具或真实设备时，不能声称真机、微信支付、地图扫码、通知或打印已验证。改云函数后提醒用户上传部署。线上日志服务未开启，资金与履约失败要写入数据库记录（如 refund 的错误字段、`logFail`），不要只 `console.log` 或吞掉错误。
 
-- 用户批准后，api、payNotify、fulfillmentWorker、logisticsNotify已部署到shiyi，云控制台逐个确认本轮更新时间与60秒超时。api触发器在控制台已存在；api及worker触发器11月16日约23:19/23:20点击上传后进度结束，无可见报错。HTTP回调入口未开通。`timerOk` 检查最近30分钟的 `counters/timer.at`，触发器存在不等于心跳健康。
-- 11月17日修复前检查：api手工云端测试 `{"Type":"Timer"}` 在993ms内成功，返回 `cancelled:0`、`autoCompleted:0`、`restocked:null`、`refundsChecked:0`、`changesCancelled:0`；worker同事件在501ms内成功，返回 `processed:0`。没有订单变动、支付、退款或真实物流。手工写入的 `counters/timer.at=1794884057726` 对应11月17日10:54:17.726（北京时间），当时到11:09后仍未自动更新。
-- worker近1小时平台监控有持续资源耗用、单次运行很短，不能证明履约成功或自动心跳。日志服务未开启，开通页面要求接受服务条款及付费模式，本轮未同意。
-- 轻量入口诊断已补充并通过shiyi云控制台确认部署：api更新时间2026-11-17 11:58:44，fulfillmentWorker更新时间2026-11-17 12:01:26。数据库诊断api记录at=1794888961229、worker记录at=1794889021691，均为 `source=wx_trigger`、`eventType=timer`（小写）、`hasOpenid=false`，事件键为Type/TriggerName/Time/Message。
-- 实际根因：平台自动定时事件为小写timer，原代码只识别大写Timer，自动事件被入口拒绝。已修复api与worker对可信wx_trigger来源小写timer的兼容，继续拒绝携带OPENID的顾客调用。修复版已用微信官方CLI `cloud functions deploy` 部署到同一shiyi环境，两函数均success=true；info查询均为Active、timeout60、Nodejs16.13。
-- 成功心跳已增加，根用官方CLI再次部署api和worker到shiyi，均success=true。最终GUI确认api已部署更新时间2026-11-17 12:29:50，worker已部署更新时间12:30:02。api `counters/timer` 增加source/eventType；worker仅在api结果 `ok===true` 后更新 `counters/fulfillment-worker` 的at/source/eventType/processed，失败不刷新，避免把只进入入口误判为处理成功。入口诊断仍保留。
-- 在微信开发者工具shiyi控制台完成自动持续观测：api `counters/timer.at` 从1794893409006（11月17日13:30:09.006，北京时间）更新到1794894003383（13:40:03.383）；worker `counters/fulfillment-worker.at` 从1794893461795（13:31:01.795）更新到1794894005157（13:40:05.157）。全部 `source=wx_trigger,eventType=timer`，worker两次 `processed=0`，本轮未手工触发或新建交易。自动调度与worker续跑基本验收通过；间隔观测不证明每个周期零漏跑、所有维护子任务无错误或真实物流成功（本次无待处理运单）。
-- 最新根已运行完整 `node --test tools/test/`，110/110通过（206.6ms），`git diff --check`通过。前端检查22/22通过，含WXML表达式与WXSS分包引用校验。设置页实体运算符编译错误已修复，实际重编译整个后台分包无error。字体800字、261.1KB已刷新。
-- 开发者工具验证：首页小logo/轮播、堂食及外卖入口与普通菜单（堂食旧托盘4件保留）；会员wallet成功、测试余额0且充值未开放；资金页空记录与模拟流水开关；核销页无效码TEST_INVALID_CODE被拒；发货页旧模拟订单读取及正式取号打印限制；旧订单详情；设置页临时添加两项/上移/移除，选择恢复0且未保存；团购分类和按钮、故事、营业分析正常，1测试单排除正式营收。
-- 未新建订单或充值，未提交改单、退款、余额调整或真实支付/物流/打印。交易流程仍仅本地测试，原生地图扫码、分享发送和真机功能未验收。不要把页面读取及局部交互通过写成所有交易或物流已联调通过。
+## 商品标签打印
 
+XP-246B USB、Windows、40×30mm，店员在订单详情手动打印。`lib/label-printing.js`＋`printBridge`为受限配对／任务桥接；`admin/label-printer/`管理配对及任务；`tools/label-printer/`为PowerShell/WinForms及.NET4.8 Windows客户端。每件剩余商品一张、模拟单加测试标记，不改资金库存履约；不确定出纸不自动重试。云数据库事务仅使用doc接口、队列存counters固定文档，勿使用事务内where查询或回写只读_id。printBridge 的 `config.json` 已固定60秒；服务端出错返回503（客户端按暂时不可用重试），业务拒绝保持400/403。
+
+## 文档
+
+- `docs/部署记录.md`：按日期记录的部署、云端验证与开发者工具验收结果（当时快照）。新的部署和验收结果写到那里，不写进本文件。
 - `docs/功能规划.md`：本轮已确认范围、业务规则和单列扩展项。新功能先提案经店主确认；扩展项不自动开发。
-- 11月17日用户确认新增商品标签：XP-246B USB、Windows、40×30mm，店员在订单详情手动打印。`lib/label-printing.js`＋`printBridge`为受限配对／任务桥接；`admin/label-printer/`管理配对及任务；`tools/label-printer/`为PowerShell/WinForms及.NET4.8 Windows客户端。每件剩余商品一张、模拟单加测试标记，不改资金库存履约；不确定出纸不自动重试。云数据库事务仅使用doc接口、队列存counters固定文档，勿使用事务内where查询或回写只读_id。标签版api及新增printBridge已通过官方CLI部署到shiyi，均success=true；printBridge先创建时Creating错误，等Active后重传成功。printBridge 的 `config.json` 已固定60秒；服务端出错返回503（客户端按暂时不可用重试），业务拒绝保持400/403。HTTP服务尚未开通，客户端未真实配对，Windows驱动／出纸未验收。当前完整测试126/126、前端24/24、客户端核心21项及PowerShell语法/.NET4.8编译通过。Windows包在outputs/十一的面包_标签打印_Windows_40x30.zip。字体807字、263.7KB。
 - `docs/上线指南.md`：面向店主的测试、账号配置、五个云函数、触发器、HTTPS回调、隐私、发布说明及第8节数据库索引。索引清单以 `tools/indexes.json` 为准，与指南表格由 `tools/test/indexes.test.js` 校验一致；新增查询时同步加索引。业务或部署流程变更时同步。
-- `docs/审计/`：2026-11-25 审计报告（money/orders/frontend/ui/code）及 `交接.md`（分支、下一步与状态，随进度更新）。审计修复已合并到 `audit/integration`，尚未部署；部署前需店主确认 `MOCK_ENVS`、开店码与 `STAFF_REFUND_LIMIT`。
+- `docs/审计/`：2026-11-25 审计报告（money/orders/frontend/ui/code）及 `交接.md`（分支、下一步与状态，随进度更新）。部署前需店主确认 `MOCK_ENVS`、开店码与 `STAFF_REFUND_LIMIT`。
