@@ -66,7 +66,10 @@ Page({
   async load() {
     try {
       const r = await api.call('home', {}, { silent: true });
-      this.groupsRaw = (r.groups || []).map((g) => { const lo = lowest(g.items); return { ...g, fromPrice: lo.price, fromOrigin: lo.origin, priceVaries: lo.varies }; });
+      this.groupsRaw = (r.groups || []).map((g) => {
+        const lo = lowest(g.items);
+        return { ...g, fromPrice: lo.price, fromOrigin: lo.origin, priceVaries: lo.varies };
+      });
       // “起”价统一取可售规格最低价（评审2-UI #5）
       const featured = (r.featured || []).map((p) => { const lo = lowest(p.skus); return { ...p, fromPrice: lo.price, priceVaries: lo.varies }; });
       const candidates = Array.isArray(r.heroProducts) ? r.heroProducts : [r.heroProduct].concat(featured);

@@ -24,7 +24,11 @@ Page({
       this.raw = raw;
       const t = Date.now();
       // “起”价取可售商品最低价（评审2-UI #5）
-      this.setData({ list: raw.map((g) => { const r = lowest(g.items); return { ...g, ...clock(g, t), endText: time(g.endAt), fromPrice: r.price, fromOrigin: r.origin, priceVaries: r.varies }; }) });
+      const list = raw.map((g) => {
+        const r = lowest(g.items);
+        return { ...g, ...clock(g, t), endText: time(g.endAt), fromPrice: r.price, fromOrigin: r.origin, priceVaries: r.varies };
+      });
+      this.setData({ list });
     } catch (e) { if (seq === this.loadSeq) this.setData({ loadError: e.message || '网络不太好' }); }
     if (seq === this.loadSeq) this.setData({ loaded: true, loading: false });
   },

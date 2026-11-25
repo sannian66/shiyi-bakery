@@ -53,7 +53,11 @@ Page({
     else this.setData({ tableName: g.tableName });
     if (modeChanged || stale) {
       this.loadMenu();
-      if (!modeChanged && app.refreshSettings) app.refreshSettings().then((s) => s && this.setData({ settings: s, status: menuStatus(s, this.data.mode) })).catch(() => {});
+      if (!modeChanged && app.refreshSettings) {
+        app.refreshSettings()
+          .then((s) => s && this.setData({ settings: s, status: menuStatus(s, this.data.mode) }))
+          .catch((e) => console.error('refreshSettings', e)); // 设置刷新失败不影响点单，沿用旧设置
+      }
     } else this.refreshCart();
   },
 
@@ -165,7 +169,7 @@ Page({
             this.setData({ tableId: t._id, tableName: t.name });
           },
         });
-      }).catch(() => {});
+      }).catch((e) => console.error('tableList', e)); // api.call 已弹出失败提示
       return;
     }
     wx.scanCode({
