@@ -227,10 +227,18 @@ async function verificationQrcode(openid, { id }) {
     });
   }
   if (String(code).length > 28) bad('核销码过长，请联系店铺');
+  // P3-6：同一核销码只生成、上传一次小程序码，之后复用文件，不能被反复调用刷配额和存储。
+  if (old.verificationQrFileId && old.verificationQrCode === code) return { fileID: old.verificationQrFileId, code, orderId: id };
   const r = await cloud.openapi.wxacode.getUnlimited({ scene: 'v=' + code, page: 'pages/order/order', checkPath: false, envVersion: shop.QRCODE_ENV, width: 600, lineColor: { r: 47, g: 42, b: 38 } });
   if (!r.buffer) bad('生成核销码失败，请确认小程序已发布');
   const up = await cloud.uploadFile({ cloudPath: 'qrcodes/verify-' + id + '-' + crypto.randomBytes(3).toString('hex') + '.png', fileContent: r.buffer });
-  return { fileID: up.fileID, code, orderId: id };
+  const fileID = await txn(async (tx) => {
+    const o = await txDoc(tx, 'orders', id);
+    if (o.verificationQrFileId && o.verificationQrCode === code) return o.verificationQrFileId; // 并发时先写入的为准
+    if (o.verificationCode === code) await tx.collection('orders').doc(id).update({ data: { verificationQrFileId: up.fileID, verificationQrCode: code } });
+    return up.fileID;
+  });
+  return { fileID, code, orderId: id };
 }
 async function extendPickup(openid, { id, until }) {
   await requireAdmin(openid); const end = int(until); if (end <= now()) bad('延长时间必须晚于现在');

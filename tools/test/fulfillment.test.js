@@ -352,3 +352,28 @@ test('P3-1 取消待确认/异常的运单：迟到的打印成功回调只记�
     await assert.rejects(fulfillment.markShipmentHandover('staff', { id }), /不能确认交寄/);
   }
 });
+
+test('P3-6 核销小程序码按订单复用：重复调用只生成、上传一次', async () => {
+  const o = await seedOrder('qr-reuse', { fulfillment: 'pickup', readyAt: clock - 1000 });
+  const cloud = require('../../cloudfunctions/api/lib/common').cloud;
+  const realGen = cloud.openapi.wxacode.getUnlimited, realUp = cloud.uploadFile; let gens = 0, ups = 0;
+  cloud.openapi.wxacode.getUnlimited = async (p) => { gens++; return realGen(p); };
+  cloud.uploadFile = async (p) => { ups++; return realUp(p); };
+  try {
+    const a = await fulfillment.verificationQrcode('customer', { id: o._id });
+    const b = await fulfillment.verificationQrcode('customer', { id: o._id });
+    assert.equal(a.fileID, b.fileID); assert.equal(gens, 1); assert.equal(ups, 1);
+    assert.equal((await read('orders', o._id)).verificationQrFileId, a.fileID);
+  } finally { cloud.openapi.wxacode.getUnlimited = realGen; cloud.uploadFile = realUp; }
+});
+
+test('P3-5 店员“取走”受领取窗口约束，核销记录与扫码核销同用订单 id 作键', async () => {
+  const admin = require('../../cloudfunctions/api/lib/admin');
+  await seedOrder('serve-late', { fulfillment: 'pickup', readyAt: clock - 1000, pickupStartAt: clock - 7200e3, pickupEndAt: clock - 60e3 });
+  await assert.rejects(admin.serveOrder({ id: 'serve-late' }, 'staff'), /超过约定的领取时间/);
+  const o = await seedOrder('serve-ok', { fulfillment: 'pickup', readyAt: clock - 1000 });
+  await admin.serveOrder({ id: 'serve-ok' }, 'staff');
+  const v = await read('verifications', 'serve-ok');
+  assert.equal(v.orderId, 'serve-ok'); assert.equal(v.code, o.verificationCode || ''); assert.equal(v.via, 'serve');
+  assert.equal((await read('orders', 'serve-ok')).status, 'completed');
+});
