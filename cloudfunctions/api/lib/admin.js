@@ -491,10 +491,16 @@ async function tableQrcode({ id }) {
 }
 
 // ---------- 设置 ----------
+// 顾客联系店家、付款金额和充值本金都依赖这些设置，只有店主能改；营业时间、公告、商品展示等日常设置店员可改。
+const OWNER_SETTINGS = ['shopName', 'phone', 'contactPhone', 'contactQrcode', 'address', 'latitude', 'longitude',
+  'shippingFee', 'freeShippingOver', 'fullReduceTiers', 'deliveryTiers', 'deliveryMaxM', 'deliveryFreeOver',
+  'rechargeOpen', 'topupTiers', 'memberLevels'];
 async function saveSettings({ settings }, openid) {
   const data = cleanSettings(settings || {});
-  if (['rechargeOpen', 'topupTiers', 'memberLevels'].some((k) => k in data)) await requireOwner(openid);
   const old = await getSettings();
+  // 店主专属（评审2 P2-3）：联系方式、地址、运费满减、充值会员等，店员原样提交（值没变）不拦，改了才要店主。
+  const changed = OWNER_SETTINGS.filter((k) => k in data && JSON.stringify(data[k]) !== JSON.stringify(old[k]));
+  if (changed.length && !(await auth.isOwner(openid))) bad('联系电话、二维码、地址、运费满减、充值会员等设置只有店主可以修改', 403);
   const next = { ...old, ...data };
   if (next.rechargeOpen && !next.topupTiers.length) bad('开启充值前请先设置充值档位');
   if (next.scheduleEnabled && !next.openingHours.some((d) => d.slots.length)) bad('开启自动营业接单前请先设置营业时段');
@@ -519,5 +525,5 @@ async function saveSettings({ settings }, openid) {
 module.exports = {
   login, joinAdmin, isAdmin, staff, removeStaff, renameStaff, transferOwner, inviteInfo, setInviteCode, dashboard, stats,
   adminOrders, adminOrder, serveOrder, readyOrder, shipOrder, completeOrder, refundOrder, deleteOrder, groupSummary, tableQrcode, saveSettings,
-  requireOwner, restoreOrder, inviteWeakness,
+  requireOwner, restoreOrder, inviteWeakness, OWNER_SETTINGS,
 };

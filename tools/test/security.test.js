@@ -156,7 +156,7 @@ test('P3-4：转交店主在一个事务里完成，失败时两处标记都不�
   await openShop();
   as('amy'); await call('joinAdmin', { code: shop.ADMIN_INVITE_CODE });
   const users = mock.__store().users;
-  delete users.boss.owner;
+  delete users.boss.owner; users.boss.createdAt = 1000; users.amy.createdAt = 2000;
   as('boss'); await call('login'); await call('staff');
   assert.equal(users.boss.owner, undefined, 'login/staff 读路径不补写标记');
   // 模拟事务里第二次写失败：整体回滚
@@ -171,4 +171,25 @@ test('P3-4：转交店主在一个事务里完成，失败时两处标记都不�
   assert.equal(!!after.amy.owner, false); assert.equal(after.boss.owner, true, '补标记在事务前，事务回滚不影响');
   assert.equal((await call('transferOwner', { id: 'amy' })).ok, true);
   assert.equal(mock.__store().users.amy.owner, true); assert.equal(mock.__store().users.boss.owner, false);
+});
+
+// ---------- P2-3：店主专属设置与图片地址 ----------
+test('P2-3：店员不能改联系电话、二维码、地址、运费满减；原样提交不拦；图片地址做前缀校验', async () => {
+  await openShop();
+  as('staff'); await call('joinAdmin', { code: shop.ADMIN_INVITE_CODE });
+  const tries = { contactPhone: '13900000000', contactQrcode: 'cloud://evil.png', phone: '1', address: '别处', shippingFee: 0,
+    freeShippingOver: 1, fullReduceTiers: [{ over: 100, off: 99 }], deliveryTiers: [{ maxM: 9000, fee: 0 }], deliveryFreeOver: 1, shopName: '假店', latitude: 1 };
+  for (const [k, v] of Object.entries(tries)) {
+    const r = await call('saveSettings', { settings: { [k]: v } });
+    assert.equal(r.code, 403, k);
+  }
+  const current = (await call('settings')).data;
+  assert.equal((await call('saveSettings', { settings: { ...current, notice: '今天早点收工' } })).ok, true, '整页原样提交只改公告可以');
+  as('boss');
+  assert.equal((await call('saveSettings', { settings: { contactPhone: '13800000000' } })).data.contactPhone, '13800000000');
+  for (const bad of ['javascript:alert(1)', 'http://x/a.png', 'data:image/png;base64,xx', '../a.png']) {
+    assert.match((await call('saveSettings', { settings: { brandStoryImage: bad } })).msg, /有效图片/, bad);
+    assert.match((await call('saveSettings', { settings: { contactQrcode: bad } })).msg, /有效图片/, bad);
+  }
+  assert.equal((await call('saveSettings', { settings: { brandStoryImage: 'cloud://ok.jpg' } })).ok, true);
 });

@@ -1,5 +1,6 @@
 <wxs src="/utils/theme.wxs" module="ui" />
 <mock-banner />
+<view wx:if="{{s && !isOwner}}" class="tip small muted">店名、联系电话、企业微信二维码、地址定位、运费满减和充值会员只有店主可以修改；改了这些再保存会提示需要店主。</view>
 <view wx:if="{{!s && !loadError}}" class="state-loading">
   <view class="skel skel-title"></view>
   <view class="skel skel-card"></view>

@@ -235,6 +235,15 @@ async function getSettings() {
 
 const MAX_TIERS = 10;
 
+/** 图片地址只允许云存储、https 或小程序包内 /images/（评审2 P2-3）；空串表示不设置。 */
+const IMAGE_PREFIX = /^(cloud:\/\/|https:\/\/|\/images\/)/;
+function cleanImageUrl(v, max = 500) {
+  const image = str(v, max);
+  if (image && !IMAGE_PREFIX.test(image)) bad('请上传有效图片');
+  return image;
+}
+const IMAGE_SETTINGS = ['brandStoryImage', 'contactQrcode'];
+
 /** 保存受控图文块，不存任意 HTML；旧纯文本可作为一个段落读取。 */
 function cleanContentBlocks(list) {
   if (!Array.isArray(list)) return [];
@@ -246,9 +255,7 @@ function cleanContentBlocks(list) {
     if (seen.has(id)) bad('图文内容标识重复');
     seen.add(id);
     if (type === 'image') {
-      const image = str(b.image || b.src, 500);
-      if (image && !/^(cloud:\/\/|https:\/\/|\/images\/)/.test(image)) bad('请上传有效图片');
-      return { id, type, image };
+      return { id, type, image: cleanImageUrl(b.image || b.src) };
     }
     return { id, type, text: str(b && b.text, 4000), bold: !!(b && b.bold) };
   }).filter((b) => b.type === 'image' ? b.image : b.text);
@@ -314,6 +321,7 @@ function cleanSettings(patch) {
     if (k === 'openingHours') { out[k] = cleanOpeningHours(v); continue; }
     if (k === 'brandStoryBlocks') { out[k] = cleanContentBlocks(v); continue; }
     if (k === 'memberLevels') { out[k] = cleanMemberLevels(v); continue; }
+    if (IMAGE_SETTINGS.includes(k)) { out[k] = cleanImageUrl(v); continue; }
     if (k === 'heroProductIds') {
       if (!Array.isArray(v) || v.length > 10 || v.some((id) => typeof id !== 'string' || !id.trim() || id.length > 100)) bad('特色商品最多选择10个有效商品');
       out[k] = [...new Set(v.map((id) => id.trim()))]; continue;
@@ -339,5 +347,5 @@ module.exports = {
   cloud, db, _, C, BizError, bad, now, txn, cnDate, cnHM, isHM, cnDayStart, getDoc, txGet, isNotFound, getAll, getAllCapped, READ_CAP,
   ensureCollections, logError, logFail, withTimeout, quoteSecret, quoteSign, quoteVerify, resetSecretCache, COLLECTIONS,
   getSettings, cleanSettings, DEFAULT_SETTINGS, str, int,
-  cleanContentBlocks, cleanOpeningHours, cleanMemberLevels,
+  cleanContentBlocks, cleanOpeningHours, cleanMemberLevels, cleanImageUrl,
 };
