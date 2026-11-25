@@ -4,6 +4,7 @@
 .where-ico { width: 110rpx; height: 110rpx; flex-shrink: 0; }
 .field .link { flex-shrink: 0; }
 .wx-addr { padding-left: 0; }
+.where-sub { margin-top: var(--sp-1); min-height: 72rpx; display: flex; align-items: center; }
 
 /* 信封 */
 .envelope {
@@ -27,7 +28,7 @@
 .env-link { color: var(--sky-ink); }
 .tip { margin: 0 var(--sp-4h); }
 
-.receipt { padding-top: var(--sp-2h); }
+.receipt { padding-top: var(--sp-2h); border-radius: var(--r-sm) var(--r-sm) 0 0; }
 .r-title { text-align: center; color: var(--muted); font-size: var(--fs-body); margin-bottom: var(--sp-1); }
 .line { display: flex; align-items: center; padding: var(--sp-2) 0; }
 .line .thumb { width: 96rpx; height: 96rpx; }
@@ -35,10 +36,14 @@
 .sum-row { padding: var(--sp-1) 0; font-size: var(--fs-body); }
 
 .mode-row { display: flex; gap: var(--sp-2); margin-bottom: var(--sp-2h); }
-.mode-chip { flex: 1; text-align: center; padding: var(--sp-2); border: 2rpx solid var(--line); border-radius: 12rpx; }
+.mode-chip { flex: 1; text-align: center; padding: var(--sp-2); min-height: 72rpx; box-sizing: border-box; border: 2rpx solid var(--line-ui); border-radius: var(--r-sm); }
 .mode-chip.on { background: var(--sky); border-color: var(--ink); }
 .fulfill-options { display: flex; gap: var(--sp-1h); flex-wrap: wrap; margin-top: var(--sp-2); }
-.fulfill { flex: 1; min-width: 120rpx; padding: var(--sp-2) var(--sp-1h); border: 2rpx solid var(--line); border-radius: 12rpx; text-align: center; font-size: var(--fs-body); }
+.fulfill { flex: 1; min-width: 120rpx; padding: var(--sp-2) var(--sp-1h); border: 2rpx solid var(--line-ui); border-radius: var(--r-sm); text-align: center; font-size: var(--fs-body); }
+.fulfill .reason { color: var(--muted); }
+/* 不可用：虚线 + 原因用提示色（RU8） */
+.fulfill.off { border-style: dashed; color: var(--muted); background: var(--paper); }
+.fulfill.off .reason { color: var(--stamp-ink); }
 .fulfill.selected { border: 3rpx solid var(--ink); background: var(--sky-a45); }
 .quote-error { color: var(--stamp-ink); font-size: var(--fs-body); }
 .pay-method { margin-top: var(--sp-2); }

@@ -9,6 +9,18 @@ const requestId = () => 'order-' + Date.now().toString(36) + Math.random().toStr
 const QUOTE_CHANGED = 'QUOTE_CHANGED';
 /** QUOTE_CHANGED 错误里取新报价：约定 e.data.quote，兼容直接放在 e.data */
 const changedQuoteOf = (e) => { const d = e && e.data; if (!d) return null; if (d.quote && typeof d.quote === 'object') return d.quote; return d.total != null ? d : null; };
+/**
+ * 跑腿地址（RU9）：地图选点存 address/poiName，顾客补的门牌存 room，互不覆盖；
+ * 提交时按原接口拼成 detail（地址 + 地点名 + 门牌），不新增后端字段。
+ * 旧缓存只有 detail：视为地图地址，门牌为空。
+ */
+const normalizeShip = (s) => {
+  if (!s) return null;
+  if (s.address == null && s.room == null && s.detail) return { ...s, address: s.detail, room: '' };
+  return s;
+};
+const shipDetail = (s) => [s.address || '', s.poiName && !(s.address || '').includes(s.poiName) ? s.poiName : '', s.room || ''].map((x) => String(x).trim()).filter(Boolean).join(' ');
+const shipPayload = (s) => (s ? { name: s.name || '', phone: s.phone || '', lat: s.lat, lng: s.lng, poiName: s.poiName || '', detail: shipDetail(normalizeShip(s)) } : null);
 const postalAddress = (a) => a ? { name: a.name || a.userName || '', phone: a.phone || a.telNumber || '', province: a.province || a.provinceName || '', city: a.city || a.cityName || '', district: a.district || a.countyName || '', detail: a.detail || a.detailInfo || '', postalCode: a.postalCode || '' } : null;
 Page({
   data: {
@@ -23,7 +35,7 @@ Page({
     const fulfillment = o.fulfillment || (mode === 'dinein' ? 'dinein' : 'pickup');
     this.scope = source === 'group' ? 'group:' + o.groupId : mode;
     this.token = requestId();
-    this.setData({ source, mode, fulfillment, groupId: o.groupId || '', address: postalAddress(wx.getStorageSync('last_address')), ship: wx.getStorageSync('last_ship') || null, pickupPhone: wx.getStorageSync('pickup_phone') || '' });
+    this.setData({ source, mode, fulfillment, groupId: o.groupId || '', address: postalAddress(wx.getStorageSync('last_address')), ship: normalizeShip(wx.getStorageSync('last_ship') || null), pickupPhone: wx.getStorageSync('pickup_phone') || '' });
     await app.ensureLogin();
     this.setData({ settings: app.globalData.settings || {}, tableName: app.globalData.tableName || '' });
     const sum = cart.summary(this.scope);
@@ -43,14 +55,17 @@ Page({
   updateClock() { this.setData({ nowTime: cnHM() }); },
   /** 底栏提示还差什么（U16） */
   updateHint() {
-    const d = this.data, missing = [];
+    const d = this.data, missing = [], anchors = [];
+    const need = (label, anchor) => { missing.push(label); anchors.push(anchor); };
     if (d.fulfillment === 'courier') {
       const ship = d.ship || {};
-      if (!ship.lat || !ship.lng) missing.push('收货位置');
-      if (!ship.name) missing.push('收件人');
-      if (!ship.phone || String(ship.phone).length !== 11) missing.push('手机号');
-    } else if (d.fulfillment === 'express' && !d.address) missing.push('收货地址');
-    else if (d.fulfillment === 'dinein' && d.source === 'menu' && !app.globalData.tableId) missing.push('桌码');
+      if (!ship.lat || !ship.lng) need('收货位置', 'location');
+      if (!ship.name) need('收件人', 'name');
+      if (!ship.phone || String(ship.phone).length !== 11) need('手机号', 'phone');
+    } else if (d.fulfillment === 'express' && !d.address) need('收货地址', 'address');
+    else if (d.fulfillment === 'dinein' && d.source === 'menu' && !app.globalData.tableId) need('桌码', 'table');
+    // 点“确认并付款”时滚到第一个缺项；没有缺项但报价不可用时滚到取货方式
+    this.firstMissing = anchors[0] || (d.quoteError ? 'fulfill' : '');
     const total = d.quote ? d.quote.total : d.goods;
     this.setData({
       missingHint: missing.length ? '还差：' + missing.join('、') : d.quoteError || '请完善取货信息',
@@ -63,7 +78,7 @@ Page({
   },
   payload() {
     const d = this.data;
-    return { source: d.source, mode: d.mode, fulfillment: d.fulfillment, groupId: d.groupId, tableId: app.globalData.tableId || '', items: d.lines.map((l) => ({ productId: l.productId, skuId: l.skuId, qty: l.qty })), address: d.fulfillment === 'courier' ? d.ship : d.fulfillment === 'express' ? d.address : null, pickupTime: d.pickupTime, pickupPhone: d.pickupPhone, remark: d.remark };
+    return { source: d.source, mode: d.mode, fulfillment: d.fulfillment, groupId: d.groupId, tableId: app.globalData.tableId || '', items: d.lines.map((l) => ({ productId: l.productId, skuId: l.skuId, qty: l.qty })), address: d.fulfillment === 'courier' ? shipPayload(d.ship) : d.fulfillment === 'express' ? d.address : null, pickupTime: d.pickupTime, pickupPhone: d.pickupPhone, remark: d.remark };
   },
   async refreshQuote() {
     const seq = this.quoteSeq = (this.quoteSeq || 0) + 1;
@@ -96,11 +111,18 @@ Page({
     const fulfillment = mode === 'dinein' ? 'dinein' : allowed.find((f) => f !== 'dinein') || 'pickup';
     this.setData({ mode, fulfillment }); this.updateOptions(); this.refreshQuote();
   },
-  chooseFulfillment(e) { this.setData({ fulfillment: e.currentTarget.dataset.f }); this.refreshQuote(); },
+  chooseFulfillment(e) {
+    const f = e.currentTarget.dataset.f;
+    const option = this.data.options.find((x) => x.fulfillment === f);
+    // 报价已判定不可用（如超出配送范围）：只提示原因，不切过去（RU8）
+    if (option && option.available === false && f !== this.data.fulfillment) return wx.showToast({ title: option.reason || '这个方式暂不可用', icon: 'none' });
+    this.setData({ fulfillment: f });
+    this.refreshQuote();
+  },
   chooseAddress() { wx.chooseAddress({ success: (a) => { wx.setStorageSync('last_address', a); this.setData({ address: postalAddress(a) }); this.refreshQuote(); }, fail: (e) => { if (/auth deny|authorize/.test(e.errMsg || '')) wx.showModal({ title: '需要地址权限', content: '请在设置里允许使用收货地址', confirmText: '去设置', success: (r) => r.confirm && wx.openSetting() }); } }); },
-  chooseShipLocation() { wx.chooseLocation({ success: (r) => { const ship = { ...(this.data.ship || {}), lat: r.latitude, lng: r.longitude, poiName: r.name || '', detail: (r.address || '') + (r.name ? ' ' + r.name : '') }; wx.setStorageSync('last_ship', ship); this.setData({ ship }); this.refreshQuote(); } }); },
+  chooseShipLocation() { wx.chooseLocation({ success: (r) => { const ship = { ...(this.data.ship || {}), lat: r.latitude, lng: r.longitude, poiName: r.name || '', address: r.address || '', room: (this.data.ship && this.data.ship.room) || '' }; ship.detail = shipDetail(ship); wx.setStorageSync('last_ship', ship); this.setData({ ship }); this.refreshQuote(); } }); },
   // 输入时只更新页面，本地缓存节流 500ms 再写（C29）
-  onShipInput(e) { const ship = { ...(this.data.ship || {}), [e.currentTarget.dataset.k]: e.detail.value }; this.setData({ ship }); clearTimeout(this.shipSaveTimer); this.shipSaveTimer = setTimeout(() => wx.setStorageSync('last_ship', this.data.ship), 500); this.updateHint(); this.scheduleQuote(); },
+  onShipInput(e) { const ship = { ...(this.data.ship || {}), [e.currentTarget.dataset.k]: e.detail.value }; ship.detail = shipDetail(ship); this.setData({ ship }); clearTimeout(this.shipSaveTimer); this.shipSaveTimer = setTimeout(() => wx.setStorageSync('last_ship', this.data.ship), 500); this.updateHint(); this.scheduleQuote(); },
   /** 用微信收货地址填入收件人和手机号（位置仍以地图选点为准） */
   useWechatAddress() { wx.chooseAddress({ success: (a) => { const ship = { ...(this.data.ship || {}), name: a.userName || '', phone: a.telNumber || '' }; wx.setStorageSync('last_ship', ship); this.setData({ ship }); this.updateHint(); this.scheduleQuote(); } }); },
   onPickupTime(e) { this.setData({ pickupTime: e.detail.value }); this.refreshQuote(); },
@@ -112,7 +134,8 @@ Page({
   openMap() { const s = this.data.settings; if (s.latitude && s.longitude) wx.openLocation({ latitude: s.latitude, longitude: s.longitude, name: s.shopName, address: s.address }); },
   scanTable() { wx.scanCode({ success: async (r) => { const m = (r.path || r.result || '').match(/scene=([^&]+)/); const scene = m ? parseScene(m[1]) : parseScene(r.result); if (!scene.t) return wx.showToast({ title: '请扫本店桌码', icon: 'none' }); try { const table = await api.call('table', { id: scene.t }); app.globalData.tableId = table._id; app.globalData.tableName = table.name; this.setData({ tableName: table.name }); this.refreshQuote(); } catch (e) {} } }); },
   async submit() {
-    if (this.data.submitting || !this.data.quoteReady) return;
+    if (this.data.submitting) return;
+    if (!this.data.quoteReady) return this.explainNotReady();
     if (this.data.method === 'balance' && (!this.data.wallet || this.data.wallet.availableBalance < this.data.quote.total)) return wx.showToast({ title: '余额不足，请选微信或先充值', icon: 'none' });
     this.setData({ submitting: true });
     try {
@@ -158,6 +181,13 @@ Page({
       if (!ok) return null;
       return this.placeOrder(attempt + 1);
     }
+  },
+  /** 报价未就绪时点付款：说清缺什么，并滚到第一个缺项（RU7） */
+  explainNotReady() {
+    if (this.data.quoting) return wx.showToast({ title: '正在核对费用，稍等一下', icon: 'none' });
+    this.updateHint();
+    wx.showToast({ title: this.data.missingHint || '请完善取货信息', icon: 'none' });
+    if (this.firstMissing && wx.pageScrollTo) wx.pageScrollTo({ selector: '#need-' + this.firstMissing, offsetTop: -80, duration: 250 });
   },
   confirmAmount(prev, next) {
     return new Promise((resolve) => wx.showModal({

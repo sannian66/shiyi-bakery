@@ -1,7 +1,13 @@
-<view class="bar" wx:if="{{!hidden}}">
-  <view wx:for="{{list}}" wx:key="path" class="item {{selected === index ? 'on' : ''}}" data-i="{{index}}" bindtap="go">
-    <view class="wash"></view>
+<view class="bar" wx:if="{{!hidden}}" aria-role="tablist">
+  <view wx:for="{{list}}" wx:key="path" class="item {{selected === index ? 'on' : ''}}"
+    aria-role="tab"
+    aria-selected="{{selected === index}}"
+    aria-label="{{item.text}}{{index === 1 && badge > 0 ? '，托盘' + badge + '件' : ''}}"
+    data-i="{{index}}"
+    bindtap="go"
+  >
+    <view class="wash" aria-hidden="true"></view>
     <text class="t">{{item.text}}</text>
-    <text wx:if="{{index === 1 && badge > 0}}" class="badge">{{badge}}</text>
+    <text wx:if="{{index === 1 && badge > 0}}" class="badge" aria-hidden="true">{{badge}}</text>
   </view>
 </view>

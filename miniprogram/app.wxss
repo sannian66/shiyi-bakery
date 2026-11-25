@@ -175,6 +175,7 @@ textarea.field-input { height: 140rpx; width: 100%; }
 .space-60 { height: 60rpx; }
 .mt-16 { margin-top: var(--sp-2); }
 .warn-text { color: var(--stamp-ink); }
+.link-text { color: var(--sky-ink); }
 .ok-text { color: var(--leaf); }
 .clamp-2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; word-break: break-all; }
 

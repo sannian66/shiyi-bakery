@@ -1,44 +1,61 @@
 <wxs src="/utils/fmt.wxs" module="f" />
 <mock-banner />
 <view class="page">
-  <view class="card">
-    <view class="mode-row">
-      <view wx:if="{{canDinein}}" class="mode-chip {{mode === 'dinein' ? 'on' : ''}}" data-mode="dinein" bindtap="switchMode">堂食</view>
-      <view wx:if="{{canTakeout}}" class="mode-chip {{mode === 'takeout' ? 'on' : ''}}" data-mode="takeout" bindtap="switchMode">外卖</view>
+  <view class="card" id="need-fulfill">
+    <view class="mode-row" aria-role="tablist">
+      <view wx:if="{{canDinein}}" class="mode-chip {{mode === 'dinein' ? 'on' : ''}}" aria-role="tab" aria-selected="{{mode === 'dinein'}}" hover-class="tap-dim" data-mode="dinein" bindtap="switchMode">堂食</view>
+      <view wx:if="{{canTakeout}}" class="mode-chip {{mode === 'takeout' ? 'on' : ''}}" aria-role="tab" aria-selected="{{mode === 'takeout'}}" hover-class="tap-dim" data-mode="takeout" bindtap="switchMode">外卖</view>
     </view>
     <view wx:if="{{source === 'group'}}" class="small muted">{{group.title}}</view>
-    <view wx:if="{{mode === 'takeout'}}" class="fulfill-options">
-      <view wx:for="{{options}}" wx:key="fulfillment" class="fulfill {{fulfillment === item.fulfillment ? 'selected' : ''}}" data-f="{{item.fulfillment}}" bindtap="chooseFulfillment">
+    <!-- 报价判定不可用的方式：虚线置灰并显示原因，点了只提示原因不切换（RU8） -->
+    <view wx:if="{{mode === 'takeout'}}" class="fulfill-options" aria-role="radiogroup">
+      <view
+        wx:for="{{options}}"
+        wx:key="fulfillment"
+        class="fulfill {{fulfillment === item.fulfillment ? 'selected' : ''}} {{item.available === false ? 'off' : ''}}"
+        aria-role="radio"
+        aria-checked="{{fulfillment === item.fulfillment}}"
+        aria-disabled="{{item.available === false}}"
+        hover-class="tap-hover"
+        data-f="{{item.fulfillment}}"
+        bindtap="chooseFulfillment"
+      >
         <view>{{item.label}}</view>
         <view wx:if="{{quote.recommendedFulfillment === item.fulfillment}}" class="small recommended">推荐</view>
-        <view wx:if="{{item.reason}}" class="small muted">{{item.reason}}</view>
+        <view wx:if="{{item.reason}}" class="small reason">{{item.reason}}</view>
       </view>
     </view>
   </view>
-  <view wx:if="{{fulfillment === 'dinein'}}" class="card">
+  <view wx:if="{{fulfillment === 'dinein'}}" class="card" id="need-table">
     <view class="where">
       <view>
         <view class="where-t">{{source === 'group' ? '按团约定时间到店' : '堂食点单'}}</view>
         <view wx:if="{{source === 'group'}}" class="muted small">{{pickupWindow || '请查看该团约定的到店时间'}}，到店核销后出餐</view>
-        <view wx:else class="muted small" bindtap="scanTable">{{tableName || '请先扫桌码'}} ›</view>
+        <!-- 缺桌码时给明确的按钮，不再是一行小灰字（RU6） -->
+        <view wx:elif="{{tableName}}" class="where-sub" aria-role="button" aria-label="桌号{{tableName}}，点按重新扫码" hover-class="tap-dim" bindtap="scanTable">
+          <text class="stamp blue">{{tableName}}</text><text class="small muted"> 换桌 ›</text>
+        </view>
+        <view wx:else class="where-sub">
+          <view class="btn small ghost" hover-class="btn-hover" aria-role="button" bindtap="scanTable">扫桌上的二维码</view>
+        </view>
       </view>
-      <image class="where-ico" src="/images/dinein.png" mode="aspectFit" />
+      <image class="where-ico" aria-hidden="true" src="/images/dinein.png" mode="aspectFit" />
     </view>
   </view>
   <view wx:elif="{{fulfillment === 'pickup'}}" class="card">
-    <view class="where" bindtap="openMap">
+    <view class="where" hover-class="tap-dim" aria-role="button" bindtap="openMap">
       <view class="flex1">
         <view class="where-t">到店自取</view>
         <view class="small">{{settings.address || '门店地址暂未填写'}}</view>
         <view class="muted small">营业 {{settings.hours}} · 点击导航</view>
         <view wx:if="{{source === 'group'}}" class="small">{{pickupWindow}}</view>
       </view>
-      <image class="where-ico" src="/images/pickup.png" mode="aspectFit" />
+      <image class="where-ico" aria-hidden="true" src="/images/pickup.png" mode="aspectFit" />
     </view>
     <view wx:if="{{source === 'menu'}}" class="field">
       <text class="field-label">几点来拿</text>
       <picker class="field-input" mode="time" start="{{nowTime}}" value="{{pickupTime || nowTime}}" bindchange="onPickupTime">{{pickupTime || '尽快（点这里选时间）'}}</picker>
-      <text wx:if="{{pickupTime}}" class="link" bindtap="clearPickupTime">尽快</text>
+      <text wx:if="{{pickupTime}}" class="link" hover-class="tap-dim" bindtap="clearPickupTime">尽快</text>
     </view>
     <view class="field">
       <text class="field-label">联系电话</text>
@@ -46,46 +63,48 @@
     </view>
   </view>
   <view wx:elif="{{fulfillment === 'courier'}}" class="card">
-    <view class="where" bindtap="chooseShipLocation">
+    <!-- 地图位置与门牌分开（RU9）：标题只显示地图选点，门牌单独存 room，提交时拼成 detail -->
+    <view class="where" id="need-location" hover-class="tap-dim" aria-role="button" bindtap="chooseShipLocation">
       <view class="flex1">
         <view class="where-t">跑腿送到家</view>
-        <view class="small">{{ship.detail || '点击地图选择收货位置'}}</view>
+        <view class="small {{ship.lat ? '' : 'link-text'}}">{{ship.lat ? (ship.poiName || ship.address || '已选位置') : '点击地图选择收货位置 ›'}}</view>
+        <view wx:if="{{ship.lat && ship.poiName && ship.address}}" class="small muted">{{ship.address}}</view>
         <view class="small muted">按门店配送范围和阶梯费报价，备好后叫骑手</view>
       </view>
-      <image class="where-ico" src="/images/mail.png" mode="aspectFit" />
+      <image class="where-ico" aria-hidden="true" src="/images/mail.png" mode="aspectFit" />
     </view>
-    <view class="field">
+    <view class="field" id="need-name">
       <text class="field-label">收件人<text class="req">*</text></text>
       <input class="field-input" value="{{ship.name}}" data-k="name" bindinput="onShipInput" placeholder="怎么称呼你" placeholder-class="placeholder" />
     </view>
-    <view class="field">
+    <view class="field" id="need-phone">
       <text class="field-label">手机号<text class="req">*</text></text>
       <input class="field-input" value="{{ship.phone}}" type="number" maxlength="11" data-k="phone" bindinput="onShipInput" placeholder="骑手联系用" placeholder-class="placeholder" />
       <text wx:if="{{ship.phone && ship.phone.length !== 11}}" class="field-err">需11位</text>
     </view>
     <view class="field">
       <text class="field-label">详细门牌</text>
-      <input class="field-input" value="{{ship.detail}}" data-k="detail" bindinput="onShipInput" placeholder="补充楼栋、单元、房间号" placeholder-class="placeholder" />
+      <input class="field-input" value="{{ship.room}}" data-k="room" bindinput="onShipInput" placeholder="楼栋、单元、房间号" placeholder-class="placeholder" />
     </view>
-    <view class="link wx-addr" bindtap="useWechatAddress">用微信收货地址填入收件人 ›</view>
+    <view class="link wx-addr" hover-class="tap-dim" bindtap="useWechatAddress">用微信收货地址填入收件人 ›</view>
   </view>
-  <view wx:elif="{{fulfillment === 'express'}}" class="envelope" bindtap="chooseAddress">
-    <view class="env-stamp"><image src="/images/mail.png" mode="aspectFit" /></view>
+  <view wx:elif="{{fulfillment === 'express'}}" class="envelope" id="need-address" hover-class="tap-dim" aria-role="button" bindtap="chooseAddress">
+    <view class="env-stamp" aria-hidden="true"><image src="/images/mail.png" mode="aspectFit" /></view>
     <view class="small muted env-kind">团购快递邮寄</view>
     <block wx:if="{{address}}">
       <view class="env-to">{{address.name}}</view>
       <view class="env-phone">{{address.phone}}</view>
       <view class="env-addr">{{address.province}}{{address.city}}{{address.district}} {{address.detail}}</view>
     </block>
-    <view wx:else class="env-to muted">点击选择收货地址</view>
+    <view wx:else class="env-to env-link">点击选择收货地址 ›</view>
     <view class="env-change small"><text class="muted">按团发货时间交寄，运输进度以物流为准 · </text><text class="env-link">更换地址 ›</text></view>
   </view>
   <view wx:if="{{quoteError}}" class="card quote-error">{{quoteError}}</view>
   <view wx:if="{{quote.fulfillmentNote}}" class="tip small muted">{{quote.fulfillmentNote}}</view>
-  <view class="card receipt">
+  <view class="card receipt receipt-edge">
     <view class="r-title">我的订单</view>
     <view wx:for="{{lines}}" wx:key="skuId" class="line">
-      <image class="thumb" src="{{f.img(item.image)}}" mode="aspectFill" />
+      <image class="thumb" aria-hidden="true" src="{{f.img(item.image)}}" mode="aspectFill" />
       <view class="flex1 line-info">
         <view class="clamp-2">{{item.name}}</view>
         <view class="small muted">{{item.skuName === '默认' ? '' : item.skuName}} ×{{item.qty}}</view>
@@ -104,23 +123,38 @@
   <view class="card">
     <view class="field">
       <text class="field-label">备注</text>
-      <input class="field-input" value="{{remark}}" maxlength="100" bindinput="onRemark" placeholder="有需要告诉店铺的事" />
+      <input class="field-input" value="{{remark}}" maxlength="100" bindinput="onRemark" placeholder="选填，有需要告诉店铺的事" placeholder-class="placeholder" />
+      <text wx:if="{{remark.length}}" class="field-tip">{{remark.length}}/100</text>
     </view>
   </view>
   <view class="card">
     <view class="between"><text>支付方式</text><text class="small muted">余额 ¥{{f.money(wallet.availableBalance)}}</text></view>
     <view wx:if="{{wallet.mock}}" class="small muted">当前是测试付款，测试余额仅供测试使用。</view>
-    <view class="choice pay-method {{method === 'wechat' ? 'on' : ''}}" data-method="wechat" bindtap="chooseMethod">微信全额支付</view>
-    <view class="choice pay-method {{method === 'balance' ? 'on' : ''}} {{insufficient && method !== 'balance' ? 'off' : ''}}" data-method="balance" bindtap="{{insufficient && method !== 'balance' ? 'goRecharge' : 'chooseMethod'}}">余额支付整单<text wx:if="{{insufficient}}" class="muted small"> · 余额不足，去充值 ›</text></view>
-    <view class="link recharge-link" bindtap="goRecharge">查看余额 / 先充值 ›</view>
+    <view aria-role="radiogroup" aria-label="支付方式">
+      <view class="choice pay-method {{method === 'wechat' ? 'on' : ''}}" aria-role="radio" aria-checked="{{method === 'wechat'}}" hover-class="tap-hover" data-method="wechat" bindtap="chooseMethod">微信全额支付</view>
+      <view
+        class="choice pay-method {{method === 'balance' ? 'on' : ''}} {{insufficient && method !== 'balance' ? 'off' : ''}}"
+        aria-role="radio"
+        aria-checked="{{method === 'balance'}}"
+        aria-disabled="{{insufficient && method !== 'balance'}}"
+        hover-class="tap-hover"
+        data-method="balance"
+        bindtap="{{insufficient && method !== 'balance' ? 'goRecharge' : 'chooseMethod'}}"
+      >
+        余额支付整单<text wx:if="{{insufficient}}" class="small link-text"> · 余额不足，去充值 ›</text>
+      </view>
+    </view>
+    <view class="link recharge-link" hover-class="tap-dim" bindtap="goRecharge">查看余额 / 先充值 ›</view>
   </view>
   <view class="tip small muted">付款后不能自行修改订单，需要修改请联系店铺。</view>
   <view class="bottom-bar-space"></view>
   <view class="bottom-bar">
     <view class="total">
       <view class="row"><text class="small">合计 </text><price value="{{quote ? quote.total : goods}}" size="lg" /></view>
-      <view class="small {{quoting || quoteReady ? 'muted' : 'warn-text'}} ellipsis">{{quoting ? '正在核对费用…' : quoteReady ? (quote.discountAmount ? '已优惠 ¥' + f.money(quote.discountAmount) : '费用已确认') : missingHint}}</view>
+      <!-- 缺项允许两行，不再单行截断（RU7） -->
+      <view class="small hint {{quoting || quoteReady ? 'muted' : 'warn-text'}}" aria-live="polite">{{quoting ? '正在核对费用…' : quoteReady ? (quote.discountAmount ? '已优惠 ¥' + f.money(quote.discountAmount) : '费用已确认') : missingHint}}</view>
     </view>
-    <button class="btn pay-btn" disabled="{{submitting || !quoteReady}}" loading="{{submitting}}" bindtap="submit">确认并付款</button>
+    <!-- 只在提交中禁用；报价未就绪时按钮仍可点，点了提示缺什么并滚到第一个缺项（RU7） -->
+    <button class="btn pay-btn {{quoteReady ? '' : 'pending'}}" disabled="{{submitting}}" loading="{{submitting}}" aria-disabled="{{!quoteReady}}" bindtap="submit">确认并付款</button>
   </view>
 </view><home-btn />
