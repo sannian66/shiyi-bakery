@@ -26,6 +26,7 @@ Page({
     contactOpen: false,
     groups: [],
     dateText: '',
+    homeError: false,
   },
 
   onLoad() {
@@ -77,8 +78,11 @@ Page({
       const currentId = (this.data.heroProducts[this.data.heroIndex] || {})._id;
       const t = Date.now();
       // 团列表只在加载时整体提交一次，之后每秒只改变化的倒计时字段
-      this.setData({ featured, heroProducts, heroIndex: Math.max(0, heroProducts.findIndex((p) => p._id === currentId)), groups: this.groupsRaw.map((g) => ({ ...g, ...groupClock(g, t) })) });
-    } catch (e) {}
+      this.setData({ homeError: false, featured, heroProducts, heroIndex: Math.max(0, heroProducts.findIndex((p) => p._id === currentId)), groups: this.groupsRaw.map((g) => ({ ...g, ...groupClock(g, t) })) });
+    } catch (e) {
+      // 失败不再静默（RU3）：已有内容时保留，只在门下方给一行可点的重试
+      this.setData({ homeError: true });
+    }
   },
 
   tick() {
@@ -105,7 +109,13 @@ Page({
     const s = this.data.settings;
     if (s && s.latitude) wx.openLocation({ latitude: s.latitude, longitude: s.longitude, name: s.shopName, address: s.address });
   },
+  retryHome() { this.setData({ homeError: false }); this.load(); },
   call() { this.setData({ contactOpen: true }); },
+  dial() {
+    const phone = this.data.settings && this.data.settings.phone;
+    if (!phone) return this.call();
+    wx.makePhoneCall({ phoneNumber: String(phone), fail: () => {} });
+  },
   closeContact() { this.setData({ contactOpen: false }); },
   goStory() { wx.navigateTo({ url: '/pages/story/story' }); },
 

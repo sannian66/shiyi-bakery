@@ -30,7 +30,7 @@
 .door-closed { position: absolute; inset: 0; background: var(--paper-a70); display: flex; align-items: center; justify-content: center; }
 
 .board {
-  position: relative; margin: var(--sp-4) var(--sp-4h) 0; padding: var(--sp-4) var(--sp-4) var(--sp-4); background: var(--board);
+  position: relative; margin: var(--sp-4) var(--gutter-wide) 0; padding: var(--sp-4) var(--sp-4) var(--sp-4); background: var(--board);
   box-shadow: 0 6rpx 14rpx rgba(47, 42, 38, 0.08); transform: rotate(-1deg);
 }
 .pin { position: absolute; top: -14rpx; left: 50%; width: 28rpx; height: 28rpx; margin-left: -14rpx; border-radius: 50%; background: var(--stamp); box-shadow: 2rpx 4rpx 0 rgba(0,0,0,0.15); }
@@ -38,7 +38,8 @@
 .board-c { font-size: var(--fs-body); color: var(--ink-2); line-height: 1.8; white-space: pre-wrap; }
 
 .block { margin-top: var(--sp-5); }
-.block-head { padding: 0 var(--sp-4h) var(--sp-2); }
+/* 首页左右用 --gutter-wide（40rpx）：刻意比其他页面多留的“纸张留白”（RU11） */
+.block-head { padding: 0 var(--gutter-wide) var(--sp-2); }
 .block-t { font-size: var(--fs-h2); position: relative; z-index: 1; }
 .block-t::after { content: ''; position: absolute; left: -8rpx; right: -8rpx; bottom: 4rpx; height: 18rpx; background: var(--sky-a80); border-radius: 30rpx 6rpx 30rpx 6rpx; z-index: -1; }
 
@@ -63,13 +64,17 @@
 
 /* 店铺小票 */
 .receipt {
-  position: relative; margin: var(--sp-5) var(--sp-4h) var(--sp-2h); padding: var(--sp-4) var(--sp-4) var(--sp-5); background: var(--card);
+  position: relative; margin: var(--sp-5) var(--gutter-wide) var(--sp-2h); padding: var(--sp-4) var(--sp-4) var(--sp-5); background: var(--card);
   -webkit-mask: radial-gradient(circle at 12rpx 100%, transparent 11rpx, #000 12rpx) -12rpx 0 / 24rpx 100% repeat-x;
   mask: radial-gradient(circle at 12rpx 100%, transparent 11rpx, #000 12rpx) -12rpx 0 / 24rpx 100% repeat-x;
 }
-.r-row { display: flex; align-items: flex-start; padding: var(--sp-1h) 0; font-size: var(--fs-body); border-bottom: 2rpx dashed var(--line); }
+.r-row { display: flex; align-items: center; padding: var(--sp-2) 0; min-height: 72rpx; box-sizing: border-box; font-size: var(--fs-body); border-bottom: 2rpx dashed var(--line); }
 .r-k { width: 90rpx; flex-shrink: 0; color: var(--muted); }
 .r-slogan { text-align: center; margin-top: var(--sp-3); font-size: var(--fs-lead); color: var(--ink-2); }
 
 .story-entry { margin: var(--sp-4) var(--sp-4) var(--sp-2h); padding: var(--sp-4) var(--sp-2h); text-align: center; background: var(--card); font-size: var(--fs-lead); line-height: 1.8; }
-.r-contact { text-align: center; padding: var(--sp-2h) 0 var(--sp-4); color: var(--sky-ink); font-size: var(--fs-body); }
+.r-contact { text-align: center; padding: var(--sp-3) 0 var(--sp-4); min-height: var(--hit); box-sizing: border-box; color: var(--sky-ink); font-size: var(--fs-body); }
+
+/* 首页加载失败：门下方一行可点的轻提示，不整页报错（RU3） */
+.home-error { margin: var(--sp-2) var(--gutter-wide) 0; }
+.r-go { color: var(--sky-ink); flex-shrink: 0; margin-left: var(--sp-2); }
