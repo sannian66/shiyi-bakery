@@ -86,8 +86,6 @@ Page({
     try {
       const quote = await api.call('checkoutQuote', this.payload(), { silent: true });
       if (seq !== this.quoteSeq) return;
-      const options = (quote.options || []).filter((x) => this.data.mode === 'dinein' ? x.fulfillment === 'dinein' : x.fulfillment !== 'dinein');
-      const chosen = options.find((x) => x.fulfillment === this.data.fulfillment);
       this.applyQuote(quote);
     } catch (e) { if (seq === this.quoteSeq) { this.setData({ quoteError: e.message, quoteReady: false, quoting: false }); this.updateHint(); } }
   },

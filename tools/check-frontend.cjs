@@ -472,7 +472,10 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const tok = (name) => { const m = app.match(new RegExp('--' + name + ':\\s*(#[0-9a-fA-F]{6})')); assert.ok(m, '缺少颜色令牌 --' + name); return m[1]; };
   // WCAG 2.x 相对亮度
   const linear = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
-  const lum = (hex) => { const c = [1, 3, 5].map((i) => linear(parseInt(hex.slice(i, i + 2), 16) / 255)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const lum = (hex) => {
+   const c = [1, 3, 5].map((i) => linear(parseInt(hex.slice(i, i + 2), 16) / 255));
+   return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
   const ratio = (a, b) => { const x = lum(tok(a)), y = lum(tok(b)); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
   for (const [fg, bg] of [['ink', 'paper'], ['ink-2', 'paper-2'], ['muted', 'paper'], ['muted', 'card'], ['sky-ink', 'paper'], ['sky-ink', 'card'], ['stamp-ink', 'paper'], ['stamp-ink', 'card'], ['leaf', 'card']]) assert.ok(ratio(fg, bg) >= 4.5, fg + ' / ' + bg + ' 文字对比度 ' + ratio(fg, bg).toFixed(2));
   for (const [fg, bg] of [['line-ui', 'paper'], ['line-ui', 'card'], ['line-ui', 'paper-2'], ['crust-deep', 'paper-2']]) assert.ok(ratio(fg, bg) >= 3, fg + ' / ' + bg + ' 非文字对比度 ' + ratio(fg, bg).toFixed(2));
