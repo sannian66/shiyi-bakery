@@ -18,6 +18,7 @@ npm test                 # 业务测试（内存模拟数据库，不产生真�
 npm run check:frontend   # 页面交互、路由、事件及 JS/JSON 静态检查（node tools/check-frontend.cjs）
 npm ci && npm run lint   # ESLint：error 即失败；warning 按规则不得超过 tools/lint-baseline.json（只许减少）
 npm run check:cycles     # 循环依赖（madge）：只允许 tools/check-cycles.cjs 登记的存量循环
+npm run test:coverage    # 云函数覆盖率门槛（需 Node 22.8+，CI 执行）
 npm run format:check     # Prettier 格式检查（存量代码暂未纳入，见 .prettierignore）
 npm run verify           # 依次运行测试、前端检查、lint 和循环依赖检查
 ```
@@ -26,7 +27,7 @@ npm run verify           # 依次运行测试、前端检查、lint 和循环依
 - 测试命令请用 `npm test` 或 `node --test tools/test/*.test.js`；只写目录（不带 `*.test.js`）在 Node 22 上会报 “Cannot find module”。
 - 只跑某个文件：`node tools/test/run-tests.cjs fulfillment.test.js`（按完整文件名精确匹配）。
 - Node 16.13 没有 `node:test`，`npm test` 会自动改用 `tools/test/run-tests.cjs` 里的兼容层，每个测试文件一个进程，运行同一批测试。
-- 推送到 GitHub 后，`.github/workflows/ci.yml` 会在 Node 16.13/18/22 上运行测试与前端检查，核对 Node 16.13 与 22 的用例总数一致，并运行 lint、循环依赖、格式检查和 Windows 标签客户端核心测试；不需要任何密钥。
+- 推送到 GitHub 后，`.github/workflows/ci.yml` 会在 Node 16.13/18/22 上运行测试与前端检查，核对 Node 16.13 与 22 的用例总数一致，并运行 lint、循环依赖、云函数覆盖率门槛、格式检查和 Windows 标签客户端核心测试；不需要任何密钥。
 
 素材与字体（需要先 `cd tools && npm ci`，依赖 sharp 等包）：
 

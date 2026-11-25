@@ -8,6 +8,7 @@
   },
   "scripts": {
     "test": "node tools/test/run-tests.cjs",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include='cloudfunctions/**' --test-coverage-lines=94 --test-coverage-branches=79 --test-coverage-functions=86 tools/test/*.test.js",
     "check:frontend": "node tools/check-frontend.cjs",
     "check:cycles": "node tools/check-cycles.cjs",
     "lint": "node tools/check-lint.cjs",
