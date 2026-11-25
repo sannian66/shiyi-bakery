@@ -193,3 +193,41 @@ test('P2-3：店员不能改联系电话、二维码、地址、运费满减；�
   }
   assert.equal((await call('saveSettings', { settings: { brandStoryImage: 'cloud://ok.jpg' } })).ok, true);
 });
+
+// ---------- P2-4：顾客侧订单白名单 ----------
+test('P2-4：顾客 order / myOrders 不出现任何 *By、openid、内部错误与定价快照；店员后台仍能看到', async () => {
+  await openShop();
+  const internal = { completedBy: 'staff-openid', verificationBy: 'staff-openid', preparingBy: 's', readyBy: 's', pickupExtendedBy: 's',
+    cancelError: 'x', expireCheckError: 'y', expireCheckAt: 1, pricingPolicy: { shippingFee: 1 }, requestSignature: 'sig', transactionId: 'TX1',
+    opRefundTotal: 100, financialLock: 'R1', shipmentBatchId: 'B1', shippingRefundBatchId: 'SB1', fulfillmentLocked: true, paymentIds: ['O1'],
+    currentPaymentId: 'O1', deliveryCostIncurred: true, expressCarrier: 'sf', stockReturned: true, version: 3, paidAfterCancel: false };
+  await db().collection('orders').doc('O1').set({ data: { orderNo: 'O1', openid: 'cust', source: 'menu', mode: 'takeout', fulfillment: 'pickup',
+    status: 'completed', total: 1200, paidAmount: 1200, createdAt: Date.now(), items: [{ lineId: 'p:s', productId: 'p', skuId: 's', name: '面包', qty: 1, price: 1200,
+      reservedAt: 1, supportedFulfillments: ['pickup'], inventorySource: 'product' }], ...internal } });
+  as('cust');
+  const detail = (await call('order', { id: 'O1' })).data;
+  const list = (await call('myOrders', {})).data;
+  for (const o of [detail, list[0]]) {
+    const keys = Object.keys(o);
+    assert.deepEqual(keys.filter((k) => /By$/.test(k)), [], '没有 *By 字段');
+    for (const k of ['openid', ...Object.keys(internal).filter((k) => k !== 'financialLock')]) assert.ok(!(k in o), k + ' 不给顾客');
+    assert.equal(o.financialLock, true, '资金锁只给布尔值');
+    assert.deepEqual(Object.keys(o.items[0]).sort(), ['lineId', 'name', 'price', 'productId', 'qty', 'skuId']);
+    assert.ok(!JSON.stringify(o).includes('staff-openid'));
+  }
+  assert.equal(detail.status, 'completed'); assert.equal(detail.paidAmount, 1200);
+  as('boss');
+  assert.equal((await call('adminOrder', { id: 'O1' })).data.completedBy, 'staff-openid', '店员后台照常');
+});
+
+test('P2-4：充值单只返回白名单字段（不含 openid）', async () => {
+  as('boss'); await call('login'); await call('joinAdmin', { code: shop.ADMIN_INVITE_CODE });
+  await call('saveSettings', { settings: { rechargeOpen: true, topupTiers: [10000] } });
+  as('cust');
+  const t = (await call('createTopup', { amount: 10000, requestId: 'r1' })).data;
+  assert.ok(!('openid' in t)); assert.ok(t.id);
+  const again = (await call('createTopup', { amount: 10000, requestId: 'r1' })).data;
+  assert.ok(!('openid' in again)); assert.equal(again.id, t.id);
+  const c = (await call('confirmTopup', { id: t.id })).data;
+  assert.ok(!('openid' in c)); assert.ok(!('paymentId' in c));
+});
