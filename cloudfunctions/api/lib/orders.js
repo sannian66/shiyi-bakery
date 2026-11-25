@@ -174,6 +174,14 @@ async function checkoutQuote(openid, params) {
       : selection.fulfillment === 'courier' ? '商品备好后同城配送，按后台距离阶梯收费' : settings.mailNote,
     shipAt: g && g.shipAt || 0 };
 }
+/** 这批数量是何时从库存里占用的：撤销改单暂占取改单时间，其余取下单时间。 */
+async function reservationTime(tx, order, lines) {
+  if (order.pendingChangeId) {
+    const c = await require('./finance').read(tx, 'order_changes', order.pendingChangeId);
+    if (c && c.status === 'awaiting_payment' && JSON.stringify(c.reservedItems || []) === JSON.stringify(lines)) return c.createdAt || 0;
+  }
+  return order.createdAt || 0;
+}
 async function adjustStock(tx, order, lines, direction) {
   const selection = orderShape(order); const sign = direction === 'reserve' ? -1 : 1;
   if (selection.source === 'group') {
@@ -187,12 +195,15 @@ async function adjustStock(tx, order, lines, direction) {
     await tx.collection('groups').doc(g._id).update({ data: { items } }); return;
   }
   const ids = [...new Set(lines.map((l) => l.productId))];
+  const reservedAt = direction === 'return' ? await reservationTime(tx, order, lines) : 0;
   for (const id of ids) {
     const p = await require('./finance').read(tx, 'products', id); if (!p) bad('原商品库存不存在，需要核对');
     const skus = p.skus.map((s) => ({ ...s }));
     for (const l of lines.filter((x) => x.productId === id)) {
       const s = skus.find((x) => x.id === l.skuId); if (!s) bad('原规格库存不存在，需要核对');
       if (s.stock == null) continue;
+      // 每日补货已把库存重置为当天出炉数：补货前占用的数量属于旧批次，返还时不再叠加到今天。
+      if (direction === 'return' && s.dailyStock != null && s.restockedAt && reservedAt && reservedAt < s.restockedAt) continue;
       if (direction === 'reserve' && s.stock < l.qty) bad('商品库存不足');
       s.stock += sign * l.qty;
     }

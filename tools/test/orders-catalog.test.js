@@ -95,3 +95,43 @@ test('F8 新建商品和开团带 requestId 时重试返回同一条，不重复
   const g3 = await catalog.saveGroup({ group });
   assert.notEqual(g3._id, g1._id, '不带 requestId 仍按原方式新建');
 });
+
+test('O5 每日补货后，补货前占用的数量返还不叠加；补货后的订单正常返库', async () => {
+  // 06:55 未付款单占 3（剩 2）
+  const early = await buy(3); assert.equal(await stock(), 2);
+  clock += 6 * 60e3;
+  await catalog.restock(); assert.equal(await stock(), 10);
+  const late = await buy(4); assert.equal(await stock(), 6);
+  // 07:11 两单都超时取消
+  clock += 30 * 60e3;
+  await orders.cancelUnpaid(early._id, 'timeout'); assert.equal(await stock(), 6, '旧批次占用不加回今天');
+  await orders.cancelUnpaid(late._id, 'timeout'); assert.equal(await stock(), 10, '今天的占用照常返还');
+  // 不参与每日补货的规格不受影响
+  const box = await orders.createOrder('alice', await (async () => { const p = { source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 'u', qty: 1 }] }; return { ...p, quoteToken: (await orders.checkoutQuote('alice', p)).quoteToken }; })());
+  await catalog.adjustProductStock({ id: 'p', skuId: 'u', stock: 3, expectedStock: null });
+  await orders.cancelUnpaid(box._id, 'timeout'); assert.equal(await stock('p', 'u'), 4);
+});
+
+test('O5 补货前付款、补货后退款的商品不叠加到当天库存', async () => {
+  const o = await buy(2); await finance.payOrder('alice', { id: o._id });
+  clock += 60e3; await catalog.restock(); assert.equal(await stock(), 10);
+  await finance.refundOrder('boss', { id: o._id, items: [{ lineId: 'p:s', qty: 2 }], reason: '顾客不要了', requestId: 'rf1' });
+  const after = await read('orders', o._id);
+  assert.equal(after.refundAmount, 2000);
+  assert.equal(await stock(), 10);
+  // 补货后下单、退款照常返库
+  const n = await buy(1); await finance.payOrder('alice', { id: n._id }); assert.equal(await stock(), 9);
+  await finance.refundOrder('boss', { id: n._id, items: [{ lineId: 'p:s', qty: 1 }], reason: '退', requestId: 'rf2' });
+  assert.equal(await stock(), 10);
+});
+
+test('O5 补货后发起的改单暂占在撤销时照常返还', async () => {
+  const changes = require('../../cloudfunctions/api/lib/changes');
+  const o = await buy(2); await finance.payOrder('alice', { id: o._id });
+  clock += 60e3; await catalog.restock();
+  clock += 60e3;
+  const c = await changes.createOrderChange('boss', { id: o._id, requestId: 'more', items: [{ productId: 'p', skuId: 's', qty: 3 }] });
+  assert.equal(await stock(), 9);
+  await changes.cancelOrderChange('boss', { id: c._id });
+  assert.equal(await stock(), 10);
+});

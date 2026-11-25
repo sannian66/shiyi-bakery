@@ -146,16 +146,19 @@ async function adminProducts() {
   return { categories: cats.sort(byWeight), products: prods.filter((p) => !p.archived).sort(byWeight).map((p) => ({ ...p, skus: (p.skus || []).filter((s) => !s.archived), pickup: canPickup(p), delivery: canDeliver(p) })), autoRestockTime };
 }
 
-/** 一键补货：把填了「每日数量」的规格，库存恢复成每日数量（每天出炉后点一下） */
+/**
+ * 一键补货：把填了「每日数量」的规格，库存恢复成每日数量（每天出炉后点一下），并记下 restockedAt。
+ * 补货前已被占用的数量（未付款、待退款、改单暂占）之后返还时按 restockedAt 判断属于旧批次，不再叠加到今天的库存。
+ */
 async function restock() {
-  const prods = (await getAll(C('products'))).filter((p) => !p.archived && (p.skus || []).some((s) => !s.archived && s.dailyStock != null));
+  const prods = (await getAll(C('products').orderBy('_id', 'asc'))).filter((p) => !p.archived && (p.skus || []).some((s) => !s.archived && s.dailyStock != null));
   // 放进事务里重新读一次，避免和顾客同时下单扣库存互相覆盖
   const one = (p) => txn(async (tx) => {
     const cur = (await tx.collection('products').doc(p._id).get().catch(() => ({}))).data;
     if (!cur) return 0;
-    const next = cur.skus.map((s) => (!s.archived && s.dailyStock != null ? { ...s, stock: s.dailyStock } : s));
-    // 库存本来就是满的就不用写了
-    if (next.some((s, i) => s.stock !== cur.skus[i].stock)) await tx.collection('products').doc(p._id).update({ data: { skus: next, updatedAt: now() } });
+    const t = now();
+    const next = cur.skus.map((s) => (!s.archived && s.dailyStock != null ? { ...s, stock: s.dailyStock, restockedAt: t } : s));
+    await tx.collection('products').doc(p._id).update({ data: { skus: next, updatedAt: t } });
     return next.filter((s) => !s.archived && s.dailyStock != null).length;
   });
   // 云函数有运行时长限制，所以同时处理，每批 10 个
