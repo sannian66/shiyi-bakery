@@ -230,3 +230,34 @@ test('历史已付款记录环境由交易事实决定，不跟当前模拟开�
   await put('orders', 'old-mock', { openid: 'alice', orderNo: 'old-mock', type: 'pickup', status: 'paid', total: 1200, paidAt: 1, transactionId: 'MOCK', items: [{ productId: 'p', skuId: 's', qty: 1, price: 1200 }] });
   const mocked = await require('../../cloudfunctions/api/lib/common').txn((tx) => finance.ensureLegacyPayment(tx, mock.__store().orders['old-mock'])); assert.equal(mocked.mock, true); assert.equal(mocked.environment, 'mock');
 });
+
+test('O13：退款处理中交寄的单停在 paid，退款落账解锁时补成 shipped；签收过的补成 completed', async () => {
+  shop.MCH_ID = 'merchant'; shop.MOCK_PAY = false;
+  const o = await create(3); await finance.payOrder('alice', { id: o._id }); mock.__state.paidOrders.add(o._id); await finance.verifyPayment(o._id);
+  const originalRefund = mock.cloudPay.refund;
+  mock.cloudPay.refund = async (p) => { mock.__state.refundStatuses.set(p.outRefundNo, 'PROCESSING'); return originalRefund.call(mock.cloudPay, p); };
+  let r;
+  try { r = await finance.refundOrder('staff', { id: o._id, items: [{ lineId: o.items[0].lineId, qty: 1 }] }); } finally { mock.cloudPay.refund = originalRefund; }
+  assert.equal(mock.__store().orders[o._id].financialLock, true);
+  // 锁期间运单交寄：履约只写 shippedAt/logisticsStatus，不改状态（与 fulfillment.updateTransport 一致）
+  Object.assign(mock.__store().orders[o._id], { shippedAt: Date.now(), logisticsStatus: 'in_transit' });
+  mock.__state.refundStatuses.forEach((_, no) => mock.__state.refundStatuses.set(no, 'SUCCESS'));
+  await finance.processRefund(r._id || r.refundId || r.id);
+  const after = mock.__store().orders[o._id];
+  assert.equal(after.financialLock, false); assert.equal(after.status, 'shipped', '解锁后补齐为已发货，顾客可确认收货');
+  // 纯函数：仍有锁、未交寄、已退款不动；已签收补完成
+  assert.deepEqual(orders.statusAfterUnlock({ status: 'paid', shippedAt: 1 }, { pendingChangeId: 'c' }), {});
+  assert.deepEqual(orders.statusAfterUnlock({ status: 'paid' }, {}), {});
+  assert.deepEqual(orders.statusAfterUnlock({ status: 'paid', shippedAt: 1 }, { status: 'refunded' }), {});
+  assert.equal(orders.statusAfterUnlock({ status: 'paid', shippedAt: 1, logisticsStatus: 'completed', financialLock: true }, { financialLock: false }).status, 'completed');
+});
+
+test('O13：改单撤销解锁时，锁期间已交寄的单补成 shipped', async () => {
+  const o = await create(1); await finance.payOrder('alice', { id: o._id });
+  await put('order_changes', 'c1', { orderId: o._id, status: 'awaiting_payment', reservedItems: [], expireAt: Date.now() - 1 });
+  Object.assign(mock.__store().orders[o._id], { pendingChangeId: 'c1', financialLock: true, shippedAt: Date.now(), logisticsStatus: 'in_transit' });
+  const changes = require('../../cloudfunctions/api/lib/changes');
+  await changes.cancelOrderChange('boss', { id: 'c1' }, true);
+  const after = mock.__store().orders[o._id];
+  assert.equal(after.pendingChangeId, ''); assert.equal(after.status, 'shipped');
+});

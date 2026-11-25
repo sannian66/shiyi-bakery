@@ -113,6 +113,7 @@ async function commitChange(id) {
     const data = { ...c.nextBill, address: c.nextAddress, remark: c.nextRemark, pendingChangeId: '', financialLock: false,
       version: c.oldVersion + 1, shippingRefundedAmount: c.shippingWaived || 0, lastChangeId: id, changedAt: now() };
     if (!c.nextBill.items.length) { data.status = 'refunded'; data.finishedAt = now(); }
+    Object.assign(data, orders.statusAfterUnlock(o, data)); // O13
     await tx.collection('orders').doc(o._id).update({ data });
     await tx.collection('order_changes').doc(id).update({ data: { status: 'applied', appliedAt: now() } });
     return true;
@@ -154,7 +155,8 @@ async function cancelOrderChange(operator, { id }, system = false) {
     await orders.adjustStock(tx, o, current.reservedItems, 'return');
     await tx.collection('order_changes').doc(id).update({ data: { status: 'cancelled', cancelledAt: now(), cancelReason: system ? 'timeout' : 'store' } });
     if (payment) await tx.collection('payments').doc(payment._id).update({ data: { status: 'cancelled' } });
-    await tx.collection('orders').doc(o._id).update({ data: { pendingChangeId: '', financialLock: false } });
+    const unlock = { pendingChangeId: '', financialLock: false };
+    await tx.collection('orders').doc(o._id).update({ data: { ...unlock, ...orders.statusAfterUnlock(o, unlock) } }); // O13
   });
   return { ok: true };
 }

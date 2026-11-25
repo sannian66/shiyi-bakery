@@ -592,6 +592,7 @@ async function finishRefund(refundId) {
         if (items.every((l) => l.qty === (l.refundedQty || 0)) || r.unallocated && data.refundAmount >= (o.paidAmount || o.total)) {
           data.status = 'refunded'; data.finishedAt = now();
         }
+        Object.assign(data, require('./orders').statusAfterUnlock(o, data)); // O13：锁期间已交寄的单补齐状态
         if (r.items.length && !r.requiresReturn && !o.stockReturned && !o.paidAfterCancel) {
           if (await inventoryReturnAvailable(tx, o, r.items)) {
             await require('./orders').adjustStock(tx, o, r.items, 'return');
@@ -873,7 +874,8 @@ async function processShippingRefundBatch(id) {
       if (done) for (const orderId of current.orderIds) {
         const o = await read(tx, 'orders', orderId);
         if (!o || o.shippingRefundBatchId !== id) bad('合并邮费状态需要核对');
-        await tx.collection('orders').doc(orderId).update({ data: { shippingRefundBatchId: '', financialLock: false, pendingRefundId: '' } });
+        const unlock = { shippingRefundBatchId: '', financialLock: false, pendingRefundId: '' };
+        await tx.collection('orders').doc(orderId).update({ data: { ...unlock, ...require('./orders').statusAfterUnlock(o, unlock) } });
       }
       await tx.collection('shipping_refund_batches').doc(id).update({ data: { results, status: done ? 'success' : 'processing', updatedAt: now() } });
     });

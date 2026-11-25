@@ -326,6 +326,16 @@ async function quoteSend(openid, params) {
     maxM: s.deliveryMaxM, note: '跑腿范围外请到店自取；邮寄仅用于团购' };
   return { mode: 'local', available: true, fee: q.fee, distanceM: q.distanceM, maxM: q.maxM, note: s.deliveryNote, originalFee: q.originalFee, waived: q.waived };
 }
+/**
+ * O13：资金锁（改单/退款/合并邮费退款）期间运单交寄或签收，履约只写 shippedAt/logisticsStatus，不改订单状态。
+ * 解锁的同一事务里调用：按解锁后的订单补齐 shipped/completed。仍有其他锁、已退款/取消/完成的单不动。
+ */
+function statusAfterUnlock(o, data = {}) {
+  const next = { ...o, ...data };
+  if (next.status !== 'paid' || hasFinancialLock(next) || !next.shippedAt) return {};
+  if (next.logisticsStatus === 'completed') return { status: 'completed', finishedAt: next.finishedAt || now() };
+  return { status: 'shipped' };
+}
 const AUTO_COMPLETE_MS = 10 * 24 * 3600e3;
 async function expireJob(opts = {}) {
   // 超时取消：资金侧 finance.expireUnpaidOrders 统一查单/关单/取消（按到期与 _id 稳定排序、失败退避 5 分钟、受定时预算限制）；
@@ -351,4 +361,4 @@ async function autoCompleteJob({ deadline } = {}) {
 module.exports = { PAID_STATES, LABELS, QUOTE_TTL_MS, orderShape, selectionOf, cleanAddress, normalizeItems, pricingPolicy, bill,
   snapshotLines, groupIn, adjustStock, createOrder, checkoutQuote, quoteSend, cancelUnpaid, releaseStock,
   verifyAndMarkPaid, payOrder, confirmPay, cancelOrder, confirmReceive, myOrders, orderDetail, stripOrder, enrichOrder,
-  expireJob };
+  expireJob, statusAfterUnlock };
