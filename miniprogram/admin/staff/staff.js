@@ -5,7 +5,7 @@ const ask = (opts) => new Promise((res) => wx.showModal({ ...opts, success: res 
 
 Page({
   // isOwner：我是不是店主。只有店主能移除别的店员、看和换邀请码、把店主交给别人
-  data: { list: [], isOwner: false, code: '', loaded: false },
+  data: { list: [], isOwner: false, code: '', codeState: '', loaded: false },
   onShow() { this.load(); },
 
   async load() {
@@ -14,7 +14,7 @@ Page({
       const me = list.find((u) => u.me);
       const isOwner = !!me && me.owner;
       this.setData({ list, isOwner, loaded: true });
-      if (isOwner) this.setData({ code: (await api.call('inviteInfo', {}, { silent: true })).code });
+      if (isOwner) this.showInvite(await api.call('inviteInfo', {}, { silent: true }));
     } catch (e) {}
   },
 
@@ -48,7 +48,7 @@ Page({
     try {
       await api.call('transferOwner', { id: u._id }, { loading: true });
       wx.showToast({ title: `「${u.nickname}」现在是店主`, icon: 'none' });
-      this.setData({ code: '' });
+      this.setData({ code: '', codeState: '' });
       // 店主已转交：刷新本机身份缓存，订单页等不再显示店主专属按钮（F15）
       getApp().globalData.isOwner = false;
       getApp().login();
@@ -56,27 +56,37 @@ Page({
     } catch (err) {}
   },
 
-  // ---- 邀请码（只有店主能看到这一块） ----
+  // ---- 邀请码（只有店主能看到这一块）：一次性、24 小时内有效（评审2 P2-2） ----
+  showInvite(info) {
+    let codeState = '';
+    if (info.oneTime && !info.code) codeState = '还没有邀请码，点「换一个」生成';
+    else if (info.usedAt) codeState = `已被「${info.usedBy || '店员'}」使用，已作废；再招人请换一个`;
+    else if (info.oneTime && !info.active) codeState = '已过期，请换一个';
+    else if (info.oneTime) codeState = `一次性使用，${time(info.expiresAt, true)} 前有效`;
+    this.setData({ code: info.code || '', codeState });
+  },
   copyCode() { if (this.data.code) wx.setClipboardData({ data: this.data.code }); },
 
   async randomCode() {
-    const r = await ask({ title: '换一个新的邀请码？', content: '旧的邀请码会立刻失效；已经加入的店员不受影响。', confirmText: '换一个' });
+    const r = await ask({ title: '换一个新的邀请码？', content: '旧的邀请码会立刻失效；新码只能用一次，24 小时内有效。已经加入的店员不受影响。', confirmText: '换一个' });
     if (!r.confirm) return;
     this.setCode({ random: true });
   },
 
   async customCode() {
-    const r = await ask({ title: '自己定一个邀请码', editable: true, placeholderText: '6 到 32 位，别用生日、电话这类好猜的' });
+    const r = await ask({ title: '自己定一个邀请码', editable: true, placeholderText: '8 到 32 位，字母加数字，别用生日、电话、1234 这类好猜的' });
     if (!r.confirm) return;
     const code = (r.content || '').trim();
-    if (!/^\S{6,32}$/.test(code)) return wx.showToast({ title: '要 6 到 32 位，中间不能有空格', icon: 'none' });
+    if (!/^[A-Za-z0-9_-]{8,32}$/.test(code) || !/[A-Za-z]/.test(code) || !/\d/.test(code)) {
+      return wx.showToast({ title: '要 8 到 32 位，字母和数字都要有', icon: 'none' });
+    }
     this.setCode({ code });
   },
 
   async setCode(params) {
     try {
-      const { code } = await api.call('setInviteCode', params, { loading: true });
-      this.setData({ code });
+      const { code, expiresAt } = await api.call('setInviteCode', params, { loading: true });
+      this.showInvite({ code, expiresAt, oneTime: true, active: true });
       wx.showToast({ title: '邀请码已更换', icon: 'success' });
     } catch (e) {}
   },

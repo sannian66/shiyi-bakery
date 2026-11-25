@@ -3,7 +3,7 @@
 <view class="page">
   <view wx:if="{{d.mockPay}}" class="warn small">⚠ 当前是「模拟支付」测试模式，顾客付款不会真的扣钱。正式营业前请按部署指南开通微信支付。</view>
 
-  <view wx:if="{{d.weakInviteCode}}" class="warn small" hover-class="tap-dim" data-url="/admin/staff/staff" bindtap="go">⚠ 店员邀请码太短，容易被猜到。请店主到「店员」里换一个 6 位以上的。</view>
+  <view wx:if="{{d.weakInviteCode}}" class="warn small" hover-class="tap-dim" data-url="/admin/staff/staff" bindtap="go">⚠ 店员邀请码太弱，容易被猜到。请店主到「店员」里换一个随机的。</view>
 
   <view wx:if="{{isOwner && fundsAlert && fundsAlert.count}}" class="warn small" data-url="/admin/finance/finance" bindtap="go">⚠ 资金需要处理：{{fundsAlert.text}}（点此查看）</view>
 

@@ -66,7 +66,7 @@ test('M6：无默认邀请码；首位店主必须用 settings/secret 的一次�
     assert.equal((await join('b', 'OPEN-SHOP-9271')).ok, false, '开店码只能用一次');
     assert.equal((await join('c', '')).ok, false, '没设置邀请码时谁也不能加入');
     mock.__state.openid = 'boss';
-    assert.equal((await api.main({ action: 'dashboard' })).data.weakInviteCode, true, '未设置邀请码时首页提醒');
+    assert.equal((await api.main({ action: 'dashboard' })).data.weakInviteCode, false, '一次性邀请码：没有可用码是正常状态，不提醒');
     const code = (await api.main({ action: 'setInviteCode', random: true })).data.code;
     assert.equal((await join('c', code)).ok, true); assert.equal(store().users.c.owner, false);
     // 云函数环境变量开店码：仅在还没有任何店员、且未用过开店码时有效
