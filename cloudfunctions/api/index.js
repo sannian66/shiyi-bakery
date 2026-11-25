@@ -4,6 +4,7 @@ const { cloud, C, now, txn, getDoc, txGet, ensureCollections, BizError, getSetti
 const catalog = require('./lib/catalog');
 const orders = require('./lib/orders');
 const admin = require('./lib/admin');
+const auth = require('./lib/auth');
 const finance = () => require('./lib/finance');
 const changes = () => require('./lib/changes');
 const fulfillment = () => require('./lib/fulfillment');
@@ -195,17 +196,48 @@ async function recordTimerDiagnostic(event, ctx) {
   } catch (_) { console.error('timer diagnostic api write failed'); }
 }
 
+// ---------- 内部入口（P2-1：共享密钥） ----------
+// 只接受 payNotify / logisticsNotify / printBridge / fulfillmentWorker 带 INTERNAL_KEY 的调用；带 OPENID 或密钥不对一律 403。
+const internalError = (fallback) => (e) => ({ ok: false, code: e.code || 500, msg: e.code ? e.message : fallback });
+const INTERNAL = {
+  // 打印桥：clientIp 只信带密钥信封里 printBridge 填的平台 IP；未核对密钥（测试环境）一律按同一个桶限流。
+  __labelPrinterBridge: async (event, trusted) => {
+    await ensureCollections();
+    const clientIp = trusted && typeof event.clientIp === 'string' ? event.clientIp.slice(0, 64) : 'untrusted';
+    return { ok: true, data: await labelPrinting().bridge(event.request || {}, clientIp) };
+  },
+  // 支付回调转发：服务端查单确认金额与归属后入账。
+  __payNotify: async (event) => {
+    const orderNo = String(event.orderNo || '').slice(0, 64);
+    if (!orderNo) return { ok: false, msg: 'missing orderNo' };
+    try { return await orders.verifyAndMarkPaid(orderNo); } catch (e) {
+      console.error('payNotify verify', e && e.message);
+      return internalError('查单失败，等待微信重试')(e);
+    }
+  },
+  __logisticsNotify: async (event) => {
+    await ensureCollections();
+    return { ok: true, data: await fulfillment().handleCallback(event) };
+  },
+  __fulfillmentWorker: async () => {
+    await ensureCollections();
+    return { ok: true, data: await fulfillment().maintenance() };
+  },
+};
+const INTERNAL_FALLBACK = { __labelPrinterBridge: '打印服务暂时不可用', __payNotify: '查单失败，等待微信重试' };
+async function handleInternal(event, openid) {
+  const check = await auth.checkInternalCall(event, openid);
+  if (!check.ok) return { ok: false, code: 403, msg: '仅允许云端内部调用' };
+  try { return await INTERNAL[event.action](event, check.trusted); } catch (e) {
+    return internalError(INTERNAL_FALLBACK[event.action] || '履约任务处理失败')(e);
+  }
+}
+
 exports.main = async (event, context) => {
   const ctx = cloud.getWXContext();
   await recordTimerDiagnostic(event, ctx);
   const openid = ctx.OPENID;
-  if (event && event.action === '__labelPrinterBridge') {
-    if (openid) return { ok: false, code: 403, msg: '仅允许已配对的打印电脑' };
-    try {
-      await ensureCollections();
-      return { ok: true, data: await labelPrinting().bridge(event.request || {}, event.clientIp) };
-    } catch (e) { return { ok: false, code: e.code || 500, msg: e.code ? e.message : '打印服务暂时不可用' }; }
-  }
+  if (event && Object.prototype.hasOwnProperty.call(INTERNAL, event.action)) return handleInternal(event, openid);
   // 定时维护只认平台上下文里的 SOURCE：真实触发器为 wx_trigger；大写 Timer 另允许开发者工具云端测试（wx_devtools）。
   const firstSource = typeof ctx.SOURCE === 'string' ? ctx.SOURCE.split(',')[0] : '';
   const timerEvent = event && (event.Type === 'Timer' || event.Type === 'timer');
@@ -214,26 +246,6 @@ exports.main = async (event, context) => {
   }
   if (timerEvent) {
     return timerJob({ source: ctx.SOURCE, eventType: event.Type });
-  }
-
-  // 支付回调转发（来自 payNotify 云函数，云函数互调时没有 OPENID）
-  if (event && event.action === '__payNotify') {
-    if (openid) return { ok: false, msg: 'forbidden' };
-    const orderNo = String(event.orderNo || '').slice(0, 64);
-    if (!orderNo) return { ok: false, msg: 'missing orderNo' };
-    try { return await orders.verifyAndMarkPaid(orderNo); } catch (e) {
-      console.error('payNotify verify', e && e.message);
-      return { ok: false, code: e.code || 500, msg: e.code ? e.message : '查单失败，等待微信重试' };
-    }
-  }
-  if (event && ['__logisticsNotify', '__fulfillmentWorker'].includes(event.action)) {
-    if (openid) return { ok: false, code: 403, msg: '仅允许云端回调' };
-    try {
-      await ensureCollections();
-      const data = event.action === '__logisticsNotify' ? await fulfillment().handleCallback(event)
-        : await fulfillment().maintenance();
-      return { ok: true, data };
-    } catch (e) { return { ok: false, code: e.code || 500, msg: e.code ? e.message : '履约任务处理失败' }; }
   }
   const { action, ...params } = event || {};
   try {

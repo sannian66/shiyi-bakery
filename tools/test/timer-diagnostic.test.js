@@ -20,7 +20,7 @@ const entrypoints = [
   { name: 'worker', main: worker.main, id: 'timer-diagnostic-worker' },
 ];
 test.beforeEach(() => {
-  mock.__reset(); ctx = { SOURCE: 'wx_trigger', OPENID: '' }; businessCalls = 0; diagnosticErrors = [];
+  mock.__reset(); process.env.INTERNAL_KEY = 'test-internal-key'; ctx = { SOURCE: 'wx_trigger', OPENID: '' }; businessCalls = 0; diagnosticErrors = [];
   mock.getWXContext = () => ({ ...ctx }); Date.now = () => 1800000000123;
   console.error = (...args) => diagnosticErrors.push(args);
   orders.expireJob = async () => { businessCalls++; return { cancelled: 0, autoCompleted: 0 }; };
@@ -30,6 +30,7 @@ test.beforeEach(() => {
   mock.__state.functionHandler = async () => ({ result: { ok: true, data: { processed: 0 } } });
 });
 test.afterEach(() => {
+  delete process.env.INTERNAL_KEY;
   mock.getWXContext = original.context; db.collection = original.collection; Date.now = original.now; console.error = original.error;
   orders.expireJob = original.expire; catalog.autoRestock = original.restock; finance.maintenance = original.finance; changes.maintenance = original.changes;
 });

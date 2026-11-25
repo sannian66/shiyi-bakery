@@ -7,6 +7,7 @@
 
   <view wx:if="{{isOwner && fundsAlert && fundsAlert.count}}" class="warn small" data-url="/admin/finance/finance" bindtap="go">⚠ 资金需要处理：{{fundsAlert.text}}（点此查看）</view>
 
+  <view wx:if="{{d.internalKeyMissing}}" class="warn small">⚠ 云函数环境变量 INTERNAL_KEY 没有配置：支付回调、物流回调和打印电脑会被拒绝。请按上线指南给5个云函数配置同一个值。</view>
   <view wx:if="{{d && d.timerOk === false}}" class="warn small">⚠ 近30分钟未收到定时任务心跳，请检查api触发器和云函数日志。当前打开后台时会兜底执行订单维护与自动补货。</view>
 
   <!-- 数据到达前不显示 ¥0 / 0 单 / 全部“关”的假状态（RU2）：骨架 → 数据 / 错误 + 重试 -->

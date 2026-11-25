@@ -1,5 +1,12 @@
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
+const NAME = 'fulfillmentWorker';
+// 内部调用共享密钥（评审2 P2-1）：与 api 云函数配置同一个环境变量 INTERNAL_KEY，api 校验后才处理。
+const internalKey = () => {
+  const key = process.env.INTERNAL_KEY || '';
+  if (!key) console.error('[%s] 云函数环境变量 INTERNAL_KEY 未配置：正式环境 api 会拒绝这次内部调用，请按上线指南配置。', NAME);
+  return key;
+};
 
 async function recordTimerDiagnostic(event, ctx) {
   const source = typeof ctx.SOURCE === 'string' ? ctx.SOURCE.slice(0, 128) : '';
@@ -26,7 +33,7 @@ exports.main = async (event) => {
   const timerEvent = event && (event.Type === 'Timer' || event.Type === 'timer');
   const trusted = firstSource === 'wx_trigger' || (event && event.Type === 'Timer' && firstSource === 'wx_devtools');
   if (ctx.OPENID || !timerEvent || !trusted) return { ok: false, msg: 'forbidden' };
-  const result = await cloud.callFunction({ name: 'api', data: { action: '__fulfillmentWorker' } });
+  const result = await cloud.callFunction({ name: 'api', data: { action: '__fulfillmentWorker', internalKey: internalKey() } });
   if (result.result && result.result.ok === true) {
     try {
       const processed = result.result.data && result.result.data.processed;

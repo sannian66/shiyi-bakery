@@ -201,6 +201,7 @@ async function dashboard() {
     unpaid: unpaid.total,
     mockPay: pay.isMock(),
     weakInviteCode: isWeakCode(code),
+    internalKeyMissing: require('./auth').internalKeyMissing(),
     // 「超时未付款自动取消」「每天自动补货」都靠定时任务；它没在跑时在首页提醒店主
     timerOk: !!beat && beat.at > now() - TIMER_STALE_MIN * 60e3,
   };

@@ -1,5 +1,12 @@
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
+const NAME = 'printBridge';
+// 内部调用共享密钥（评审2 P2-1）：与 api 云函数配置同一个环境变量 INTERNAL_KEY，api 校验后才处理。
+const internalKey = () => {
+  const key = process.env.INTERNAL_KEY || '';
+  if (!key) console.error('[%s] 云函数环境变量 INTERNAL_KEY 未配置：正式环境 api 会拒绝这次内部调用，请按上线指南配置。', NAME);
+  return key;
+};
 const response = (statusCode, body) => ({ statusCode, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, body: JSON.stringify(body) });
 
 // 只暴露配对、领取和确认标签任务；此凭证没有订单查询、退款或配送权限。
@@ -18,7 +25,7 @@ exports.main = async (event = {}) => {
   // 不能误报成 400 让店员以为配对码或请求有问题。业务拒绝保持 400/403。
   let r;
   try {
-    const result = await cloud.callFunction({ name: 'api', data: { action: '__labelPrinterBridge', request: data, clientIp: ctx.CLIENTIP || 'unknown' } });
+    const result = await cloud.callFunction({ name: 'api', data: { action: '__labelPrinterBridge', internalKey: internalKey(), request: data, clientIp: ctx.CLIENTIP || 'unknown' } });
     r = result && result.result;
   } catch (_) { return response(503, { ok: false, code: 503, msg: '打印服务暂时不可用，请稍后再试' }); }
   if (!r || typeof r.ok !== 'boolean') return response(503, { ok: false, code: 503, msg: '打印服务暂时不可用，请稍后再试' });
