@@ -14,3 +14,4 @@
 .small-field { width: 120rpx; margin-right: 12rpx; background: var(--paper); padding: 12rpx; }
 .preview { padding: 24rpx 0; line-height: 1.8; }
 .editor-body .btn { margin-top: 24rpx; }
+.resolve-row { display: flex; gap: 32rpx; margin-top: 8rpx; }
