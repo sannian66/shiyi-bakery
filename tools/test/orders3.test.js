@@ -293,3 +293,23 @@ test('P3-3 补货单个商品失败写入 errors，店主可查', async () => {
   try { await catalog.restock(); } finally { mock.__state.getHook = null; }
   assert.ok(Object.values(mock.__store().errors || {}).some((e) => e.scope === 'restock-product' && e.refId === 'q'));
 });
+
+// ---------- P3-7 / P3-8 ----------
+test('P3-7 编辑团购没传 closed 时沿用原值（已截团不会被重新打开）；closeGroup 检查团存在', async () => {
+  await put('groups', 'g', { title: '周末团', startAt: clock - 1, endAt: clock + 3600e3, closed: true, joined: 0, allowedFulfillments: ['express'],
+    items: [{ productId: 'p', skuId: 's', name: '可颂', skuName: '单个', price: 1000, stock: 100, sold: 0 }] });
+  await catalog.saveGroup({ group: { _id: 'g', title: '改名团', startAt: clock - 1, endAt: clock + 3600e3, items: [{ productId: 'p', skuId: 's', price: 900 }] } });
+  const g = await read('groups', 'g');
+  assert.equal(g.closed, true); assert.equal(g.title, '改名团');
+  await catalog.saveGroup({ group: { _id: 'g', title: '改名团', startAt: clock - 1, endAt: clock + 3600e3, closed: false, items: [{ productId: 'p', skuId: 's', price: 900 }] } });
+  assert.equal((await read('groups', 'g')).closed, false, '明确传 false 才重新打开');
+  await assert.rejects(catalog.closeGroup({ id: 'nope' }), /团不存在/);
+  assert.equal(mock.__store().groups.nope, undefined);
+});
+
+test('P3-8 自取时间填了非法值被拒；不填按“尽快”照常下单', async () => {
+  await assert.rejects(buy('alice', 1, 't1', 's', { pickupTime: '25:99' }), /有效的取货时间/);
+  await assert.rejects(buy('alice', 1, 't2', 's', { pickupTime: 'abc' }), /有效的取货时间/);
+  const o = await buy('alice', 1, 't3');
+  assert.equal(o.pickupTime, '');
+});

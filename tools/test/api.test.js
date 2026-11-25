@@ -354,8 +354,8 @@ test('到店自取：不用桌号和地址、没邮费、和堂食共用取餐�
   assert.equal(o.tableName, '');
   assert.equal(o.pickupTime, '23:59');
   assert.equal(o.pickupPhone, '138 0000-0000', '电话只留数字和常见分隔符');
-  const loose = await ok('createOrder', { type: 'pickup', pickupTime: '晚点吧', items: [{ productId: s.p2, skuId: s.sku(s.p2, 0), qty: 1 }] });
-  assert.equal(loose.pickupTime, '', '不是时间的内容当作「尽快」');
+  // 评审2-订单 P3-8：填了不是时间的内容直接拒绝（不再静默当作「尽快」）；不填才是「尽快」。
+  await fail('createOrder', { type: 'pickup', pickupTime: '晚点吧', items: [{ productId: s.p2, skuId: s.sku(s.p2, 0), qty: 1 }] }, /有效的取货时间/);
   await ok('payOrder', { id: o._id });
   assert.equal((await ok('order', { id: o._id })).pickupNo, '001');
   const d = await ok('createOrder', { type: 'dinein', tableId: s.table, items: [{ productId: s.p1, skuId: s.sku(s.p1, 1), qty: 1 }] });

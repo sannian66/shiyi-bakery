@@ -289,7 +289,8 @@ async function createOrder(openid, params) {
   if (selection.source === 'menu' && selection.fulfillment === 'dinein') {
     table = await getDoc('tables', params.tableId); if (!table || table.deleted) bad('请先扫桌上的二维码');
   }
-  if (selection.source === 'menu' && selection.fulfillment === 'pickup' && isHM(params.pickupTime)) {
+  // P3-8：不填自取时间表示“尽快”；填了就必须是营业时间内的有效 HH:MM，非法值不再静默存成空。
+  if (selection.source === 'menu' && selection.fulfillment === 'pickup' && params.pickupTime !== undefined && params.pickupTime !== null && params.pickupTime !== '') {
     const problem = rules.pickupTimeProblem(settings, params.pickupTime);
     if (problem) bad(problem);
   }
