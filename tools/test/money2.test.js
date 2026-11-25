@@ -25,7 +25,6 @@ orders.createOrder = async (openid, p = {}) => rawCreateOrder(openid, p.quoteTok
 
 // ---------- 可控的微信退款替身：reject 返回 { code, msg } 即模拟微信拒绝；未受理的退款号查询为 REFUNDNOTEXIST ----------
 const wxPay = mock.cloudPay;
-const original = { refund: wxPay.refund, queryRefund: wxPay.queryRefund, refundQuery: wxPay.refundQuery };
 let reject = null;
 let queryOverride = null;
 const statuses = () => mock.__state.refundStatuses;
@@ -60,7 +59,6 @@ async function setup() {
   await put('settings', 'shop', { rechargeOpen: true, topupTiers: [10000], memberLevels: [], latitude: 30, longitude: 120, deliveryTiers: [{ maxM: 5000, fee: 500 }], deliveryMaxM: 5000 });
 }
 test.beforeEach(setup);
-test.after(() => { Object.assign(wxPay, original); shop.STAFF_REFUND_LIMIT = saved.limit; shop.STAFF_DAILY_REFUND_LIMIT = saved.daily; });
 
 const live = () => { shop.MCH_ID = 'merchant'; shop.MOCK_PAY = false; };
 const create = (qty = 1) => orders.createOrder('alice', { source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty }] });
@@ -93,7 +91,7 @@ test('微信确定性拒绝退款：进入 failed 终态并记录错误码与原
   const before = refundCalls().length;
   await finance.maintenance({ deadline: Date.now() + 40e3 });
   assert.equal(refundCalls().length, before, 'failed 终态不在维护队列里');
-  assert.ok(Object.values(store().errors || {}).some((e) => e.scope === 'refund' && e.refId === r._id), '失败写入 errors 记录');
+  assert.ok(Object.values(store().errors || {}).some((e) => e.scope === 'refund' && e.refId === r._id && e.code === 'USER_ACCOUNT_ABNORMAL' && /账户异常/.test(e.msg)), '失败原因写入 errors 记录');
 });
 
 test('RM2：暂时失败按退避推迟，连续 5 次标记需要关注；未到期的退款不被维护队列重提', async () => {
@@ -139,7 +137,7 @@ test('结案·重试：换新退款号重新提交，旧号记入 previousRefund
   const o = await livePaid(2);
   const r = await failedRefund(o);
   const oldNo = store().refunds[r._id].allocations[0].refundNo;
-  const done = await finance.resolveRefund('boss', { id: r._id, action: 'retry' });
+  const done = await finance.resolveRefund('boss', { id: r._id, resolution: 'retry' });
   assert.equal(done.status, 'success');
   const a = store().refunds[r._id].allocations[0];
   assert.notEqual(a.refundNo, oldNo); assert.deepEqual(a.previousRefundNos, [oldNo]); assert.equal(a.attempt, 1);
@@ -147,7 +145,7 @@ test('结案·重试：换新退款号重新提交，旧号记入 previousRefund
   assert.equal(order.pendingRefundId, ''); assert.equal(order.financialLock, false); assert.equal(order.refundAmount, 1200);
   assert.equal(store().payments[o._id].refundedAmount, 1200); assert.equal(store().payments[o._id].reservedRefundAmount, 0);
   assert.equal(ledgers().filter((l) => l.type === 'refund').length, 1);
-  const again = await finance.resolveRefund('boss', { id: r._id, action: 'retry' });
+  const again = await finance.resolveRefund('boss', { id: r._id, resolution: 'retry' });
   assert.equal(again.status, 'success', '已结束的退款再次结案直接返回');
   assert.equal(ledgers().filter((l) => l.type === 'refund').length, 1, '重复结案不重复记账');
 });
@@ -155,9 +153,9 @@ test('结案·重试：换新退款号重新提交，旧号记入 previousRefund
 test('结案·线下已退：必须填写说明；落账标 offline，现金流记退出，订单照常完成退款并返库', async () => {
   const o = await livePaid(1);
   const r = await failedRefund(o);
-  await assert.rejects(finance.resolveRefund('boss', { id: r._id, action: 'offline', note: '' }), /结案说明/);
-  await assert.rejects(finance.resolveRefund('boss', { id: r._id, action: 'bogus', note: '随便' }), /重试、线下已退或撤销/);
-  const done = await finance.resolveRefund('boss', { id: r._id, action: 'offline', note: '微信转账 凭证123' });
+  await assert.rejects(finance.resolveRefund('boss', { id: r._id, resolution: 'offline', note: '' }), /结案说明/);
+  await assert.rejects(finance.resolveRefund('boss', { id: r._id, resolution: 'bogus', note: '随便' }), /重试、线下已退或撤销/);
+  const done = await finance.resolveRefund('boss', { id: r._id, resolution: 'offline', note: '微信转账 凭证123' });
   assert.equal(done.status, 'success'); assert.equal(done.resolution, 'offline'); assert.equal(done.resolutionNote, '微信转账 凭证123');
   const l = ledgers().filter((x) => x.type === 'refund');
   assert.equal(l.length, 1); assert.equal(l[0].offline, true); assert.equal(l[0].paymentMethod, 'offline'); assert.equal(l[0].cashDelta, -1200);
@@ -165,7 +163,7 @@ test('结案·线下已退：必须填写说明；落账标 offline，现金流�
   assert.equal(store().orders[o._id].status, 'refunded'); assert.equal(store().orders[o._id].financialLock, false);
   assert.equal(store().products.p.skus[0].stock, 30, '未制作商品返库');
   const before = refundCalls().length;
-  await finance.resolveRefund('boss', { id: r._id, action: 'offline', note: '再点一次' });
+  await finance.resolveRefund('boss', { id: r._id, resolution: 'offline', note: '再点一次' });
   assert.equal(refundCalls().length, before); assert.equal(ledgers().filter((x) => x.type === 'refund').length, 1);
   const rec = await finance.fundsReconcile('boss', { day: cnDayStart() });
   assert.equal(rec.anomalyCount, 0, '线下已退的现金流水能对上退款分配：' + JSON.stringify(rec.anomalies));
@@ -179,9 +177,9 @@ test('结案·撤销：释放预留额度和店员累计、解锁订单，之后
   reject = null;
   assert.equal(r.status, 'failed'); assert.equal(store().orders[o._id].opRefundTotal, 1200);
   const dayId = store().refunds[r._id].staffCharge.dayId; assert.equal(store().counters[dayId].amount, 1200);
-  await assert.rejects(finance.resolveRefund('staff', { id: r._id, action: 'cancel', note: '顾客不退了' }), /店主/);
-  await assert.rejects(finance.resolveRefund('alice', { id: r._id, action: 'cancel', note: '顾客不退了' }), /店主/);
-  const done = await finance.resolveRefund('boss', { id: r._id, action: 'cancel', note: '顾客不退了' });
+  await assert.rejects(finance.resolveRefund('staff', { id: r._id, resolution: 'cancel', note: '顾客不退了' }), /店主/);
+  await assert.rejects(finance.resolveRefund('alice', { id: r._id, resolution: 'cancel', note: '顾客不退了' }), /店主/);
+  const done = await finance.resolveRefund('boss', { id: r._id, resolution: 'cancel', note: '顾客不退了' });
   assert.equal(done.status, 'cancelled'); assert.equal(done.resolution, 'cancel');
   assert.equal(store().payments[o._id].reservedRefundAmount, 0);
   assert.equal(store().orders[o._id].pendingRefundId, ''); assert.equal(store().orders[o._id].financialLock, false);
@@ -197,7 +195,7 @@ test('结案前先向微信核对：微信其实已成功则直接按成功落�
   const r = await failedRefund(o);
   statuses().set(store().refunds[r._id].allocations[0].refundNo, 'SUCCESS');
   const before = refundCalls().length;
-  const done = await finance.resolveRefund('boss', { id: r._id, action: 'cancel', note: '想撤销' });
+  const done = await finance.resolveRefund('boss', { id: r._id, resolution: 'cancel', note: '想撤销' });
   assert.equal(done.status, 'success'); assert.equal(refundCalls().length, before);
   assert.equal(store().orders[o._id].refundAmount, 1200); assert.equal(ledgers().filter((l) => l.type === 'refund').length, 1);
 });
@@ -207,16 +205,16 @@ test('结案前核对：微信处理中或查不清时拒绝结案；CHANGE 只�
   const r = await failedRefund(o);
   const no = store().refunds[r._id].allocations[0].refundNo;
   statuses().set(no, 'PROCESSING');
-  for (const action of ['retry', 'offline', 'cancel']) await assert.rejects(finance.resolveRefund('boss', { id: r._id, action, note: '说明一下' }), /仍在处理/);
+  for (const action of ['retry', 'offline', 'cancel']) await assert.rejects(finance.resolveRefund('boss', { id: r._id, resolution: action, note: '说明一下' }), /仍在处理/);
   statuses().delete(no);
   queryOverride = () => ({ returnCode: 'SUCCESS', resultCode: 'FAIL', errCode: 'SYSTEMERROR', errCodeDes: '系统繁忙' });
-  await assert.rejects(finance.resolveRefund('boss', { id: r._id, action: 'cancel', note: '说明一下' }), /查不到/);
+  await assert.rejects(finance.resolveRefund('boss', { id: r._id, resolution: 'cancel', note: '说明一下' }), /查不到/);
   queryOverride = null;
   statuses().set(no, 'CHANGE');
-  await assert.rejects(finance.resolveRefund('boss', { id: r._id, action: 'retry' }), /CHANGE/);
-  await assert.rejects(finance.resolveRefund('boss', { id: r._id, action: 'cancel', note: '说明一下' }), /CHANGE/);
+  await assert.rejects(finance.resolveRefund('boss', { id: r._id, resolution: 'retry' }), /CHANGE/);
+  await assert.rejects(finance.resolveRefund('boss', { id: r._id, resolution: 'cancel', note: '说明一下' }), /CHANGE/);
   assert.ok(leaseFree(r._id), '拒绝结案后归还租约');
-  const done = await finance.resolveRefund('boss', { id: r._id, action: 'offline', note: '商户平台已处理' });
+  const done = await finance.resolveRefund('boss', { id: r._id, resolution: 'offline', note: '商户平台已处理' });
   assert.equal(done.status, 'success'); assert.equal(store().refunds[r._id].allocations[0].status, 'offline');
 });
 
@@ -224,7 +222,8 @@ test('微信退款进入 CHANGE（银行卡异常）时退款进入 failed 终�
   const o = await livePaid();
   queryOverride = (p) => (statuses().has(p.outRefundNo) ? { returnCode: 'SUCCESS', resultCode: 'SUCCESS', refund_status_0: 'CHANGE' } : null);
   const r = await finance.refundOrder('boss', { id: o._id, items: [{ lineId: lineOf(o), qty: 1 }], requestId: 'chg' });
-  assert.equal(r.status, 'failed'); assert.equal(r.errCode, 'CHANGE'); assert.match(r.error, /商户平台/);
+  assert.equal(r.status, 'failed'); assert.equal(r.lastError.code, 'CHANGE'); assert.match(r.error, /商户平台/);
+  assert.equal(finance.publicRefund(r).errCode, 'CHANGE');
 });
 
 test('晚到付款的自动退款不能撤销，只能线下已退；线下已退后不再自动重退', async () => {
@@ -238,8 +237,8 @@ test('晚到付款的自动退款不能撤销，只能线下已退；线下已�
   assert.equal(store().refunds[lateId].status, 'failed');
   const late = ledgers().find((l) => l._id === 'late-payment-' + o._id);
   assert.equal(late.type, 'payment'); assert.equal(late.cashDelta, o.total, 'RM9：晚到微信付款记现金流入');
-  await assert.rejects(finance.resolveRefund('boss', { id: lateId, action: 'cancel', note: '不想退' }), /必须退回/);
-  await finance.resolveRefund('boss', { id: lateId, action: 'offline', note: '已转账' });
+  await assert.rejects(finance.resolveRefund('boss', { id: lateId, resolution: 'cancel', note: '不想退' }), /必须退回/);
+  await finance.resolveRefund('boss', { id: lateId, resolution: 'offline', note: '已转账' });
   assert.equal(store().payments[o._id].automaticRefundRequired, false);
   const before = refundCalls().length;
   await finance.maintenance({ deadline: Date.now() + 40e3 });
@@ -250,12 +249,12 @@ test('结案与定时任务并发：退款正被处理（租约未过期）时�
   const o = await livePaid(2);
   const r = await failedRefund(o);
   store().refunds[r._id].processingUntil = Date.now() + 30e3; store().refunds[r._id].processingToken = 'maintenance';
-  await assert.rejects(finance.resolveRefund('boss', { id: r._id, action: 'cancel', note: '撤销一下' }), /正在处理中/);
+  await assert.rejects(finance.resolveRefund('boss', { id: r._id, resolution: 'cancel', note: '撤销一下' }), /正在处理中/);
   store().refunds[r._id].processingUntil = 0;
   const results = await Promise.allSettled([
-    finance.resolveRefund('boss', { id: r._id, action: 'offline', note: '线下已转' }),
-    finance.resolveRefund('boss', { id: r._id, action: 'cancel', note: '撤销一下' }),
-    finance.resolveRefund('boss', { id: r._id, action: 'retry' })]);
+    finance.resolveRefund('boss', { id: r._id, resolution: 'offline', note: '线下已转' }),
+    finance.resolveRefund('boss', { id: r._id, resolution: 'cancel', note: '撤销一下' }),
+    finance.resolveRefund('boss', { id: r._id, resolution: 'retry' })]);
   const final = store().refunds[r._id];
   assert.ok(['success', 'cancelled'].includes(final.status), final.status);
   assert.ok(results.some((x) => x.status === 'fulfilled'));
@@ -276,7 +275,7 @@ test('维护任务不能在结案进行中重提：结案占用租约期间 proc
   let raced = 0; const realQuery = wxPay.queryRefund;
   wxPay.queryRefund = async (p) => { if (!raced++) { reject = null; await finance.processRefund(r._id); } return realQuery(p); };
   const before = refundCalls().length;
-  const done = await finance.resolveRefund('boss', { id: r._id, action: 'cancel', note: '撤销一下' });
+  const done = await finance.resolveRefund('boss', { id: r._id, resolution: 'cancel', note: '撤销一下' });
   assert.equal(raced > 0, true);
   assert.equal(refundCalls().length, before, '结案期间定时任务没有向微信提交');
   assert.equal(done.status, 'cancelled');
@@ -294,7 +293,7 @@ test('充值本金退款失败后撤销：冻结余额退回原批次，充值�
   assert.equal(r.status, 'failed');
   assert.equal(store().users.alice.frozenBalance, 4000); assert.equal(store().topups[t._id].pendingRefundAmount, 4000);
   await assert.rejects(finance.refundTopup('boss', { id: t._id, amount: 1000, requestId: 'tr2' }), /状态不支持/);
-  await finance.resolveRefund('boss', { id: r._id, action: 'cancel', note: '顾客改为继续使用' });
+  await finance.resolveRefund('boss', { id: r._id, resolution: 'cancel', note: '顾客改为继续使用' });
   const u = store().users.alice;
   assert.equal(u.frozenBalance, 0); assert.equal(u.balance, 10000); assert.deepEqual(u.walletFrozenLots, []);
   assert.equal(u.walletLots.find((l) => l.topupId === t._id).available, 10000);
@@ -312,7 +311,7 @@ test('充值本金退款失败后线下已退：扣回冻结余额，充值单�
   reject = { code: 'USER_ACCOUNT_ABNORMAL', msg: '账户异常' };
   const r = await finance.refundTopup('boss', { id: t._id, amount: 10000, requestId: 'tr' });
   reject = null;
-  await finance.resolveRefund('boss', { id: r._id, action: 'offline', note: '银行转账已退' });
+  await finance.resolveRefund('boss', { id: r._id, resolution: 'offline', note: '银行转账已退' });
   const u = store().users.alice;
   assert.equal(u.balance, 0); assert.equal(u.frozenBalance, 0);
   assert.equal(store().topups[t._id].status, 'refunded'); assert.equal(store().topups[t._id].refundedAmount, 10000);
@@ -327,7 +326,7 @@ test('改单退差价失败后撤销：改单作废、暂占库存返还、订�
   reject = null;
   assert.equal(c.status, 'refunding');
   const r = store().refunds[c.refundId]; assert.equal(r.status, 'failed');
-  await finance.resolveRefund('boss', { id: c.refundId, action: 'cancel', note: '改单作废' });
+  await finance.resolveRefund('boss', { id: c.refundId, resolution: 'cancel', note: '改单作废' });
   assert.equal(store().order_changes[c._id].status, 'cancelled');
   const order = store().orders[o._id];
   assert.equal(order.pendingChangeId, ''); assert.equal(order.financialLock, false); assert.equal(order.items[0].qty, 3);
@@ -381,7 +380,7 @@ test('RM9：余额付款在订单取消后才生效，按余额扣减记账（�
   const t = await finance.createTopup('alice', { amount: 10000, requestId: 'tp' }); await finance.payTopup('alice', { id: t._id });
   const o = await create(1);
   // 余额已预占、生效事务中断（读订单失败），随后订单被取消
-  mock.__state.getHook = (coll) => (coll === 'orders' && store().payments[o._id] && store().payments[o._id].status === 'balance_reserved' ? new Error('网络抖动') : null);
+  mock.__state.getHook = (coll) => (coll === 'orders' && store().payments[o._id] && store().payments[o._id].walletAllocations ? new Error('网络抖动') : null);
   await assert.rejects(finance.payOrder('alice', { id: o._id, method: 'balance' }), /网络抖动/);
   mock.__state.getHook = null;
   assert.equal(store().payments[o._id].status, 'balance_reserved'); assert.equal(store().users.alice.balance, 8800);
@@ -508,9 +507,9 @@ test('接口：resolveRefund / fundsReconcile / fundsAlerts 仅店主；refundIs
   const r = await failedRefund(o);
   const call = async (openid, action, params = {}) => { mock.__state.openid = openid; return api.main({ action, ...params }, {}); };
   for (const action of ['resolveRefund', 'fundsReconcile', 'fundsAlerts']) {
-    const s = await call('staff', action, { id: r._id, action: 'cancel', note: '店员想撤销' });
+    const s = await call('staff', action, { id: r._id, resolution: 'cancel', note: '店员想撤销' });
     assert.equal(s.ok, false); assert.equal(s.code, 403, action);
-    const c = await call('alice', action, { id: r._id, action: 'cancel', note: '顾客' });
+    const c = await call('alice', action, { id: r._id, resolution: 'cancel', note: '顾客' });
     assert.equal(c.ok, false); assert.equal(c.code, 403, action);
   }
   assert.equal(store().refunds[r._id].status, 'failed');
@@ -520,7 +519,7 @@ test('接口：resolveRefund / fundsReconcile / fundsAlerts 仅店主；refundIs
   assert.equal(alerts.ok, true); assert.equal(alerts.data.failedRefunds, 1);
   const rec = await call('boss', 'fundsReconcile', { day: cnDayStart() });
   assert.equal(rec.ok, true); assert.equal(rec.data.anomalyCount, 0);
-  const done = await call('boss', 'resolveRefund', { id: r._id, action: 'cancel', note: '顾客不退了' });
+  const done = await call('boss', 'resolveRefund', { id: r._id, resolution: 'cancel', note: '顾客不退了' });
   assert.equal(done.ok, true); assert.equal(done.data.status, 'cancelled');
   const staffBig = await (async () => { shop.STAFF_REFUND_LIMIT = 100; return call('staff', 'refundOrder', { id: o._id, items: [{ lineId: lineOf(o), qty: 1 }], requestId: 'big' }); })();
   assert.equal(staffBig.ok, false); assert.equal(staffBig.code, 'NEED_OWNER');

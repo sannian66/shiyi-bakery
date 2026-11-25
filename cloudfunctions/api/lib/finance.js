@@ -782,7 +782,8 @@ async function recordRefundProgress(refundId, results) {
     await tx.collection('refunds').doc(refundId).update({ data });
     return data;
   });
-  if (state && (failure || transient)) await logError('refund', refundId, failure || transient.transient, { status: state.status || 'processing' });
+  const err = failure || transient && transient.transient;
+  if (state && err) await logError('refund', refundId, { code: err.code, message: err.msg }, { status: state.status || 'processing' });
 }
 async function processRefund(refundId) {
   const token = newId('lease');
@@ -1094,14 +1095,16 @@ async function cancelRefund(r, operator, note) {
   });
 }
 /**
- * 店主结案一笔失败或长时间未完成的退款，解开订单资金锁：
+ * 店主结案一笔失败或长时间未完成的退款（参数 resolution），解开订单资金锁：
  * - retry：失败分配换新退款号再提交（CHANGE 除外）；
  * - offline：店主已用其他方式退给顾客，填写说明后按「线下已退」落账（现金流记退出、标注 offline），订单照常完成退款；
  * - cancel：本次退款作废，释放预留额度；订单解锁、改单退差价撤销改单并返还暂占库存、充值退款解冻余额。
  * 结案前先向微信核对，微信已成功的直接落账，处理中或查不清的拒绝结案。
  */
-async function resolveRefund(operator, { id, action, note } = {}) {
+// 参数用 resolution：api 入口的 action 字段是接口名，不能复用（旧调用传 action 也兼容）。
+async function resolveRefund(operator, { id, resolution, action: legacyAction, note } = {}) {
   await requireOwner(operator);
+  const action = resolution || legacyAction;
   if (!RESOLVE_ACTIONS.includes(action)) bad('请选择重试、线下已退或撤销');
   note = str(note, 200);
   if (action !== 'retry' && note.length < 2) bad('请填写结案说明（如线下退款方式、凭证号或撤销原因）');
