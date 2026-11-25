@@ -246,7 +246,7 @@ async function createOrder(openid, params) {
     if (existing) {
       if (existing.openid !== openid) bad('订单不存在');
       if (existing.requestSignature !== signature) bad('同一次下单请求内容不一致');
-      return stripOrder(existing);
+      return customerOrder(existing);
     }
   }
   if (pay.unavailable()) bad('小店暂未开通在线收款，请到店付款');
@@ -273,7 +273,7 @@ async function createOrder(openid, params) {
 async function placeOrder(openid, params, { selection, settings, requested, addr, table, orderNo, signature }) {
   return txn(async (tx) => {
     const existing = await readDoc(tx, 'orders', orderNo);
-    if (existing) { if (existing.requestSignature !== signature) bad('同一次下单请求内容不一致'); return stripOrder(existing); }
+    if (existing) { if (existing.requestSignature !== signature) bad('同一次下单请求内容不一致'); return customerOrder(existing); }
     const group = selection.source === 'group' ? await groupIn(tx, params.groupId) : null;
     if (group && !(group.allowedFulfillments || ['express']).includes(selection.fulfillment)) bad('该团未开放此交付方式');
     if (group && ['pickup', 'dinein'].includes(selection.fulfillment) && (!group.pickupStartAt || !group.pickupEndAt || group.pickupEndAt < now())) bad('该团领取时间尚未配置或已过期');
@@ -298,7 +298,7 @@ async function placeOrder(openid, params, { selection, settings, requested, addr
     await tx.collection('orders').doc(orderNo).set({ data: doc });
     await finance().ensurePayment(tx, { id: orderNo, openid, amount: doc.total, purpose: 'order', targetId: orderNo,
       orderId: orderNo, expireAt: doc.expireAt, title: '十一的面包-' + lines[0].name });
-    return stripOrder({ _id: orderNo, ...doc });
+    return customerOrder({ _id: orderNo, ...doc });
   });
 }
 async function releaseStock(tx, order) {
@@ -348,15 +348,36 @@ function stripOrder(order) {
     netPaidAmount: Math.max(0, (o.paidAmount || (PAID_STATES.includes(o.status) || o.status === 'refunded' ? o.total : 0)) - (o.refundAmount || 0)) };
 }
 async function enrichOrder(o) { return { ...stripOrder(o), ...await finance().orderFinance(o) }; }
+
+// ---------- 顾客侧订单输出（评审2 P2-4：白名单） ----------
+// 顾客接口只输出下面列出的字段：新增的内部字段（操作人 *By、错误信息、定价快照、锁、批次号等）默认不会漏给顾客。
+// 店员接口继续用 stripOrder（保留内部字段供后台处理）。
+const CUSTOMER_ORDER_FIELDS = ['_id', 'orderNo', 'schemaVersion', 'source', 'mode', 'fulfillment', 'type', 'channel', 'status',
+  'groupId', 'groupTitle', 'shipNote', 'tableId', 'tableName', 'goodsAmount', 'discountAmount', 'discountLabel', 'promotion', 'shippingFee',
+  'total', 'delivery', 'address', 'remark', 'pickupNo', 'pickupTime', 'pickupPhone', 'pickupStartAt', 'pickupEndAt', 'pickupExtendedAt', 'shipAt',
+  'preparationStatus', 'preparingAt', 'readyAt', 'verificationCode', 'verificationAt', 'verifiedAt', 'expressCompany', 'expressNo', 'shippedAt',
+  'createdAt', 'paidAt', 'expireAt', 'finishedAt', 'cancelReason', 'refundAmount', 'shippingRefundedAmount', 'paymentMethod',
+  'pendingChangeId', 'pendingRefundId', 'autoCompleted'];
+const CUSTOMER_LINE_FIELDS = ['lineId', 'productId', 'skuId', 'name', 'skuName', 'image', 'price', 'qty', 'goodsAmount', 'discountAmount',
+  'netAmount', 'refundedQty', 'refundedAmount', 'categoryName'];
+const pick = (src, keys) => { const out = {}; for (const k of keys) if (src[k] !== undefined) out[k] = src[k]; return out; };
+function customerOrder(order) {
+  const full = stripOrder(order);
+  const out = pick(full, CUSTOMER_ORDER_FIELDS);
+  out.items = (full.items || []).map((l) => pick(l, CUSTOMER_LINE_FIELDS));
+  return Object.assign(out, { financialLock: hasFinancialLock(order), shipmentStatus: full.shipmentStatus, mock: full.mock,
+    paidAmount: full.paidAmount, netPaidAmount: full.netPaidAmount });
+}
 async function orderDetail(openid, { id }) {
-  const o = await getDoc('orders', id); if (!o || o.openid !== openid) bad('订单不存在'); return enrichOrder(o);
+  const o = await getDoc('orders', id); if (!o || o.openid !== openid) bad('订单不存在');
+  return { ...customerOrder(o), ...await finance().orderFinance(o) };
 }
 const TAB_FILTERS = { all: {}, unpaid: { status: 'unpaid' }, ongoing: { status: _.in(['paid', 'shipped']) }, done: { status: _.in(['completed', 'cancelled', 'refunded']) } };
 async function myOrders(openid, { tab = 'all', page = 0 }) {
   // 归档条件放进查询：先分页再过滤会让某页不足 20 条，前端误判「没有更多」。
   const r = await C('orders').where({ openid, archived: _.neq(true), ...(TAB_FILTERS[tab] || {}) }).orderBy('createdAt', 'desc').orderBy('_id', 'desc')
     .skip(Math.max(0, int(page)) * 20).limit(20).get();
-  return r.data.map(stripOrder);
+  return r.data.map(customerOrder);
 }
 async function quoteSend(openid, params) {
   const s = await getSettings(); const q = pricing.quoteDelivery({ goods: Math.max(0, int(params.goods)), lat: params.lat, lng: params.lng, settings: s });
@@ -389,5 +410,5 @@ async function autoCompleteJob({ deadline } = {}) {
 }
 module.exports = { PAID_STATES, LABELS, QUOTE_TTL_MS, orderShape, selectionOf, cleanAddress, normalizeItems, pricingPolicy, bill,
   snapshotLines, groupIn, adjustStock, createOrder, checkoutQuote, quoteSend, cancelUnpaid, releaseStock,
-  verifyAndMarkPaid, payOrder, confirmPay, cancelOrder, confirmReceive, myOrders, orderDetail, stripOrder, enrichOrder,
+  verifyAndMarkPaid, payOrder, confirmPay, cancelOrder, confirmReceive, myOrders, orderDetail, stripOrder, customerOrder, CUSTOMER_ORDER_FIELDS, enrichOrder,
   expireJob, statusAfterUnlock };

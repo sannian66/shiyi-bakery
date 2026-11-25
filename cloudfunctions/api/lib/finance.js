@@ -507,12 +507,12 @@ async function createTopup(openid, { amount, requestId }) {
   const id = operationId('T', openid, '', requestId);
   return txn(async (tx) => {
     const old = await read(tx, 'topups', id);
-    if (old) { if (old.amount !== amount) bad('同一次充值请求金额不一致'); return { ...old, id }; }
+    if (old) { if (old.amount !== amount) bad('同一次充值请求金额不一致'); return { ...publicTopup({ ...old, _id: id }), id, paymentId: old.paymentId }; }
     const t = { openid, amount, mock: pay.isMock(), status: 'unpaid', consumedAmount: 0, refundedAmount: 0, createdAt: now(),
       expireAt: now() + shop.UNPAID_TIMEOUT_MIN * 60e3, paymentId: id };
     await tx.collection('topups').doc(id).set({ data: t });
     await ensurePayment(tx, { id, openid, amount, purpose: 'topup', targetId: id, expireAt: t.expireAt, title: '十一的面包余额充值' });
-    return { _id: id, id, ...t };
+    return { ...publicTopup({ _id: id, ...t }), id, paymentId: id };
   });
 }
 async function payTopup(openid, { id }, ctx) {
@@ -522,7 +522,7 @@ async function payTopup(openid, { id }, ctx) {
 async function confirmTopup(openid, { id }) {
   const t = await getDoc('topups', id); if (!t || t.openid !== openid) bad('充值单不存在');
   if (t.status === 'unpaid') await verifyPayment(t.paymentId);
-  const { openid: _, ...out } = await getDoc('topups', id); return out;
+  return { ...publicTopup(await getDoc('topups', id)), id }; // 顾客侧白名单（P2-4）
 }
 async function reserveRefund(tx, spec) {
   const old = await read(tx, 'refunds', spec.id);
