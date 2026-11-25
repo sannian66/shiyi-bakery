@@ -1,5 +1,5 @@
 const api = require('../../utils/api');
-const { decorateOrder } = require('../../utils/util');
+const { decorateOrder, navigate } = require('../../utils/util');
 
 const TABS = [
   { key: 'dinein', name: '待出餐' },
@@ -10,36 +10,49 @@ const TABS = [
 ];
 
 Page({
-  data: { tabs: TABS, tab: 'dinein', list: [], loading: false, noMore: false, autoRefresh: true, includeArchived: false },
+  data: { tabs: TABS, tab: 'dinein', list: [], loading: false, noMore: false, stale: false, autoRefresh: true, includeArchived: false },
 
   onLoad(q) { if (q.tab) this.setData({ tab: q.tab }); },
   onShow() {
     this.reload();
     // 待出餐 / 待配送页面每 20 秒自动刷新，有新单就震动提醒
+    clearInterval(this.timer);
     this.timer = setInterval(() => (this.data.tab === 'dinein' || this.data.tab === 'delivery') && this.checkNew(), 20000);
   },
-  onHide() { clearInterval(this.timer); },
-  onUnload() { clearInterval(this.timer); },
+  onHide() { clearInterval(this.timer); this.timer = null; this.fetchSeq = (this.fetchSeq || 0) + 1; },
+  onUnload() { this.onHide(); },
   onPullDownRefresh() { this.reload().then(() => wx.stopPullDownRefresh()); },
   onReachBottom() { if (!this.data.noMore && !this.data.loading) this.fetch(); },
 
-  switchTab(e) { this.setData({ tab: e.currentTarget.dataset.k }); this.reload(); },
+  switchTab(e) { const tab = e.currentTarget.dataset.k; if (tab === this.data.tab) return; this.setData({ tab }); this.reload(); },
 
-  reload() { this.page = 0; this.setData({ list: [], noMore: false }); return this.fetch(); },
+  reload() { this.page = 0; this.setData({ noMore: false, stale: this.data.list.length > 0 }); return this.fetch(true); },
 
-  async fetch() {
+  // 请求序号 + 查询条件快照：快速切 tab / 切归档时丢弃过期响应，page 只在采纳时递增（F5）
+  async fetch(reset) {
+    const seq = this.fetchSeq = (this.fetchSeq || 0) + 1, tab = this.data.tab, includeArchived = this.data.includeArchived, page = reset ? 0 : this.page;
     this.setData({ loading: true });
     try {
-      const r = await api.call('adminOrders', { tab: this.data.tab, page: this.page, includeArchived: this.data.includeArchived });
-      this.page++;
-      this.setData({ list: this.data.list.concat(r.map(decorateOrder)), noMore: r.length < 20 });
-    } catch (e) {}
-    this.setData({ loading: false });
+      const r = await api.call('adminOrders', { tab, page, includeArchived });
+      if (seq !== this.fetchSeq || tab !== this.data.tab || includeArchived !== this.data.includeArchived) return;
+      this.page = page + 1;
+      this.listKey = tab + '|' + includeArchived;
+      const rows = r.map(decorateOrder);
+      if (reset) this.setData({ list: rows, noMore: r.length < 20, stale: false, loading: false });
+      else { const n = this.data.list.length, patch = { noMore: r.length < 20, loading: false }; rows.forEach((o, i) => { patch[`list[${n + i}]`] = o; }); this.setData(patch); }
+    } catch (e) {
+      if (seq === this.fetchSeq) this.setData({ loading: false, stale: false });
+    }
   },
 
   async checkNew() {
+    if (this.data.loading) return;
+    const seq = this.fetchSeq, tab = this.data.tab, includeArchived = this.data.includeArchived, key = tab + '|' + includeArchived;
+    // 当前列表不是按这组条件加载的（条件刚切换、新列表尚未采纳）：不用轮询结果覆盖（F5）
+    if (key !== this.listKey) return;
     try {
-      const r = await api.call('adminOrders', { tab: this.data.tab, page: 0, includeArchived: this.data.includeArchived }, { silent: true });
+      const r = await api.call('adminOrders', { tab, page: 0, includeArchived }, { silent: true });
+      if (seq !== this.fetchSeq || key !== this.data.tab + '|' + this.data.includeArchived || key !== this.listKey) return;
       const known = new Set(this.data.list.map((o) => o._id));
       if (r.some((o) => !known.has(o._id))) {
         wx.vibrateLong();
@@ -50,18 +63,22 @@ Page({
     } catch (e) {}
   },
 
-  open(e) { wx.navigateTo({ url: '/admin/order/order?id=' + e.currentTarget.dataset.id + '&includeArchived=' + (this.data.includeArchived ? '1' : '0') }); },
+  open(e) { navigate('/admin/order/order?id=' + e.currentTarget.dataset.id + '&includeArchived=' + (this.data.includeArchived ? '1' : '0')); },
   toggleArchived(e) { this.setData({ includeArchived: e.detail.value, tab: 'all' }); this.reload(); },
   async restore(e) { try { await api.call('restoreOrder', { id: e.currentTarget.dataset.id }, { loading: true }); await this.reload(); } catch (e) {} },
-  async start(e) { try { await api.call('startPreparation', { id: e.currentTarget.dataset.id }); this.patch(e.currentTarget.dataset.id, { preparationStatus: 'preparing', preparingAt: Date.now() }); } catch (e) {} },
-  verify(e) { const o = this.data.list.find((o) => o._id === e.currentTarget.dataset.id); wx.navigateTo({ url: '/admin/verification/verification' + (o && o.verificationCode ? '?code=' + encodeURIComponent(o.verificationCode) : '') }); },
+  // 同一单的推进按钮防连点：请求未返回前再次点击忽略
+  lock(id) { this.acting = this.acting || {}; if (this.acting[id]) return false; this.acting[id] = true; return true; },
+  unlock(id) { if (this.acting) delete this.acting[id]; },
+  async start(e) { const id = e.currentTarget.dataset.id; if (!this.lock(id)) return; try { await api.call('startPreparation', { id }); this.patch(id, { preparationStatus: 'preparing', preparingAt: Date.now() }); } catch (err) {} finally { this.unlock(id); } },
+  verify(e) { const o = this.data.list.find((o) => o._id === e.currentTarget.dataset.id); navigate('/admin/verification/verification' + (o && o.verificationCode ? '?code=' + encodeURIComponent(o.verificationCode) : '')); },
 
   // 堂食：已出餐；自取：顾客已取走。「全部」页里只更新这一条，其它页直接从待办里拿掉
   serve(e) {
     const id = e.currentTarget.dataset.id;
     const cur = this.data.list.find((o) => o._id === id);
     const pickup = cur && cur.fulfillment === 'pickup';
-    api.call('serveOrder', { id }).then((r) => {
+    if (!this.lock(id)) return;
+    api.call('serveOrder', { id }).finally(() => this.unlock(id)).then((r) => {
       wx.showToast({ title: pickup ? '已取走' : r.notified ? '已出餐，已通知顾客' : '已出餐', icon: 'none' });
       if (this.data.tab === 'all') this.patch(id, { status: 'completed' });
       else this.setData({ list: this.data.list.filter((o) => o._id !== id) });
@@ -71,7 +88,8 @@ Page({
   // 自取：面包备好了，通知顾客来拿（单子还留在待办里，等顾客取走）
   ready(e) {
     const id = e.currentTarget.dataset.id;
-    api.call('readyOrder', { id }).then((r) => {
+    if (!this.lock(id)) return;
+    api.call('readyOrder', { id }).finally(() => this.unlock(id)).then((r) => {
       wx.showToast({ title: r.notified ? '已通知顾客来取' : '已标记备好', icon: 'none' });
       this.patch(id, { readyAt: Date.now(), preparationStatus: 'ready' });
     }).catch(() => {});
@@ -80,7 +98,8 @@ Page({
   // 外卖：骑手送到，点一下就完成
   deliver(e) {
     const id = e.currentTarget.dataset.id;
-    api.call('completeOrder', { id }).then(() => {
+    if (!this.lock(id)) return;
+    api.call('completeOrder', { id }).finally(() => this.unlock(id)).then(() => {
       wx.showToast({ title: '已送达', icon: 'none' });
       if (this.data.tab === 'all') this.patch(id, { status: 'completed' });
       else this.setData({ list: this.data.list.filter((o) => o._id !== id) });

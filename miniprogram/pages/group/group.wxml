@@ -1,5 +1,7 @@
 <wxs src="/utils/fmt.wxs" module="f" />
-<view wx:if="{{g}}" class="page">
+<view wx:if="{{!g && !loadError}}" class="state-loading"><view class="skel skel-cover"></view><view class="skel skel-title"></view><view class="skel skel-card"></view><view class="skel skel-card short"></view></view>
+<empty wx:elif="{{!g}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" bindtap="load">重新加载</view></empty>
+<view wx:else class="page">
   <image wx:if="{{g.cover}}" class="cover" src="{{g.cover}}" mode="aspectFill" />
   <view class="head">
     <view class="title">{{g.title}}</view>
@@ -35,8 +37,8 @@
       </view>
     </view>
   </view>
-  <view class="center muted small" style="padding: 20rpx">已有 {{g.joined}} 人接龙</view>
-  <view style="height: 200rpx"></view>
+  <view class="center muted small joined">已有 {{g.joined}} 人接龙</view>
+  <view class="bottom-bar-space"></view>
 
   <view class="bottom-bar">
     <view class="total">

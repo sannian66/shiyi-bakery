@@ -1,5 +1,6 @@
 const api = require('../../utils/api');
-const { chooseImages, uploadImages } = require('../../utils/upload');
+const { chooseImages, uploadImages, uploadFailed } = require('../../utils/upload');
+const { requestId } = require('../../utils/util');
 
 const yuan = (fen) => (fen == null || fen === '' ? '' : String(fen / 100));
 const fen = (y) => Math.round(parseFloat(y) * 100);
@@ -34,6 +35,7 @@ Page({
           data.skus = p.skus.map((s) => ({
             id: s.id, name: s.name, price: yuan(s.price),
             stock: s.stock == null ? '' : String(s.stock),
+            stockBase: s.stock == null ? null : s.stock,
             dailyStock: s.dailyStock == null ? '' : String(s.dailyStock),
           }));
           data.multi = p.skus.length > 1 || p.skus[0].name !== '默认';
@@ -58,7 +60,10 @@ Page({
       const ids = await uploadImages(paths);
       this.setData({ 'p.images': this.data.p.images.concat(ids) });
     } catch (e) {
-      wx.showToast({ title: '上传失败，请重试', icon: 'none' });
+      wx.hideLoading();
+      // 部分成功的图片保留，免得重新选
+      if (e.uploaded && e.uploaded.length) this.setData({ 'p.images': this.data.p.images.concat(e.uploaded) });
+      uploadFailed(e);
     }
     wx.hideLoading();
     this.setData({ uploading: false });
@@ -112,6 +117,7 @@ Page({
 
   // ---- 保存 ----
   async save() {
+    if (this.data.saving) return; // 防连点
     const { p, skus, multi, categories, catIndex, id, uploading } = this.data;
     if (uploading) return wx.showToast({ title: '图片还在上传', icon: 'none' });
     if (!p.name.trim()) return wx.showToast({ title: '给面包起个名字吧', icon: 'none' });
@@ -125,11 +131,15 @@ Page({
       name: p.name, subtitle: p.subtitle, description: p.description, images: p.images,
       categoryId: catIndex >= 0 ? categories[catIndex]._id : '',
       dinein: p.dinein, pickup: p.pickup, delivery: p.delivery, mail: p.mail, onSale: p.onSale, sort: Number(p.sort) || 0,
-      skus: skus.map((s) => ({ id: s.id, name: multi ? s.name.trim() : '默认', price: fen(s.price), stock: qty(s.stock), dailyStock: qty(s.dailyStock) })),
+      // stockBase：打开页面时读到的库存。后端将按「stock - stockBase」的差值调整，避免覆盖期间顾客下单扣掉的库存；
+      // 过渡期仍发送 stock，旧后端照旧整值保存（契约 C2）
+      skus: skus.map((s) => ({ id: s.id, name: multi ? s.name.trim() : '默认', price: fen(s.price), stock: qty(s.stock), stockBase: s.id ? (s.stockBase === undefined ? null : s.stockBase) : null, dailyStock: qty(s.dailyStock) })),
     };
+    // 新建商品带 requestId：超时后重点保存不会重复上架（F8）；同一页面重试沿用同一个号
+    if (!id) this.createRequestId = this.createRequestId || requestId('product');
     this.setData({ saving: true });
     try {
-      await api.call('saveProduct', { product }, { loading: '保存中' });
+      await api.call('saveProduct', id ? { product } : { product, requestId: this.createRequestId }, { loading: '保存中' });
       wx.showToast({ title: id ? '已保存' : '上架成功', icon: 'success' });
       setTimeout(() => wx.navigateBack({ fail: () => wx.redirectTo({ url: '/admin/products/products' }) }), 700);
     } catch (e) {}

@@ -1,5 +1,5 @@
 const api = require('../../utils/api');
-const { money, time, ledgerLabel, refundLabel } = require('../../utils/util');
+const { money, time, ledgerLabel, refundLabel, cnTs } = require('../../utils/util');
 const requestId = () => 'finance-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 const ask = (options) => new Promise((resolve) => wx.showModal({ ...options, success: resolve, fail: () => resolve({ confirm: false }) }));
 Page({
@@ -11,7 +11,7 @@ Page({
     try {
       const login = await getApp().login(); if (!login || !login.isOwner) { wx.showToast({ title: '资金功能仅店主可用', icon: 'none' }); wx.navigateBack(); return; }
       const openid = this.target || (this.data.users[this.data.userIndex] || {})._id;
-      const r = await api.call('financeLedger', { openid: openid || '', from: this.data.fromDate ? new Date(this.data.fromDate + 'T00:00:00').getTime() : 0, to: this.data.toDate ? new Date(this.data.toDate + 'T23:59:59').getTime() : 0 }, { loading: '读取流水' });
+      const r = await api.call('financeLedger', { openid: openid || '', from: this.data.fromDate ? cnTs(this.data.fromDate, '00:00:00') : 0, to: this.data.toDate ? cnTs(this.data.toDate, '23:59:59') : 0 }, { loading: '读取流水' });
       const users = [{ _id: '', label: '全部顾客' }].concat((r.users || []).map((u, i) => ({ ...u, label: `${u.nickname || '顾客 ' + (i + 1)} · 余额¥${money(u.balance)}` })));
       const map = new Map(users.map((u) => [u._id, u.label]));
       this.rawRows = r.ledger || [];

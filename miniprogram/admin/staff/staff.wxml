@@ -12,12 +12,12 @@
 <view class="adm-list">
   <view wx:for="{{list}}" wx:key="_id" class="item">
     <view class="flex1">
-      <view class="row"><text class="hand nm">{{item.nickname}}</text><text wx:if="{{item.owner}}" class="chip crust owner">店主</text><text wx:if="{{item.me}}" class="small muted">（我）</text></view>
+      <view class="row"><text class="nm dyn-name">{{item.nickname}}</text><text wx:if="{{item.owner}}" class="chip crust owner">店主</text><text wx:if="{{item.me}}" class="small muted">（我）</text></view>
       <view class="small muted">{{item.since}} 加入</view>
     </view>
     <text wx:if="{{item.me}}" class="op" bindtap="rename">改称呼</text>
     <text wx:if="{{isOwner && !item.me}}" class="op" data-i="{{index}}" bindtap="transfer">设为店主</text>
-    <text wx:if="{{isOwner && !item.me}}" class="op danger" data-i="{{index}}" bindtap="remove">移除</text>
+    <text wx:if="{{isOwner && !item.me}}" class="op danger sep" data-i="{{index}}" bindtap="remove">移除</text>
     <text wx:if="{{!isOwner && item.me}}" class="op danger" data-i="{{index}}" bindtap="remove">退出</text>
   </view>
 </view>

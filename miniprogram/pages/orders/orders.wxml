@@ -3,19 +3,20 @@
   <view wx:for="{{tabs}}" wx:key="key" class="tab {{tab === item.key ? 'on' : ''}}" data-k="{{item.key}}" bindtap="switchTab">{{item.name}}</view>
 </view>
 
-<view class="list">
+<view class="list {{stale ? 'dim' : ''}}">
+  <block wx:if="{{loading && !list.length}}"><view wx:for="{{[1, 2, 3]}}" wx:key="*this" class="skel skel-card skel-list"></view></block>
   <view wx:for="{{list}}" wx:key="_id" class="order" data-id="{{item._id}}" bindtap="open">
     <view class="between">
       <view class="row">
         <text class="chip {{item.inStore ? 'sky' : 'crust'}}">{{item.typeText}}</text>
         <text class="small muted">{{item.createdText}}</text>
       </view>
-      <text class="st hand st-{{item.status}}">{{item.statusText}}</text>
+      <text class="st st-{{item.status}}">{{item.statusText}}</text>
     </view>
     <view class="pics">
-      <image wx:for="{{item.items}}" wx:for-item="it" wx:key="skuId" wx:if="{{index < 4}}" class="thumb" src="{{f.img(it.image)}}" mode="aspectFill" />
+      <image wx:for="{{item.items}}" wx:for-item="it" wx:key="skuId" wx:if="{{index < 3}}" class="thumb" src="{{f.img(it.image)}}" mode="aspectFill" />
       <view class="flex1 names">
-        <text class="ellipsis" wx:if="{{item.items.length === 1}}">{{item.items[0].name}}</text>
+        <text class="ellipsis">{{item.items[0].name}}{{item.items.length > 1 ? ' 等 ' + item.items.length + ' 款' : ''}}</text>
       </view>
       <view class="right">
         <price value="{{item.total}}" size="sm" />
@@ -28,6 +29,6 @@
   <empty wx:if="{{!loading && !list.length}}" text="还没有订单">
     <view class="btn small ghost" bindtap="goMenu">去挑面包</view>
   </empty>
-  <view wx:if="{{list.length && noMore}}" class="center muted small" style="padding: 30rpx">— 没有更多了 —</view>
+  <view wx:if="{{list.length && noMore}}" class="center muted small no-more">— 没有更多了 —</view>
 </view>
 <view class="tabbar-space"></view>

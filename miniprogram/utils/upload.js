@@ -21,10 +21,20 @@ async function uploadImages(paths, dir = 'products') {
     const file = await compress(p);
     const ext = (file.match(/\.(\w+)$/) || [, 'jpg'])[1];
     const cloudPath = `${dir}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-    const r = await wx.cloud.uploadFile({ cloudPath, filePath: file });
-    out.push(r.fileID);
+    try {
+      const r = await wx.cloud.uploadFile({ cloudPath, filePath: file });
+      out.push(r.fileID);
+    } catch (e) {
+      console.error('uploadFile', e);
+      throw Object.assign(new Error(out.length ? `第 ${out.length + 1} 张图片上传失败，请重试` : '图片上传失败，请检查网络后重试'), { uploaded: out });
+    }
   }
   return out;
 }
 
-module.exports = { chooseImages, uploadImages };
+/** 用户取消选图不算失败，不弹提示 */
+const isCancel = (e) => /cancel/i.test((e && (e.errMsg || e.message)) || '');
+/** 上传失败统一提示（F17） */
+function uploadFailed(e) { if (!isCancel(e)) wx.showToast({ title: (e && e.message && !e.errMsg && e.message) || '图片上传失败，请重试', icon: 'none' }); }
+
+module.exports = { chooseImages, uploadImages, isCancel, uploadFailed };

@@ -1,4 +1,4 @@
-const { chooseImages, uploadImages } = require('../../utils/upload');
+const { chooseImages, uploadImages, uploadFailed } = require('../../utils/upload');
 const blockId = () => 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 Component({
   properties: { value: { type: Array, value: [] }, folder: { type: String, value: 'groups' } },
@@ -16,7 +16,7 @@ Component({
       const index = Number(e.currentTarget.dataset.i), id = this.data.value[index].id;
       this.setData({ uploading: true });
       try { const [path] = await chooseImages(1); wx.showLoading({ title: '上传中' }); const [image] = await uploadImages([path], this.data.folder); this.emit(this.data.value.map((b) => b.id === id ? { ...b, image } : b)); }
-      catch (e) { if (e.message) wx.showToast({ title: e.message, icon: 'none' }); }
+      catch (e) { uploadFailed(e); }
       finally { wx.hideLoading(); this.setData({ uploading: false }); }
     },
   },

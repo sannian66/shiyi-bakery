@@ -1,6 +1,6 @@
 const app = getApp();
 const api = require('../../utils/api');
-const { decorateOrder, time } = require('../../utils/util');
+const { decorateOrder, time, navigate } = require('../../utils/util');
 
 function decoded(value) {
   let text = String(value || '').trim();
@@ -27,7 +27,7 @@ function displayOrder(o) {
 Page({
   data: { code: '', preview: null, error: '', orders: [], loading: true, busy: false, extendOpen: false, extendDate: '', extendTime: '', today: dateParts(Date.now()).date },
   async onLoad(options) {
-    await app.ready;
+    await app.ensureLogin();
     const code = scanCode(options.code || options.scene || '');
     await this.load();
     if (code) { this.setData({ code }); await this.preview(); }
@@ -70,7 +70,7 @@ Page({
     }
     this.setData({ code }); await this.preview();
   },
-  openOrder(e) { wx.navigateTo({ url: '/admin/order/order?id=' + e.currentTarget.dataset.id }); },
+  openOrder(e) { navigate('/admin/order/order?id=' + e.currentTarget.dataset.id); },
   confirm() {
     if (this.data.busy || !this.data.preview?.canVerify) return;
     const { preview } = this.data;

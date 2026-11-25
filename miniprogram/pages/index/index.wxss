@@ -1,18 +1,22 @@
-.page { padding-bottom: 20rpx; overflow-x: hidden; }
+.page { padding-bottom: 20rpx; overflow-x: hidden; position: relative; z-index: 0; }
 
 .sign { display: flex; align-items: flex-start; padding: 12rpx 32rpx 0; min-height: 88rpx; box-sizing: border-box; }
 .logo { width: 46rpx; height: 48rpx; flex-shrink: 0; }
 .sign-text { display: flex; flex-direction: column; margin-left: 12rpx; min-width: 0; }
 .shop { font-size: 40rpx; line-height: 1.2; letter-spacing: 2rpx; white-space: nowrap; }
-.en { font-size: 17rpx; color: var(--muted); letter-spacing: 1rpx; margin-top: 6rpx; font-style: italic; white-space: nowrap; }
+.en { font-size: 22rpx; color: var(--muted); letter-spacing: 1rpx; margin-top: 6rpx; font-style: italic; white-space: nowrap; }
 
-.hero-wrap { display: flex; flex-direction: column; align-items: center; margin: 12rpx 32rpx 0; }
+.hero-wrap { position: relative; display: flex; flex-direction: column; align-items: center; margin: 12rpx 32rpx 0; }
+/* 参考图的天空蓝水彩：只在有特色商品时垫在轮播后面（U18） */
+.hero-wrap.has-hero::before { content: ''; position: absolute; left: -40rpx; right: -40rpx; top: 100rpx; height: 480rpx; z-index: -1;
+  background: radial-gradient(ellipse 60% 55% at 40% 50%, var(--sky-a95), var(--sky-a35) 60%, rgba(188, 214, 238, 0) 75%);
+  transform: rotate(-4deg); }
 .date { font-size: 24rpx; color: var(--muted); letter-spacing: 2rpx; transform: rotate(-2deg); }
 .feature-head { width: 100%; padding: 24rpx 8rpx 16rpx; box-sizing: border-box; }
 .feature-title { font-size: 36rpx; }
 .feature-swiper { width: 100%; height: 470rpx; }
 .feature-swiper.multi { height: 516rpx; }
-.feature-card { width: 100%; height: 470rpx; display: flex; flex-direction: column; background: var(--card); border: 2rpx solid var(--line); border-radius: 20rpx; overflow: hidden; box-sizing: border-box; }
+.feature-card { width: 100%; height: 470rpx; display: flex; flex-direction: column; background: var(--card); border: 2rpx solid var(--line); border-radius: var(--r-md); overflow: hidden; box-sizing: border-box; box-shadow: var(--shadow-hand); }
 .feature-image { width: 100%; height: 366rpx; display: block; flex-shrink: 0; background: var(--paper-2); }
 .feature-meta { flex: 1; display: flex; align-items: center; padding: 16rpx 24rpx; }
 .feature-name { flex: 1; min-width: 0; font-size: 32rpx; }
@@ -20,21 +24,13 @@
 
 .doors { display: flex; gap: 24rpx; padding: 36rpx 32rpx 8rpx; }
 .door { position: relative; flex: 1; display: flex; align-items: center; padding: 26rpx 18rpx; background: var(--card); overflow: hidden; }
-.door-hover { background: rgba(188, 214, 238, 0.35); }
+.door-hover { background: var(--sky-a35); }
 .door-ico { width: 92rpx; height: 92rpx; flex-shrink: 0; margin-right: 10rpx; }
 .door-t { font-size: 40rpx; line-height: 1.2; }
-.door-s { font-size: 21rpx; color: var(--muted); margin-top: 4rpx; }
-.door-closed { position: absolute; inset: 0; background: rgba(246, 241, 232, 0.7); display: flex; align-items: center; justify-content: center; }
-
-/* 外带窗口（到店自取）：两扇门下面一条矮矮的窗口 */
-.takeaway { position: relative; display: flex; align-items: center; margin: 20rpx 32rpx 0; padding: 12rpx 30rpx 12rpx 20rpx; background: var(--card); overflow: hidden; }
-.takeaway-ico { width: 76rpx; height: 76rpx; flex-shrink: 0; margin-right: 10rpx; }
-.takeaway-t { font-size: 36rpx; margin-right: 16rpx; flex-shrink: 0; }
-.takeaway .door-s { margin-top: 6rpx; }
-.takeaway-go { font-size: 32rpx; margin-left: 12rpx; }
+.door-closed { position: absolute; inset: 0; background: var(--paper-a70); display: flex; align-items: center; justify-content: center; }
 
 .board {
-  position: relative; margin: 36rpx 40rpx 0; padding: 36rpx 34rpx 30rpx; background: #fdf9ee;
+  position: relative; margin: 36rpx 40rpx 0; padding: 36rpx 34rpx 30rpx; background: var(--board);
   box-shadow: 0 6rpx 14rpx rgba(47, 42, 38, 0.08); transform: rotate(-1deg);
 }
 .pin { position: absolute; top: -14rpx; left: 50%; width: 28rpx; height: 28rpx; margin-left: -14rpx; border-radius: 50%; background: var(--stamp); box-shadow: 2rpx 4rpx 0 rgba(0,0,0,0.15); }
@@ -44,7 +40,7 @@
 .block { margin-top: 48rpx; }
 .block-head { padding: 0 40rpx 16rpx; }
 .block-t { font-size: 40rpx; position: relative; z-index: 1; }
-.block-t::after { content: ''; position: absolute; left: -8rpx; right: -8rpx; bottom: 4rpx; height: 18rpx; background: rgba(188, 214, 238, 0.8); border-radius: 30rpx 6rpx 30rpx 6rpx; z-index: -1; }
+.block-t::after { content: ''; position: absolute; left: -8rpx; right: -8rpx; bottom: 4rpx; height: 18rpx; background: var(--sky-a80); border-radius: 30rpx 6rpx 30rpx 6rpx; z-index: -1; }
 
 /* 团购票根 */
 .ticket { display: flex; margin: 0 32rpx 24rpx; background: var(--card); border-radius: 14rpx; overflow: hidden; position: relative; }
@@ -63,6 +59,7 @@
 .loaf { display: inline-flex; flex-direction: column; width: 230rpx; margin-right: 24rpx; flex-shrink: 0; }
 .loaf-img { width: 230rpx; height: 230rpx; border-radius: 120rpx 120rpx 16rpx 16rpx; background: var(--paper-2); }
 .loaf-name { margin: 12rpx 0 8rpx; font-size: 26rpx; }
+.shelf-end { width: 32rpx; flex-shrink: 0; }
 
 /* 店铺小票 */
 .receipt {
@@ -75,4 +72,4 @@
 .r-slogan { text-align: center; margin-top: 26rpx; font-size: 30rpx; color: var(--ink-2); }
 
 .story-entry { margin: 30rpx 32rpx 20rpx; padding: 32rpx 20rpx; text-align: center; background: var(--card); font-size: 30rpx; line-height: 1.8; }
-.r-contact { text-align: center; padding: 10rpx 0 28rpx; color: var(--sky-deep); font-size: 26rpx; }
+.r-contact { text-align: center; padding: 20rpx 0 28rpx; color: var(--sky-ink); font-size: 26rpx; }

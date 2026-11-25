@@ -1,6 +1,6 @@
 @import "../admin.wxss";
-.warn { margin: 20rpx 32rpx 0; padding: 20rpx 24rpx; background: rgba(201, 87, 61, 0.1); color: var(--stamp); border-radius: 10rpx; }
-.today { margin: 30rpx 32rpx 0; padding: 30rpx 36rpx; background: rgba(188, 214, 238, 0.45); border-radius: 60rpx 16rpx 60rpx 16rpx / 16rpx 60rpx 16rpx 60rpx; }
+.warn { margin: 20rpx 32rpx 0; padding: 20rpx 24rpx; background: var(--stamp-a10); color: var(--stamp-ink); border-radius: 10rpx; }
+.today { margin: 30rpx 32rpx 0; padding: 30rpx 36rpx; background: var(--sky-a45); border-radius: 60rpx 16rpx 60rpx 16rpx / 16rpx 60rpx 16rpx 60rpx; }
 .today-t { font-size: 34rpx; }
 .stats { display: flex; gap: 60rpx; margin-top: 10rpx; }
 .stat { display: flex; align-items: baseline; gap: 8rpx; }
@@ -8,7 +8,7 @@
 .todo { display: flex; gap: 24rpx; margin: 24rpx 32rpx 0; }
 .todo-i { flex: 1; display: flex; align-items: baseline; justify-content: center; gap: 12rpx; padding: 26rpx 0; background: var(--card); border-radius: 14rpx; font-size: 32rpx; }
 .todo-n { font-size: 56rpx; color: var(--muted); }
-.todo-n.hot { color: var(--stamp); }
+.todo-n.hot { color: var(--stamp-ink); }
 .menu { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20rpx 0; margin: 10rpx 32rpx 60rpx; padding: 30rpx 0; background: var(--card); border-radius: 14rpx; }
 .m { display: flex; flex-direction: column; align-items: center; font-size: 28rpx; }
 .m image { width: 92rpx; height: 92rpx; margin-bottom: 6rpx; }

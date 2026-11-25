@@ -2,8 +2,8 @@
 .top { display: flex; align-items: center; justify-content: space-between; padding: 16rpx 32rpx 20rpx; gap: 20rpx; }
 .modes { display: flex; padding: 6rpx; background: var(--paper-2); border-radius: 60rpx 14rpx 60rpx 14rpx; flex-shrink: 0; }
 /* 堂食 / 外卖并排，给右边的桌号留位置 */
-.mode { display: flex; align-items: center; padding: 10rpx 18rpx; font-size: 32rpx; color: var(--muted); border-radius: 50rpx 12rpx 50rpx 12rpx; transition: all 0.2s; }
-.mode.on { background: var(--card); color: var(--ink); box-shadow: 0 2rpx 0 var(--line); }
+.mode { display: flex; align-items: center; min-height: 72rpx; box-sizing: border-box; padding: 12rpx 22rpx; font-size: 32rpx; color: var(--muted); border-radius: 50rpx 12rpx 50rpx 12rpx; transition: background-color 0.2s, color 0.2s, box-shadow 0.2s; }
+.mode.on { background: var(--card); color: var(--ink); box-shadow: var(--shadow-paper); }
 .mode-ico { width: 44rpx; height: 44rpx; margin-right: 6rpx; opacity: 0.4; }
 .mode.on .mode-ico { opacity: 1; }
 .table { flex-shrink: 0; }
@@ -24,14 +24,14 @@
 .goods-item { display: flex; padding: 20rpx 0; }
 .pic-wrap { position: relative; width: 180rpx; height: 180rpx; flex-shrink: 0; }
 .pic { width: 100%; height: 100%; background: var(--paper-2); border-radius: 22rpx 8rpx 26rpx 10rpx; }
-.soldout { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(246, 241, 232, 0.65); border-radius: 22rpx 8rpx 26rpx 10rpx; }
+.soldout { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--paper-a70); border-radius: 22rpx 8rpx 26rpx 10rpx; }
 .info { flex: 1; min-width: 0; margin-left: 22rpx; display: flex; flex-direction: column; }
 .name { font-size: 30rpx; font-weight: 600; }
 .sub { font-size: 24rpx; color: var(--muted); margin-top: 6rpx; }
 .foot { margin-top: auto; display: flex; align-items: center; }
 .from { font-size: 22rpx; margin-left: 4rpx; }
-.pick { position: relative; padding: 8rpx 22rpx; font-size: 24rpx; background: var(--ink); color: var(--paper); border-radius: 40rpx 10rpx 40rpx 10rpx; }
-.dot { position: absolute; top: -14rpx; right: -10rpx; min-width: 30rpx; height: 30rpx; line-height: 30rpx; padding: 0 6rpx; box-sizing: border-box; text-align: center; border-radius: 30rpx; background: var(--stamp); color: #fff; font-size: 20rpx; }
+.pick { position: relative; padding: 12rpx 24rpx; font-size: 24rpx; background: var(--ink); color: var(--paper); border-radius: 40rpx 10rpx 40rpx 10rpx; }
+.dot { position: absolute; top: -14rpx; right: -10rpx; min-width: 34rpx; height: 34rpx; line-height: 34rpx; padding: 0 6rpx; box-sizing: border-box; text-align: center; border-radius: 34rpx; background: var(--stamp-ink); color: #fff; font-size: 22rpx; }
 .end { text-align: center; padding: 40rpx 0; font-size: 28rpx; }
 
 /* 托盘条（浮在自定义 tabBar 上方） */
@@ -40,13 +40,20 @@
   display: flex; align-items: center; height: 104rpx; padding: 0 16rpx 0 0;
   background: var(--card); border: 3rpx solid var(--ink);
   border-radius: 255rpx 24rpx 225rpx 24rpx / 24rpx 225rpx 24rpx 255rpx;
-  box-shadow: 6rpx 8rpx 0 rgba(47, 42, 38, 0.12);
+  box-shadow: var(--shadow-hand);
 }
 .tray-ico { position: relative; width: 130rpx; height: 100%; display: flex; align-items: center; justify-content: center; }
 .tray-ico image { width: 96rpx; height: 96rpx; margin-top: -30rpx; }
 .tray:not(.has) .tray-ico image { opacity: 0.45; }
-.tray-n { position: absolute; top: 4rpx; right: 14rpx; min-width: 34rpx; height: 34rpx; line-height: 34rpx; padding: 0 8rpx; box-sizing: border-box; text-align: center; border-radius: 34rpx; background: var(--stamp); color: #fff; font-size: 22rpx; }
+.tray-ico.bump image { animation: bump 0.32s ease-out; }
+@keyframes bump { 30% { transform: translateY(-10rpx) rotate(-6deg); } 100% { transform: none; } }
+.tray-n { position: absolute; top: 4rpx; right: 14rpx; min-width: 34rpx; height: 34rpx; line-height: 34rpx; padding: 0 8rpx; box-sizing: border-box; text-align: center; border-radius: 34rpx; background: var(--stamp-ink); color: #fff; font-size: 22rpx; }
 .tray-sum { flex: 1; }
+.tray-btn { height: 80rpx; padding: 0 36rpx; font-size: 30rpx; }
+/* 分类栏、商品栏底部留出底栏 + 托盘条 + 安全区，最后的分类不被托盘条盖住（U13） */
+.menu-end-space { height: calc(110rpx + 104rpx + 60rpx + env(safe-area-inset-bottom)); flex-shrink: 0; }
+.cart-gap { width: 24rpx; flex-shrink: 0; }
+.cart-head .link { min-height: 56rpx; }
 /* 抽屉展开和收起的过程中，托盘条压在抽屉上面：抽屉像从托盘条里抽出来 / 收回去，
    不会从托盘条上面滑过去。这时托盘条也浮在遮罩上面，还能点（再点一下收起、点「去结算」直接走） */
 .tray.lift { z-index: 910; }
@@ -63,8 +70,8 @@
 .d-name { font-size: 40rpx; font-weight: 600; flex: 1; margin-right: 20rpx; }
 .d-sub { margin-top: 8rpx; }
 .d-skus { display: flex; flex-wrap: wrap; gap: 18rpx; margin: 28rpx 0 10rpx; }
-.sku { padding: 12rpx 30rpx; border: 3rpx solid var(--line); border-radius: 40rpx 10rpx 40rpx 10rpx; color: var(--ink-2); }
-.sku.on { border-color: var(--ink); color: var(--ink); background: rgba(188, 214, 238, 0.45); }
+.sku { padding: 16rpx 30rpx; border: 3rpx solid var(--line); border-radius: 40rpx 10rpx 40rpx 10rpx; color: var(--ink-2); }
+.sku.on { border-color: var(--ink); color: var(--ink); background: var(--sky-a45); }
 .sku.off { opacity: 0.4; }
 .d-desc { margin: 24rpx 0 16rpx; padding: 22rpx 24rpx; background: var(--card); border-radius: 10rpx; color: var(--ink-2); font-size: 26rpx; line-height: 1.8; white-space: pre-wrap; }
 .d-foot { display: flex; align-items: center; gap: 30rpx; padding: 20rpx 36rpx 24rpx; border-top: 2rpx solid var(--line); }

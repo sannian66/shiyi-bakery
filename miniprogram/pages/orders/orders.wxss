@@ -1,8 +1,8 @@
 .list { padding: 10rpx 0; }
-.order { margin: 20rpx 32rpx; padding: 26rpx 28rpx; background: var(--card); border-radius: 12rpx; }
-.st { font-size: 30rpx; }
-.st-unpaid { color: var(--stamp); }
-.st-paid, .st-shipped { color: var(--sky-deep); }
+.order { margin: 20rpx 32rpx; padding: 26rpx 28rpx; background: var(--card); border-radius: var(--r-sm); }
+.st { font-size: 28rpx; font-weight: 600; }
+.st-unpaid { color: var(--stamp-ink); }
+.st-paid, .st-shipped { color: var(--sky-ink); }
 .st-cancelled, .st-refunded { color: var(--muted); }
 .pics { display: flex; align-items: center; margin-top: 20rpx; }
 .pics .thumb { width: 100rpx; height: 100rpx; margin-right: 12rpx; }
@@ -10,3 +10,5 @@
 .right { text-align: right; flex-shrink: 0; }
 .pk { margin-top: 16rpx; padding-top: 16rpx; border-top: 2rpx dashed var(--line); color: var(--ink-2); }
 .pk .num { font-size: 34rpx; }
+.names .ellipsis { display: block; }
+.no-more { padding: 30rpx; }

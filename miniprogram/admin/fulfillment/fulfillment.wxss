@@ -6,10 +6,10 @@
 .group.selected .check { background: var(--ink); color: var(--paper); }
 .group-title { font-weight: 600; }
 .item-row { padding: 8rpx 0; }
-.order-ref { padding: 12rpx 0; color: var(--sky-deep); font-size: 24rpx; }
+.order-ref { padding: 12rpx 0; color: var(--sky-ink); font-size: 24rpx; }
 .tools { display: flex; gap: 18rpx; flex-wrap: wrap; margin-top: 18rpx; }
 .tools .btn { padding: 12rpx 20rpx; }
-.error { color: var(--stamp); padding-top: 12rpx; }
+.error { color: var(--stamp-ink); padding-top: 12rpx; }
 .status { font-size: 28rpx; font-weight: 600; }
 .config { padding: 24rpx 0; }
 .field { margin: 18rpx 0; }
@@ -19,3 +19,4 @@
 .config .btn { margin-top: 20rpx; }
 .batch-row { padding: 14rpx 0; border-bottom: 2rpx dashed var(--line); }
 .muted.small { line-height: 1.7; }
+.select-bar { margin: 24rpx 0; }

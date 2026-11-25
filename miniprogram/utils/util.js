@@ -5,11 +5,29 @@ function money(fen) {
   return Number.isInteger(y) ? String(y) : y.toFixed(2).replace(/0$/, '');
 }
 
+// —— 北京时间：店铺营业、开团、截团都按 Asia/Shanghai（UTC+8，无夏令时），不随店员手机时区漂移 ——
+const CN_OFFSET = 8 * 3600e3;
+function cnParts(ts) {
+  const d = new Date((ts == null ? Date.now() : Number(ts)) + CN_OFFSET);
+  return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate(), h: d.getUTCHours(), mi: d.getUTCMinutes(), s: d.getUTCSeconds(), wd: d.getUTCDay() };
+}
+/** 'YYYY-MM-DD'（北京时间） */
+function cnDate(ts) { const p = cnParts(ts); return `${p.y}-${pad(p.m)}-${pad(p.d)}`; }
+/** 'HH:mm'（北京时间） */
+function cnHM(ts) { const p = cnParts(ts); return `${pad(p.h)}:${pad(p.mi)}`; }
+/** 北京时间的日期 + 时刻 → 时间戳；date 'YYYY-MM-DD'，hm 'HH:mm' 或 'HH:mm:ss' */
+function cnTs(date, hm = '00:00') {
+  const [y, m, d] = String(date || '').split('-').map(Number);
+  const [h, mi, sec] = String(hm || '00:00').split(':').map(Number);
+  if (!y || !m || !d) return 0;
+  return Date.UTC(y, m - 1, d, h || 0, mi || 0, sec || 0) - CN_OFFSET;
+}
+
 function time(ts, withYear) {
   if (!ts) return '';
-  const d = new Date(ts);
-  const s = `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  return withYear ? `${d.getFullYear()}-${s}` : s;
+  const p = cnParts(ts);
+  const s = `${pad(p.m)}-${pad(p.d)} ${pad(p.h)}:${pad(p.mi)}`;
+  return withYear ? `${p.y}-${s}` : s;
 }
 
 /** 倒计时文本：剩余 ms → 「2 天 3 小时」/「03:12:09」 */
@@ -27,12 +45,21 @@ const STATUS = {
 const FULFILLMENT = { dinein: '堂食', pickup: '到店自取', courier: '跑腿配送', express: '快递邮寄' };
 const PREPARATION = { queued: '待制作', preparing: '制作中', ready: '已备好' };
 function fulfillmentOf(o) { return o.fulfillment === 'mail' ? 'express' : o.fulfillment === 'delivery' ? 'courier' : o.fulfillment || ({ group: 'express', mail: 'express', delivery: 'courier', pickup: 'pickup', dinein: 'dinein' }[o.type]) || 'express'; }
+/** 运单状态兼容读取：后端字段尚在调整（logisticsStatus / shipmentStatus / shipment.status），这里统一归成 created | delivering | '' */
+const SHIP_CREATED = ['created', 'printed', 'printing', 'waiting_pickup', 'awaiting_pickup', 'waybill_created', 'courier_waiting', 'accepted', 'dispatched'];
+const SHIP_MOVING = ['delivering', 'picked_up', 'in_transit', 'transit', 'shipping'];
+function shipmentState(o) {
+  const sh = o && o.shipment && typeof o.shipment === 'object' ? o.shipment : {};
+  const raw = (o && (o.shipmentStatus || o.logisticsStatus)) || sh.status || sh.state || sh.logisticsStatus || '';
+  return SHIP_CREATED.includes(raw) ? 'created' : SHIP_MOVING.includes(raw) ? 'delivering' : '';
+}
 function statusText(o) {
   if (o.pendingRefundId) return '退款处理中 · 履约暂停';
   if (o.pendingChangeId || o.changeLock || o.activeChangeId || (o.pendingChange && !['applied', 'completed', 'cancelled', 'expired', 'rejected'].includes(o.pendingChange.status))) return '改单处理中 · 履约暂停';
   if (o.status === 'paid') {
-    if (o.shipmentStatus === 'created' || o.shipmentStatus === 'printed' || o.shipmentStatus === 'waiting_pickup') return '已创建运单 · 待交寄';
-    if (o.shipmentStatus === 'delivering' || o.shipmentStatus === 'picked_up') return '配送中';
+    const ship = shipmentState(o);
+    if (ship === 'created') return '已创建运单 · 待交寄';
+    if (ship === 'delivering') return '配送中';
     return PREPARATION[o.preparationStatus] || (o.readyAt ? '已备好' : '待制作');
   }
   if (o.status === 'completed') { const f = fulfillmentOf(o); return f === 'dinein' ? '已出餐' : f === 'pickup' ? '已取走' : f === 'courier' ? '已送达' : '已完成'; }
@@ -70,4 +97,15 @@ function parseScene(scene) {
   return out;
 }
 
-module.exports = { money, time, countdown, statusText, decorateOrder, parseScene, TYPE, pad, fulfillmentOf, ledgerLabel, refundLabel };
+/** 防重复请求号：同一次操作重试沿用同一个号，服务端据此去重 */
+const requestId = (prefix = 'req') => prefix + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+
+/** 页面栈上限 10 层：快满时改用 redirectTo，避免 navigateTo 静默失败 */
+const MAX_STACK = 10;
+function navigate(url) {
+  const depth = typeof getCurrentPages === 'function' ? getCurrentPages().length : 0;
+  if (depth >= MAX_STACK - 1) return wx.redirectTo({ url });
+  wx.navigateTo({ url, fail: () => wx.redirectTo({ url, fail: () => wx.reLaunch({ url }) }) });
+}
+
+module.exports = { cnParts, cnDate, cnHM, cnTs, shipmentState, requestId, navigate, money, time, countdown, statusText, decorateOrder, parseScene, TYPE, pad, fulfillmentOf, ledgerLabel, refundLabel };

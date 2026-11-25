@@ -8,7 +8,7 @@ Page({
   onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
   async load() {
     try {
-      await getApp().ready;
+      await getApp().ensureLogin();
       const wallet = await api.call('wallet');
       this.setData({ wallet, settings: getApp().globalData.settings || {}, error: '', amount: (wallet.topupTiers || []).includes(this.data.amount) ? this.data.amount : (wallet.topupTiers || [])[0] || 0, ledger: (wallet.ledger || []).filter((r) => !!r.mock === !!wallet.mock && (r.walletDelta || r.balanceDelta || 0) !== 0).map((r) => ({ ...r, label: ledgerLabel(r.type), timeText: time(r.createdAt, true), deltaText: ((r.walletDelta || r.balanceDelta || 0) > 0 ? '+' : '') + money(r.walletDelta || r.balanceDelta || 0) })), topups: (wallet.topups || []).map((t) => ({ ...t, timeText: time(t.createdAt, true), pending: !!t.mock === !!wallet.mock && (t.status === 'unpaid' || t.status === 'pending') && (!t.expireAt || t.expireAt > Date.now()), closed: t.status === 'cancelled' || (t.status === 'unpaid' && t.expireAt && t.expireAt <= Date.now()) })) });
     } catch (e) { this.setData({ error: e.message }); }

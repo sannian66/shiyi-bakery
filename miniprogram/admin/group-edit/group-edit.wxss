@@ -11,7 +11,7 @@
 .desc { width: 100%; min-height: 160rpx; margin-top: 20rpx; padding: 16rpx; box-sizing: border-box; background: var(--paper); border-radius: 8rpx; font-size: 28rpx; }
 .cand { display: flex; align-items: center; gap: 20rpx; padding: 18rpx 36rpx; }
 .cand .thumb { width: 80rpx; height: 80rpx; }
-.cand.on { background: rgba(188, 214, 238, 0.35); }
+.cand.on { background: var(--sky-a35); }
 .check { width: 40rpx; height: 40rpx; line-height: 36rpx; text-align: center; border: 3rpx solid var(--ink); border-radius: 46% 54% 50% 50%; font-size: 26rpx; }
 
 .delivery-choice { display: inline-flex; align-items: center; width: 50%; box-sizing: border-box; padding: 14rpx 0; font-size: 26rpx; }

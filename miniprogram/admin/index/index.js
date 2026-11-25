@@ -6,7 +6,7 @@ Page({
   onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
   async load() {
     try {
-      await getApp().ready;
+      await getApp().ensureLogin();
       const [d, settings, login] = await Promise.all([api.call('dashboard'), api.call('settings'), getApp().login()]);
       this.setData({ d, settings, isOwner: !!login && login.isOwner });
     } catch (e) {

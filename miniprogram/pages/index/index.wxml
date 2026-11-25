@@ -4,7 +4,7 @@
 
   <!-- 店招 -->
   <view class="sign" style="padding-right: {{capsuleInset}}px">
-    <image class="logo" src="/images/hero.png" mode="aspectFit" />
+    <image class="logo" src="/images/hero-logo.png" mode="aspectFit" />
     <view class="sign-text">
       <text class="shop hand">十一的面包</text>
       <text class="en">Eleven's Bakery</text>
@@ -12,11 +12,11 @@
   </view>
 
   <!-- 主视觉：特色商品轮播 -->
-  <view class="hero-wrap">
+  <view class="hero-wrap {{heroProducts.length ? 'has-hero' : ''}}">
     <view class="date hand">{{dateText}}</view>
     <block wx:if="{{heroProducts.length}}">
       <view class="feature-head"><text class="feature-title hand">特色商品</text></view>
-      <swiper class="feature-swiper {{heroProducts.length > 1 ? 'multi' : ''}}" current="{{heroIndex}}" circular="{{heroProducts.length > 1}}" autoplay="{{heroProducts.length > 1}}" indicator-dots="{{heroProducts.length > 1}}" indicator-color="#dcc29a" indicator-active-color="#7fa7cc" interval="5000" duration="450" bindchange="onHeroChange">
+      <swiper class="feature-swiper {{heroProducts.length > 1 ? 'multi' : ''}}" current="{{heroIndex}}" circular="{{heroProducts.length > 1}}" autoplay="{{heroProducts.length > 1}}" indicator-dots="{{heroProducts.length > 1}}" indicator-color="#dcc29a" indicator-active-color="#3d6a94" interval="5000" duration="450" bindchange="onHeroChange">
         <swiper-item wx:for="{{heroProducts}}" wx:key="_id">
           <view class="feature-card" data-shelf="hero" data-i="{{index}}" bindtap="goProduct">
             <image class="feature-image" src="{{f.img(item.heroImage)}}" mode="aspectFill" />
@@ -31,7 +31,7 @@
   <view wx:if="{{groups.length}}" class="block">
     <view class="block-head between">
       <text class="block-t hand">正在开团</text>
-      <text class="muted small" bindtap="goGroups">全部团 ›</text>
+      <text class="link" bindtap="goGroups">全部团 ›</text>
     </view>
     <view wx:for="{{groups}}" wx:key="_id" class="ticket" data-id="{{item._id}}" bindtap="goGroup">
       <view class="ticket-l">
@@ -90,7 +90,7 @@
         <view class="loaf-name ellipsis">{{item.name}}</view>
         <price value="{{item.skus[0].price}}" tag size="sm" />
       </view>
-      <view style="width: 32rpx; flex-shrink: 0"></view>
+      <view class="shelf-end"></view>
     </scroll-view>
   </view>
 
@@ -98,7 +98,7 @@
   <view class="receipt">
     <view class="r-row" wx:if="{{settings.hours}}"><text class="r-k">营业</text><text>{{settings.hours}}</text></view>
     <view class="r-row" wx:if="{{settings.address}}" bindtap="openMap"><text class="r-k">地址</text><text class="flex1">{{settings.address}}</text><text wx:if="{{settings.latitude}}" class="muted">导航 ›</text></view>
-    <view class="r-row" wx:if="{{settings.phone}}" bindtap="call"><text class="r-k">电话</text><text class="flex1">{{settings.phone}}</text><text class="muted">拨打 ›</text></view>
+    <view class="r-row" wx:if="{{settings.phone}}" bindtap="call"><text class="r-k">电话</text><text class="flex1">{{settings.phone}}</text><text class="muted">联系 ›</text></view>
     <view class="r-slogan hand">{{settings.slogan || '每天只烤一炉，卖完就收工'}}</view>
   </view>
 

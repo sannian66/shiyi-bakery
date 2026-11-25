@@ -10,6 +10,7 @@
   </view>
 
   <view wx:if="{{loading && !sections.length}}" class="loading hand">正在出炉…</view>
+  <empty wx:elif="{{loadError && !sections.length}}" plain="{{true}}" text="菜单没拿到，{{loadError}}"><view class="btn small ghost" bindtap="loadMenu">再试一次</view></empty>
   <empty wx:elif="{{!sections.length}}" text="{{mode === 'takeout' ? '暂时没有可以外卖的商品' : '今天的商品还没上架'}}" />
 
   <view wx:else class="body">
@@ -18,7 +19,7 @@
       <view wx:for="{{categories}}" wx:key="_id" class="cat {{activeCat === index ? 'on' : ''}}" data-i="{{index}}" bindtap="tapCat">
         <text>{{item.name}}</text>
       </view>
-      <view class="tabbar-space"></view>
+      <view class="menu-end-space"></view>
     </scroll-view>
 
     <!-- 右：商品 -->
@@ -32,7 +33,7 @@
             <view wx:if="{{p.skus.length === 1 && p.skus[0].stock === 0}}" class="soldout"><text class="stamp ink">售罄</text></view>
           </view>
           <view class="info">
-            <text class="name">{{p.name}}</text>
+            <text class="name clamp-2">{{p.name}}</text>
             <text class="sub ellipsis">{{p.subtitle}}</text>
             <view class="foot">
               <price value="{{p.skus[0].price}}" size="sm" />
@@ -47,13 +48,13 @@
         </view>
       </view>
       <view class="end hand muted">— 今天就这些啦 —</view>
-      <view style="height: 300rpx"></view>
+      <view class="menu-end-space"></view>
     </scroll-view>
   </view>
 
   <!-- 托盘（购物车）条 -->
   <view class="tray {{sum.count ? 'has' : ''}} {{trayLift ? 'lift' : ''}}">
-    <view class="tray-ico" bindtap="toggleCart">
+    <view class="tray-ico {{bump ? 'bump' : ''}}" bindtap="toggleCart">
       <image src="/images/tray.png" mode="aspectFit" />
       <text wx:if="{{sum.count}}" class="tray-n">{{sum.count}}</text>
     </view>
@@ -61,20 +62,20 @@
       <price wx:if="{{sum.count}}" value="{{sum.total}}" size="md" />
       <text wx:else class="muted">托盘还是空的</text>
     </view>
-    <view class="btn small {{sum.count ? '' : 'disabled'}}" hover-class="btn-hover" bindtap="checkout">去结算</view>
+    <view class="btn tray-btn {{sum.count ? '' : 'disabled'}}" hover-class="btn-hover" bindtap="checkout">去结算</view>
   </view>
 
   <!-- 托盘明细：从托盘条上方展开的抽屉，底栏和托盘条都留在外面 -->
   <sheet show="{{cartOpen}}" title="我的托盘" drawer hide-tab-bar="{{false}}" bind:close="closeCart">
-    <view class="cart-head"><text class="muted small">共 {{sum.count}} 件</text><text class="muted small" bindtap="clearCart">清空</text></view>
+    <view class="cart-head"><text class="muted small">共 {{sum.count}} 件</text><text class="link danger" bindtap="clearCart">清空</text></view>
     <view wx:for="{{sum.lines}}" wx:key="skuId" class="cart-line">
       <image class="cart-thumb" src="{{f.img(item.image)}}" mode="aspectFill" />
       <view class="flex1 cart-name">
-        <view>{{item.name}}</view>
+        <view class="clamp-2">{{item.name}}</view>
         <view wx:if="{{item.skuName !== '默认'}}" class="muted small">{{item.skuName}}</view>
       </view>
       <price value="{{item.price * item.qty}}" size="sm" />
-      <view style="width: 24rpx"></view>
+      <view class="cart-gap"></view>
       <stepper value="{{item.qty}}" max="{{item.max === null ? 99 : item.max}}" data-pid="{{item.productId}}" data-sid="{{item.skuId}}" bind:change="cartChange" />
     </view>
   </sheet>

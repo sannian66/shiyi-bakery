@@ -1,12 +1,16 @@
 const api = require('../../utils/api');
-const { chooseImages, uploadImages } = require('../../utils/upload');
+const { chooseImages, uploadImages, uploadFailed } = require('../../utils/upload');
+const { cnDate, cnHM, cnTs, navigate } = require('../../utils/util');
 
 const MAX_TIERS = 10;
 const MAX_HERO_PRODUCTS = 10;
 const yuan = (fen) => String((Number(fen) || 0) / 100);
 const weekNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-const dateOf = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const hmOf = (ts) => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+// 临时暂停截止时间按北京时间显示与保存（F14）
+const dateOf = cnDate;
+const hmOf = cnHM;
+// 会改动设置内容的事件：改动后标记未保存，离开前提醒（U22）
+const EDIT_HANDLERS = ['onInput', 'onMoney', 'onSwitch', 'moveHeroProduct', 'onTier', 'onReduce', 'onLevel', 'onOpeningTime', 'removeOpeningSlot', 'removeHeroProduct', 'deleteTopup', 'deleteLevel', 'delTier', 'delReduce', 'clearRestockTime', 'clearPauseUntil', 'chooseStoryImage', 'chooseQr', 'clearQr', 'chooseLocation', 'addTopup', 'addTier', 'addReduce', 'addOpeningSlot', 'addLevel', 'onTopup', 'onRestockTime', 'onPauseTime', 'onPauseDate', 'onHeroAdd', 'onStoryBlocks'];
 const heroSelection = (ids, products) => {
   const byId = new Map(products.map((p) => [p._id, p]));
   const selectedIds = [...new Set(Array.isArray(ids) ? ids : [])].filter((id) => byId.has(id)).slice(0, MAX_HERO_PRODUCTS);
@@ -15,8 +19,10 @@ const heroSelection = (ids, products) => {
 };
 
 Page({
-  labelPrinter() { wx.navigateTo({ url: '/admin/label-printer/label-printer' }); },
+  labelPrinter() { navigate('/admin/label-printer/label-printer'); },
   data: {
+    loadError: '',
+    dirty: false,
     s: null, isOwner: false, products: [], heroProducts: [], heroCandidates: [], heroIndex: 0, storyBlocks: [], openingDays: [], levels: [], topups: [], pauseDate: '', pauseTime: '19:00',
     shippingFee: '',
     freeShippingOver: '',
@@ -26,10 +32,12 @@ Page({
     deliveryFreeYuan: '',
   },
 
+  reload() { this.onLoad(); },
   async onLoad() {
+    this.setData({ loadError: '' });
     try {
-      await getApp().ready;
-      const s = await api.call('settings', {}, { loading: true });
+      await getApp().ensureLogin();
+      const s = await api.call('settings', {}, { silent: true });
       const { products: allProducts } = await api.call('products');
       const products = (allProducts || []).filter((p) => p.onSale && !p.archived && !p.deleted);
       const hero = heroSelection(Array.isArray(s.heroProductIds) ? s.heroProductIds : [s.heroProductId], products);
@@ -44,7 +52,8 @@ Page({
         deliveryMaxKm: String((s.deliveryMaxM || 0) / 1000),
         deliveryFreeYuan: s.deliveryFreeOver ? yuan(s.deliveryFreeOver) : '',
       });
-    } catch (e) {}
+      this.trackEdits();
+    } catch (e) { if (!this.data.s) this.setData({ loadError: e.message || '网络不太好' }); }
   },
 
   onInput(e) { this.setData({ ['s.' + e.currentTarget.dataset.k]: e.detail.value }); },
@@ -91,6 +100,7 @@ Page({
       this.setData({ 's.contactQrcode': fileID });
     } catch (e) {
       wx.hideLoading();
+      uploadFailed(e);
     }
   },
   clearQr() { this.setData({ 's.contactQrcode': '' }); },
@@ -124,7 +134,7 @@ Page({
     this.updateHeroProducts(this.data.s.heroProductIds.filter((id, i) => i !== index));
   },
   onStoryBlocks(e) { this.setData({ storyBlocks: e.detail.value }); },
-  async chooseStoryImage() { try { const [p] = await chooseImages(1); wx.showLoading({ title: '上传中' }); const [image] = await uploadImages([p], 'shop'); this.setData({ 's.brandStoryImage': image }); } catch (e) {} finally { wx.hideLoading(); } },
+  async chooseStoryImage() { try { const [p] = await chooseImages(1); wx.showLoading({ title: '上传中' }); const [image] = await uploadImages([p], 'shop'); this.setData({ 's.brandStoryImage': image }); } catch (e) { wx.hideLoading(); uploadFailed(e); } finally { wx.hideLoading(); } },
   addOpeningSlot(e) { const day = Number(e.currentTarget.dataset.day); const slots = this.data.openingDays[day].slots; if (slots.length >= 4) return; this.setData({ [`openingDays[${day}].slots`]: slots.concat({ start: '10:00', end: '19:00' }) }); },
   removeOpeningSlot(e) { const day = Number(e.currentTarget.dataset.day), i = Number(e.currentTarget.dataset.i); this.setData({ [`openingDays[${day}].slots`]: this.data.openingDays[day].slots.filter((s, j) => j !== i) }); },
   onOpeningTime(e) { const { day, i, k } = e.currentTarget.dataset; this.setData({ [`openingDays[${day}].slots[${i}].${k}`]: e.detail.value }); },
@@ -135,14 +145,35 @@ Page({
   onTopup(e) { this.setData({ [`topups[${e.currentTarget.dataset.i}].yuan`]: e.detail.value }); },
   addTopup() { if (this.data.topups.length >= 20) return; this.setData({ topups: this.data.topups.concat({ yuan: '' }) }); },
   deleteTopup(e) { this.setData({ topups: this.data.topups.filter((l, i) => i !== Number(e.currentTarget.dataset.i)) }); },
+  trackEdits() {
+    if (this.editsTracked) return;
+    this.editsTracked = true;
+    EDIT_HANDLERS.forEach((name) => {
+      const fn = this[name];
+      if (typeof fn !== 'function') return;
+      this[name] = function (...args) { const r = fn.apply(this, args); this.markDirty(); return r; };
+    });
+  },
+  markDirty() {
+    if (this.dirty) return;
+    this.dirty = true;
+    if (wx.enableAlertBeforeUnload) wx.enableAlertBeforeUnload({ message: '设置还没保存，确定离开？' });
+    this.setData({ dirty: true });
+  },
+  clearDirty() {
+    this.dirty = false;
+    if (wx.disableAlertBeforeUnload) wx.disableAlertBeforeUnload();
+    this.setData({ dirty: false });
+  },
   async save() {
+    if (this.saving) return;
     const { s, shippingFee, freeShippingOver, reduces, tiers, deliveryMaxKm, deliveryFreeYuan } = this.data;
     const fen = (v) => Math.round((parseFloat(v) || 0) * 100);
     const hero = heroSelection(s.heroProductIds, this.data.products);
     const settings = {
       ...s, brandStoryBlocks: this.data.storyBlocks, openingHours: this.data.openingDays.map(({ day, slots }) => ({ day, slots })),
       heroProductIds: hero.ids, heroProductId: hero.ids[0] || '',
-      pauseUntil: this.data.pauseDate ? new Date(this.data.pauseDate + 'T' + this.data.pauseTime + ':00').getTime() : 0,
+      pauseUntil: this.data.pauseDate ? cnTs(this.data.pauseDate, this.data.pauseTime) : 0,
       shippingFee: fen(shippingFee),
       freeShippingOver: fen(freeShippingOver),
       fullReduceTiers: reduces.map((r) => ({ over: fen(r.over), off: fen(r.off) })).filter((t) => t.over > 0 && t.off > 0),
@@ -153,10 +184,12 @@ Page({
     if (this.data.isOwner) { settings.memberLevels = this.data.levels.map((l) => ({ id: l.id, name: l.name, threshold: fen(l.thresholdYuan) })); settings.topupTiers = this.data.topups.map((t) => fen(t.yuan)); }
     else { delete settings.memberLevels; delete settings.topupTiers; delete settings.rechargeOpen; }
     if (settings.temporarilyClosed && settings.pauseUntil && settings.pauseUntil <= Date.now()) return wx.showToast({ title: '恢复时间需晚于现在', icon: 'none' });
+    this.saving = true;
     try {
       const r = await api.call('saveSettings', { settings }, { loading: '保存中' });
       getApp().globalData.settings = r;
+      this.clearDirty();
       wx.showToast({ title: '已保存', icon: 'success' });
-    } catch (e) {}
+    } catch (e) {} finally { this.saving = false; }
   },
 });

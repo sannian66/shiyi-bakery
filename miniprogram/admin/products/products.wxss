@@ -6,4 +6,4 @@
 .tags { margin: 6rpx 0; }
 .num { font-size: 32rpx; }
 .stock { margin-left: 20rpx; padding: 2rpx 14rpx; color: var(--ink-2); background: var(--paper); border-radius: 20rpx; }
-.stock.out { color: var(--stamp); }
+.stock.out { color: var(--stamp-ink); }

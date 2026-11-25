@@ -1,10 +1,12 @@
 const api = require('../../utils/api');
-const { pad } = require('../../utils/util');
-const { chooseImages, uploadImages } = require('../../utils/upload');
+const { cnDate, cnHM, cnTs, requestId } = require('../../utils/util');
+const { chooseImages, uploadImages, uploadFailed } = require('../../utils/upload');
 
-const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-const toTs = (date, t) => new Date(`${date.replace(/-/g, '/')} ${t}:00`).getTime();
+// 开团、截团、取货、交寄时间一律按北京时间（F14），不随店员手机时区
+const ymd = (d) => cnDate(d.getTime());
+const hm = (d) => cnHM(d.getTime());
+const toTs = (date, t) => cnTs(date, t);
+const DAY = 86400e3;
 
 Page({
   data: {
@@ -21,9 +23,8 @@ Page({
 
   async onLoad(q) {
     const now = new Date();
-    const end = new Date(now.getTime() + 3 * 86400e3);
-    end.setHours(20, 0, 0, 0);
-    const deliveryDay = new Date(end.getTime() + 86400e3);
+    const end = new Date(cnTs(cnDate(now.getTime() + 3 * DAY), '20:00'));
+    const deliveryDay = new Date(end.getTime() + DAY);
     this.setData({ startDate: ymd(now), startTime: hm(now), endDate: ymd(end), endTime: '20:00', pickupDate: ymd(deliveryDay), shipDate: ymd(deliveryDay) });
     try {
       const { products, categories = [] } = await api.call('products', {}, { loading: true });
@@ -62,7 +63,7 @@ Page({
       wx.showLoading({ title: '上传中', mask: true });
       const [id] = await uploadImages([p], 'groups');
       this.setData({ 'g.cover': id });
-    } catch (e) {}
+    } catch (e) { wx.hideLoading(); uploadFailed(e); }
     wx.hideLoading();
   },
 
@@ -96,6 +97,7 @@ Page({
   },
 
   async save() {
+    if (this.saving) return; // 防连点
     const { id, g, items, startDate, startTime, endDate, endTime, closed, blocks, pickupDate, pickupStartTime, pickupEndTime, shipDate, shipTime } = this.data;
     if (!g.title.trim()) return wx.showToast({ title: '给团起个名字', icon: 'none' });
     if (!g.allowedFulfillments.length) return wx.showToast({ title: '至少开放一种交付方式', icon: 'none' });
@@ -108,12 +110,15 @@ Page({
       startAt, endAt, closed, descriptionBlocks: blocks, allowedFulfillments: g.allowedFulfillments, defaultCarrier: g.defaultCarrier || '', pickupStartAt: toTs(pickupDate, pickupStartTime), pickupEndAt: toTs(pickupDate, pickupEndTime), shipAt: toTs(shipDate, shipTime),
       items: items.map((it) => ({ productId: it.productId, skuId: it.skuId, price: Math.round(parseFloat(it.price) * 100), stock: it.stock === '' ? null : parseInt(it.stock, 10) || 0 })),
     };
+    // 新开团带 requestId：超时重试不会开出两个团（F8）
+    if (!id) this.createRequestId = this.createRequestId || requestId('group');
+    this.saving = true;
     try {
-      const r = await api.call('saveGroup', { group }, { loading: '保存中' });
+      await api.call('saveGroup', id ? { group } : { group, requestId: this.createRequestId }, { loading: '保存中' });
       wx.showModal({
         title: id ? '已保存' : '开团成功', content: '回到列表后可以把团分享到微信群', showCancel: false,
         success: () => wx.navigateBack(),
       });
-    } catch (e) {}
+    } catch (e) { this.saving = false; }
   },
 });

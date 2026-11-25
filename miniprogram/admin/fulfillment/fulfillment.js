@@ -1,6 +1,6 @@
 const app = getApp();
 const api = require('../../utils/api');
-const { decorateOrder, money, time } = require('../../utils/util');
+const { decorateOrder, money, time, navigate } = require('../../utils/util');
 
 const DEFAULT_CONFIG = {
   kuaidi100: { enabled: false, key: '', secret: '', trackingKey: '', printerId: '', callbackUrl: '', defaultWeightKg: '', trackingEnabled: true, sender: { name: '', phone: '', address: '' }, carriers: [] },
@@ -13,7 +13,7 @@ Page({
   data: { kind: 'express', groups: [], shipments: [], batches: [], carriers: [{ code: '', name: '使用各团默认快递' }], carrierIndex: 0, selectedCount: 0, loading: true, busy: false, isOwner: false, configOpen: false, config: DEFAULT_CONFIG, activeBatch: null, availability: {}, environments: ['正式商户', '测试商户'], manualCancelId: '', manualReason: '', manualFee: '' },
   async onLoad(o) {
     this.groupId = o.groupId || ''; this.preselectId = o.orderId || ''; this.selected = new Set(); this.alive = true;
-    await app.ready;
+    await app.ensureLogin();
     try { const me = await api.call('login', {}, { silent: true }); this.setData({ isOwner: !!me.isOwner }); } catch (_) {}
     await this.load();
   },
@@ -43,7 +43,7 @@ Page({
   toggle(e) { const id = e.currentTarget.dataset.id, g = this.data.groups.find((g) => g.id === id); if (g?.blockedReason) { wx.showToast({ title: '模拟订单不能用于正式配送', icon: 'none' }); return; } if (this.selected.has(id)) this.selected.delete(id); else this.selected.add(id); this.applyGroups(); },
   selectAll() { const eligible = this.data.groups.filter((g) => !g.blockedReason); if (this.selected.size === eligible.length) this.selected.clear(); else eligible.forEach((g) => this.selected.add(g.id)); this.applyGroups(); },
   selectCarrier(e) { this.setData({ carrierIndex: Number(e.detail.value) }); },
-  openOrder(e) { wx.navigateTo({ url: '/admin/order/order?id=' + e.currentTarget.dataset.id }); },
+  openOrder(e) { navigate('/admin/order/order?id=' + e.currentTarget.dataset.id); },
   async startBatch() {
     if (this.data.busy || !this.selected.size) return;
     const groups = this.data.groups.filter((g) => this.selected.has(g.id));

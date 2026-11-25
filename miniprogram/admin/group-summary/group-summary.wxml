@@ -1,5 +1,7 @@
 <wxs src="/utils/fmt.wxs" module="f" />
-<view wx:if="{{s}}" class="page">
+<view wx:if="{{!s && !loadError}}" class="state-loading"><view class="skel skel-title"></view><view class="skel skel-card"></view><view class="skel skel-card short"></view></view>
+<empty wx:elif="{{!s}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" bindtap="load">重新加载</view></empty>
+<view wx:else class="page">
   <view class="stats">
     <view><text class="num big">{{s.orderCount}}</text><text class="muted small"> 单</text></view>
     <view><text class="num big">¥{{f.money(s.income)}}</text></view>
@@ -26,6 +28,6 @@
     <view class="small" style="margin-top: 6rpx"><text wx:for="{{item.items}}" wx:for-item="it" wx:key="skuId">{{it.name}}<text wx:if="{{it.skuName !== '默认'}}">({{it.skuName}})</text>×{{it.qty - (it.refundedQty || 0)}}  </text></view>
     <view wx:if="{{item.remark}}" class="small hot">备注：{{item.remark}}</view>
   </view>
-  <view style="height: 60rpx"></view>
+  <view class="space-60"></view>
 </view>
 <home-btn />

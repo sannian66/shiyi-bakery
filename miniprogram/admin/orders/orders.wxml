@@ -3,16 +3,17 @@
   <view wx:for="{{tabs}}" wx:key="key" class="tab {{tab === item.key ? 'on' : ''}}" data-k="{{item.key}}" bindtap="switchTab">{{item.name}}</view>
 </view>
 <view class="card switch-row"><text>显示已归档订单</text><switch color="#2f2a26" checked="{{includeArchived}}" bindchange="toggleArchived" /></view>
-<view wx:if="{{tab === 'dinein'}}" class="center small muted" style="padding-top: 10rpx">每 20 秒自动刷新，新单会震动提醒</view>
+<view wx:if="{{tab === 'dinein'}}" class="center small muted auto-tip">每 20 秒自动刷新，新单会震动提醒</view>
 
-<view class="list">
+<view class="list {{stale ? 'dim' : ''}}">
+  <block wx:if="{{loading && !list.length}}"><view wx:for="{{[1, 2, 3]}}" wx:key="*this" class="skel skel-card skel-list"></view></block>
   <view wx:for="{{list}}" wx:key="_id" class="o" data-id="{{item._id}}" bindtap="open">
     <view class="between">
       <view class="row">
         <block wx:if="{{item.fulfillment === 'pickup'}}">
           <text class="num pk">{{item.pickupNo}}</text>
           <text class="stamp blue tbl">自取</text>
-          <text class="small muted" style="margin-left: 16rpx">{{item.pickupTimeText}}</text>
+          <text class="small muted pk-time">{{item.pickupTimeText}}</text>
         </block>
         <block wx:elif="{{item.fulfillment === 'dinein'}}">
           <text class="num pk">{{item.pickupNo}}</text>
@@ -36,9 +37,9 @@
     <view class="between foot">
       <text class="small muted">{{item.statusText}} · ¥{{f.money(item.total)}}<text wx:if="{{item.groupTitle}}"> · {{item.groupTitle}}</text></text>
       <view wx:if="{{item.archived}}" class="btn small ghost" catchtap="restore" data-id="{{item._id}}">恢复</view>
-      <view wx:elif="{{item.status === 'paid' && !item.locked && item.preparationStatus === 'queued' && (item.source !== 'group' || item.fulfillment !== 'dinein' || item.verificationAt || item.verifiedAt)}}" class="btn small" catchtap="start" data-id="{{item._id}}">开始制作</view>
-      <view wx:elif="{{item.status === 'paid' && !item.locked && item.preparationStatus === 'preparing'}}" class="btn small" catchtap="ready" data-id="{{item._id}}">已备好</view>
-      <view wx:elif="{{item.fulfillment === 'dinein' && item.status === 'paid' && item.readyAt && !item.locked}}" class="btn small" catchtap="serve" data-id="{{item._id}}">已出餐</view>
+      <view wx:elif="{{item.status === 'paid' && !item.locked && item.preparationStatus === 'queued' && (item.source !== 'group' || item.fulfillment !== 'dinein' || item.verificationAt || item.verifiedAt)}}" class="btn act-btn" catchtap="start" data-id="{{item._id}}">开始制作</view>
+      <view wx:elif="{{item.status === 'paid' && !item.locked && item.preparationStatus === 'preparing'}}" class="btn act-btn" catchtap="ready" data-id="{{item._id}}">已备好</view>
+      <view wx:elif="{{item.fulfillment === 'dinein' && item.status === 'paid' && item.readyAt && !item.locked}}" class="btn act-btn" catchtap="serve" data-id="{{item._id}}">已出餐</view>
       <view wx:elif="{{item.inStore && item.status === 'paid' && !item.locked}}" class="btn small ghost" catchtap="verify" data-id="{{item._id}}">核销</view>
       <view wx:elif="{{item.status === 'paid' && !item.locked}}" class="btn small ghost">去发货 ›</view>
 
@@ -46,5 +47,5 @@
   </view>
   <empty wx:if="{{!loading && !list.length}}" text="{{tab === 'dinein' ? '没有待出餐的单，歇会儿' : '没有订单'}}" />
 </view>
-<view style="height: 60rpx"></view>
+<view class="space-60"></view>
 <home-btn />

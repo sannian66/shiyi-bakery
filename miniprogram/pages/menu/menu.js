@@ -1,7 +1,7 @@
 const app = getApp();
 const api = require('../../utils/api');
 const cart = require('../../utils/cart');
-const { parseScene } = require('../../utils/util');
+const { parseScene, navigate } = require('../../utils/util');
 
 const MODES = ['dinein', 'takeout'];
 /** 老链接里的 mode=mail 已经改成外卖；未知值回退堂食 */
@@ -14,6 +14,7 @@ Page({
     tableName: '',
     settings: null,
     loading: true,
+    loadError: '',     // 菜单加载失败的原因（与「没上架」区分，U4）
     categories: [],
     sections: [],      // [{ cat, products }]
     activeCat: 0,
@@ -33,7 +34,7 @@ Page({
 
   async onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 1 });
-    await app.ready;
+    await app.ensureLogin();
     const g = app.globalData;
     g.menuMode = normalMode(g.menuMode);
     const modeChanged = g.menuMode !== this.data.mode || !this.loaded;
@@ -48,7 +49,7 @@ Page({
     clearTimeout(this.liftTimer);
     if (this.data.cartOpen || this.data.trayLift) this.setData({ cartOpen: false, trayLift: false });
   },
-  onUnload() { clearTimeout(this.liftTimer); },
+  onUnload() { clearTimeout(this.liftTimer); clearTimeout(this.bumpTimer); },
   onPullDownRefresh() { this.loadMenu().then(() => wx.stopPullDownRefresh()); },
 
   async loadTable(id) {
@@ -66,9 +67,9 @@ Page({
   async loadMenu() {
     const mode = this.data.mode, seq = this.menuSeq = (this.menuSeq || 0) + 1;
     this.loaded = true;
-    this.setData({ loading: true });
+    this.setData({ loading: true, loadError: '' });
     try {
-      const { categories, products } = await api.call('menu', { mode });
+      const { categories, products } = await api.call('menu', { mode }, { silent: true });
       if (seq !== this.menuSeq || mode !== this.data.mode) return;
       const sections = categories.map((c) => ({ cat: c, products: products.filter((p) => (p.categoryId || '') === c._id || (!c._id && !categories.find((x) => x._id && x._id === p.categoryId))) }))
         .filter((s) => s.products.length);
@@ -78,7 +79,7 @@ Page({
       this.refreshCart();
       wx.nextTick(() => this.measure());
     } catch (e) {
-      if (seq === this.menuSeq) this.setData({ loading: false });
+      if (seq === this.menuSeq) this.setData({ loading: false, loadError: e.message || '网络不太好' });
     }
   },
 
@@ -172,7 +173,10 @@ Page({
     }
     cart.change(this.data.mode, this.lineOf(p, p.skus[0]), delta);
     this.refreshCart();
+    if (delta > 0) this.bump();
   },
+  // 加购反馈：托盘图标轻轻跳一下（U30）
+  bump() { clearTimeout(this.bumpTimer); this.setData({ bump: true }); this.bumpTimer = setTimeout(() => this.setData({ bump: false }), 320); },
 
   cartChange(e) {
     const { pid, sid } = e.currentTarget.dataset;
@@ -218,6 +222,7 @@ Page({
     if (cart.change(this.data.mode, this.lineOf(detail, sku), detailQty)) {
       this.setData({ detail: null });
       this.refreshCart();
+      this.bump();
       wx.vibrateShort({ type: 'light' });
     }
   },
@@ -230,7 +235,7 @@ Page({
       return;
     }
     this.setData({ cartOpen: false });
-    wx.navigateTo({ url: `/pages/checkout/checkout?source=menu&mode=${mode}` });
+    navigate(`/pages/checkout/checkout?source=menu&mode=${mode}`);
   },
 
   onShareAppMessage() {

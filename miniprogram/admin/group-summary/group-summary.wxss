@@ -7,6 +7,6 @@
 .check { width: 34rpx; height: 34rpx; line-height: 30rpx; text-align: center; margin-right: 10rpx; border: 3rpx solid var(--ink); border-radius: 8rpx; font-size: 22rpx; }
 .o { margin: 16rpx 32rpx; padding: 22rpx 26rpx; background: var(--card); border-radius: 12rpx; }
 .nm { font-size: 32rpx; }
-.hot { color: var(--stamp); }
+.hot { color: var(--stamp-ink); }
 
 .merge-group { border-top: 2rpx dashed var(--line); padding: 24rpx 0; line-height: 1.8; font-size: 28rpx; }
