@@ -42,4 +42,55 @@ Assert-True ((Find-JournalEntry $roundTrip 'label-job-1').status -eq 'spooled') 
 Assert-True ((Find-JournalEntry $roundTrip 'label-job-1').acknowledged -eq $true) '确认结果在重启后保留。'
 $other = Set-JournalResult $roundTrip 'label-job-2' 'lease-3' 'failed' ('x' * 300)
 Assert-True ($other.error.Length -eq 180 -and $roundTrip.entries.Count -eq 2) '错误内容限制长度，复打使用新任务ID。'
+# —— 服务响应分类：网络故障、授权失效与业务拒绝须区分显示 ——
+function Get-Thrown([scriptblock] $Action) { try { & $Action | Out-Null } catch { return $_.Exception }; return $null }
+function Reply([int] $Status, $Body) { $content = if ($Body -is [string]) { $Body } else { ConvertTo-Json -InputObject $Body -Compress }; return @{ status = $Status; content = $content } }
+$data = Resolve-PrintServiceResponse 200 '{"ok":true,"data":{"job":null}}'
+Assert-True ($null -ne $data -and $null -eq $data.job) '200 且 ok 返回 data。'
+$e = Get-Thrown { Resolve-PrintServiceResponse 0 '' }
+Assert-True ((Get-PrintServiceErrorKind $e) -eq 'network' -and (Format-PrintServiceError $e) -match '无法连接') '无响应归为网络故障。'
+$e = Get-Thrown { Resolve-PrintServiceResponse 502 '{"ok":false,"code":502,"msg":"打印服务暂时不可用"}' }
+Assert-True ((Get-PrintServiceErrorKind $e) -eq 'network') '5xx 归为临时故障。'
+$e = Get-Thrown { Resolve-PrintServiceResponse 400 '{"ok":false,"code":400,"msg":"打印请求处理失败，请稍后再试"}' }
+Assert-True ((Get-PrintServiceErrorKind $e) -eq 'network') '中转失败的“请稍后再试”不当作永久拒绝。'
+$e = Get-Thrown { Resolve-PrintServiceResponse 403 '{"ok":false,"code":403,"msg":"打印电脑尚未配对或已被移除"}' }
+Assert-True ((Get-PrintServiceErrorKind $e) -eq 'auth' -and (Test-PrintDeviceRevoked $e)) '设备被移除识别为授权失效。'
+Assert-True ((Format-PrintServiceError $e) -notmatch '无法连接' -and $e.Message -eq '打印电脑尚未配对或已被移除') '授权失效显示服务原因，不误报网络。'
+$e = Get-Thrown { Resolve-PrintServiceResponse 403 '{"ok":false,"code":403,"msg":"打印电脑授权已失效，请店主重新配对"}' }
+Assert-True (Test-PrintDeviceRevoked $e) '店主转交后旧授权识别为需重新配对。'
+$e = Get-Thrown { Resolve-PrintServiceResponse 403 '{"ok":false,"code":403,"msg":"打印任务凭证无效"}' }
+Assert-True ((Get-PrintServiceErrorKind $e) -eq 'auth' -and -not (Test-PrintDeviceRevoked $e)) '单个任务凭证被拒不等于设备失效。'
+$e = Get-Thrown { Resolve-PrintServiceResponse 400 '{"ok":false,"code":400,"msg":"打印任务已结束，请刷新"}' }
+Assert-True ((Get-PrintServiceErrorKind $e) -eq 'rejected' -and $e.Message -eq '打印任务已结束，请刷新') '4xx 业务拒绝保留服务原因。'
+$e = Get-Thrown { Resolve-PrintServiceResponse 200 '{"ok":false,"msg":"配对码无效或已过期"}' }
+Assert-True ((Get-PrintServiceErrorKind $e) -eq 'rejected') '200 但 ok=false 视为业务拒绝。'
+$e = Get-Thrown { Resolve-PrintServiceResponse 200 '<html>login</html>' }
+Assert-True ((Get-PrintServiceErrorKind $e) -eq 'invalid') '非 JSON 响应提示检查服务地址。'
+$e = Get-Thrown { Resolve-PrintServiceResponse 302 '' }
+Assert-True ((Get-PrintServiceErrorKind $e) -eq 'invalid') '重定向不被跟随并提示。'
+$e = Get-Thrown { Resolve-PrintServiceResponse 403 ('{"ok":false,"msg":"' + ('长' * 300) + '"}') }
+Assert-True ($e.Message.Length -eq 180) '服务原因限制长度。'
+$script:sent = $null
+$value = Invoke-PrintService 'https://example.com/print' @{ action = 'claim'; deviceId = 'd1'; token = 't1' } { param($u, $b) $script:sent = @{ url = $u; json = [Text.Encoding]::UTF8.GetString($b) }; Reply 200 @{ ok = $true; data = @{ job = $null } } }
+Assert-True ($script:sent.url -eq 'https://example.com/print' -and ($script:sent.json | ConvertFrom-Json).action -eq 'claim') '请求以 JSON 发往 HTTPS 地址。'
+$e = Get-Thrown { Invoke-PrintService 'https://example.com/print' @{ action = 'ack' } { param($u, $b) Reply 403 @{ ok = $false; code = 403; msg = '打印电脑尚未配对或已被移除' } } }
+Assert-True (Test-PrintDeviceRevoked $e) '通过传输层返回的 403 同样识别为设备失效。'
+Assert-Throws { Invoke-PrintService 'http://example.com/print' @{ action = 'claim' } { param($u, $b) Reply 200 @{ ok = $true } } } '发送前仍拒绝 HTTP。'
+
+# —— 被拒回执不阻塞轮询；授权失效后可重新配对且保留防重记录 ——
+$j2 = New-PrintJournal
+Set-JournalResult $j2 'job-a' 'lease-a' 'spooled' | Out-Null
+Set-JournalResult $j2 'job-b' 'lease-b' 'uncertain' '待核对' | Out-Null
+Set-JournalResult $j2 'job-c' 'lease-c' 'spooled' '' $true | Out-Null
+$j2 = $j2 | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+Assert-True (@(Get-UnsyncedEntries $j2).Count -eq 2) '只列出未同步的结果。'
+Set-JournalRejected (Find-JournalEntry $j2 'job-a') '服务未接受此结果：打印任务已结束，请刷新' | Out-Null
+$a = Find-JournalEntry $j2 'job-a'
+Assert-True ($a.acknowledged -eq $true -and $a.rejected -match '已结束' -and $a.status -eq 'spooled') '被拒结果标为已处理并保留原因与原状态。'
+Assert-True (@(Get-UnsyncedEntries $j2).Count -eq 1) '被拒结果不再阻塞后续同步。'
+$closed = Close-UnsyncedEntries $j2 '原电脑授权失效'
+Assert-True ($closed -eq 1 -and @(Get-UnsyncedEntries $j2).Count -eq 0) '重新配对后关闭旧授权下的未同步结果。'
+Assert-True ($j2.entries.Count -eq 3 -and (Find-JournalEntry $j2 'job-b').status -eq 'uncertain') '记录不删除，原任务 ID 仍用于防重复打印。'
+$j2 = Repair-InterruptedJobs ($j2 | ConvertTo-Json -Depth 20 | ConvertFrom-Json)
+Assert-True ((Find-JournalEntry $j2 'job-b').acknowledged -eq $true -and (Find-JournalEntry $j2 'job-b').rejected -eq '原电脑授权失效') '关闭状态在重启后保留。'
 Write-Output ("PrinterCore: {0} assertions passed" -f $script:count)

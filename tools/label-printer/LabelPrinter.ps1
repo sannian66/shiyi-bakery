@@ -23,6 +23,7 @@ $script:device = $null
 $script:journal = New-PrintJournal
 $script:running = $false
 $script:working = $false
+$script:authRevoked = $false
 
 function Save-Journal { Write-ProtectedJson $script:journalPath $script:journal }
 function Write-Status([string] $Message) {
@@ -49,15 +50,35 @@ function Send-Acknowledgment($Entry) {
     $body = @{ action = 'ack'; deviceId = $script:device.deviceId; token = $script:device.token;
         jobId = $Entry.id; leaseToken = $Entry.leaseToken; status = $Entry.status; error = $Entry.error }
     Invoke-PrintService $script:device.serviceUrl $body | Out-Null
-    $Entry.acknowledged = $true
+    Set-JournalField $Entry 'acknowledged' $true
     Save-Journal
+}
+# 同步单条结果。服务永久拒绝这一条（任务已结束、领取凭证已换）时本机记为需核对并继续；
+# 设备授权失效或网络故障则抛给上层：前者提示重新配对，后者保留结果下次自动重试。
+function Sync-Entry($Entry) {
+    try { Send-Acknowledgment $Entry }
+    catch {
+        $err = $_.Exception
+        if (Test-PrintDeviceRevoked $err) { throw }
+        $kind = Get-PrintServiceErrorKind $err
+        if ($kind -ne 'rejected' -and $kind -ne 'auth') { throw }
+        Set-JournalRejected $Entry ('服务未接受此结果：' + $err.Message + '。请在小程序订单页核对该任务。') | Out-Null
+        Save-Journal
+        Write-Status ('任务 ' + $Entry.id + ' 的结果未被服务接受（' + $err.Message + '）。已在本机记为需人工核对，继续接收新任务。')
+    }
+}
+function Set-AuthRevoked {
+    $script:authRevoked = $true
+    $pending = @(Get-UnsyncedEntries $script:journal).Count
+    $tail = if ($pending) { '本机有 ' + $pending + ' 条结果未能回传，已保留，不会重复打印；重新配对后它们会标为“需在小程序核对”。' } else { '' }
+    Stop-Polling ('这台电脑的打印授权已失效（店主已移除此电脑，或店铺已转交）。请店主在小程序“标签打印”里重新生成配对码，填入后点“连接店铺”。' + $tail)
 }
 function Invoke-Poll {
     if (-not $script:running -or $script:working -or $null -eq $script:device) { return }
     $script:working = $true
     try {
         foreach ($entry in @($script:journal.entries)) {
-            if (-not $entry.acknowledged -and $entry.status -ne 'printing') { Send-Acknowledgment $entry }
+            if (-not $entry.acknowledged -and $entry.status -ne 'printing') { Sync-Entry $entry }
         }
         $reply = Invoke-PrintService $script:device.serviceUrl @{ action = 'claim'; deviceId = $script:device.deviceId; token = $script:device.token }
         if ($null -eq $reply -or $null -eq $reply.job) { $script:status.Text = '已连接，等待店员提交标签任务。'; return }
@@ -68,7 +89,7 @@ function Invoke-Poll {
             $old.leaseToken = $job.leaseToken; $old.acknowledged = $false
             if ($old.status -eq 'printing') { $old.status = 'uncertain'; $old.error = '已有打印记录，请在 Windows 队列和标签纸上核对后决定复打。' }
             Save-Journal
-            Send-Acknowledgment $old
+            Sync-Entry $old
             Write-Status '已同步此前的任务结果；没有重复打印。'
             return
         }
@@ -76,9 +97,12 @@ function Invoke-Poll {
         $labels = ConvertTo-RendererLabels $job
         try { [ElevenBakery.LabelPrinting.LabelPrinter]::Preflight($printer, $job.payload.shopName, $job.payload.orderNo, $labels, $job.payload.mock) }
         catch {
+            $reason = $_.Exception.Message
             $entry = Set-JournalResult $script:journal $job.id $job.leaseToken 'failed' '纸张、打印机或标签布局校验失败，请检查客户端后重新提交任务。'
-            Save-Journal; Send-Acknowledgment $entry
-            Stop-Polling ('尚未打印：' + $_.Exception.Message)
+            Save-Journal
+            # 先暂停，避免纸张或驱动问题让后续任务连续失败；再回传本条“未打印”结果。
+            Stop-Polling ('尚未打印：' + $reason)
+            Sync-Entry $entry
             return
         }
         # Commit before touching the spooler. If the process exits here, the job becomes uncertain on restart.
@@ -94,9 +118,11 @@ function Invoke-Poll {
             Save-Journal
             Stop-Polling '打印结果待核对；已暂停接收。请检查 Windows 队列和实际标签，避免重复出纸。'
         }
-        Send-Acknowledgment $entry
+        Sync-Entry $entry
     } catch {
-        Write-Status $_.Exception.Message
+        $err = $_.Exception
+        if ((Get-PrintServiceErrorKind $err) -eq 'auth') { Set-AuthRevoked }
+        else { Write-Status (Format-PrintServiceError $err) }
     } finally { $script:working = $false }
 }
 
@@ -168,7 +194,10 @@ $script:testButton.Add_Click({
 })
 $script:pairButton.Add_Click({
     if ($script:working -or $script:running) { Write-Status '请先暂停接收标签，再连接店铺。'; return }
-    if (@($script:journal.entries | Where-Object { -not $_.acknowledged }).Count) { Write-Status '还有未同步的打印结果，请先恢复原店铺连接并同步。'; return }
+    if (@(Get-UnsyncedEntries $script:journal).Count -and -not $script:authRevoked) {
+        Write-Status '还有未同步的打印结果。请先点“开始接收标签”让客户端同步；网络恢复后会自动完成。若店主已移除这台电脑或转交店铺，客户端会提示授权失效，之后即可重新配对。'
+        return
+    }
     try {
         $url = Assert-ServiceUrl $script:urlInput.Text
         $code = $script:codeInput.Text.Trim()
@@ -179,8 +208,15 @@ $script:pairButton.Add_Click({
         $device = @{ serviceUrl = $url; deviceId = [string] $data.deviceId; token = [string] $data.token }
         Write-ProtectedJson $script:configPath $device
         $script:device = $device; $script:codeInput.Clear()
-        Write-Status '店铺已连接。授权已由 Windows 当前用户加密保存。'
-    } catch { Write-Status $_.Exception.Message }
+        $closed = 0
+        if ($script:authRevoked) {
+            $closed = Close-UnsyncedEntries $script:journal '原电脑授权失效前未能回传结果，请在小程序订单页核对该任务是否已出纸。'
+            Save-Journal
+            $script:authRevoked = $false
+        }
+        $note = if ($closed) { '原授权下有 ' + $closed + ' 条结果未能回传，记录已保留，请在小程序订单页核对这些任务。' } else { '' }
+        Write-Status ('店铺已连接。授权已由 Windows 当前用户加密保存。' + $note)
+    } catch { Write-Status (Format-PrintServiceError $_.Exception) }
     finally { $script:pairButton.Enabled = $true }
 })
 $script:startButton.Add_Click({

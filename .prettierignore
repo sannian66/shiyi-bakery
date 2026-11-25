@@ -1,0 +1,23 @@
+# 存量代码尚未统一格式化。计划：单独做一次“纯格式化”提交，并把该提交写进 .git-blame-ignore-revs，
+# 之后删除下面「存量」一段，让 npm run format:check 覆盖全部源码。在那之前不要整仓库运行 prettier --write。
+# —— 存量 ——
+cloudfunctions/
+miniprogram/
+tools/art/
+tools/test/*.test.js
+tools/test/mock-sdk.js
+tools/build-assets.mjs
+tools/build-product-images.mjs
+tools/check-frontend.cjs
+tools/label-printer/
+# —— 始终忽略 ——
+node_modules/
+package-lock.json
+tools/package-lock.json
+tools/fonts-src/
+outputs/
+project.config.json
+project.private.config.json
+*.md
+*.png
+*.jpg

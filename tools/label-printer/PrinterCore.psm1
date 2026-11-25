@@ -77,23 +77,124 @@ function Repair-InterruptedJobs {
     return $Journal
 }
 
+function New-PrintServiceError {
+    param([string] $Kind, [int] $Status, [string] $Message)
+    $text = $Message.Substring(0, [Math]::Min(180, $Message.Length))
+    $exception = New-Object System.InvalidOperationException($text)
+    $exception.Data['PrintServiceKind'] = $Kind
+    $exception.Data['PrintServiceStatus'] = $Status
+    return $exception
+}
+
+# kind: network（网络或服务暂时故障，稍后自动重试）、auth（HTTP 401/403 授权拒绝）、
+#       rejected（服务明确拒绝本次请求）、invalid（地址或响应格式异常）。
+function Resolve-PrintServiceResponse {
+    param([int] $StatusCode, [string] $Content)
+    $value = $null
+    if ($Content) { try { $value = $Content | ConvertFrom-Json } catch { $value = $null } }
+    $message = ''
+    if ($null -ne $value -and $value.PSObject.Properties['msg']) { $message = [string] $value.msg }
+    if ($StatusCode -eq 0) { throw (New-PrintServiceError 'network' 0 '网络不通或打印服务没有响应') }
+    if ($StatusCode -ge 500 -or $StatusCode -eq 408 -or $StatusCode -eq 429) {
+        if (-not $message) { $message = '打印服务暂时不可用（HTTP ' + $StatusCode + '）' }
+        throw (New-PrintServiceError 'network' $StatusCode $message)
+    }
+    # 云函数中转失败时 printBridge 以 400 返回“请稍后再试”，属于临时故障，不能当作永久拒绝。
+    if ($message -match '稍后再试|暂时不可用') { throw (New-PrintServiceError 'network' $StatusCode $message) }
+    if ($StatusCode -ge 300 -and $StatusCode -lt 400) { throw (New-PrintServiceError 'invalid' $StatusCode '服务地址发生跳转，请从小程序重新复制完整服务地址。') }
+    if ($null -eq $value -or -not $value.PSObject.Properties['ok']) {
+        throw (New-PrintServiceError 'invalid' $StatusCode ('打印服务返回了无法识别的内容（HTTP ' + $StatusCode + '），请检查服务地址。'))
+    }
+    if ($StatusCode -ge 200 -and $StatusCode -lt 300 -and $value.ok -eq $true) {
+        if ($value.PSObject.Properties['data']) { return $value.data }
+        return $null
+    }
+    if (-not $message) { $message = '打印服务拒绝了请求（HTTP ' + $StatusCode + '）。' }
+    $kind = if ($StatusCode -eq 401 -or $StatusCode -eq 403) { 'auth' } else { 'rejected' }
+    throw (New-PrintServiceError $kind $StatusCode $message)
+}
+
+function Get-PrintServiceErrorKind {
+    param($Exception)
+    if ($null -ne $Exception -and $Exception.Data -and $Exception.Data.Contains('PrintServiceKind')) { return [string] $Exception.Data['PrintServiceKind'] }
+    return ''
+}
+
+# 设备本身失效（被店主移除，或店主转交后旧授权作废），需要重新配对；区别于单个任务的凭证被拒。
+function Test-PrintDeviceRevoked {
+    param($Exception)
+    return ((Get-PrintServiceErrorKind $Exception) -eq 'auth' -and [string] $Exception.Message -match '配对|授权已失效|已被移除')
+}
+
+function Format-PrintServiceError {
+    param($Exception)
+    $kind = Get-PrintServiceErrorKind $Exception
+    $message = [string] $Exception.Message
+    if ($kind -eq 'network') { return '无法连接打印服务（' + $message + '）。请检查网络与服务地址；客户端会保留任务结果，恢复后自动继续同步。' }
+    return $message
+}
+
+function Invoke-PrintHttp {
+    param([string] $Url, [byte[]] $Body)
+    try {
+        $response = Invoke-WebRequest -Uri $Url -Method Post -ContentType 'application/json; charset=utf-8' `
+            -Body $Body -UseBasicParsing -TimeoutSec 12 -MaximumRedirection 0 -ErrorAction Stop
+        return @{ status = [int] $response.StatusCode; content = [string] $response.Content }
+    } catch {
+        $status = 0; $content = ''
+        $webResponse = $null
+        if ($_.Exception.PSObject.Properties['Response']) { $webResponse = $_.Exception.Response }
+        if ($null -ne $webResponse) {
+            try { $status = [int] $webResponse.StatusCode } catch { $status = 0 }
+            if ($null -ne $_.ErrorDetails -and $_.ErrorDetails.Message) { $content = [string] $_.ErrorDetails.Message }
+            elseif ($webResponse -is [Net.HttpWebResponse]) {
+                try {
+                    $reader = New-Object IO.StreamReader($webResponse.GetResponseStream(), [Text.Encoding]::UTF8)
+                    try { $content = $reader.ReadToEnd() } finally { $reader.Dispose() }
+                } catch { $content = '' }
+            }
+        }
+        return @{ status = $status; content = $content }
+    }
+}
+
 function Invoke-PrintService {
-    param([string] $ServiceUrl, [hashtable] $Body)
+    param([string] $ServiceUrl, [hashtable] $Body, [scriptblock] $Transport = $null)
     $url = Assert-ServiceUrl $ServiceUrl
     $json = ConvertTo-Json -InputObject $Body -Depth 15 -Compress
-    try {
-        $response = Invoke-WebRequest -Uri $url -Method Post -ContentType 'application/json; charset=utf-8' `
-            -Body ([Text.Encoding]::UTF8.GetBytes($json)) -UseBasicParsing -TimeoutSec 12 -MaximumRedirection 0
-        $value = $response.Content | ConvertFrom-Json
-    } catch {
-        throw '无法连接打印服务，请检查网络与服务地址。客户端会保留任务结果，恢复后继续同步。'
-    }
-    if ($value.ok -ne $true) {
-        $message = if ($value.PSObject.Properties['msg']) { [string] $value.msg } else { '' }
-        if (-not $message) { $message = '打印服务拒绝了请求。' }
-        throw $message.Substring(0, [Math]::Min(180, $message.Length))
-    }
-    return $value.data
+    $bytes = [Text.Encoding]::UTF8.GetBytes($json)
+    if ($null -eq $Transport) { $reply = Invoke-PrintHttp $url $bytes } else { $reply = & $Transport $url $bytes }
+    return Resolve-PrintServiceResponse ([int] $reply.status) ([string] $reply.content)
+}
+
+function Set-JournalField {
+    param($Entry, [string] $Name, $Value)
+    if ($Entry -is [Collections.IDictionary]) { $Entry[$Name] = $Value }
+    elseif ($Entry.PSObject.Properties[$Name]) { $Entry.$Name = $Value }
+    else { $Entry | Add-Member -NotePropertyName $Name -NotePropertyValue $Value }
+}
+
+function Get-UnsyncedEntries {
+    param($Journal)
+    return @($Journal.entries | Where-Object { -not $_.acknowledged -and $_.status -ne 'printing' })
+}
+
+# 服务永久拒绝某条结果（任务已结束、凭证已换）时，本机标为已处理并保留原因，避免阻塞后续轮询；记录不删除，仍用于防重复打印。
+function Set-JournalRejected {
+    param($Entry, [string] $Reason)
+    $text = $Reason.Substring(0, [Math]::Min(180, $Reason.Length))
+    Set-JournalField $Entry 'acknowledged' $true
+    Set-JournalField $Entry 'rejected' $text
+    Set-JournalField $Entry 'at' ([DateTime]::UtcNow.ToString('o'))
+    return $Entry
+}
+
+# 原设备授权失效、重新配对成功后调用：旧设备的未同步结果无法再回传，转为“需在小程序核对”。
+function Close-UnsyncedEntries {
+    param($Journal, [string] $Reason)
+    $closed = 0
+    foreach ($entry in (Get-UnsyncedEntries $Journal)) { Set-JournalRejected $entry $Reason | Out-Null; $closed++ }
+    return $closed
 }
 
 function Write-ProtectedJson {
@@ -120,4 +221,6 @@ function Read-ProtectedJson {
     return [Text.Encoding]::UTF8.GetString($plain) | ConvertFrom-Json
 }
 
-Export-ModuleMember -Function Assert-ServiceUrl, ConvertTo-PrintJob, New-PrintJournal, Find-JournalEntry, Set-JournalResult, Repair-InterruptedJobs, Invoke-PrintService, Write-ProtectedJson, Read-ProtectedJson
+Export-ModuleMember -Function Assert-ServiceUrl, ConvertTo-PrintJob, New-PrintJournal, Find-JournalEntry, Set-JournalResult, Repair-InterruptedJobs, `
+    Resolve-PrintServiceResponse, Get-PrintServiceErrorKind, Test-PrintDeviceRevoked, Format-PrintServiceError, Invoke-PrintHttp, Invoke-PrintService, `
+    Set-JournalField, Get-UnsyncedEntries, Set-JournalRejected, Close-UnsyncedEntries, Write-ProtectedJson, Read-ProtectedJson

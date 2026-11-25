@@ -1,0 +1,23 @@
+{
+  "name": "shiyi-bakery",
+  "private": true,
+  "description": "十一的面包微信小程序：开发与检查工具（只用于本地和 CI，不进入小程序或云函数包）",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=16.13"
+  },
+  "scripts": {
+    "test": "node tools/test/run-tests.cjs",
+    "check:frontend": "node tools/check-frontend.cjs",
+    "lint": "eslint .",
+    "format:check": "prettier --check .",
+    "verify": "npm test && npm run check:frontend && npm run lint",
+    "deploy": "sh tools/deploy.sh"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1"
+  }
+}
