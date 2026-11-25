@@ -6,6 +6,7 @@
 - 公司账号上线计划（准备资料、剩余工作和验收）：[docs/公司账号上线计划.md](docs/公司账号上线计划.md)
 - 测试和上线：[docs/上线指南.md](docs/上线指南.md)
 - 开发说明：[CLAUDE.md](CLAUDE.md)
+- 审计报告与交接：[docs/审计/](docs/审计/交接.md)
 
 ## 本地检查
 
@@ -39,6 +40,12 @@ sh tools/deploy.sh          # 先跑测试与前端检查，显示目标环境�
 sh tools/deploy.sh api      # 只部署指定云函数
 ```
 
-脚本不上传触发器、不修改超时时间：首次部署后在开发者工具上传 `api` 与 `fulfillmentWorker` 的触发器，并在控制台把每个云函数的超时设为 60 秒（`printBridge` 默认只有 3 秒）。详见[上线指南](docs/上线指南.md)。
+脚本不上传触发器：首次部署后在开发者工具上传 `api` 与 `fulfillmentWorker` 的触发器。5 个云函数的 `config.json` 都固定 `timeout: 60`，部署后在控制台核对一次。上线前按[上线指南](docs/上线指南.md)第 8 节建好数据库索引（清单同时在 `tools/indexes.json`）。
+
+上线前需要确认的配置（`cloudfunctions/api/shop.config.js`）：
+
+- `MOCK_ENVS`：允许模拟支付的测试环境 ID 白名单，默认空（空时模拟付款会被拒单）；正式环境不要填。模拟时小程序每页顶部显示“测试模式”横幅。
+- `STAFF_REFUND_LIMIT`：店员单笔退款上限（分，默认 20000），超过需店主操作。
+- 首位店主：在数据库 `settings/secret` 写一次性 `bootstrapCode` 后在小程序输入成为店主，用后作废；之后店员邀请码由店主在后台设置。
 
 字体：龙藏体 Long Cang，SIL Open Font License 1.1（`tools/fonts-src/OFL.txt`）。

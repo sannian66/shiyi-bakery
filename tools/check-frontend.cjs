@@ -314,10 +314,10 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.ok(fs.readFileSync(path.join(ROOT, 'admin/index/index.wxml'), 'utf8').includes('d.mockPay'));
  });
  await test('商品列表快速改库存走 adjustProductStock 并带 expectedStock，库存已变化时提示并刷新', async () => {
-  const h = harness(), p = h.page('admin/products/products'); let loads = 0, modal;
+  const h = harness(), p = h.page('admin/products/products'); let loads = 0;
   const product = { _id: 'P1', name: '面包', categoryId: 'c', skus: [{ id: 's1', name: '默认', price: 500, stock: 7 }] };
   h.api((action) => { if (action === 'products') { loads++; return { categories: [{ _id: 'c', name: '欧包' }], products: [JSON.parse(JSON.stringify(product))] }; } return { _id: 'P1', skuId: 's1', stock: 12 }; });
-  await p.load(); h.wx.showModal = (r) => { modal = r; r.success({ confirm: true, content: '12' }); };
+  await p.load(); h.wx.showModal = (r) => r.success({ confirm: true, content: '12' });
   await p.quickStock(ev({ id: 'P1' })); await new Promise((r) => setImmediate(r));
   const call = h.calls.find((c) => c.action === 'adjustProductStock');
   eq(call.params, { id: 'P1', skuId: 's1', stock: 12, expectedStock: 7 }); assert.ok(!h.calls.some((c) => c.action === 'saveProduct'), '不再用 saveProduct 整体覆盖库存');
