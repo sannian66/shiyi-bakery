@@ -48,5 +48,14 @@ Page({
     this.adjustTokens = this.adjustTokens || {}; const adjustmentKey = user._id + ':' + delta + ':' + why.content; const adjustmentRequest = this.adjustTokens[adjustmentKey] || (this.adjustTokens[adjustmentKey] = requestId());
     try { await api.call('adjustBalance', { openid: user._id, delta, reason: why.content, requestId: adjustmentRequest }, { loading: true }); delete this.adjustTokens[adjustmentKey]; await this.load(); } catch (e) {}
   },
-  async check() { if (this.data.busy) return; this.setData({ busy: true }); try { this.setData({ reconcile: await api.call('walletReconcile', {}, { loading: '核对余额' }) }); } catch (e) {} finally { this.setData({ busy: false }); } },
+  // 余额对账按会员分批、可跨多次续跑：done=false 时显示「进行中」，再点一次接着核对；pending 为期间余额有变动、待复核的会员
+  async check() {
+    if (this.data.busy) return; this.setData({ busy: true });
+    try {
+      const r = await api.call('walletReconcile', {}, { loading: '核对余额' });
+      const pending = (r.pending || []).length, differences = r.differences || [];
+      const statusText = !r.done ? `对账进行中：已核对 ${r.checked} 位顾客，点「继续核对」接着查` : pending ? `已核对 ${r.checked} 位顾客，${pending} 位核对时余额有变动，稍后自动复核` : `已核对 ${r.checked} 位顾客，${differences.length} 项差异`;
+      this.setData({ reconcile: { ...r, differences, pendingCount: pending, statusText } });
+    } catch (e) {} finally { this.setData({ busy: false }); }
+  },
 });

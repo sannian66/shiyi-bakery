@@ -1,4 +1,5 @@
 <wxs src="/utils/fmt.wxs" module="f" />
+<mock-banner />
 <view class="page">
   <view wx:if="{{error}}" class="card"><text>{{error}}</text><view class="link" bindtap="load">重新加载</view></view>
   <block wx:if="{{wallet}}"><view class="card member-card"><view class="between"><text class="member-level">{{wallet.level.name || '普通会员'}}</text><text class="small muted">会员中心</text></view><view wx:if="{{wallet.mock}}" class="small muted">测试模式，余额与等级仅用于测试</view><view class="muted small">可用余额</view><view class="balance">¥{{f.money(wallet.availableBalance)}}</view><view wx:if="{{wallet.frozenBalance}}" class="small muted">处理中 ¥{{f.money(wallet.frozenBalance)}}</view><view class="small muted">累计净消费 ¥{{f.money(wallet.netConsumption)}}</view><view wx:if="{{wallet.nextLevel}}" class="small">消费达 ¥{{f.money(wallet.nextLevel.threshold)}} 可升级 {{wallet.nextLevel.name}}</view><view class="small muted">退款会更新净消费，已获得的等级保留。</view></view>

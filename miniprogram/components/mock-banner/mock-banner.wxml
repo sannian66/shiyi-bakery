@@ -1,0 +1,1 @@
+<view wx:if="{{show}}" class="mock-banner">测试模式 · 模拟支付，不会真实扣款或发货</view>

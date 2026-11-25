@@ -1,4 +1,5 @@
 <wxs src="/utils/fmt.wxs" module="f" />
+<mock-banner />
 <view class="intro">
   <text class="hand intro-t">一起接龙，统一烤、统一寄</text>
   <text class="muted small">截团后按单烤制，烤好就发，比平时更新鲜</text>

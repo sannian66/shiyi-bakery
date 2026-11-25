@@ -1,4 +1,5 @@
 <wxs src="/utils/fmt.wxs" module="f" />
+<mock-banner />
 <view class="tabs">
   <view wx:for="{{tabs}}" wx:key="key" class="tab {{tab === item.key ? 'on' : ''}}" data-k="{{item.key}}" bindtap="switchTab">{{item.name}}</view>
 </view>

@@ -1,4 +1,5 @@
 <wxs src="/utils/fmt.wxs" module="f" />
+<mock-banner />
 <view wx:if="{{!o && !loadError}}" class="state-loading"><view class="skel skel-title"></view><view class="skel skel-card"></view><view class="skel skel-card short"></view></view>
 <empty wx:elif="{{!o}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" bindtap="load">重新加载</view></empty>
 <view wx:else class="page"><view class="head"><view class="st">{{o.statusText}}</view><view wx:if="{{o.pickupNo}}" class="pk num">{{o.pickupNo}} <text class="stamp blue">{{o.tableName || o.typeText}}</text></view></view>

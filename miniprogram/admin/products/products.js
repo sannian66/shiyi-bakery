@@ -44,10 +44,15 @@ Page({
     const v = r.content.trim();
     const stock = v === '' ? null : parseInt(v, 10);
     if (v !== '' && !(stock >= 0)) return wx.showToast({ title: '请输入数字', icon: 'none' });
+    // 改库存走独立接口（O1/F8）：带上打开弹窗时看到的库存作 expectedStock，期间有人下单/补货则提示刷新，不覆盖别人的变动
+    const sku = p.skus[0];
     try {
-      await api.call('saveProduct', { product: { _id: p._id, skus: [{ ...p.skus[0], stock }] } });
+      await api.call('adjustProductStock', { id: p._id, skuId: sku.id, stock, expectedStock: sku.stock == null ? null : sku.stock }, { loading: '保存中', quietCodes: ['STOCK_CHANGED'] });
+      wx.showToast({ title: '库存已更新', icon: 'none' });
       this.load();
-    } catch (err) {}
+    } catch (err) {
+      if (api.isCode(err, 'STOCK_CHANGED')) { wx.showModal({ title: '库存刚刚变了', content: (err.message || '库存已经变化') + '。已为你刷新，请看一眼再改。', showCancel: false, confirmText: '好的' }); this.load(); }
+    }
   },
 
   // 一键补货：把填了「每日数量」的商品，库存恢复成每日数量（每天出炉后点一下）

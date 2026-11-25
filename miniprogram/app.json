@@ -75,7 +75,8 @@
     "home-btn": "/components/home-btn/home-btn",
     "rich-blocks": "/components/rich-blocks/rich-blocks",
     "block-editor": "/components/block-editor/block-editor",
-    "contact-sheet": "/components/contact-sheet/contact-sheet"
+    "contact-sheet": "/components/contact-sheet/contact-sheet",
+    "mock-banner": "/components/mock-banner/mock-banner"
   },
   "requiredPrivateInfos": [
     "chooseAddress",

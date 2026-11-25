@@ -1,4 +1,5 @@
 <wxs src="/utils/fmt.wxs" module="f" />
+<mock-banner />
 <!-- 时间范围：管下面所有的数 -->
 <view class="tabs">
   <view wx:for="{{ranges}}" wx:key="days" class="tab {{days === item.days ? 'on' : ''}}" data-d="{{item.days}}" bindtap="switchRange">{{item.name}}</view>

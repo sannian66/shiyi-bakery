@@ -1,4 +1,5 @@
 <wxs src="/utils/fmt.wxs" module="f" />
+<mock-banner />
 <view class="between top">
   <text class="muted small">共 {{total}} 个商品 · 点库存可以快速改</text>
   <view class="row"><text class="op" bindtap="restock">一键补货</text><text class="op" bindtap="manageCats">管理分类</text></view>

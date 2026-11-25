@@ -301,6 +301,43 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const tries = n.calls.filter((c) => c.action === 'saveProduct'); assert.equal(tries.length, 2); assert.ok(tries[0].params.requestId); assert.equal(tries[1].params.requestId, tries[0].params.requestId);
   const busy = harness(), dup = busy.page('admin/product-edit/product-edit'); dup.setData({ saving: true }); await dup.save(); assert.equal(busy.calls.length, 0);
  });
+ await test('测试模式横幅：模拟支付时显示，每个页面都挂载（后台首页另有详细提示）', async () => {
+  const h = harness(), banner = h.page('components/mock-banner/mock-banner');
+  h.app.globalData.mockPay = false; banner.refresh(); await h.app.ready; assert.equal(banner.data.show, false);
+  const ready = defer(); h.app.ready = ready.promise; banner.refresh(); assert.equal(banner.data.show, false);
+  h.app.globalData.mockPay = true; ready.resolve(); await ready.promise; await new Promise((r) => setImmediate(r));
+  assert.equal(banner.data.show, true, '登录返回 mockPay 后刷新为显示');
+  const tpl = fs.readFileSync(path.join(ROOT, 'components/mock-banner/mock-banner.wxml'), 'utf8'); assert.ok(/wx:if="\{\{show\}\}"/.test(tpl) && tpl.includes('测试模式'));
+  assert.equal(appConfig.usingComponents['mock-banner'], '/components/mock-banner/mock-banner');
+  const routes = appConfig.pages.concat(packages.flatMap((p) => p.pages.map((r) => p.root.replace(/\/$/, '') + '/' + r)));
+  for (const route of routes) if (route !== 'admin/index/index') assert.ok(fs.readFileSync(path.join(ROOT, route + '.wxml'), 'utf8').includes('<mock-banner'), route + ' 缺少测试模式横幅');
+  assert.ok(fs.readFileSync(path.join(ROOT, 'admin/index/index.wxml'), 'utf8').includes('d.mockPay'));
+ });
+ await test('商品列表快速改库存走 adjustProductStock 并带 expectedStock，库存已变化时提示并刷新', async () => {
+  const h = harness(), p = h.page('admin/products/products'); let loads = 0, modal;
+  const product = { _id: 'P1', name: '面包', categoryId: 'c', skus: [{ id: 's1', name: '默认', price: 500, stock: 7 }] };
+  h.api((action) => { if (action === 'products') { loads++; return { categories: [{ _id: 'c', name: '欧包' }], products: [JSON.parse(JSON.stringify(product))] }; } return { _id: 'P1', skuId: 's1', stock: 12 }; });
+  await p.load(); h.wx.showModal = (r) => { modal = r; r.success({ confirm: true, content: '12' }); };
+  await p.quickStock(ev({ id: 'P1' })); await new Promise((r) => setImmediate(r));
+  const call = h.calls.find((c) => c.action === 'adjustProductStock');
+  eq(call.params, { id: 'P1', skuId: 's1', stock: 12, expectedStock: 7 }); assert.ok(!h.calls.some((c) => c.action === 'saveProduct'), '不再用 saveProduct 整体覆盖库存');
+  eq(call.opts.quietCodes, ['STOCK_CHANGED']);
+  h.api((action) => { if (action === 'products') { loads++; return { categories: [], products: [product] }; } throw Object.assign(new Error('库存已经变化（现在是5）'), { code: 'STOCK_CHANGED' }); });
+  const before = loads; let shown; h.wx.showModal = (r) => { if (r.editable) r.success({ confirm: true, content: '' }); else shown = r; };
+  await p.quickStock(ev({ id: 'P1' })); await new Promise((r) => setImmediate(r));
+  assert.equal(h.calls.filter((c) => c.action === 'adjustProductStock').at(-1).params.stock, null, '留空表示不限量');
+  assert.equal(shown.title, '库存刚刚变了'); assert.ok(loads > before, '库存冲突后自动刷新');
+ });
+ await test('余额对账分批未完成时显示「进行中」与继续核对，完成后显示差异数', async () => {
+  const h = harness(), p = h.page('admin/finance/finance');
+  h.api(() => ({ checked: 50, pending: [], differences: [], done: false })); await p.check();
+  assert.ok(/进行中/.test(p.data.reconcile.statusText)); assert.equal(p.data.reconcile.done, false);
+  const tpl = fs.readFileSync(path.join(ROOT, 'admin/finance/finance.wxml'), 'utf8'); assert.ok(tpl.includes("'继续核对'") && tpl.includes('reconcile.statusText'));
+  h.api(() => ({ checked: 120, pending: ['u1'], differences: [{ openid: 'u2', balance: 100, ledgerBalance: 90 }], done: true })); await p.check();
+  assert.ok(/1 位核对时余额有变动/.test(p.data.reconcile.statusText));
+  h.api(() => ({ checked: 120, pending: [], differences: [{ openid: 'u2', balance: 100, ledgerBalance: 90 }], done: true })); await p.check();
+  assert.equal(p.data.reconcile.statusText, '已核对 120 位顾客，1 项差异');
+ });
  await test('sitemap 只收录公开页面，后台与交易页不收录', () => {
   const sitemap = JSON.parse(fs.readFileSync(path.join(ROOT, 'sitemap.json'), 'utf8'));
   const rules = sitemap.rules; const last = rules.at(-1);

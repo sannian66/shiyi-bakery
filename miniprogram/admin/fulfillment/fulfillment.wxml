@@ -1,3 +1,4 @@
+<mock-banner />
 <view class="page adm-page">
   <view class="between" style="margin-bottom:24rpx"><text class="hand">发货与跑腿管理</text><text wx:if="{{isOwner}}" class="op" bindtap="toggleConfig">{{configOpen ? '收起配置' : '接口与打印机'}}</text></view>
   <view class="tabs"><view class="btn {{kind === 'express' ? '' : 'ghost'}}" data-kind="express" bindtap="switchKind">快递面单</view><view class="btn {{kind === 'courier' ? '' : 'ghost'}}" data-kind="courier" bindtap="switchKind">跑腿配送</view></view>

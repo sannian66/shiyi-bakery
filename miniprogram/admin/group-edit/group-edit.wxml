@@ -1,4 +1,5 @@
 <wxs src="/utils/fmt.wxs" module="f" />
+<mock-banner />
 <view class="page">
   <view class="card">
     <view class="field"><text class="field-label">团名</text><input class="field-input" value="{{g.title}}" data-k="title" bindinput="onInput" placeholder="比如：周末欧包团 · 第 3 期" placeholder-class="placeholder" maxlength="40" /></view>

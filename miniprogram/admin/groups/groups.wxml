@@ -1,3 +1,4 @@
+<mock-banner />
 <view class="adm-list" style="padding-top: 20rpx">
   <view wx:for="{{list}}" wx:key="_id" class="g">
     <view class="between" data-id="{{item._id}}" bindtap="summary">

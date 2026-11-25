@@ -1,3 +1,4 @@
+<mock-banner />
 <view class="page">
   <view class="hello">
     <image class="logo" src="/images/logo.png" mode="aspectFit" />

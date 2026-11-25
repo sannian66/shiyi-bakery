@@ -1,3 +1,4 @@
+<mock-banner />
 <view class="page">
   <!-- 图片 -->
   <view class="card">

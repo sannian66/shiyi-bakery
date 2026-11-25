@@ -10,6 +10,8 @@
       <text class="en">Eleven's Bakery</text>
     </view>
   </view>
+  <!-- 测试模式横幅放在店招下方，不与微信胶囊同一行 -->
+  <mock-banner />
 
   <!-- 主视觉：特色商品轮播 -->
   <view class="hero-wrap {{heroProducts.length ? 'has-hero' : ''}}">
