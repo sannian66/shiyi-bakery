@@ -30,13 +30,15 @@ function validateWxmlExpression(expression, label) {
  assert.ok(!/`|=>|\?\.|\?\?/.test(code), label + ': WXML 表达式不支持模板字符串、箭头函数、可选链或空值合并');
 }
 function harness(){
- const storage=new Map(), events=[], calls=[], cache=new Map(), app={ready:Promise.resolve(),globalData:{menuMode:'dinein',settings:{},isOwner:true,isAdmin:true,tableId:'t1',tmplIds:{}},login:async()=>({isOwner:true}),ensureLogin(){return app.ready},applyScene(){}};
+ const storage=new Map(), events=[], calls=[], cache=new Map(), timers=new Map(), stack=[]; let timerSeq=0;
+ const app={ready:Promise.resolve(),globalData:{menuMode:'dinein',settings:{},isOwner:true,isAdmin:true,tableId:'t1',tmplIds:{}},login:async()=>({isOwner:true}),ensureLogin(){return app.ready},applyScene(){}};
  let apiFn=async()=>({}); let registered;
  const wx={getStorageSync:k=>storage.get(k),setStorageSync:(k,v)=>storage.set(k,clone(v)),showToast:r=>events.push(['toast',r]),showModal:r=>r.success({confirm:true,content:r.content||''}),requestPayment:r=>r.success({}),navigateTo:r=>events.push(['navigate',r.url]),redirectTo:r=>events.push(['redirect',r.url]),switchTab:r=>events.push(['tab',r.url]),navigateBack:()=>events.push(['back']),setNavigationBarTitle(){},nextTick:()=>{},stopPullDownRefresh(){},showLoading(){},hideLoading(){},vibrateLong(){},getWindowInfo:()=>({statusBarHeight:20})};
  const api={call:async(action,params,opts)=>{calls.push({action,params:clone(params||{}),opts});return apiFn(action,params,opts)}};
- function load(file){file=path.resolve(file);if(cache.has(file))return cache.get(file).exports;const mod={exports:{}};cache.set(file,mod);const req=name=>{const f=path.resolve(path.dirname(file),name)+'.js';if(name.endsWith('utils/api')||f===path.join(ROOT,'utils/api.js'))return api;return load(f)};const context={require:req,module:mod,exports:mod.exports,wx,getApp:()=>app,Page:def=>registered=def,Component:def=>registered=def,App:def=>registered=def,console,Date,Math,Map,Set,Promise,setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){}};vm.runInNewContext(fs.readFileSync(file,'utf8'),context,{filename:file});return mod.exports}
+ function load(file){file=path.resolve(file);if(cache.has(file))return cache.get(file).exports;const mod={exports:{}};cache.set(file,mod);const req=name=>{const f=path.resolve(path.dirname(file),name)+'.js';if(name.endsWith('utils/api')||f===path.join(ROOT,'utils/api.js'))return api;return load(f)};const context={require:req,module:mod,exports:mod.exports,wx,getApp:()=>app,getCurrentPages:()=>stack,Page:def=>registered=def,Component:def=>registered=def,App:def=>registered=def,console,Date,Math,Map,Set,Promise,setTimeout:()=>1,clearTimeout(){},setInterval:(fn,ms)=>{const id=++timerSeq;timers.set(id,{fn,ms});return id},clearInterval:id=>{timers.delete(id)}};vm.runInNewContext(fs.readFileSync(file,'utf8'),context,{filename:file});return mod.exports}
  function page(rel){registered=null;load(path.join(ROOT,rel+'.js'));const p=registered;assert.ok(p);const instance={...p,...p.methods,data:clone(p.data||{})};instance.setData=patch=>{for(const [key,value]of Object.entries(patch)){const steps=key.replace(/\[(\d+)\]/g,'.$1').split('.');let obj=instance.data;for(const [i,k]of steps.entries()){if(i===steps.length-1)obj[k]=value;else obj=obj[k]||(obj[k]=/^\d+$/.test(steps[i+1])?[]:{})}}};return instance}
- return {page,load,app,wx,storage,events,calls,api(fn){apiFn=fn}};
+ api.isCode=load(path.join(ROOT,'utils/api.js')).isCode;
+ return {page,load,app,wx,storage,events,calls,timers,stack,api(fn){apiFn=fn}};
 }
 let passed=0;async function test(name,fn){await fn();passed++;console.log('PASS '+name)}
 const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve}};
@@ -181,6 +183,130 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.ok(page.includes('电脑已受理打印，请现场确认标签出纸'));
   const detail = h.page('admin/order/order'); detail.id = 'O 2'; detail.printLabels();
   eq(h.events.at(-1), ['navigate', '/admin/label-printer/label-printer?orderId=O%202']);
+ });
+ await test('北京时间工具与运单状态兼容不随设备时区变化', () => {
+  const h = harness(), util = h.load(path.join(ROOT, 'utils/util.js'));
+  const ts = Date.UTC(2026, 10, 24, 16, 30); // 北京时间 11-25 00:30
+  assert.equal(util.cnDate(ts), '2026-11-25'); assert.equal(util.cnHM(ts), '00:30'); assert.equal(util.time(ts), '11-25 00:30'); assert.equal(util.time(ts, true), '2026-11-25 00:30');
+  assert.equal(util.cnTs('2026-11-25', '00:30'), ts); assert.equal(util.cnTs('2026-11-25', '23:59:59'), Date.UTC(2026, 10, 25, 15, 59, 59)); assert.equal(util.cnTs('', '10:00'), 0);
+  assert.equal(util.cnParts(ts).wd, 3);
+  assert.equal(util.statusText({ status: 'paid', logisticsStatus: 'awaiting_pickup' }), '已创建运单 · 待交寄');
+  assert.equal(util.statusText({ status: 'paid', shipmentStatus: 'picked_up' }), '配送中');
+  assert.equal(util.statusText({ status: 'paid', shipment: { status: 'in_transit' } }), '配送中');
+  assert.equal(util.statusText({ status: 'paid', preparationStatus: 'preparing' }), '制作中');
+ });
+ await test('页面栈接近10层时改用 redirectTo，栈浅时 navigateTo', () => {
+  const h = harness(), util = h.load(path.join(ROOT, 'utils/util.js'));
+  util.navigate('/admin/order/order?id=1'); eq(h.events.at(-1), ['navigate', '/admin/order/order?id=1']);
+  for (let i = 0; i < 9; i++) h.stack.push({});
+  util.navigate('/admin/fulfillment/fulfillment'); eq(h.events.at(-1), ['redirect', '/admin/fulfillment/fulfillment']);
+ });
+ await test('定时器：请求返回前离开订单页/团购页/首页，不会再建定时器', async () => {
+  const h = harness(), p = h.page('pages/order/order'), d = defer();
+  h.api(() => d.promise);
+  p.onLoad({ id: 'O1' }); p.onShow(); const pending = p.load();
+  p.onHide(); d.resolve({ status: 'paid', items: [] }); await pending; await new Promise((r) => setImmediate(r));
+  assert.equal(h.timers.size, 0, '订单页隐藏后不应留下定时器');
+  h.api(() => ({ status: 'unpaid', items: [], expireAt: Date.now() + 60000 })); p.onShow(); await new Promise((r) => setImmediate(r));
+  assert.equal(h.timers.size, 1, '回到页面只保留一个定时器'); p.onShow(); await new Promise((r) => setImmediate(r));
+  assert.equal(h.timers.size, 1, '重复 onShow 不叠加定时器'); p.onUnload(); assert.equal(h.timers.size, 0);
+  const h2 = harness(), g = h2.page('pages/group/group'), d2 = defer();
+  h2.api(() => d2.promise); g.onLoad({ id: 'g' }); g.onShow(); g.onHide();
+  d2.resolve({ _id: 'g', title: '团', startAt: Date.now() - 1000, endAt: Date.now() + 60000, items: [] }); await new Promise((r) => setImmediate(r));
+  assert.equal(h2.timers.size, 0, '团购页隐藏后不应留下定时器'); assert.equal(g.data.g, null);
+  const h3 = harness(), home = h3.page('pages/index/index'), ready = defer();
+  h3.app.ready = ready.promise; home.onLoad(); const shown = home.onShow(); home.onHide(); ready.resolve(); await shown;
+  assert.equal(h3.timers.size, 0, '首页在登录完成前切走不应建定时器');
+  h3.app.ready = Promise.resolve(); await home.onShow(); await home.onShow(); assert.equal(h3.timers.size, 1, '首页多次 onShow 只保留一个定时器'); home.onHide(); assert.equal(h3.timers.size, 0);
+ });
+ await test('倒计时每秒只提交变化的字段，不整体重提团列表', async () => {
+  const h = harness(), p = h.page('pages/index/index'), now = Date.now();
+  h.api(() => ({ groups: [{ _id: 'a', startAt: now - 1000, endAt: now + 3 * 86400e3, items: [{ price: 1 }] }, { _id: 'b', startAt: now - 1000, endAt: now + 90e3, items: [{ price: 1 }] }] }));
+  await p.load(); assert.equal(p.data.groups.length, 2); assert.ok(p.data.groups[1].cd);
+  const patches = []; const raw = p.setData; p.setData = (patch) => { patches.push(Object.keys(patch)); raw(patch); };
+  p.data.groups[1].cd = 'stale'; p.tick();
+  console.log('DBG', JSON.stringify(patches), JSON.stringify(p.data.groups.map(g=>[g.cd,g.state]))); assert.equal(patches.length, 1); assert.ok(patches[0].every((k) => /^groups\[\d+\]\.(cd|state)$/.test(k)), '只应提交倒计时路径：' + patches[0]); assert.ok(patches[0].includes('groups[1].cd')); assert.ok(!patches[0].includes('groups[0].cd'));
+  patches.length = 0; p.tick(); assert.ok(patches.length <= 1 && (!patches[0] || !patches[0].includes('groups')), '没有变化时不提交整个数组');
+  const g = harness(), list = g.page('pages/groups/groups'); g.api(() => [{ _id: 'x', startAt: now - 1000, endAt: now + 90e3, items: [{ price: 1 }] }]);
+  await list.load(); list.data.list[0].cd = 'stale'; const keys = []; const raw2 = list.setData; list.setData = (patch) => { keys.push(...Object.keys(patch)); raw2(patch); }; list.tick(); eq(keys, ['list[0].cd']);
+ });
+ await test('订单列表快速切 tab：过期响应丢弃，分页只在采纳时递增', async () => {
+  const h = harness(), p = h.page('pages/orders/orders'), all = defer(), unpaid = defer();
+  h.api((action, params) => params.tab === 'all' ? all.promise : unpaid.promise);
+  const first = p.reload(); p.switchTab(ev({ k: 'unpaid' }));
+  unpaid.resolve([{ _id: 'U1', status: 'unpaid', items: [] }]); await new Promise((r) => setImmediate(r));
+  all.resolve([{ _id: 'C1', status: 'completed', items: [] }]); await first;
+  eq(p.data.list.map((o) => o._id), ['U1']); assert.equal(p.page, 1); assert.equal(p.data.loading, false);
+  h.api(() => [{ _id: 'U2', status: 'unpaid', items: [] }]); await p.fetch(); eq(p.data.list.map((o) => o._id), ['U1', 'U2']); assert.equal(h.calls.at(-1).params.page, 1);
+  const a = harness(), admin = a.page('admin/orders/orders'), dinein = defer(), ship = defer();
+  a.api((action, params) => params.tab === 'dinein' ? dinein.promise : ship.promise);
+  const old = admin.reload(); admin.switchTab(ev({ k: 'ship' }));
+  ship.resolve([{ _id: 'S1', status: 'paid', fulfillment: 'express', items: [] }]); await new Promise((r) => setImmediate(r));
+  dinein.resolve([{ _id: 'D1', status: 'paid', fulfillment: 'dinein', items: [] }]); await old;
+  eq(admin.data.list.map((o) => o._id), ['S1']); assert.equal(admin.page, 1);
+  a.api(() => [{ _id: 'N1', status: 'paid', items: [] }]); admin.setData({ tab: 'all' }); await admin.checkNew(); eq(admin.data.list.map((o) => o._id), ['S1'], '切换条件后的轮询结果不覆盖当前列表');
+ });
+ await test('结算携带 quoteToken；QUOTE_CHANGED 确认新金额后用新令牌重提，取消则不下单', async () => {
+  const quote = (total, token) => ({ fulfillment: 'pickup', total, quoteToken: token, options: [{ fulfillment: 'pickup', available: true }] });
+  const changed = (q) => Object.assign(new Error('报价已变化'), { code: 'QUOTE_CHANGED', data: { quote: q } });
+  const setup = () => { const h = harness(), p = h.page('pages/checkout/checkout'); p.scope = 'takeout'; p.token = 'req-1'; p.setData({ mode: 'takeout', fulfillment: 'pickup', lines: [{ productId: 'p', skuId: 's', qty: 1 }] }); return { h, p }; };
+  { const { h, p } = setup(); let creates = 0, modal;
+   h.wx.showModal = (r) => { modal = r; r.success({ confirm: true }); };
+   h.api((action, params) => { if (action === 'checkoutQuote') return quote(100, 'q1'); if (action === 'createOrder') { creates++; if (creates === 1) throw changed(quote(120, 'q2')); return { _id: 'O1', total: 120 }; } return { paid: true }; });
+   await p.refreshQuote(); assert.equal(p.data.quote.quoteToken, 'q1'); await p.submit();
+   const orders = h.calls.filter((c) => c.action === 'createOrder');
+   assert.equal(orders.length, 2); assert.equal(orders[0].params.quoteToken, 'q1'); assert.equal(orders[1].params.quoteToken, 'q2');
+   assert.notEqual(orders[1].params.requestId, orders[0].params.requestId, '新报价换新的防重号');
+   assert.ok(/¥1(?!\d)/.test(modal.content) && /¥1\.2/.test(modal.content), '弹窗显示原金额与新金额：' + modal.content);
+   assert.equal(h.calls.filter((c) => c.action === 'payOrder').length, 1); eq(h.events.at(-1), ['redirect', '/pages/order/order?id=O1&fresh=1']);
+   assert.ok(!h.events.some((e) => e[0] === 'toast' && e[1].title === '报价已变化'), 'QUOTE_CHANGED 不弹通用错误提示'); }
+  { const { h, p } = setup(); h.wx.showModal = (r) => r.success({ confirm: false });
+   h.api((action) => { if (action === 'checkoutQuote') return quote(100, 'q1'); if (action === 'createOrder') throw changed(quote(150, 'q3')); return { paid: true }; });
+   await p.refreshQuote(); await p.submit();
+   assert.equal(h.calls.filter((c) => c.action === 'createOrder').length, 1); assert.equal(h.calls.filter((c) => c.action === 'payOrder').length, 0);
+   assert.equal(p.data.quote.total, 150); assert.equal(p.data.quote.quoteToken, 'q3'); assert.equal(p.data.quoteReady, true); assert.equal(p.data.submitting, false); }
+  { const { h, p } = setup(); p.setData({ method: 'balance', wallet: { availableBalance: 100 } });
+   h.api((action) => { if (action === 'checkoutQuote') return quote(100, 'q1'); if (action === 'createOrder') throw changed(quote(130, 'q4')); return { paid: true }; });
+   await p.refreshQuote(); await p.submit();
+   assert.equal(h.calls.filter((c) => c.action === 'createOrder').length, 1, '新金额超过余额时不再自动重提'); assert.equal(h.calls.filter((c) => c.action === 'payOrder').length, 0); assert.equal(p.data.insufficient, true); }
+  { const { h, p } = setup(); let modals = 0; h.wx.showModal = (r) => { modals++; r.success({ confirm: false }); };
+   h.api((action) => { if (action === 'checkoutQuote') return quote(100, 'q1'); if (action === 'createOrder') return { _id: 'O9', total: 180 }; return { paid: true }; });
+   await p.refreshQuote(); await p.submit();
+   assert.equal(modals, 1, '旧后端建单金额与报价不一致时付款前确认'); assert.equal(h.calls.filter((c) => c.action === 'payOrder').length, 0); eq(h.events.at(-1), ['redirect', '/pages/order/order?id=O9']); }
+ });
+ await test('结算底栏显示缺项与合计，跑腿缺手机号不放行', async () => {
+  const h = harness(), p = h.page('pages/checkout/checkout');
+  p.setData({ mode: 'takeout', fulfillment: 'courier', ship: { name: '顾客', lat: 1, lng: 2 }, goods: 300 }); p.updateHint();
+  assert.equal(p.data.missingHint, '还差：手机号');
+  const tpl = fs.readFileSync(path.join(ROOT, 'pages/checkout/checkout.wxml'), 'utf8');
+  assert.ok(tpl.includes('<price value="{{quote ? quote.total : goods}}" size="lg" />')); assert.ok(tpl.includes('class="envelope"'));
+ });
+ await test('店员退款超阈值提示需店主，商品编辑附 stockBase，新建带 requestId 防重复', async () => {
+  const h = harness(), p = h.page('admin/order/order'); let modal;
+  h.wx.showModal = (r) => { modal = r; };
+  p.id = 'O1'; p.setData({ o: { shippingFee: 0, items: [{ productId: 'p', skuId: 's', qty: 1, price: 100 }], status: 'paid' } }); p.refund(); p.refundQty(ev({ i: 0 }, { value: '1' }));
+  h.api((action) => { if (action === 'refundOrder') throw Object.assign(new Error('出错了'), { code: 'NEED_OWNER' }); return { items: [] }; });
+  await p.submitRefund();
+  assert.equal(modal.title, '金额较大，需店主操作'); assert.equal(p.refundToken, null); assert.equal(p.data.busy, false);
+  const e = harness(), edit = e.page('admin/product-edit/product-edit');
+  e.api((action) => action === 'products' ? { categories: [], products: [{ _id: 'P1', name: '面包', images: [], dinein: true, skus: [{ id: 's1', name: '默认', price: 500, stock: 7 }] }] } : {});
+  await edit.onLoad({ id: 'P1' }); edit.onSku(ev({ i: 0, k: 'stock' }, { value: '10' })); await edit.save();
+  const saved = e.calls.find((c) => c.action === 'saveProduct').params;
+  assert.equal(saved.product.skus[0].stock, 10); assert.equal(saved.product.skus[0].stockBase, 7); assert.ok(!saved.requestId);
+  const n = harness(), create = n.page('admin/product-edit/product-edit'); let attempts = 0;
+  n.api((action) => { if (action === 'products') return { categories: [], products: [] }; if (action === 'saveProduct') { attempts++; if (attempts === 1) throw new Error('网络不太好'); } return {}; });
+  await create.onLoad({}); create.onInput(ev({ k: 'name' }, { value: '新面包' })); create.onSku(ev({ i: 0, k: 'price' }, { value: '5' }));
+  await create.save(); await create.save();
+  const tries = n.calls.filter((c) => c.action === 'saveProduct'); assert.equal(tries.length, 2); assert.ok(tries[0].params.requestId); assert.equal(tries[1].params.requestId, tries[0].params.requestId);
+  const busy = harness(), dup = busy.page('admin/product-edit/product-edit'); dup.setData({ saving: true }); await dup.save(); assert.equal(busy.calls.length, 0);
+ });
+ await test('sitemap 只收录公开页面，后台与交易页不收录', () => {
+  const sitemap = JSON.parse(fs.readFileSync(path.join(ROOT, 'sitemap.json'), 'utf8'));
+  const rules = sitemap.rules; const last = rules.at(-1);
+  assert.equal(last.action, 'disallow'); assert.equal(last.page, '*');
+  const allowed = rules.filter((r) => r.action === 'allow').map((r) => r.page);
+  for (const page of allowed) assert.ok(!/^admin\/|checkout|pages\/order\/|member|mine|orders/.test(page), '不应收录 ' + page);
+  assert.ok(allowed.includes('pages/index/index'));
  });
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
