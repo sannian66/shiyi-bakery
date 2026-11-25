@@ -118,3 +118,20 @@ test('O10 未知结果仍先查单；持续查无此单超过 10 分钟才转为
   const s = await read('shipments', id);
   assert.equal(s.state, 'failed'); assert.equal(s.submittedAt, 0); assert.equal(calls.courierCreate, 1);
 });
+
+test('O8/C17 发货页只查待处理订单，旧待发货单不被已完成单挤掉，分组不重复带完整订单', async () => {
+  for (let i = 0; i < 2100; i++) await put('orders', 'done' + i, { status: 'completed', fulfillment: 'express', paidAt: clock + i, items: [] });
+  await order('old', { paidAt: clock - 30 * 24 * 3600e3 });
+  await order('pickup', { fulfillment: 'pickup', source: 'menu' });
+  await order('archived', { archived: true });
+  const r = await fulfillment.fulfillmentOrders('boss', {});
+  assert.deepEqual(r.orders.map((o) => o._id).sort(), ['old', 'pickup']);
+  assert.ok(r.orders.every((o) => !o.openid), '不返回顾客 openid');
+  assert.equal(r.groups.length, 1); assert.deepEqual(r.groups[0].orderIds, ['old']);
+  assert.equal(r.groups[0].orders[0].orderNo, 'old'); assert.equal(r.groups[0].orders[0].address, undefined);
+  assert.equal(r.groups[0].key, undefined); assert.equal(r.truncated, false);
+  assert.deepEqual((await fulfillment.fulfillmentOrders('boss', { scope: 'instore' })).orders.map((o) => o._id), ['pickup']);
+  assert.deepEqual((await fulfillment.fulfillmentOrders('boss', { scope: 'delivery' })).orders.map((o) => o._id), ['old']);
+  assert.deepEqual(r.carriers, [{ code: 'shunfeng', name: '顺丰速运' }]);
+  assert.equal(r.availability.express.ready, true);
+});

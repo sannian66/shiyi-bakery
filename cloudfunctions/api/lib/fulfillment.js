@@ -255,19 +255,38 @@ function publicShipment(s) {
   const { callbackSalt, integrationVersion, leaseToken, ...out } = s;
   return { ...out, stateText: STATUS_TEXT[s.state] || s.state };
 }
-async function fulfillmentOrders(openid, { status, groupId } = {}) {
+// 合包分组里只带列表状态需要的订单字段，完整订单只在 orders 里返回一次。
+const ORDER_REF_FIELDS = ['_id', 'orderNo', 'status', 'source', 'type', 'fulfillment', 'groupId', 'preparationStatus', 'readyAt', 'paidAt', 'total',
+  'logisticsStatus', 'pendingRefundId', 'pendingChangeId', 'financialLock', 'mock'];
+const orderRef = (o) => Object.fromEntries(ORDER_REF_FIELDS.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+const PENDING_MAX = 2000;
+/**
+ * 发货/核销页：只查待处理（已付款未交付）的订单，按付款先后稳定排序，旧的待发货单不会被已完成单挤掉。
+ * scope=delivery 只返回跑腿和快递，scope=instore 只返回堂食和自取；默认全部待处理。
+ */
+async function fulfillmentOrders(openid, { status, groupId, scope } = {}) {
   await requireAdmin(openid);
-  const query = { status: _.in(['paid', 'shipped', 'completed']) };
+  const query = { status: 'paid', archived: _.neq(true) };
   if (groupId) query.groupId = String(groupId);
-  const orders = (await getAll(C('orders').where(query).orderBy('paidAt', 'desc'), 2000)).filter((o) => !o.archived);
-  const shipmentQuery = groupId ? C('shipments').where({ groupId: String(groupId) }) : C('shipments');
-  const shipments = await getAll(shipmentQuery.orderBy('createdAt', 'desc'), 500);
+  const pending = await getAll(C('orders').where(query).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), PENDING_MAX + 1);
+  const truncated = pending.length > PENDING_MAX; if (truncated) pending.length = PENDING_MAX;
+  const delivery = (o) => ['courier', 'express'].includes(fulfillmentOf(o));
+  const shipmentWhere = { ...(groupId ? { groupId: String(groupId) } : {}), ...(status ? { state: String(status) } : {}) };
+  const [shipments, batchRows, c] = await Promise.all([
+    getAll(C('shipments').where(shipmentWhere).orderBy('createdAt', 'desc').orderBy('_id', 'desc'), 200),
+    getAll(C('shipment_batches').orderBy('createdAt', 'desc').orderBy('_id', 'desc'), 50),
+    rawSettings(),
+  ]);
   const batchIds = new Set(shipments.map((s) => s.batchId));
-  const batches = (await getAll(C('shipment_batches').orderBy('createdAt', 'desc'), 100)).filter((b) => !groupId || batchIds.has(b._id));
-  const list = status ? shipments.filter((s) => s.state === status) : shipments;
-  const a = await availability();
-  const groups = buildMergeGroups(orders.filter((o) => o.status === 'paid' && !o.shipmentId && !hasFinancialLock(o))).map((g) => ({ ...g, blockedReason: g.orders.some(isMockOrder) && !a[g.fulfillment]?.mockOrderReady ? a[g.fulfillment]?.mockReason || '模拟订单不能用于正式配送' : '' }));
-  return { orders, groups, shipments: list.map(publicShipment), batches, availability: a, carriers: (await fulfillmentOptions(openid)).carriers };
+  const batches = batchRows.filter((b) => !groupId || batchIds.has(b._id));
+  const a = { courier: { ...configReady('courier', c), ...mockDeliveryInfo('courier', c.dada || {}) }, express: { ...configReady('express', c), ...mockDeliveryInfo('express', c.kuaidi100 || {}) } };
+  const groups = buildMergeGroups(pending.filter((o) => delivery(o) && !o.shipmentId && !hasFinancialLock(o))).map(({ key, orders: list, ...g }) => ({ ...g,
+    orders: list.map(orderRef),
+    blockedReason: list.some(isMockOrder) && !a[g.fulfillment]?.mockOrderReady ? a[g.fulfillment]?.mockReason || '模拟订单不能用于正式配送' : '' }));
+  const strip = require('./orders').stripOrder;
+  const visible = pending.filter((o) => (scope === 'delivery' ? delivery(o) : scope === 'instore' ? ['dinein', 'pickup'].includes(fulfillmentOf(o)) : true));
+  return { orders: visible.map(strip), groups, shipments: shipments.map(publicShipment), batches, availability: a, truncated,
+    carriers: (c.kuaidi100 && c.kuaidi100.carriers || []).filter((x) => x.code && x.partnerId && x.tempId).map((x) => ({ code: x.code, name: x.name || x.code })) };
 }
 function revision(o) {
   return hash(JSON.stringify({ items: o.items, address: o.address, status: o.status, total: o.total, fulfillment: fulfillmentOf(o), groupId: o.groupId, readyAt: o.readyAt || 0, preparingAt: o.preparingAt || 0, shipmentId: o.shipmentId || '', lock: hasFinancialLock(o) }));
