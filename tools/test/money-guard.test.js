@@ -165,6 +165,29 @@ test('C12：读库只把「不存在」当 null，网络异常抛出且不覆盖
   assert.equal(store().users.staff.role, 'admin'); assert.equal(store().users.staff.nickname, '小王'); assert.equal(store().users.staff.balance, 3800);
 });
 
+test('C12：履约、标签、后台、商品的事务读统一用 common.txGet，网络异常让事务失败而不是当成不存在', async () => {
+  const fs = require('fs'), path = require('path');
+  for (const f of ['fulfillment.js', 'label-printing.js', 'admin.js', 'catalog.js']) {
+    const code = fs.readFileSync(path.join(__dirname, '../../cloudfunctions/api/lib', f), 'utf8');
+    assert.ok(!/\.get\(\)\.catch\(\(\) => \(\{\}\)\)/.test(code), f + '：事务读不能吞掉异常');
+    assert.ok(!/catch \(_\) \{ return null; \}/.test(code), f + '：不能把所有异常当成不存在');
+  }
+  const netErr = Object.assign(new Error('request timeout'), { errCode: -501001 });
+  // 店员邀请码：读用户档案超时，不能被当成新用户、也不能记一次输错
+  await put('settings', 'secret', { inviteCode: 'GOODCODE' });
+  mock.__state.getHook = (coll, id) => coll === 'users' && id === 'newbie' ? netErr : null;
+  await assert.rejects(require('../../cloudfunctions/api/lib/admin').joinAdmin('newbie', { code: 'WRONG' }), /timeout/);
+  mock.__state.getHook = null;
+  assert.equal(store().users.newbie, undefined, '读失败不写入输错次数');
+  // 每日补货：事务内读商品超时，整批报错，库存不被改写
+  store().products.p.skus[0].dailyStock = 50; store().products.p.skus[0].stock = 7;
+  mock.__state.getHook = (coll, id) => coll === 'products' && id === 'p' ? netErr : null;
+  await assert.rejects(catalog.restock(), /timeout/);
+  mock.__state.getHook = null;
+  assert.equal(store().products.p.skus[0].stock, 7);
+  assert.equal((await catalog.restock()).skus, 1); assert.equal(store().products.p.skus[0].stock, 50);
+});
+
 test('C19/O11：定时任务50秒预算，超时的子任务跳过并在下一轮优先，单个子任务出错不影响其他', async () => {
   const real = { now: Date.now, changes: changes.maintenance, expire: orders.expireJob, restock: catalog.autoRestock, finance: finance.maintenance };
   let t = 1800000000000; Date.now = () => t;

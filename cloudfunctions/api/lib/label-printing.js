@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { C, _, now, txn, getSettings, bad, str } = require('./common');
+const { C, _, now, txn, txGet, getSettings, bad, str } = require('./common');
 const admin = require('./admin');
 
 const hash = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
@@ -11,7 +11,7 @@ const orderLockId = (orderId) => 'label-order-' + hash(orderId).slice(0, 40);
 const locks = (o) => !!(o.financialLock || o.pendingChangeId || o.pendingRefundId || o.changeLock || o.refundLock || o.activeChangeId || o.activeRefundId);
 const statusAllowed = (o) => o && !o.archived && ['paid', 'shipped', 'completed'].includes(o.status) && !locks(o);
 async function requireAdmin(openid) { if (!openid || !await admin.isAdmin(openid)) bad('没有管理权限', 403); }
-async function read(tx, collection, id) { try { return (await tx.collection(collection).doc(id).get()).data; } catch (_) { return null; } }
+const read = txGet; // 只有「不存在」当 null，其余异常让事务失败（C12）
 async function readQueue(tx, deviceId) {
   const q = await read(tx, 'counters', queueId(deviceId));
   return { jobIds: q && Array.isArray(q.jobIds) ? q.jobIds : [], activeJobId: q && q.activeJobId || '' };

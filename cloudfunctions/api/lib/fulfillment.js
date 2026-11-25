@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { cloud, C, _, bad, txn, now, getDoc, getAll, str, int } = require('./common');
+const { cloud, C, _, bad, txn, now, getDoc, txGet, getAll, str, int } = require('./common');
 const notify = require('./notify');
 const kuaidi = require('./integrations/kuaidi100');
 const dada = require('./integrations/dada');
@@ -31,10 +31,8 @@ async function requireOwner(openid) {
   await requireAdmin(openid);
   await require('./admin').requireOwner(openid);
 }
-async function txDoc(tx, coll, id) {
-  try { return (await tx.collection(coll).doc(String(id)).get()).data || null; }
-  catch (_) { return null; }
-}
+// 事务内读文档统一走 common.txGet：只有「不存在」当 null，网络等异常让事务失败（C12）。
+const txDoc = txGet;
 function assertPaid(o) {
   if (!o || !['paid', 'shipped'].includes(o.status) || !remaining(o).length) bad('订单未付款、已结束或商品已全部退款');
   if (isMockOrder(o) && !require('./pay').isMock()) bad('模拟付款订单不能用于正式制作、核销或配送');

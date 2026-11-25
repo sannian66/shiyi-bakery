@@ -1,6 +1,6 @@
 // 商品、分类、桌台、开团 —— 顾客侧只读 + 管理侧增删改
 const crypto = require('crypto');
-const { C, _, bad, now, txn, cnDate, cnHM, getDoc, getAll, getSettings, str, int, cleanContentBlocks } = require('./common');
+const { C, _, bad, now, txn, cnDate, cnHM, getDoc, txGet, getAll, getSettings, str, int, cleanContentBlocks } = require('./common');
 
 const PRODUCT_FIELDS = ['name', 'subtitle', 'description', 'images', 'categoryId', 'dinein', 'pickup', 'delivery', 'mail', 'onSale', 'sort', 'skus'];
 
@@ -136,9 +136,6 @@ function mergeSkus(currentSkus, cleaned) {
   return next;
 }
 const requestDocId = (prefix, requestId) => prefix + crypto.createHash('sha256').update(prefix + ':' + str(requestId, 100)).digest('hex').slice(0, 28);
-async function txGet(tx, coll, id) {
-  try { return (await tx.collection(coll).doc(String(id)).get()).data || null; } catch (_) { return null; }
-}
 
 async function adminProducts() {
   const [cats, prods] = await Promise.all([getAll(C('categories').orderBy('_id', 'asc')), getAll(C('products').orderBy('_id', 'asc'))]);
@@ -154,7 +151,7 @@ async function restock() {
   const prods = (await getAll(C('products').orderBy('_id', 'asc'))).filter((p) => !p.archived && (p.skus || []).some((s) => !s.archived && s.dailyStock != null));
   // 放进事务里重新读一次，避免和顾客同时下单扣库存互相覆盖
   const one = (p) => txn(async (tx) => {
-    const cur = (await tx.collection('products').doc(p._id).get().catch(() => ({}))).data;
+    const cur = await txGet(tx, 'products', p._id);
     if (!cur) return 0;
     const t = now();
     const next = cur.skus.map((s) => (!s.archived && s.dailyStock != null ? { ...s, stock: s.dailyStock, restockedAt: t } : s));
@@ -180,7 +177,7 @@ async function autoRestock() {
   const today = cnDate();
   const first = await txn(async (tx) => {
     const ref = tx.collection('counters').doc('auto-restock');
-    const c = (await ref.get().catch(() => ({}))).data;
+    const c = await txGet(tx, 'counters', 'auto-restock');
     if (c && c.date === today) return false;
     await ref.set({ data: { date: today, at: now() } });
     return true;
@@ -356,7 +353,8 @@ async function saveGroup({ group, requestId }) {
   };
   if (old) {
     await txn(async (tx) => {
-      const current = (await tx.collection('groups').doc(g._id).get()).data;
+      const current = await txGet(tx, 'groups', g._id);
+      if (!current) bad('团购不存在或已删除，请刷新');
       if ((current.items || []).some((i) => i.sold > 0 && !chosenKeys.has(i.productId + '|' + i.skuId))) bad('已有订单的团购商品不能移除');
       const currentItems = new Map((current.items || []).map((i) => [i.productId + '|' + i.skuId, i]));
       const next = data.items.map((i) => {

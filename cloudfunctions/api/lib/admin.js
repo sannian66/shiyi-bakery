@@ -1,6 +1,6 @@
 // 店员 / 订单处理 / 统计 / 桌码 / 设置
 const crypto = require('crypto');
-const { cloud, db, C, _, bad, now, txn, cnDate, cnHM, cnDayStart, getDoc, getAll, getSettings, cleanSettings, str, int } = require('./common');
+const { cloud, db, C, _, bad, now, txn, cnDate, cnHM, cnDayStart, getDoc, txGet, getAll, getSettings, cleanSettings, str, int } = require('./common');
 const { PAID_STATES, stripOrder } = require('./orders');
 const pay = require('./pay');
 const notify = require('./notify');
@@ -76,11 +76,11 @@ async function joinAdmin(openid, { code, nickname }) {
   // 注意事务里不能直接抛错（会把刚记的失败次数一起回滚），所以先把结果带出来再报错。
   const r = await txn(async (tx) => {
     const ref = tx.collection('users').doc(openid);
-    const u = (await ref.get().catch(() => ({}))).data;
+    const u = await txGet(tx, 'users', openid);
     if (u && u.joinLockedUntil > t) return { lockedMin: Math.ceil((u.joinLockedUntil - t) / 60e3) };
     let bootstrap = '';
     if (first) {
-      const secret = (await tx.collection('settings').doc('secret').get().catch(() => ({}))).data || null;
+      const secret = await txGet(tx, 'settings', 'secret');
       bootstrap = String(secret && secret.bootstrapCode || (!(secret && secret.bootstrapUsedAt) && process.env.ADMIN_BOOTSTRAP_CODE) || '');
       if (bootstrap && str(code, 40) === bootstrap) {
         const { _id, ...rest } = secret || {};
@@ -330,7 +330,7 @@ async function restoreOrder({ id }) {
 async function serveOrder({ id }, operator) {
   let original;
   await txn(async (tx) => {
-    const o = (await tx.collection('orders').doc(id).get().catch(() => ({}))).data;
+    const o = await txGet(tx, 'orders', id);
     if (!o || !IN_STORE.includes(fulfillmentOf(o)) || o.status !== 'paid') bad('订单状态不对');
     assertNoFinancialLock(o);
     if (sourceOf(o) === 'group' && fulfillmentOf(o) === 'dinein' && !o.verificationAt) bad('预约堂食请先到店核销');
@@ -355,7 +355,7 @@ async function shipOrder({ id, expressCompany, expressNo }) {
   const company = str(expressCompany, 20) || '顺丰速运';
   let original, first = false;
   await txn(async (tx) => {
-    const o = (await tx.collection('orders').doc(id).get().catch(() => ({}))).data;
+    const o = await txGet(tx, 'orders', id);
     if (!o || fulfillmentOf(o) !== 'express' || !['paid', 'shipped'].includes(o.status)) bad('订单状态不对');
     assertNoFinancialLock(o);
     if (o.shipmentId) bad('这单已有运单，请在发货管理中处理');
@@ -370,12 +370,12 @@ async function completeOrder({ id }, operator) {
   const prior = await getDoc('orders', id);
   if (prior && IN_STORE.includes(fulfillmentOf(prior))) return serveOrder({ id }, operator);
   await txn(async (tx) => {
-    const o = (await tx.collection('orders').doc(id).get().catch(() => ({}))).data;
+    const o = await txGet(tx, 'orders', id);
     if (!o || !['paid', 'shipped'].includes(o.status)) bad('订单状态不对');
     assertNoFinancialLock(o);
     // 配送单由运单状态驱动：已取号或待揽收的包裹未交寄，不能直接完成。
     if (o.shipmentId) {
-      const s = (await tx.collection('shipments').doc(o.shipmentId).get().catch(() => ({}))).data;
+      const s = await txGet(tx, 'shipments', o.shipmentId);
       if (!s || !(s.handedOverAt || ['in_transit', 'completed'].includes(s.state))) bad('运单还没有交寄，请先在发货管理确认交寄或取消运单');
     } else if (o.fulfillmentLocked) bad('配送任务处理中，请在发货管理处理');
     else if (fulfillmentOf(o) === 'express' && o.status !== 'shipped') bad('快递订单请先填写快递单号发货，再完成');
