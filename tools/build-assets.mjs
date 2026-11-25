@@ -1,5 +1,6 @@
 // 生成小程序用的手绘素材 PNG + 手写字体子集
 //   node tools/build-assets.mjs
+//   node tools/build-assets.mjs --fonts-only（只更新固定文案字体，保留现有图片）
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,24 +12,26 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const img = path.join(root, 'miniprogram/images');
 const tmp = path.join(root, 'tmp/svg');
-fs.mkdirSync(img, { recursive: true });
-fs.mkdirSync(tmp, { recursive: true });
+const fontsOnly = process.argv.includes('--fonts-only');
+if (!fontsOnly) {
+  fs.mkdirSync(img, { recursive: true });
+  fs.mkdirSync(tmp, { recursive: true });
+}
 
 const run = (script, out) => execFileSync(process.execPath, [path.join(here, 'art', script), out], { stdio: 'inherit' });
 
 // 1. SVG → PNG（@2x/@3x 足够清晰；砍掉透明边）
 const jobs = [
-  ['window.mjs', 'window', 690 * 2],
   ['logo.mjs', 'logo', 200 * 2],
   ['tray.mjs', 'tray', 160 * 2],
 ];
-for (const [script, name, width] of jobs) {
+for (const [script, name, width] of fontsOnly ? [] : jobs) {
   const f = path.join(tmp, name + '.svg');
   run(script, f);
   await png(f, path.join(img, name + '.png'), width);
 }
-run('icons.mjs', tmp);
-for (const name of ['dinein', 'pickup', 'mail', 'group', 'order', 'shop', 'manage', 'contact', 'address', 'empty', 'bread', 'upload', 'home', 'stats']) {
+if (!fontsOnly) run('icons.mjs', tmp);
+for (const name of fontsOnly ? [] : ['dinein', 'pickup', 'mail', 'group', 'order', 'shop', 'manage', 'contact', 'address', 'empty', 'bread', 'upload', 'home', 'stats']) {
   await png(path.join(tmp, name + '.svg'), path.join(img, name + '.png'), 160 * 2);
 }
 
