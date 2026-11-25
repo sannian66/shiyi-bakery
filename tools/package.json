@@ -1,10 +1,11 @@
 {
   "name": "tools",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "十一的面包：素材生成（插画、字体子集、商品图）与本地测试工具",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node test/run-tests.cjs",
+    "build:assets": "node build-assets.mjs",
+    "build:fonts": "node build-assets.mjs --fonts-only"
   },
   "keywords": [],
   "author": "",
@@ -14,5 +15,6 @@
     "roughjs": "^4.6.6",
     "sharp": "^0.35.5",
     "subset-font": "^2.9.0"
-  }
+  },
+  "private": true
 }

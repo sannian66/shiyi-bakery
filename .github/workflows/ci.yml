@@ -1,0 +1,67 @@
+# 持续集成：每次推送和合并请求自动运行。只做本地检查，不需要任何密钥，
+# 不会连接微信云开发、微信支付或物流接口。
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: 测试与前端检查 · Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # 16.13 与云函数线上运行时（Nodejs16.13）一致，使用 tools/test/run-tests.cjs 内置的兼容层；
+        # 18、22 使用 Node 自带的 node --test。
+        node: ['16.13', '18', '22']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      # 业务测试和前端检查不依赖任何 npm 包，不需要 npm ci。
+      - name: 业务测试（内存模拟数据库）
+        run: node tools/test/run-tests.cjs
+      - name: 前端检查（页面、路由、事件、JS/JSON）
+        run: node tools/check-frontend.cjs
+      - name: 云函数语法检查
+        run: |
+          for f in $(git ls-files 'cloudfunctions/*.js'); do node --check "$f"; done
+
+  lint:
+    name: ESLint 与格式检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - name: ESLint
+        run: npm run lint
+      - name: Prettier（仅已纳入格式化的文件，见 .prettierignore）
+        run: npm run format:check
+
+  label-printer:
+    name: Windows 标签客户端核心测试
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: PrinterCore 测试（Windows PowerShell 5.1）
+        shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/label-printer/PrinterCore.Tests.ps1
