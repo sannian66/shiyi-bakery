@@ -1,7 +1,7 @@
 /* 贴着屏幕左边的小书签，宽度 54rpx（后台整页流式页面用 .adm-page 留出边距）；
    层级低于弹层（900），弹层打开时会被遮罩盖住；位置在底部操作条和「+」按钮的上方 */
 .home {
-  position: fixed; left: 0; bottom: calc(env(safe-area-inset-bottom) + 236rpx); z-index: 30;
+  position: fixed; left: 0; bottom: calc(env(safe-area-inset-bottom) + var(--bottom-bar-h, 128rpx) + var(--hit, 88rpx) + var(--sp-2h, 20rpx)); z-index: 30;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   width: 54rpx; height: 104rpx; padding-right: 2rpx; box-sizing: border-box;
   background: var(--card, #fbf8f2); border: 3rpx solid var(--ink, #2f2a26); border-left: none;

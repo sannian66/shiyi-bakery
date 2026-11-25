@@ -5,6 +5,8 @@ Component({
     max: { type: Number, value: 99 },
     min: { type: Number, value: 0 },
     disabled: { type: Boolean, value: false },
+    // 读屏用：商品名，朗读为“商品名，加一份”
+    label: { type: String, value: '' },
   },
   methods: {
     minus() { if (this.data.value > this.data.min) this.triggerEvent('change', { value: this.data.value - 1, delta: -1 }); },

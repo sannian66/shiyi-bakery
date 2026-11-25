@@ -1,6 +1,6 @@
 .bar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; display: flex;
-  height: 110rpx; padding-bottom: env(safe-area-inset-bottom);
+  height: var(--tabbar-h, 110rpx); padding-bottom: env(safe-area-inset-bottom);
   /* 底栏不在页面节点树内，未必继承 page 变量，在根上重新声明（U35） */
   --paper: #f6f1e8; --line: #e3d9c8; --ink: #2f2a26; --muted: #776a5b; --stamp-ink: #a9442e;
   background: var(--paper); border-top: 2rpx solid var(--line);

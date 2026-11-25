@@ -1,5 +1,6 @@
+<!-- 读屏：符号按钮带中文名称，数量单独朗读（RU4）；label 传商品名时读作“海盐卷，加一份” -->
 <view class="stepper">
-  <view wx:if="{{value > min}}" class="b minus" catchtap="minus" hover-class="hv">−</view>
-  <text wx:if="{{value > 0}}" class="n">{{value}}</text>
-  <view class="b plus {{disabled ? 'off' : ''}}" catchtap="plus" hover-class="hv">+</view>
+  <view wx:if="{{value > min}}" class="b minus" aria-role="button" aria-label="{{label ? label + '，' : ''}}减少一份" catchtap="minus" hover-class="hv">−</view>
+  <text wx:if="{{value > 0}}" class="n" aria-label="已选{{value}}份">{{value}}</text>
+  <view class="b plus {{disabled || value >= max ? 'off' : ''}}" aria-role="button" aria-label="{{label ? label + '，' : ''}}加一份" aria-disabled="{{disabled || value >= max}}" catchtap="plus" hover-class="hv">+</view>
 </view>
