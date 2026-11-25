@@ -1,14 +1,17 @@
 // wx-server-sdk 的内存版替身，只实现本项目用到的接口，用于本地跑业务逻辑测试
 let store = {};
 let idSeq = 1;
-const state = { openid: 'user_A', payCalls: [], paidOrders: new Set(), msgCalls: [], msgFail: false };
+let transactionTail = Promise.resolve();
+const state = { openid: 'user_A', payCalls: [], paidOrders: new Set(), paidAmounts: new Map(), refundStatuses: new Map(), msgCalls: [], msgFail: false, functionCalls: [] };
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
 const CMD = Symbol('cmd');
 const cmd = (op, v) => ({ [CMD]: op, v });
 const command = {
   in: (v) => cmd('in', v), neq: (v) => cmd('neq', v), gt: (v) => cmd('gt', v), gte: (v) => cmd('gte', v),
-  lt: (v) => cmd('lt', v), or: (arr) => ({ [CMD]: 'or', v: arr }),
+  lt: (v) => cmd('lt', v), lte: (v) => cmd('lte', v), exists: (v) => cmd('exists', v),
+  or: (arr) => ({ [CMD]: 'or', v: arr }), and: (arr) => ({ [CMD]: 'and', v: arr }),
+  inc: (v) => cmd('inc', v), remove: () => cmd('remove'), push: (v) => cmd('push', v),
 };
 function matchVal(val, cond) {
   if (cond && cond[CMD]) {
@@ -19,6 +22,8 @@ function matchVal(val, cond) {
       case 'gt': return val > v;
       case 'gte': return val >= v;
       case 'lt': return val < v;
+      case 'lte': return val <= v;
+      case 'exists': return v ? val !== undefined : val === undefined;
     }
   }
   return val === cond;
@@ -26,9 +31,23 @@ function matchVal(val, cond) {
 function match(doc, q) {
   if (!q) return true;
   if (q[CMD] === 'or') return q.v.some((sub) => match(doc, sub));
-  return Object.entries(q).every(([k, c]) => matchVal(doc[k], c));
+  if (q[CMD] === 'and') return q.v.every((sub) => match(doc, sub));
+  return Object.entries(q).every(([k, c]) => matchVal(k.split('.').reduce((v, p) => v && v[p], doc), c));
 }
 const coll = (n) => (store[n] ||= {});
+
+function patchDoc(doc, data) {
+  for (const [key, value] of Object.entries(data)) {
+    const parts = key.split('.');
+    const last = parts.pop();
+    let target = doc;
+    for (const part of parts) target = target[part] ||= {};
+    if (value && value[CMD] === 'remove') delete target[last];
+    else if (value && value[CMD] === 'inc') target[last] = (target[last] || 0) + value.v;
+    else if (value && value[CMD] === 'push') target[last] = [...target[last] || [], ...clone(Array.isArray(value.v) ? value.v : [value.v])];
+    else target[last] = value === undefined ? undefined : clone(value);
+  }
+}
 
 function query(name, q = null, ord = [], sk = 0, lim = 100) {
   const self = {
@@ -43,7 +62,8 @@ function query(name, q = null, ord = [], sk = 0, lim = 100) {
     },
     async get() { return { data: clone(self._list().slice(sk, sk + lim)) }; },
     async count() { return { total: self._list().length }; },
-    async update({ data }) { const l = self._list(); l.forEach((d) => Object.assign(d, clone(data))); return { stats: { updated: l.length } }; },
+    async update({ data }) { const l = self._list(); l.forEach((d) => patchDoc(d, data)); return { stats: { updated: l.length } }; },
+    async remove() { const l = self._list(); l.forEach((d) => delete coll(name)[d._id]); return { stats: { removed: l.length } }; },
     doc: (id) => docRef(name, id),
     async add({ data }) { const id = 'id' + idSeq++; coll(name)[id] = { _id: id, ...clone(data) }; return { _id: id }; },
   };
@@ -53,7 +73,7 @@ function docRef(name, id) {
   return {
     async get() { const d = coll(name)[id]; if (!d) throw new Error('document not exists'); return { data: clone(d) }; },
     async set({ data }) { coll(name)[id] = { _id: id, ...clone(data) }; return {}; },
-    async update({ data }) { const d = coll(name)[id]; if (!d) throw new Error('not exists'); Object.assign(d, clone(data)); return { stats: { updated: 1 } }; },
+    async update({ data }) { const d = coll(name)[id]; if (!d) throw new Error('not exists'); patchDoc(d, data); return { stats: { updated: 1 } }; },
     async remove() { delete coll(name)[id]; return {}; },
   };
 }
@@ -61,10 +81,14 @@ const db = {
   command,
   collection: (n) => query(n),
   async createCollection(n) { if (store[n]) throw new Error('exists'); store[n] = {}; },
-  async runTransaction(fn) {
-    const snap = clone(store);
-    try { return await fn({ collection: (n) => ({ doc: (id) => docRef(n, id) }) }); }
-    catch (e) { store = snap; throw e; }
+  runTransaction(fn) {
+    const run = transactionTail.then(async () => {
+      const snap = clone(store);
+      try { return await fn({ collection: (n) => query(n) }); }
+      catch (e) { store = snap; throw e; }
+    });
+    transactionTail = run.catch(() => {});
+    return run;
   },
 };
 module.exports = {
@@ -74,9 +98,17 @@ module.exports = {
   getWXContext: () => ({ OPENID: state.openid, ENV: 'test-env', CLIENTIP: '1.2.3.4' }),
   cloudPay: {
     async unifiedOrder(p) { state.payCalls.push(p); return { returnCode: 'SUCCESS', result_code: 'SUCCESS', payment: { package: 'prepay_id=x', paySign: 's' } }; },
-    async queryOrder(p) { return state.paidOrders.has(p.outTradeNo) ? { returnCode: 'SUCCESS', trade_state: 'SUCCESS', transaction_id: 'TX' + p.outTradeNo } : { returnCode: 'SUCCESS', trade_state: 'NOTPAY' }; },
+    async queryOrder(p) {
+      const request = state.payCalls.find((x) => x.outTradeNo === p.outTradeNo);
+      const record = (store.payments || {})[p.outTradeNo] || (store.orders || {})[p.outTradeNo] || {};
+      const amount = state.paidAmounts.has(p.outTradeNo) ? state.paidAmounts.get(p.outTradeNo) : request ? request.totalFee : record.amount || record.total;
+      return state.paidOrders.has(p.outTradeNo) ? { returnCode: 'SUCCESS', trade_state: 'SUCCESS', transaction_id: 'TX' + p.outTradeNo, total_fee: amount, out_trade_no: p.outTradeNo }
+        : { returnCode: 'SUCCESS', trade_state: 'NOTPAY' };
+    },
     async closeOrder() { return {}; },
-    async refund(p) { state.payCalls.push({ refund: p }); return { returnCode: 'SUCCESS', result_code: 'SUCCESS' }; },
+    async refund(p) { state.payCalls.push({ refund: p }); if (!state.refundStatuses.has(p.outRefundNo)) state.refundStatuses.set(p.outRefundNo, 'SUCCESS'); return { returnCode: 'SUCCESS', result_code: 'SUCCESS' }; },
+    async queryRefund(p) { return { returnCode: 'SUCCESS', result_code: 'SUCCESS', refund_status_0: state.refundStatuses.get(p.outRefundNo) || 'NOTSURE' }; },
+    async refundQuery(p) { return this.queryRefund(p); },
   },
   openapi: {
     wxacode: { async getUnlimited() { return { buffer: Buffer.from('png') }; } },
@@ -90,8 +122,8 @@ module.exports = {
     },
   },
   async uploadFile({ cloudPath }) { return { fileID: 'cloud://' + cloudPath }; },
-  async callFunction() { return {}; },
+  async callFunction(p) { state.functionCalls.push(p); return state.functionHandler ? state.functionHandler(p) : {}; },
   __state: state,
-  __reset() { store = {}; idSeq = 1; state.payCalls = []; state.paidOrders = new Set(); state.msgCalls = []; state.msgFail = false; },
+  __reset() { store = {}; idSeq = 1; transactionTail = Promise.resolve(); state.payCalls = []; state.paidOrders = new Set(); state.paidAmounts = new Map(); state.refundStatuses = new Map(); state.msgCalls = []; state.msgFail = false; state.functionCalls = []; delete state.functionHandler; },
   __store: () => store,
 };
