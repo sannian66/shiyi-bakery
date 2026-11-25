@@ -1,19 +1,21 @@
 // 商品、分类、桌台、开团 —— 顾客侧只读 + 管理侧增删改
-const { C, _, bad, now, txn, cnDate, cnHM, getDoc, getAll, getSettings, str, int } = require('./common');
+const { C, _, bad, now, txn, cnDate, cnHM, getDoc, getAll, getSettings, str, int, cleanContentBlocks } = require('./common');
 
-const PRODUCT_FIELDS = ['name', 'subtitle', 'description', 'images', 'categoryId', 'dinein', 'pickup', 'mail', 'onSale', 'sort', 'skus'];
+const PRODUCT_FIELDS = ['name', 'subtitle', 'description', 'images', 'categoryId', 'dinein', 'pickup', 'delivery', 'mail', 'onSale', 'sort', 'skus'];
 
 /** 能不能到店自取：没单独设置过的老商品，跟着「堂食可点」走 */
 const canPickup = (p) => (p.pickup == null ? !!p.dinein : !!p.pickup);
+/** 能不能同城配送：没单独设置过的老商品，跟着「可邮寄」走 */
+const canDeliver = (p) => (p.delivery == null ? !!p.mail : !!p.delivery);
 /** 每种下单方式能买哪些商品 */
-const CHANNEL = { dinein: (p) => !!p.dinein, pickup: canPickup, mail: (p) => !!p.mail };
+const CHANNEL = { dinein: (p) => !!p.dinein, pickup: canPickup, delivery: canDeliver, takeout: (p) => canPickup(p) || canDeliver(p) };
 
 /** 顾客视角：去掉库存精确数字之外的内部字段 */
 function publicProduct(p) {
   return {
     _id: p._id, name: p.name, subtitle: p.subtitle || '', description: p.description || '',
-    images: p.images || [], categoryId: p.categoryId || '', dinein: !!p.dinein, pickup: canPickup(p), mail: !!p.mail, sort: p.sort || 0,
-    skus: (p.skus || []).map((s) => ({ id: s.id, name: s.name, price: s.price, stock: s.stock == null ? null : Math.max(0, s.stock) })),
+    images: p.images || [], categoryId: p.categoryId || '', dinein: !!p.dinein, pickup: canPickup(p), delivery: canDeliver(p), mail: !!p.mail, sort: p.sort || 0,
+    skus: (p.skus || []).filter((s) => !s.archived).map((s) => ({ id: s.id, name: s.name, price: s.price, stock: s.stock == null ? null : Math.max(0, s.stock) })),
   };
 }
 
@@ -24,7 +26,8 @@ async function menu({ mode }) {
     getAll(C('categories')),
     getAll(C('products').where({ onSale: true })),
   ]);
-  const list = prods.filter(CHANNEL[mode] || CHANNEL.dinein).sort(byWeight).map(publicProduct);
+  const pick = mode === 'mail' ? CHANNEL.takeout : CHANNEL[mode] || CHANNEL.dinein;
+  const list = prods.filter((p) => !p.archived && pick(p)).sort(byWeight).map(publicProduct);
   const used = new Set(list.map((p) => p.categoryId));
   const categories = cats.sort(byWeight).filter((c) => used.has(c._id));
   if (list.some((p) => !p.categoryId || !cats.find((c) => c._id === p.categoryId))) categories.push({ _id: '', name: '其他' });
@@ -34,12 +37,18 @@ async function menu({ mode }) {
 async function home() {
   const t = now();
   const [prods, groups] = await Promise.all([
-    C('products').where({ onSale: true }).orderBy('sort', 'desc').limit(6).get(),
+    C('products').where({ onSale: true, archived: _.neq(true) }).orderBy('sort', 'desc').limit(6).get(),
     C('groups').where({ closed: false, endAt: _.gt(t) }).orderBy('endAt', 'asc').limit(5).get(),
   ]);
+  const settings = await getSettings();
+  const featured = prods.data.filter((p) => !p.archived).map(publicProduct);
+  const ids = settings.heroProductIds && settings.heroProductIds.length ? settings.heroProductIds : settings.heroProductId ? [settings.heroProductId] : [];
+  const chosen = await Promise.all(ids.map((id) => getDoc('products', id)));
+  const selected = chosen.filter((p) => p && p.onSale && !p.archived).map(publicProduct);
+  const heroProducts = selected.length ? selected : featured;
   return {
-    featured: prods.data.map(publicProduct),
-    groups: groups.data.filter((g) => g.startAt <= t + 7 * 24 * 3600e3).map(publicGroup),
+    featured, heroProducts, heroProduct: heroProducts[0] || null,
+    groups: groups.data.filter((g) => g.startAt <= t).map(publicGroup),
   };
 }
 
@@ -52,10 +61,16 @@ function groupState(g, t = now()) {
 function publicGroup(g) {
   return {
     _id: g._id, title: g.title, description: g.description || '', cover: g.cover || '',
+    descriptionBlocks: g.descriptionBlocks && g.descriptionBlocks.length ? g.descriptionBlocks
+      : g.description ? [{ id: 'legacy-description', type: 'paragraph', text: g.description, bold: false }] : [],
+    allowedFulfillments: g.allowedFulfillments || ['express'],
+    pickupStartAt: g.pickupStartAt || 0, pickupEndAt: g.pickupEndAt || 0, shipAt: g.shipAt || 0,
+    defaultCarrier: g.defaultCarrier || '',
     startAt: g.startAt, endAt: g.endAt, shipNote: g.shipNote || '', freeShipping: !!g.freeShipping,
     state: groupState(g), joined: g.joined || 0,
     items: (g.items || []).map((i) => ({
       skuId: i.skuId, productId: i.productId, name: i.name, skuName: i.skuName, image: i.image || '',
+      categoryId: i.categoryId || '', categoryName: i.categoryName || '其他',
       price: i.price, originPrice: i.originPrice || 0, stock: i.stock == null ? null : i.stock, sold: i.sold || 0,
     })),
   };
@@ -100,20 +115,20 @@ function cleanSkus(skus) {
 async function adminProducts() {
   const [cats, prods] = await Promise.all([getAll(C('categories')), getAll(C('products'))]);
   const { autoRestockTime } = await getSettings();
-  return { categories: cats.sort(byWeight), products: prods.sort(byWeight).map((p) => ({ ...p, pickup: canPickup(p) })), autoRestockTime };
+  return { categories: cats.sort(byWeight), products: prods.filter((p) => !p.archived).sort(byWeight).map((p) => ({ ...p, skus: (p.skus || []).filter((s) => !s.archived), pickup: canPickup(p), delivery: canDeliver(p) })), autoRestockTime };
 }
 
 /** 一键补货：把填了「每日数量」的规格，库存恢复成每日数量（每天出炉后点一下） */
 async function restock() {
-  const prods = (await getAll(C('products'))).filter((p) => (p.skus || []).some((s) => s.dailyStock != null));
+  const prods = (await getAll(C('products'))).filter((p) => !p.archived && (p.skus || []).some((s) => !s.archived && s.dailyStock != null));
   // 放进事务里重新读一次，避免和顾客同时下单扣库存互相覆盖
   const one = (p) => txn(async (tx) => {
     const cur = (await tx.collection('products').doc(p._id).get().catch(() => ({}))).data;
     if (!cur) return 0;
-    const next = cur.skus.map((s) => (s.dailyStock != null ? { ...s, stock: s.dailyStock } : s));
+    const next = cur.skus.map((s) => (!s.archived && s.dailyStock != null ? { ...s, stock: s.dailyStock } : s));
     // 库存本来就是满的就不用写了
     if (next.some((s, i) => s.stock !== cur.skus[i].stock)) await tx.collection('products').doc(p._id).update({ data: { skus: next, updatedAt: now() } });
-    return next.filter((s) => s.dailyStock != null).length;
+    return next.filter((s) => !s.archived && s.dailyStock != null).length;
   });
   // 云函数有运行时长限制，所以同时处理，每批 10 个
   let products = 0, skus = 0;
@@ -151,14 +166,18 @@ async function saveProduct({ product }) {
   if ('description' in data) data.description = str(data.description, 1000);
   if ('images' in data) data.images = (Array.isArray(data.images) ? data.images : []).slice(0, 9).map((x) => str(x, 300));
   if ('categoryId' in data) data.categoryId = str(data.categoryId, 64);
-  for (const k of ['dinein', 'pickup', 'mail', 'onSale']) if (k in data) data[k] = !!data[k];
+  for (const k of ['dinein', 'pickup', 'delivery', 'mail', 'onSale']) if (k in data) data[k] = !!data[k];
   if ('sort' in data) data.sort = int(data.sort);
   if ('skus' in data) data.skus = cleanSkus(data.skus);
   data.updatedAt = now();
 
   if (p._id) {
     const old = await getDoc('products', p._id);
-    if (!old) bad('商品不存在');
+    if (!old || old.archived) bad('商品不存在');
+    if (data.skus) {
+      const active = new Set(data.skus.map((s) => s.id));
+      data.skus.push(...(old.skus || []).filter((s) => !active.has(s.id)).map((s) => ({ ...s, archived: true })));
+    }
     await C('products').doc(p._id).update({ data });
     return { _id: p._id };
   }
@@ -169,7 +188,8 @@ async function saveProduct({ product }) {
 }
 
 async function deleteProduct({ id }) {
-  await C('products').doc(id).remove();
+  if (!await getDoc('products', id)) bad('商品不存在');
+  await C('products').doc(id).update({ data: { archived: true, onSale: false, archivedAt: now() } });
   return { ok: true };
 }
 
@@ -223,35 +243,63 @@ async function saveGroup({ group }) {
 
   const old = g._id ? await getDoc('groups', g._id) : null;
   if (g._id && !old) bad('团不存在');
-  const oldItems = new Map(((old && old.items) || []).map((i) => [i.skuId, i]));
+  const oldItems = new Map(((old && old.items) || []).map((i) => [i.productId + '|' + i.skuId, i]));
+  const chosenKeys = new Set(g.items.map((i) => i.productId + '|' + i.skuId));
+  if (chosenKeys.size !== g.items.length) bad('同一商品规格不能重复加入团购');
+  if (((old && old.items) || []).some((i) => i.sold > 0 && !chosenKeys.has(i.productId + '|' + i.skuId))) bad('已有订单的团购商品不能移除');
 
   const productIds = [...new Set(g.items.map((i) => str(i.productId, 64)))];
   const products = new Map();
   for (const id of productIds) {
     const p = await getDoc('products', id);
-    if (!p) bad('有商品已被删除，请重新选择');
+    if (!p || p.archived) bad('有商品已被归档，请重新选择');
     products.set(id, p);
   }
+  // 品类快照：截团后按品类汇总要用
+  const cats = new Map((await getAll(C('categories'))).map((c) => [c._id, c.name]));
   const items = g.items.map((i) => {
     const p = products.get(i.productId);
     const sku = (p.skus || []).find((s) => s.id === i.skuId);
-    if (!sku) bad(`「${p.name}」的规格已变动，请重新选择`);
+    if (!sku || sku.archived) bad(`「${p.name}」的规格已变动，请重新选择`);
     const price = int(i.price, -1);
     if (price < 1) bad(`「${p.name}」团购价要大于 0`);
-    const prev = oldItems.get(sku.id);
+    const prev = oldItems.get(p._id + '|' + sku.id);
     const sold = prev ? prev.sold || 0 : 0;
     const stock = i.stock === '' || i.stock == null ? null : Math.max(sold, int(i.stock));
     return {
       productId: p._id, skuId: sku.id, name: p.name, skuName: sku.name, image: (p.images || [])[0] || '',
+      categoryId: p.categoryId || '', categoryName: cats.get(p.categoryId) || '',
       price, originPrice: sku.price, stock, sold,
     };
   });
+  const allowed = g.allowedFulfillments === undefined ? (old && old.allowedFulfillments || ['express'])
+    : [...new Set(Array.isArray(g.allowedFulfillments) ? g.allowedFulfillments : [])];
+  if (!allowed.length || allowed.some((f) => !['dinein', 'pickup', 'courier', 'express'].includes(f))) bad('请选择有效的团购交付方式');
+  const pickupStartAt = int(g.pickupStartAt == null ? old && old.pickupStartAt : g.pickupStartAt);
+  const pickupEndAt = int(g.pickupEndAt == null ? old && old.pickupEndAt : g.pickupEndAt);
+  if (allowed.some((f) => f === 'dinein' || f === 'pickup') && (!pickupStartAt || pickupEndAt <= pickupStartAt)) bad('请填写有效的到店领取时间');
   const data = {
     title, description: str(g.description, 1000), cover: str(g.cover, 300),
     startAt, endAt, shipNote: str(g.shipNote, 60), freeShipping: !!g.freeShipping,
-    items, closed: !!g.closed, updatedAt: now(),
+    descriptionBlocks: g.descriptionBlocks === undefined ? old && old.descriptionBlocks || [] : cleanContentBlocks(g.descriptionBlocks),
+    allowedFulfillments: allowed, pickupStartAt, pickupEndAt,
+    shipAt: int(g.shipAt == null ? old && old.shipAt : g.shipAt),
+    defaultCarrier: str(g.defaultCarrier == null ? old && old.defaultCarrier : g.defaultCarrier, 40),
+    items, closed: !!g.closed, updatedAt: now(), schemaVersion: 3,
   };
-  if (old) { await C('groups').doc(g._id).update({ data }); return { _id: g._id }; }
+  if (old) {
+    await txn(async (tx) => {
+      const current = (await tx.collection('groups').doc(g._id).get()).data;
+      if ((current.items || []).some((i) => i.sold > 0 && !chosenKeys.has(i.productId + '|' + i.skuId))) bad('已有订单的团购商品不能移除');
+      const currentItems = new Map((current.items || []).map((i) => [i.productId + '|' + i.skuId, i]));
+      const next = data.items.map((i) => {
+        const sold = (currentItems.get(i.productId + '|' + i.skuId) || {}).sold || 0;
+        return { ...i, sold, stock: i.stock == null ? null : Math.max(i.stock, sold) };
+      });
+      await tx.collection('groups').doc(g._id).update({ data: { ...data, items: next } });
+    });
+    return { _id: g._id };
+  }
   const r = await C('groups').add({ data: { ...data, joined: 0, createdAt: now() } });
   return { _id: r._id };
 }
@@ -262,7 +310,7 @@ async function closeGroup({ id, closed }) {
 }
 
 module.exports = {
-  menu, home, groupList, groupDetail, tableInfo, groupState, publicProduct, canPickup,
+  menu, home, groupList, groupDetail, tableInfo, groupState, publicProduct, canPickup, canDeliver,
   adminProducts, saveProduct, deleteProduct, restock, autoRestock, saveCategory, deleteCategory,
   tables, saveTable, deleteTable, adminGroups, saveGroup, closeGroup,
 };

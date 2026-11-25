@@ -4,6 +4,10 @@ const { cloud, C, now, getDoc, ensureCollections, BizError, getSettings } = requ
 const catalog = require('./lib/catalog');
 const orders = require('./lib/orders');
 const admin = require('./lib/admin');
+const finance = () => require('./lib/finance');
+const changes = () => require('./lib/changes');
+const fulfillment = () => require('./lib/fulfillment');
+const labelPrinting = () => require('./lib/label-printing');
 
 // 顾客可调用（无需管理员）
 const PUBLIC = {
@@ -17,16 +21,31 @@ const PUBLIC = {
   table: (p) => catalog.tableInfo(p),
   tableList: () => catalog.tables().then((l) => l.map((t) => ({ _id: t._id, name: t.name }))), // 开发版/体验版测试用选桌
   createOrder: (p, u) => orders.createOrder(u, p),
+  deliveryQuote: (p, u) => orders.quoteSend(u, p),
+  checkoutQuote: (p, u) => orders.checkoutQuote(u, p),
   payOrder: (p, u, ctx) => orders.payOrder(u, p, ctx),
   confirmPay: (p, u) => orders.confirmPay(u, p),
   cancelOrder: (p, u) => orders.cancelOrder(u, p),
   confirmReceive: (p, u) => orders.confirmReceive(u, p),
   myOrders: (p, u) => orders.myOrders(u, p),
   order: (p, u) => orders.orderDetail(u, p),
+  wallet: (p, u) => finance().wallet(u, p),
+  createTopup: (p, u) => finance().createTopup(u, p),
+  payTopup: (p, u, ctx) => finance().payTopup(u, p, ctx),
+  confirmTopup: (p, u) => finance().confirmTopup(u, p),
+  payChange: (p, u, ctx) => changes().payChange(u, p, ctx),
+  confirmChange: (p, u) => changes().confirmChange(u, p),
+  verificationQrcode: (p, u) => fulfillment().verificationQrcode(u, p),
 };
 
 // 仅管理员
 const ADMIN = {
+  createLabelPrinterPair: (p, u) => labelPrinting().createLabelPrinterPair(u, p),
+  labelPrinterSettings: (p, u) => labelPrinting().labelPrintJobs(u, p),
+  labelPrintJobs: (p, u) => labelPrinting().labelPrintJobs(u, p),
+  createLabelPrintJob: (p, u) => labelPrinting().createLabelPrintJob(u, p),
+  cancelLabelPrintJob: (p, u) => labelPrinting().cancelLabelPrintJob(u, p),
+  revokeLabelPrinter: (p, u) => labelPrinting().revokeLabelPrinter(u, p),
   dashboard: () => admin.dashboard(),
   stats: (p) => admin.stats(p),
   products: () => catalog.adminProducts(),
@@ -45,13 +64,42 @@ const ADMIN = {
   groupSummary: (p) => admin.groupSummary(p),
   adminOrders: (p) => admin.adminOrders(p),
   adminOrder: (p) => admin.adminOrder(p),
-  serveOrder: (p) => admin.serveOrder(p),
-  readyOrder: (p) => admin.readyOrder(p),
+  serveOrder: (p, u) => admin.serveOrder(p, u),
+  readyOrder: (p, u) => fulfillment().readyOrder(u, p),
   shipOrder: (p) => admin.shipOrder(p),
-  completeOrder: (p) => admin.completeOrder(p),
-  refundOrder: (p, u) => admin.refundOrder(u, p),
+  completeOrder: (p, u) => admin.completeOrder(p, u),
+  refundOrder: (p, u) => finance().refundOrder(u, p),
   deleteOrder: (p) => admin.deleteOrder(p),
-  saveSettings: (p) => admin.saveSettings(p),
+  restoreOrder: (p) => admin.restoreOrder(p),
+  saveSettings: (p, u) => admin.saveSettings(p, u),
+  previewOrderChange: (p, u) => changes().previewOrderChange(u, p),
+  createOrderChange: (p, u) => changes().createOrderChange(u, p),
+  cancelOrderChange: (p, u) => changes().cancelOrderChange(u, p),
+  returnRefundStock: (p, u) => finance().returnRefundStock(u, p),
+  refundMergedShipping: (p, u) => finance().refundMergedShipping(u, p),
+  shippingRefundBatch: (p, u) => finance().shippingRefundBatch(u, p),
+  financeLedger: (p, u) => finance().financeLedger(u, p),
+  memberAccounts: (p, u) => finance().financeLedger(u, p).then(({ users, topups }) => ({ users, topups })),
+  refundTopup: (p, u) => finance().refundTopup(u, p),
+  adjustBalance: (p, u) => finance().adjustBalance(u, p),
+  walletReconcile: (p, u) => finance().walletReconcile(u, p),
+  startPreparation: (p, u) => fulfillment().startPreparation(u, p),
+  verifyOrder: (p, u) => fulfillment().verifyOrder(u, p),
+  verificationPreview: (p, u) => fulfillment().verificationPreview(u, p),
+  extendPickup: (p, u) => fulfillment().extendPickup(u, p),
+  fulfillmentOrders: (p, u) => fulfillment().fulfillmentOrders(u, p),
+  fulfillmentOptions: (p, u) => fulfillment().fulfillmentOptions(u, p),
+  createShipmentBatch: (p, u) => fulfillment().createShipmentBatch(u, p),
+  shipmentBatch: (p, u) => fulfillment().shipmentBatch(u, p),
+  runShipmentBatch: (p, u) => fulfillment().runShipmentBatch(u, p),
+  retryShipmentBatch: (p, u) => fulfillment().retryShipmentBatch(u, p),
+  reprintShipment: (p, u) => fulfillment().reprintShipment(u, p),
+  cancelShipment: (p, u) => fulfillment().cancelShipment(u, p),
+  markShipmentHandover: (p, u) => fulfillment().markShipmentHandover(u, p),
+  confirmShipmentCancellation: (p, u) => fulfillment().confirmShipmentCancellation(u, p),
+  integrationSettings: (p, u) => fulfillment().integrationSettings(u),
+  saveIntegrationSettings: (p, u) => fulfillment().saveIntegrationSettings(u, p),
+  checkIntegration: async (p, u) => { await admin.requireOwner(u); return fulfillment().availability(); },
   staff: (p, u) => admin.staff(u),
   removeStaff: (p, u) => admin.removeStaff(u, p),
   renameStaff: (p, u) => admin.renameStaff(u, p),
@@ -73,28 +121,69 @@ async function lazyMaintenance() {
   await C('counters').doc('maintenance').set({ data: { at: now() } });
   try { await orders.expireJob(); } catch (e) { console.error('lazy expire', e); }
   try { await catalog.autoRestock(); } catch (e) { console.error('lazy restock', e); }
+  try { await finance().maintenance(); } catch (e) { console.error('lazy finance', e.message); }
+  try { await changes().maintenance(); } catch (e) { console.error('lazy changes', e.message); }
 }
 
 /** 定时任务（每 2 分钟一次）：取消超时未付款的订单、到点自动补货。各做各的，一个出错不连累另一个 */
-async function timerJob() {
+async function timerJob({ source = '', eventType = '' } = {}) {
   const out = { cancelled: 0, autoCompleted: 0, restocked: null };
   // 心跳最先写（就一次写）：店铺管理首页靠它判断定时任务有没有在运行。
   // 云函数默认只给 3 秒，建表检查之类的慢活儿放到后面，别耽误心跳
-  try { await C('counters').doc('timer').set({ data: { at: now() } }); } catch (e) { console.error('timer heartbeat', e); }
+  try { await C('counters').doc('timer').set({ data: { at: now(), source: typeof source === 'string' ? source.slice(0, 128) : '', eventType: typeof eventType === 'string' ? eventType.slice(0, 64) : '' } }); } catch (e) { console.error('timer heartbeat', e); }
   try { Object.assign(out, await orders.expireJob()); } catch (e) { console.error('expireJob', e); }
   try { out.restocked = await catalog.autoRestock(); } catch (e) { console.error('autoRestock', e); }
+  try { out.finance = await finance().maintenance(); } catch (e) { console.error('finance maintenance', e.message); }
+  try { out.changes = await changes().maintenance(); } catch (e) { console.error('changes maintenance', e.message); }
   return out;
 }
 
+async function recordTimerDiagnostic(event, ctx) {
+  const source = typeof ctx.SOURCE === 'string' ? ctx.SOURCE.slice(0, 128) : '';
+  // SOURCE 来自平台上下文；不能仅凭顾客传入 Type=Timer 就写诊断记录。
+  if (ctx.OPENID && source.split(',')[0] !== 'wx_trigger') return;
+  try {
+    const objectEvent = event !== null && typeof event === 'object';
+    const type = objectEvent ? event.Type : undefined;
+    const eventType = typeof type === 'string' ? type.slice(0, 64) : type === undefined ? '' : typeof type;
+    const eventKeys = objectEvent ? ['Type', 'type', 'TriggerName', 'Time', 'Message', 'action', 'data', 'body', 'event', 'payload'].filter((key) => Object.prototype.hasOwnProperty.call(event, key)) : [];
+    await C('counters').doc('timer-diagnostic-api').set({ data: {
+      at: now(), source, eventType, eventKind: event === null ? 'null' : Array.isArray(event) ? 'array' : typeof event,
+      hasOpenid: !!ctx.OPENID, eventKeys,
+    } });
+  } catch (_) { console.error('timer diagnostic api write failed'); }
+}
+
 exports.main = async (event, context) => {
-  if (event && event.Type === 'Timer') return timerJob();
   const ctx = cloud.getWXContext();
+  await recordTimerDiagnostic(event, ctx);
   const openid = ctx.OPENID;
+  if (event && event.action === '__labelPrinterBridge') {
+    if (openid) return { ok: false, code: 403, msg: '仅允许已配对的打印电脑' };
+    try {
+      await ensureCollections();
+      return { ok: true, data: await labelPrinting().bridge(event.request || {}, event.clientIp) };
+    } catch (e) { return { ok: false, code: e.code || 500, msg: e.code ? e.message : '打印服务暂时不可用' }; }
+  }
+  const trustedTimerSource = typeof ctx.SOURCE === 'string' && ctx.SOURCE.split(',')[0] === 'wx_trigger';
+  if (event && (event.Type === 'Timer' || event.Type === 'timer' && trustedTimerSource)) {
+    if (openid) return { ok: false, code: 403, msg: '定时维护只能由云端触发' };
+    return timerJob({ source: ctx.SOURCE, eventType: event.Type });
+  }
 
   // 支付回调转发（来自 payNotify 云函数，云函数互调时没有 OPENID）
   if (event && event.action === '__payNotify') {
     if (openid) return { ok: false, msg: 'forbidden' };
     return orders.verifyAndMarkPaid(String(event.orderNo || ''));
+  }
+  if (event && ['__logisticsNotify', '__fulfillmentWorker'].includes(event.action)) {
+    if (openid) return { ok: false, code: 403, msg: '仅允许云端回调' };
+    try {
+      await ensureCollections();
+      const data = event.action === '__logisticsNotify' ? await fulfillment().handleCallback(event)
+        : await fulfillment().maintenance();
+      return { ok: true, data };
+    } catch (e) { return { ok: false, code: e.code || 500, msg: e.code ? e.message : '履约任务处理失败' }; }
   }
   const { action, ...params } = event || {};
   try {
