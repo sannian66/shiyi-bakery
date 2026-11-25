@@ -200,7 +200,7 @@ exports.main = async (event, context) => {
     return { ok: true, data: await fn(params, openid, ctx) };
   } catch (e) {
     if (e instanceof BizError || e.code === 400 || e.code === 401 || e.code === 403 || e.code === 404) {
-      return { ok: false, code: e.code || 400, msg: e.message };
+      return { ok: false, code: e.code || 400, msg: e.message, ...(e.data ? { data: e.data } : {}) }; // QUOTE_CHANGED 附新报价
     }
     console.error(action, e);
     return { ok: false, code: 500, msg: '服务开小差了，请稍后再试' };

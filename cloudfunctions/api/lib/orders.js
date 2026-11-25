@@ -1,6 +1,6 @@
 // 订单来源、点单模式及履约方式独立保存；价格和库存以云端为准。
 const crypto = require('crypto');
-const { C, _, bad, now, txn, cnHM, isHM, cnDayStart, getDoc, getAll, getSettings, str, int } = require('./common');
+const { C, _, bad, BizError, now, txn, cnHM, isHM, cnDayStart, getDoc, getAll, getSettings, str, int } = require('./common');
 const { groupState, canPickup, canDeliver } = require('./catalog');
 const pricing = require('./pricing');
 const pay = require('./pay');
@@ -9,6 +9,24 @@ const shop = require('../shop.config');
 const PAID_STATES = ['paid', 'shipped', 'completed'];
 const newOrderNo = () => new Date(now() + 8 * 3600e3).toISOString().replace(/\D/g, '').slice(2, 14) + crypto.randomInt(100000, 999999);
 const LABELS = { dinein: '堂食', pickup: '到店自取', courier: '跑腿配送', express: '快递邮寄' };
+// 报价凭证：无状态，base64(issuedAt).sha256(规范化明细+总额+issuedAt)，下单时服务端重算比对。
+const QUOTE_TTL_MS = 10 * 60e3;
+function quoteDigest(selection, groupId, amounts, issuedAt) {
+  const canonical = { source: selection.source, mode: selection.mode, fulfillment: selection.fulfillment, groupId: groupId || '',
+    items: amounts.items.map((l) => [l.productId, l.skuId, l.qty, l.price, l.discountAmount, l.netAmount]),
+    goodsAmount: amounts.goodsAmount, discountAmount: amounts.discountAmount, shippingFee: amounts.shippingFee, total: amounts.total, issuedAt };
+  return crypto.createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+}
+const signQuote = (selection, groupId, amounts, issuedAt = now()) => Buffer.from(String(issuedAt)).toString('base64') + '.' + quoteDigest(selection, groupId, amounts, issuedAt);
+/** 返回不通过的原因：missing / expired / changed；通过返回空串。 */
+function quoteTokenProblem(token, selection, groupId, amounts) {
+  const [head, digest] = typeof token === 'string' ? token.split('.') : [];
+  if (!head || !digest) return 'missing';
+  const issuedAt = Number(Buffer.from(head, 'base64').toString('utf8'));
+  if (!Number.isSafeInteger(issuedAt) || issuedAt > now() + 60e3 || now() - issuedAt > QUOTE_TTL_MS) return 'expired';
+  return quoteDigest(selection, groupId, amounts, issuedAt) === digest ? '' : 'changed';
+}
+const QUOTE_MESSAGES = { missing: '请先确认结算金额后再提交', expired: '报价已过期，请确认最新金额后再提交', changed: '价格或商品有变化，请确认最新金额后再提交' };
 function orderShape(o) {
   const source = o.source || (o.type === 'group' ? 'group' : 'menu');
   const fulfillment = ({ delivery: 'courier', mail: 'express', group: 'express' })[o.fulfillment || o.type] || o.fulfillment || o.type;
@@ -144,9 +162,12 @@ async function checkoutQuote(openid, params) {
   if (selection.fulfillment === 'courier' || selection.fulfillment === 'express') {
     try { address = cleanAddress(params.address, selection.fulfillment); } catch (e) { /* 先返回可选方式，让顾客填地址。 */ }
   }
-  if (chosen && chosen.available && (address || ['dinein', 'pickup'].includes(selection.fulfillment))) amounts = bill(lines, policy, selection, address);
-  else amounts = bill(lines, policy, { ...selection, fulfillment: 'pickup' }, null);
-  return { ...selection, ...amounts, options, recommendedFulfillment, available: !!(chosen && chosen.available), reason: chosen && chosen.reason || '该团未开放此方式',
+  let quoteToken = '', quoteExpireAt = 0;
+  if (chosen && chosen.available && (address || ['dinein', 'pickup'].includes(selection.fulfillment))) {
+    amounts = bill(lines, policy, selection, address);
+    const issuedAt = now(); quoteToken = signQuote(selection, g ? g._id : '', amounts, issuedAt); quoteExpireAt = issuedAt + QUOTE_TTL_MS;
+  } else amounts = bill(lines, policy, { ...selection, fulfillment: 'pickup' }, null);
+  return { ...selection, ...amounts, quoteToken, quoteExpireAt, options, recommendedFulfillment, available: !!(chosen && chosen.available), reason: chosen && chosen.reason || '该团未开放此方式',
     pricingPolicy: policy, pickupStartAt: g && g.pickupStartAt || 0, pickupEndAt: g && g.pickupEndAt || 0,
     fulfillmentNote: selection.fulfillment === 'pickup' || selection.fulfillment === 'dinein'
       ? g ? '请按团约定时间到店，过期请联系店铺' : '到店地址：' + settings.address
@@ -195,6 +216,14 @@ async function createOrder(openid, params) {
   }
   const orderNo = params.requestId ? 'O' + crypto.createHash('sha256').update(openid + ':' + str(params.requestId, 100)).digest('hex').slice(0, 28) : newOrderNo();
   const signature = JSON.stringify({ selection, requested, addr, tableId: params.tableId, groupId: params.groupId, remark: params.remark });
+  try { return await placeOrder(openid, params, { selection, settings, requested, addr, table, orderNo, signature }); }
+  catch (e) {
+    if (!e.quoteProblem) throw e;
+    const quote = await checkoutQuote(openid, params);
+    throw Object.assign(new BizError(QUOTE_MESSAGES[e.quoteProblem], 'QUOTE_CHANGED'), { data: { reason: e.quoteProblem, quote } });
+  }
+}
+async function placeOrder(openid, params, { selection, settings, requested, addr, table, orderNo, signature }) {
   return txn(async (tx) => {
     const existing = await require('./finance').read(tx, 'orders', orderNo);
     if (existing) { if (existing.requestSignature !== signature) bad('同一次下单请求内容不一致'); return stripOrder(existing); }
@@ -203,6 +232,9 @@ async function createOrder(openid, params) {
     if (group && ['pickup', 'dinein'].includes(selection.fulfillment) && (!group.pickupStartAt || !group.pickupEndAt || group.pickupEndAt < now())) bad('该团领取时间尚未配置或已过期');
     const lines = await snapshotLines(tx, selection, requested, group);
     const policy = pricingPolicy(settings, group); const amounts = bill(lines, policy, selection, addr);
+    // 顾客确认过的金额与重算不一致、过期或缺失时不建单不付款，返回新报价让顾客确认。
+    const problem = quoteTokenProblem(params.quoteToken, selection, group ? group._id : '', amounts);
+    if (problem) throw Object.assign(new BizError(QUOTE_MESSAGES[problem], 'QUOTE_CHANGED'), { quoteProblem: problem });
     const doc = { schemaVersion: 3, version: 0, orderNo, openid, ...selection, channel: selection.source,
       groupId: group ? group._id : '', groupTitle: group ? group.title : '', shipNote: group ? group.shipNote || '' : '',
       tableId: table ? table._id : '', tableName: table ? table.name : '', status: 'unpaid', ...amounts, pricingPolicy: policy,
@@ -312,7 +344,7 @@ async function expireJob() {
   }
   return { cancelled, autoCompleted };
 }
-module.exports = { PAID_STATES, LABELS, orderShape, selectionOf, cleanAddress, normalizeItems, pricingPolicy, bill,
+module.exports = { PAID_STATES, LABELS, QUOTE_TTL_MS, orderShape, selectionOf, cleanAddress, normalizeItems, pricingPolicy, bill,
   snapshotLines, groupIn, adjustStock, createOrder, checkoutQuote, quoteSend, cancelUnpaid, releaseStock, markPaid,
   verifyAndMarkPaid, payOrder, confirmPay, cancelOrder, confirmReceive, myOrders, orderDetail, stripOrder, enrichOrder,
   expireJob, shippingFeeOf, cnDayStart, getAll };

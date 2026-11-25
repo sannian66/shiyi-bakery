@@ -13,6 +13,10 @@ Module._resolveFilename = function (req, ...rest) {
 const API_DIR = path.resolve(__dirname, '../../cloudfunctions/api');
 const shop = require(path.join(API_DIR, 'shop.config.js'));
 const api = require(API_DIR);
+const ordersLib = require(path.join(API_DIR, 'lib/orders.js'));
+// 下单必须带 quoteToken：旧用例按顾客流程先取报价再提交（报价失败时由 createOrder 报原本的错误）。
+const rawCreateOrder = ordersLib.createOrder;
+ordersLib.createOrder = async (openid, p = {}) => rawCreateOrder(openid, p.quoteToken !== undefined ? p : { ...p, quoteToken: (await ordersLib.checkoutQuote(openid, p).catch(() => ({}))).quoteToken || '' });
 const validAddress = { userName: '测试顾客', telNumber: '13800000000', provinceName: '浙江省', cityName: '杭州市', countyName: '西湖区', detailInfo: '测试路1号' };
 
 const as = (openid) => (mock.__state.openid = openid);
