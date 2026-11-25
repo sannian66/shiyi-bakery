@@ -704,6 +704,50 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const m = harness(); m.wx.chooseAddress = (r) => r.success({ userName: '张三' }); const mine = m.page('pages/mine/mine'); mine.address();
   assert.ok(m.events.some((x) => x[0] === 'toast' && /已保存为默认收货地址/.test(x[1].title)));
  });
+ await test('评审2-UI #13/#14/#28 后台订单：已出餐先确认、按钮显示处理中；后台首页也轮询待办并提醒，提示音可关', async () => {
+  const h = harness(); let modal = null; h.wx.showModal = (r) => { modal = r; r.success({ confirm: false }); };
+  h.api(async () => ({ notified: true }));
+  const p = h.page('admin/orders/orders'); p.setData({ tab: 'dinein', list: [{ _id: 'o1', fulfillment: 'dinein', status: 'paid', pickupNo: 'A12' }] });
+  await p.serve(ev({ id: 'o1' }));
+  assert.match(modal.title, /确认已出餐/); assert.match(modal.content, /A12 号/); assert.equal(h.calls.length, 0, '取消确认不发请求');
+  h.wx.showModal = (r) => r.success({ confirm: true }); await p.serve(ev({ id: 'o1' })); await new Promise((r) => setImmediate(r));
+  assert.equal(h.calls[0].action, 'serveOrder'); assert.equal(p.data.busyIds.o1, false, '完成后解除处理中');
+  const g = defer(); h.api(async () => { await g.promise; return {}; });
+  p.setData({ list: [{ _id: 'o2', status: 'paid', preparationStatus: 'queued' }] }); const run = p.start(ev({ id: 'o2' }));
+  assert.equal(p.data.busyIds.o2, true, '请求中按钮显示处理中'); g.resolve(); await run; assert.equal(p.data.busyIds.o2, false);
+  assert.equal(typeof p.deliver, 'undefined', '#28 无入口的 deliver 已删除');
+  const wxml = fs.readFileSync(path.join(ROOT, 'admin/orders/orders.wxml'), 'utf8');
+  assert.equal((wxml.match(/busyIds\[item\._id\] \? 'disabled'/g) || []).length, 3, '三个推进按钮都有处理中样式');
+  // #14 后台首页
+  const a = harness(); let pending = 1, rang = 0, played = 0;
+  a.wx.vibrateLong = () => { rang++; }; a.wx.createInnerAudioContext = () => ({ stop() {}, play() { played++; } });
+  a.api(async (action) => action === 'dashboard' ? { pendingDinein: pending, pendingDelivery: 0, pendingShip: 0 } : action === 'settings' ? {} : {});
+  a.app.login = async () => ({ isOwner: false });
+  const idx = a.page('admin/index/index'); await idx.onShow(); await new Promise((r) => setImmediate(r));
+  const timer = [...a.timers.values()].find((t) => t.ms === 30e3); assert.ok(timer, '后台首页 30 秒轮询待办');
+  await idx.poll(); assert.equal(rang, 0, '待办没变多不提醒');
+  pending = 3; await idx.poll(); assert.equal(rang, 1); assert.equal(played, 1, '默认开提示音');
+  idx.toggleSound(ev({}, { value: false })); pending = 4; await idx.poll(); assert.equal(rang, 2); assert.equal(played, 1, '关掉提示音只震动');
+  idx.onHide(); assert.equal([...a.timers.values()].filter((t) => t.ms === 30e3).length, 0, '离开页面停止轮询');
+  assert.ok(fs.existsSync(path.join(ROOT, 'sounds/new-order.wav')) && /alert\.ring/.test(fs.readFileSync(path.join(ROOT, 'admin/orders/orders.js'), 'utf8')));
+ });
+ await test('评审2-UI #15/#16/#27 团汇总轮询离开即停；编辑开团找不到团有错误态；后台订单详情撤销/归档/恢复走 busy 守卫', async () => {
+  const h = harness(); h.storage.set('shipping-refund:g1', 'b1');
+  h.api(async (action) => action === 'shippingRefundBatch' ? { status: 'processing', results: [] } : { title: '团', orders: [], mergeGroups: [], bake: [] });
+  const p = h.page('admin/group-summary/group-summary'); p.onLoad({ id: 'g1' }); p.onShow();
+  assert.equal([...h.timers.values()].filter((t) => t.ms === 10000).length, 1);
+  p.onHide(); assert.equal([...h.timers.values()].filter((t) => t.ms === 10000).length, 0, '隐藏后不再轮询');
+  p.startShippingPoll(); assert.equal([...h.timers.values()].filter((t) => t.ms === 10000).length, 0, '页面不可见时不启动新轮询');
+  const e = harness(); e.api(async (action) => action === 'products' ? { products: [], categories: [] } : action === 'adminGroups' ? [] : {});
+  const ge = e.page('admin/group-edit/group-edit'); await ge.onLoad({ id: 'gone' });
+  assert.ok(ge.data.loadError && ge.data.missing); await ge.save(); assert.ok(!e.calls.some((c) => c.action === 'saveGroup'), '找不到团时不能保存');
+  const o = harness(); const gate = defer(); o.api(async () => { await gate.promise; return {}; });
+  const op = o.page('admin/order/order'); op.id = 'O1'; op.setData({ o: { archived: true } });
+  const first = op.restore(); await op.restore(); assert.equal(o.calls.filter((c) => c.action === 'restoreOrder').length, 1, '恢复不能连点'); assert.equal(op.data.busy, true);
+  gate.resolve(); await first; assert.equal(op.data.busy, false);
+  const wxml = fs.readFileSync(path.join(ROOT, 'admin/order/order.wxml'), 'utf8');
+  for (const act of ['restore', 'cancelChange', 'remove']) assert.ok(new RegExp('is-busy[^>]*bindtap="' + act + '"').test(wxml), act + ' 有禁用态');
+ });
  /* UI3_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

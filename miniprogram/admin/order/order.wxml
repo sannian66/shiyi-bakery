@@ -11,12 +11,12 @@
     <view class="st">{{o.statusText}}</view>
     <view wx:if="{{o.pickupNo}}" class="pk num">{{o.pickupNo}} <text class="stamp blue">{{o.tableName || o.typeText}}</text></view>
   </view>
-  <view wx:if="{{o.archived}}" class="card"><text>已归档，账务和统计仍保留。</text><text class="op" hover-class="tap-dim" bindtap="restore">恢复订单</text></view>
+  <view wx:if="{{o.archived}}" class="card"><text>已归档，账务和统计仍保留。</text><text class="op {{busy ? 'is-busy' : ''}}" aria-role="button" aria-disabled="{{busy}}" hover-class="tap-dim" bindtap="restore">恢复订单</text></view>
   <view wx:if="{{o.pendingChange}}" class="card">
     <view class="card-title">改单处理中，履约暂停</view>
     <view class="small">修改后 ¥{{f.money(o.pendingChange.total)}}<text wx:if="{{o.pendingChange.difference > 0}}">，待补 ¥{{f.money(o.pendingChange.difference)}}</text></view>
     <view wx:for="{{o.pendingChange.nextItems}}" wx:key="lineId" class="small">{{item.name}} {{item.skuName}} ×{{item.qty}}</view>
-    <view wx:if="{{o.pendingChange.difference > 0}}" class="op danger" hover-class="tap-dim" bindtap="cancelChange">撤销尚未支付的修改</view>
+    <view wx:if="{{o.pendingChange.difference > 0}}" class="op danger {{busy ? 'is-busy' : ''}}" aria-role="button" aria-disabled="{{busy}}" hover-class="tap-dim" bindtap="cancelChange">撤销尚未支付的修改</view>
   </view>
   <view wx:if="{{o.inStore}}" class="card">
     <view>{{o.pickupTimeText || '到店交付'}}</view>
@@ -86,7 +86,7 @@
     <view class="between">
       <text wx:if="{{isOwner}}" class="op" hover-class="tap-dim" bindtap="viewFunds">顾客资金与充值</text>
       <view wx:else></view>
-      <text wx:if="{{o.deletable}}" class="op danger" hover-class="tap-dim" bindtap="remove">归档订单</text>
+      <text wx:if="{{o.deletable}}" class="op danger {{busy ? 'is-busy' : ''}}" aria-role="button" aria-disabled="{{busy}}" hover-class="tap-dim" bindtap="remove">归档订单</text>
     </view>
   </view>
   <view class="bottom-bar-space"></view>

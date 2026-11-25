@@ -39,6 +39,10 @@
         <text class="num todo-n {{d.pendingShip ? 'hot' : ''}}">{{d.pendingShip || 0}}</text><text class="hand">待发货</text>
       </view>
     </view>
+    <view class="card switch-row sound-row">
+      <view><view>新单提示音</view><view class="field-tip">停留在后台首页或订单页时，定时检查新单并震动提醒；关掉只震动</view></view>
+      <switch color="{{ui.ink}}" checked="{{sound}}" bindchange="toggleSound" aria-label="新单提示音" />
+    </view>
 
     <view wx:if="{{settingsError && !settings}}" class="card state-error" bindtap="load" hover-class="tap-dim">接单开关没读到，不显示开关以免误判 · 点这里重试</view>
     <view wx:else class="card">

@@ -1,10 +1,36 @@
 const api = require('../../utils/api');
+const alert = require('../../utils/order-alert');
+
+/** 后台首页轮询待办的间隔（评审2-UI #14） */
+const POLL_MS = 30e3;
 
 const SWITCH_NAMES = { dineinOpen: '堂食接单', pickupOpen: '自取接单', deliveryOpen: '外卖接单', mailOpen: '团购邮寄' };
 
 Page({
-  data: { d: null, settings: null, isOwner: false, loadError: '', settingsError: false, switching: false, fundsAlert: null },
-  onShow() { this.load(); },
+  data: { d: null, settings: null, isOwner: false, loadError: '', settingsError: false, switching: false, fundsAlert: null, sound: true },
+  onShow() {
+    this.visible = true;
+    this.setData({ sound: alert.soundOn() });
+    this.load();
+    clearInterval(this.timer);
+    this.timer = setInterval(() => this.poll(), POLL_MS);
+  },
+  onHide() { this.visible = false; clearInterval(this.timer); this.timer = null; },
+  onUnload() { this.onHide(); },
+  /** 停留在后台首页时也提醒新单：待办数变多就震动 + 提示音（评审2-UI #14） */
+  async poll() {
+    if (!this.visible || !this.data.d) return;
+    const before = alert.pendingTotal(this.data.d);
+    try {
+      const d = await api.call('dashboard', {}, { silent: true });
+      if (!this.visible) return;
+      this.setData({ d });
+      if (alert.pendingTotal(d) > before) alert.ring('有新的待办订单');
+    } catch (e) {
+      console.error('dashboard poll', e); // 轮询失败等下一轮，不打扰店员
+    }
+  },
+  toggleSound(e) { alert.setSound(e.detail.value); this.setData({ sound: !!e.detail.value }); },
   onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
   // 不再静默吞掉非 403 错误（RU2）：失败时显示错误态和“重新加载”，开关在设置到达前禁用
   async load() {

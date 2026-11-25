@@ -19,9 +19,14 @@ Page({
     pickOpen: false,
     candidates: [],   // 所有商品规格
     closed: false,
+    loaded: false,
+    loadError: '',
+    missing: false,
   },
 
   async onLoad(q) {
+    this.q = q || {};
+    this.setData({ loaded: false, loadError: '', missing: false });
     const now = new Date();
     const end = new Date(cnTs(cnDate(now.getTime() + 3 * DAY), '20:00'));
     const deliveryDay = new Date(end.getTime() + DAY);
@@ -29,7 +34,7 @@ Page({
     try {
       const { products, categories = [] } = await api.call('products', {}, { loading: true });
       const catMap = new Map(categories.map((c) => [c._id, c.name]));
-      try { const f = await api.call('fulfillmentOptions', {}, { silent: true }); this.setData({ carriers: f.carriers || [] }); } catch (e) {}
+      try { const f = await api.call('fulfillmentOptions', {}, { silent: true }); this.setData({ carriers: f.carriers || [] }); } catch (e) { console.error('fulfillmentOptions', e); }
       const candidates = [];
       products.forEach((p) => p.skus.forEach((s) => candidates.push({
         categoryId: p.categoryId || '', categoryName: catMap.get(p.categoryId) || '其他', key: p._id + '|' + s.id, productId: p._id, skuId: s.id, name: p.name, skuName: s.name, image: p.images[0] || '', originPrice: s.price,
@@ -37,8 +42,10 @@ Page({
       this.setData({ candidates, pickCategories: [{ _id: '__all__', name: '全部' }].concat(categories).concat([{ _id: '', name: '其他' }]) });
       if (q.id) {
         wx.setNavigationBarTitle({ title: '编辑开团' });
-        const g = (await api.call('adminGroups')).find((x) => x._id === q.id);
-        if (g) {
+        const g = (await api.call('adminGroups', {}, { silent: true })).find((x) => x._id === q.id);
+        // 找不到要编辑的团：显示错误态并禁用保存，免得把空表单当原团保存（评审2-UI #16）
+        if (!g) { this.setData({ loadError: '没有找到这个团，可能已被删除', missing: true }); return; }
+        {
           const s = new Date(g.startAt), e = new Date(g.endAt);
           this.setData({
             id: g._id, g: { ...g, allowedFulfillments: g.allowedFulfillments || ['express'], defaultCarrier: g.defaultCarrier || '' }, closed: g.closed,
@@ -49,9 +56,15 @@ Page({
           });
         }
       }
-    } catch (e) {}
+      this.setData({ loaded: true });
+    } catch (e) {
+      this.setData({ loadError: q.id ? '团购资料没加载出来，请重试' : '商品列表没加载出来，请重试' });
+      return;
+    }
     this.syncAllowed();
   },
+  reload() { this.onLoad(this.q); },
+  backToList() { wx.navigateBack({ fail: () => wx.redirectTo({ url: '/admin/groups/groups' }) }); },
 
   onInput(e) { this.setData({ ['g.' + e.currentTarget.dataset.k]: e.detail.value }); },
   onSwitch(e) { this.setData({ ['g.' + e.currentTarget.dataset.k]: e.detail.value }); },
@@ -98,6 +111,7 @@ Page({
 
   async save() {
     if (this.saving) return; // 防连点
+    if (!this.data.loaded || this.data.loadError) return wx.showToast({ title: '资料还没加载好，请先重新加载', icon: 'none' });
     const { id, g, items, startDate, startTime, endDate, endTime, closed, blocks, pickupDate, pickupStartTime, pickupEndTime, shipDate, shipTime } = this.data;
     if (!g.title.trim()) return wx.showToast({ title: '给团起个名字', icon: 'none' });
     if (!g.allowedFulfillments.length) return wx.showToast({ title: '至少开放一种交付方式', icon: 'none' });

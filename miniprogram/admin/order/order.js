@@ -106,7 +106,17 @@ Page({
     try {
       const c = await api.call('createOrderChange', { ...this.changePayload(), quoteToken: this.data.changePreview.quoteToken, requestId: this.changeToken }, { loading: '提交改单', quietCodes: [NEED_OWNER] }); this.setData({ changeOpen: false }); wx.showToast({ title: c.difference > 0 ? '请顾客在订单页补款' : '已提交修改', icon: 'none' }); await this.load(); } catch (e) { if (api.isCode(e, NEED_OWNER)) { this.changeToken = null; wx.showModal({ title: '金额较大，需店主操作', content: e.message || '这次改单退差价超过店员可直接操作的金额，请联系店主处理。', showCancel: false, confirmText: '知道了' }); } else if (api.isCode(e, 'CHANGE_QUOTE_CHANGED') || api.isCode(e, 'CHANGE_REQUEST_MISMATCH')) { this.setData({ changePreview: null }); this.changeToken = null; } } finally { this.setData({ busy: false }); }
   },
-  async cancelChange() { const c = this.data.o.pendingChange; if (!c) return; const yes = await ask({ title: '撤销本次改单？', content: '未完成补款的修改将撤销，新增库存释放，恢复原订单履约。' }); if (yes.confirm) { try { await api.call('cancelOrderChange', { id: c._id || c.id }, { loading: true }); await this.load(); } catch (e) {} } },
+  /** 统一的忙碌守卫（评审2-UI #27）：执行期间 busy=true，按钮显示禁用，重复点击忽略 */
+  async busyRun(fn) {
+    if (this.data.busy) return;
+    this.setData({ busy: true });
+    try { await fn(); } catch (e) { console.error('admin order action', e); } finally { this.setData({ busy: false }); }
+  },
+  async cancelChange() {
+    const c = this.data.o.pendingChange; if (!c || this.data.busy) return;
+    const yes = await ask({ title: '撤销本次改单？', content: '未完成补款的修改将撤销，新增库存释放，恢复原订单履约。' }); if (!yes.confirm) return;
+    await this.busyRun(async () => { await api.call('cancelOrderChange', { id: c._id || c.id }, { loading: true }); await this.load(); });
+  },
   openStock(e) { const r = this.data.refunds.find((r) => r._id === e.currentTarget.dataset.id); if (!r) return; this.setData({ stockOpen: true, stockRefundId: r._id, stockLines: r.items.map((l) => ({ ...l, maxQty: Math.max(0, l.qty - (l.returnedQty || 0)), selectedQty: Math.max(0, l.qty - (l.returnedQty || 0)), name: (this.data.o.items.find((i) => (i.lineId || i.productId + ':' + i.skuId) === l.lineId) || {}).name || '商品' })) }); },
   closeStock() { this.setData({ stockOpen: false }); },
   stockQty(e) { const i = Number(e.currentTarget.dataset.i); this.setData({ [`stockLines[${i}].selectedQty`]: Math.max(0, Math.min(this.data.stockLines[i].maxQty, Math.floor(Number(e.detail.value) || 0))) }); },
@@ -118,6 +128,10 @@ Page({
     this.setData({ busy: true });
     try { await api.call('returnRefundStock', { refundId: this.data.stockRefundId, items }, { loading: true }); this.setData({ stockOpen: false }); await this.load(); } catch (e) {} finally { this.setData({ busy: false }); }
   },
-  async remove() { const yes = await ask({ title: '归档这个订单？', content: '订单从日常列表隐藏，付款、退款、流水和统计保留，可在归档列表恢复。' }); if (!yes.confirm) return; try { await api.call('deleteOrder', { id: this.id }, { loading: true }); wx.navigateBack(); } catch (e) {} },
-  async restore() { try { await api.call('restoreOrder', { id: this.id }, { loading: true }); await this.load(); } catch (e) {} },
+  async remove() {
+    if (this.data.busy) return;
+    const yes = await ask({ title: '归档这个订单？', content: '订单从日常列表隐藏，付款、退款、流水和统计保留，可在归档列表恢复。' }); if (!yes.confirm) return;
+    await this.busyRun(async () => { await api.call('deleteOrder', { id: this.id }, { loading: true }); wx.navigateBack(); });
+  },
+  async restore() { await this.busyRun(async () => { await api.call('restoreOrder', { id: this.id }, { loading: true }); await this.load(); }); },
 });

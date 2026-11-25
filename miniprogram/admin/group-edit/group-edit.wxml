@@ -1,7 +1,12 @@
 <wxs src="/utils/theme.wxs" module="ui" />
 <wxs src="/utils/fmt.wxs" module="f" />
 <mock-banner />
-<view class="page">
+<view wx:if="{{!loaded && !loadError}}" class="state-loading" aria-label="加载中"><view class="skel skel-card"></view><view class="skel skel-card short"></view></view>
+<empty wx:elif="{{loadError}}" plain="{{true}}" text="{{loadError}}">
+  <view wx:if="{{missing}}" class="btn small ghost" hover-class="btn-hover" aria-role="button" bindtap="backToList">回团购列表</view>
+  <view wx:else class="btn small ghost" hover-class="btn-hover" aria-role="button" bindtap="reload">重新加载</view>
+</empty>
+<view wx:else class="page">
   <view class="card">
     <view class="field">
       <text class="field-label">团名<text class="req">*</text></text>

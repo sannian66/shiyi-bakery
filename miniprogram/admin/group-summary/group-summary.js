@@ -5,8 +5,16 @@ const privacy = require('../../utils/privacy');
 Page({
   data: { s: null, loadError: '', onlyUnshipped: true, mergingBusy: false, shippingBatch: null },
   onLoad(q) { this.id = q.id; this.shippingBatchId = wx.getStorageSync('shipping-refund:' + this.id) || ''; },
-  onShow() { this.load(); clearInterval(this.shippingTimer); if (this.shippingBatchId) { this.pollShippingBatch(); this.shippingTimer = setInterval(() => this.pollShippingBatch(), 10000); } },
-  onHide() { clearInterval(this.shippingTimer); }, onUnload() { clearInterval(this.shippingTimer); },
+  onShow() { this.visible = true; this.load(); if (this.shippingBatchId) { this.pollShippingBatch(); this.startShippingPoll(); } },
+  onHide() { this.visible = false; this.stopShippingPoll(); },
+  onUnload() { this.onHide(); },
+  /** 邮费退款批次轮询：只在页面可见时运行，离开即停（评审2-UI #15，同 fulfillment 的 alive 守卫） */
+  startShippingPoll() {
+    this.stopShippingPoll();
+    if (!this.visible) return;
+    this.shippingTimer = setInterval(() => { if (this.visible) this.pollShippingBatch(); else this.stopShippingPoll(); }, 10000);
+  },
+  stopShippingPoll() { clearInterval(this.shippingTimer); this.shippingTimer = null; },
   onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
   async load() {
     try {
@@ -30,7 +38,7 @@ Page({
       if (!r.confirm) return; this.setData({ mergingBusy: true });
       const signature = group.id + ':' + expectedShippingAmount;
       if (!this.mergeRequest || this.mergeRequest.signature !== signature) this.mergeRequest = { signature, id: 'merge-' + group.id + '-' + Date.now().toString(36) };
-      try { const batch = await api.call('refundMergedShipping', { orderIds: group.orderIds, expectedShippingAmount, requestId: this.mergeRequest.id }, { loading: '退差额中' }); this.shippingBatchId = batch.id || batch._id; wx.setStorageSync('shipping-refund:' + this.id, this.shippingBatchId); this.setShippingBatch(batch); wx.showToast({ title: ['success', 'completed'].includes(batch.status) ? '邮费差额已退回' : '已提交，后台继续核对', icon: 'none' }); await this.load(); clearInterval(this.shippingTimer); if (!['success', 'completed'].includes(batch.status)) this.shippingTimer = setInterval(() => this.pollShippingBatch(), 10000); }
+      try { const batch = await api.call('refundMergedShipping', { orderIds: group.orderIds, expectedShippingAmount, requestId: this.mergeRequest.id }, { loading: '退差额中' }); this.shippingBatchId = batch.id || batch._id; wx.setStorageSync('shipping-refund:' + this.id, this.shippingBatchId); this.setShippingBatch(batch); wx.showToast({ title: ['success', 'completed'].includes(batch.status) ? '邮费差额已退回' : '已提交，后台继续核对', icon: 'none' }); await this.load(); this.stopShippingPoll(); if (!['success', 'completed'].includes(batch.status)) this.startShippingPoll(); }
       catch (e) {} finally { this.setData({ mergingBusy: false }); }
     } });
   },
