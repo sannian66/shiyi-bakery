@@ -84,6 +84,11 @@ const ADMIN = {
   refundTopup: (p, u) => finance().refundTopup(u, p),
   adjustBalance: (p, u) => finance().adjustBalance(u, p),
   walletReconcile: (p, u) => finance().walletReconcile(u, p),
+  // 退款结案（重试 / 线下已退 / 撤销）、逐笔资金核对、资金告警：函数里 requireOwner；待处理退款列表店员可看。
+  resolveRefund: (p, u) => finance().resolveRefund(u, p),
+  refundIssues: (p, u) => finance().refundIssues(u, p),
+  fundsReconcile: (p, u) => finance().fundsReconcile(u, p),
+  fundsAlerts: async (p, u) => { await finance().requireOwner(u); return finance().fundsAlerts(); },
   startPreparation: (p, u) => fulfillment().startPreparation(u, p),
   verifyOrder: (p, u) => fulfillment().verifyOrder(u, p),
   verificationPreview: (p, u) => fulfillment().verificationPreview(u, p),

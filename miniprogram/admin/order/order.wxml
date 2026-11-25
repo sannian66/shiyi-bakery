@@ -54,6 +54,14 @@
     <view wx:for="{{refunds}}" wx:key="_id" class="refund-row">
       <view class="between"><text>{{item.label}}</text><text>¥{{f.money(item.amount)}}</text></view>
       <view class="small muted">{{item.timeText}}<text wx:if="{{item.stockReturned}}"> · 库存已恢复</text></view>
+      <view wx:if="{{item.error && item.status !== 'success'}}" class="small warn-text">{{item.error}}</view>
+      <view wx:if="{{item.resolution === 'offline'}}" class="small muted">线下已退：{{item.resolutionNote}}</view>
+      <view wx:if="{{item.resolvable && isOwner}}" class="resolve-row">
+        <text wx:if="{{item.canRetry}}" class="op" hover-class="tap-dim" data-id="{{item._id}}" data-resolution="retry" bindtap="resolveRefund">重试</text>
+        <text class="op" hover-class="tap-dim" data-id="{{item._id}}" data-resolution="offline" bindtap="resolveRefund">线下已退</text>
+        <text wx:if="{{item.canCancel}}" class="op danger" hover-class="tap-dim" data-id="{{item._id}}" data-resolution="cancel" bindtap="resolveRefund">撤销</text>
+      </view>
+      <view wx:elif="{{item.resolvable}}" class="small muted">退款未完成，订单暂停履约，请店主处理</view>
       <view wx:if="{{item.canReturn}}" class="op" hover-class="tap-dim" data-id="{{item._id}}" bindtap="openStock">验收退回商品并恢复库存</view>
     </view>
   </view>

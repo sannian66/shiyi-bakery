@@ -19,3 +19,5 @@
 .small-field { width: 120rpx; min-height: 72rpx; box-sizing: border-box; margin-right: var(--sp-1h); background: var(--paper); padding: var(--sp-1h); border: 2rpx solid var(--line-ui); border-radius: var(--r-xs); }
 .preview { padding: var(--sp-3) 0; line-height: 1.8; }
 .editor-body .btn { margin-top: var(--sp-3); }
+.resolve-row { display: flex; margin-top: var(--sp-1); }
+.resolve-row .op { margin-right: var(--sp-4); }

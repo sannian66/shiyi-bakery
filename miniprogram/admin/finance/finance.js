@@ -1,34 +1,52 @@
 const api = require('../../utils/api');
 const { money, time, ledgerLabel, refundLabel, cnTs } = require('../../utils/util');
+const refundResolve = require('../../utils/refund-resolve');
+const ANOMALY = { payment_missing_ledger: '付款没有入账流水', payment_amount_mismatch: '付款与流水金额不符', refund_missing_ledger: '退款没有流水', refund_amount_mismatch: '退款与流水金额不符', refund_allocation_mismatch: '退款分配合计不符', ledger_without_payment: '现金流水找不到付款', ledger_without_refund: '退款流水找不到退款' };
 const requestId = () => 'finance-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 const ask = (options) => new Promise((resolve) => wx.showModal({ ...options, success: resolve, fail: () => resolve({ confirm: false }) }));
 Page({
-  data: { rows: [], users: [{ _id: '', label: '全部顾客' }], userIndex: 0, topups: [], fromDate: '', toDate: '', summary: { cash: 0, wallet: 0, sales: 0 }, busy: false, reconcile: null, includeMock: false, shown: 100, error: '' },
+  data: { rows: [], users: [{ _id: '', label: '全部顾客' }], userIndex: 0, topups: [], fromDate: '', toDate: '', summary: { cash: 0, wallet: 0, sales: 0 }, busy: false, reconcile: null, includeMock: false, error: '', hasMore: false, loadingMore: false, issues: [], funds: null },
   onLoad(q) { this.target = q.openid || ''; }, onShow() { this.load(); },
   onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
-  onReachBottom() { this.setData({ shown: this.data.shown + 100 }); this.renderRows(); },
+  // 流水按时间段分页（每页 50 条），汇总由后端按整个时间段计算
+  onReachBottom() { this.loadMore(); },
   async load() {
     try {
       const login = await getApp().login(); if (!login || !login.isOwner) { wx.showToast({ title: '资金功能仅店主可用', icon: 'none' }); wx.navigateBack(); return; }
       const openid = this.target || (this.data.users[this.data.userIndex] || {})._id;
-      const r = await api.call('financeLedger', { openid: openid || '', from: this.data.fromDate ? cnTs(this.data.fromDate, '00:00:00') : 0, to: this.data.toDate ? cnTs(this.data.toDate, '23:59:59') : 0 }, { loading: '读取流水' });
+      this.page = 0;
+      const [r, issues] = await Promise.all([api.call('financeLedger', this.query(openid, 0), { loading: '读取流水' }), this.target ? null : api.call('refundIssues', {}, { silent: true }).catch(() => null)]);
+      if (issues) this.setData({ issues: (issues.refunds || []).map((x) => ({ ...refundResolve.decorate(x), label: refundLabel(x.status), timeText: time(x.createdAt, true) })) });
       const users = [{ _id: '', label: '全部顾客' }].concat((r.users || []).map((u, i) => ({ ...u, label: `${u.nickname || '顾客 ' + (i + 1)} · 余额¥${money(u.balance)}` })));
       const map = new Map(users.map((u) => [u._id, u.label]));
-      this.rawRows = r.ledger || [];
+      this.rawRows = r.ledger || []; this.openid = openid || '';
       this.rawTopups = (r.topups || []).map((t) => ({ ...t, name: map.get(t.openid) || '顾客', timeText: time(t.createdAt, true), remaining: Math.max(0, t.amount - (t.consumedAmount || 0) - (t.refundedAmount || 0) - (t.pendingRefundAmount || 0)) }));
-      this.setData({ users, userIndex: Math.max(0, users.findIndex((u) => u._id === openid)), error: '', shown: 100 });
+      this.setData({ users, userIndex: Math.max(0, users.findIndex((u) => u._id === openid)), error: '', hasMore: !!r.hasMore, summary: r.summary || { cash: 0, wallet: 0, sales: 0 }, truncated: !!(r.summary && r.summary.truncated) });
       this.renderRows();
     } catch (e) { this.setData({ error: e.message }); }
+  },
+  query(openid, page) {
+    // 结束日期取当天 24:00（后端按 createdAt < to）
+    return { openid: openid || '', page, includeMock: this.data.includeMock, from: this.data.fromDate ? cnTs(this.data.fromDate, '00:00:00') : 0, to: this.data.toDate ? cnTs(this.data.toDate, '23:59:59') + 1000 : 0 };
+  },
+  async loadMore() {
+    if (!this.data.hasMore || this.data.loadingMore) return;
+    this.setData({ loadingMore: true });
+    try {
+      const r = await api.call('financeLedger', this.query(this.openid, (this.page || 0) + 1));
+      this.page = r.page; this.rawRows = (this.rawRows || []).concat(r.ledger || []);
+      this.setData({ hasMore: !!r.hasMore }); this.renderRows();
+    } catch (e) {} finally { this.setData({ loadingMore: false }); }
   },
   renderRows() {
     const rows = (this.rawRows || []).filter((r) => this.data.includeMock || !r.mock);
     this.setData({ topups: (this.rawTopups || []).filter((t) => this.data.includeMock || !t.mock) });
-    this.setData({ rows: rows.slice(0, this.data.shown).map((r) => ({ ...r, label: ledgerLabel(r.type), timeText: time(r.createdAt, true), channelText: r.paymentMethod === 'balance' ? '余额' : r.paymentMethod === 'wechat' ? '微信' : '', walletText: (r.walletDelta > 0 ? '+' : '') + money(r.walletDelta || r.balanceDelta || 0) })), summary: rows.reduce((s, r) => ({ cash: s.cash + (r.cashDelta || 0), wallet: s.wallet + (r.walletDelta || r.balanceDelta || 0), sales: s.sales + (r.salesDelta || 0) }), { cash: 0, wallet: 0, sales: 0 }) });
+    this.setData({ rows: rows.map((r) => ({ ...r, label: ledgerLabel(r.type), timeText: time(r.createdAt, true), channelText: r.paymentMethod === 'balance' ? '余额' : r.paymentMethod === 'wechat' ? '微信' : r.paymentMethod === 'offline' ? '线下' : '', walletText: (r.walletDelta > 0 ? '+' : '') + money(r.walletDelta || r.balanceDelta || 0) })) });
   },
   onUser(e) { this.target = ''; this.setData({ userIndex: Number(e.detail.value) }); this.load(); },
   onDate(e) { this.setData({ [e.currentTarget.dataset.k]: e.detail.value }); this.load(); },
   clearDates() { this.setData({ fromDate: '', toDate: '' }); this.load(); },
-  toggleMock(e) { this.setData({ includeMock: e.detail.value }); this.renderRows(); },
+  toggleMock(e) { this.setData({ includeMock: e.detail.value }); this.load(); },
   copy(e) { if (e.currentTarget.dataset.v) wx.setClipboardData({ data: e.currentTarget.dataset.v }); },
   async refundTopup(e) {
     if (this.data.busy) return;
@@ -48,6 +66,22 @@ Page({
     this.adjustTokens = this.adjustTokens || {}; const adjustmentKey = user._id + ':' + delta + ':' + why.content; const adjustmentRequest = this.adjustTokens[adjustmentKey] || (this.adjustTokens[adjustmentKey] = requestId());
     try { await api.call('adjustBalance', { openid: user._id, delta, reason: why.content, requestId: adjustmentRequest }, { loading: true }); delete this.adjustTokens[adjustmentKey]; await this.load(); } catch (e) {}
   },
+  async resolveRefund(e) {
+    if (this.data.busy) return; const { id, resolution } = e.currentTarget.dataset;
+    const r = this.data.issues.find((x) => x._id === id); if (!r) return;
+    this.setData({ busy: true });
+    try { const done = await refundResolve.resolve(r, resolution); if (done) { wx.showToast({ title: refundLabel(done.status), icon: 'none' }); await this.load(); } } catch (err) {} finally { this.setData({ busy: false }); }
+  },
+  openOrder(e) { if (e.currentTarget.dataset.id) wx.navigateTo({ url: '/admin/order/order?id=' + e.currentTarget.dataset.id }); },
+  // 逐笔资金核对（默认昨天，北京时间）：付款↔入账流水、退款分配↔退款流水、现金流水↔付款/退款
+  async checkFunds() {
+    if (this.data.busy) return; this.setData({ busy: true });
+    try {
+      const r = await api.call('fundsReconcile', {}, { loading: '逐笔核对' });
+      const statusText = `${r.day} 核对付款 ${r.checked.payments} 笔、退款 ${r.checked.refunds} 笔、现金流水 ${r.checked.cashLedger} 条：` + (r.anomalyCount ? `${r.anomalyCount} 项异常` : '全部一致') + (r.truncated ? '（数据量过大，只核对了一部分）' : '');
+      this.setData({ funds: { ...r, statusText, anomalies: (r.anomalies || []).map((a) => ({ ...a, text: ANOMALY[a.kind] || a.kind })) } });
+    } catch (e) {} finally { this.setData({ busy: false }); }
+  },
   // 余额对账按会员分批、可跨多次续跑：done=false 时显示「进行中」，再点一次接着核对；pending 为期间余额有变动、待复核的会员
   async check() {
     if (this.data.busy) return; this.setData({ busy: true });
@@ -55,7 +89,8 @@ Page({
       const r = await api.call('walletReconcile', {}, { loading: '核对余额' });
       const pending = (r.pending || []).length, differences = r.differences || [];
       const statusText = !r.done ? `对账进行中：已核对 ${r.checked} 位顾客，点「继续核对」接着查` : pending ? `已核对 ${r.checked} 位顾客，${pending} 位核对时余额有变动，稍后自动复核` : `已核对 ${r.checked} 位顾客，${differences.length} 项差异`;
-      this.setData({ reconcile: { ...r, differences, pendingCount: pending, statusText } });
+      const legacy = r.legacy || [];
+      this.setData({ reconcile: { ...r, differences, legacy, legacyText: legacy.length ? `${legacy.length} 位顾客有旧格式余额（来源不明，暂不能用于正式订单），请核对后用「调整余额」处理` : '', pendingCount: pending, statusText } });
     } catch (e) {} finally { this.setData({ busy: false }); }
   },
 });
