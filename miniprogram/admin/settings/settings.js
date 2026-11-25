@@ -28,7 +28,7 @@ Page({
 
   async onLoad() {
     try {
-      await getApp().ready;
+      await getApp().ensureLogin();
       const s = await api.call('settings', {}, { loading: true });
       const { products: allProducts } = await api.call('products');
       const products = (allProducts || []).filter((p) => p.onSale && !p.archived && !p.deleted);

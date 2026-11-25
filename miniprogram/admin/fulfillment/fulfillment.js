@@ -13,7 +13,7 @@ Page({
   data: { kind: 'express', groups: [], shipments: [], batches: [], carriers: [{ code: '', name: '使用各团默认快递' }], carrierIndex: 0, selectedCount: 0, loading: true, busy: false, isOwner: false, configOpen: false, config: DEFAULT_CONFIG, activeBatch: null, availability: {}, environments: ['正式商户', '测试商户'], manualCancelId: '', manualReason: '', manualFee: '' },
   async onLoad(o) {
     this.groupId = o.groupId || ''; this.preselectId = o.orderId || ''; this.selected = new Set(); this.alive = true;
-    await app.ready;
+    await app.ensureLogin();
     try { const me = await api.call('login', {}, { silent: true }); this.setData({ isOwner: !!me.isOwner }); } catch (_) {}
     await this.load();
   },

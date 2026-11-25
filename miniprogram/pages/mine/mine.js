@@ -6,7 +6,7 @@ Page({
 
   async onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 3 });
-    await app.ready;
+    await app.ensureLogin();
     this.setData({ isAdmin: app.globalData.isAdmin, settings: app.globalData.settings });
   },
 

@@ -30,7 +30,7 @@ Page({
 
   async onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 0 });
-    await app.ready;
+    await app.ensureLogin();
     this.setData({ settings: app.globalData.settings });
     this.load();
     this.timer = setInterval(() => this.tick(), 1000);

@@ -33,7 +33,7 @@ Page({
 
   async onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 1 });
-    await app.ready;
+    await app.ensureLogin();
     const g = app.globalData;
     g.menuMode = normalMode(g.menuMode);
     const modeChanged = g.menuMode !== this.data.mode || !this.loaded;

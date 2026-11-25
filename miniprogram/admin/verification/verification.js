@@ -27,7 +27,7 @@ function displayOrder(o) {
 Page({
   data: { code: '', preview: null, error: '', orders: [], loading: true, busy: false, extendOpen: false, extendDate: '', extendTime: '', today: dateParts(Date.now()).date },
   async onLoad(options) {
-    await app.ready;
+    await app.ensureLogin();
     const code = scanCode(options.code || options.scene || '');
     await this.load();
     if (code) { this.setData({ code }); await this.preview(); }

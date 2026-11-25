@@ -21,7 +21,7 @@ Page({
     this.scope = source === 'group' ? 'group:' + o.groupId : mode;
     this.token = requestId();
     this.setData({ source, mode, fulfillment, groupId: o.groupId || '', address: postalAddress(wx.getStorageSync('last_address')), ship: wx.getStorageSync('last_ship') || null, pickupPhone: wx.getStorageSync('pickup_phone') || '' });
-    await app.ready;
+    await app.ensureLogin();
     this.setData({ settings: app.globalData.settings || {}, tableName: app.globalData.tableName || '' });
     const sum = cart.summary(this.scope);
     this.setData({ lines: sum.lines, goods: sum.total });

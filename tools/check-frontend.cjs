@@ -30,7 +30,7 @@ function validateWxmlExpression(expression, label) {
  assert.ok(!/`|=>|\?\.|\?\?/.test(code), label + ': WXML 表达式不支持模板字符串、箭头函数、可选链或空值合并');
 }
 function harness(){
- const storage=new Map(), events=[], calls=[], cache=new Map(), app={ready:Promise.resolve(),globalData:{menuMode:'dinein',settings:{},isOwner:true,isAdmin:true,tableId:'t1',tmplIds:{}},login:async()=>({isOwner:true}),applyScene(){}};
+ const storage=new Map(), events=[], calls=[], cache=new Map(), app={ready:Promise.resolve(),globalData:{menuMode:'dinein',settings:{},isOwner:true,isAdmin:true,tableId:'t1',tmplIds:{}},login:async()=>({isOwner:true}),ensureLogin(){return app.ready},applyScene(){}};
  let apiFn=async()=>({}); let registered;
  const wx={getStorageSync:k=>storage.get(k),setStorageSync:(k,v)=>storage.set(k,clone(v)),showToast:r=>events.push(['toast',r]),showModal:r=>r.success({confirm:true,content:r.content||''}),requestPayment:r=>r.success({}),navigateTo:r=>events.push(['navigate',r.url]),redirectTo:r=>events.push(['redirect',r.url]),switchTab:r=>events.push(['tab',r.url]),navigateBack:()=>events.push(['back']),setNavigationBarTitle(){},nextTick:()=>{},stopPullDownRefresh(){},showLoading(){},hideLoading(){},vibrateLong(){},getWindowInfo:()=>({statusBarHeight:20})};
  const api={call:async(action,params,opts)=>{calls.push({action,params:clone(params||{}),opts});return apiFn(action,params,opts)}};

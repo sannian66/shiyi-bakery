@@ -6,7 +6,7 @@ Page({
   async onLoad(q) {
     this.id = q.id; this.fresh = q.fresh === '1';
     if (q.scene) {
-      const scene = parseScene(q.scene); await getApp().ready;
+      const scene = parseScene(q.scene); await getApp().ensureLogin();
       if (scene.v && getApp().globalData.isAdmin) { wx.redirectTo({ url: '/admin/verification/verification?code=' + encodeURIComponent(scene.v) }); return; }
       if (!this.id) wx.showToast({ title: '取货时请向店员出示凭证', icon: 'none' });
     }
@@ -17,7 +17,7 @@ Page({
   async load() {
     if (!this.id) return;
     try {
-      await getApp().ready;
+      await getApp().ensureLogin();
       const o = decorateOrder(await api.call('order', { id: this.id }));
       const pending = o.pendingChange;
       const canSupplement = !!pending && pending.difference > 0 && ['awaiting_payment', 'pending_payment', 'unpaid'].includes(pending.status);

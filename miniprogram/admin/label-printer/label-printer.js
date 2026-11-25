@@ -24,7 +24,7 @@ Page({
     const version = this.loadVersion = (this.loadVersion || 0) + 1;
     clearTimeout(this.pollTimer);
     try {
-      await getApp().ready;
+      await getApp().ensureLogin();
       const [result, rawOrder, login] = await Promise.all([
         api.call('labelPrintJobs', { orderId: this.orderId }, { silent }),
         this.orderId ? api.call('adminOrder', { id: this.orderId }, { silent }) : Promise.resolve(null),
