@@ -11,6 +11,9 @@ const { C } = require('../../cloudfunctions/api/lib/common');
 const orders = require('../../cloudfunctions/api/lib/orders');
 const finance = require('../../cloudfunctions/api/lib/finance');
 const changes = require('../../cloudfunctions/api/lib/changes');
+// 下单必须带 quoteToken：旧用例按顾客流程先取报价再提交（报价失败时由 createOrder 报原本的错误）。
+const rawCreateOrder = orders.createOrder;
+orders.createOrder = async (openid, p = {}) => rawCreateOrder(openid, p.quoteToken !== undefined ? p : { ...p, quoteToken: (await orders.checkoutQuote(openid, p).catch(() => ({}))).quoteToken || '' });
 async function put(coll, id, data) { await C(coll).doc(id).set({ data }); }
 async function setup() {
   mock.__reset(); shop.MCH_ID = ''; shop.MOCK_PAY = true;

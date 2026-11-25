@@ -3,6 +3,7 @@ const { cloud, C, _, bad, txn, now, getDoc, getAll, str, int } = require('./comm
 const notify = require('./notify');
 const kuaidi = require('./integrations/kuaidi100');
 const dada = require('./integrations/dada');
+const http = require('./integrations/http');
 const shop = require('../shop.config');
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -14,6 +15,13 @@ const sourceOf = (o) => o.source || (o.type === 'group' ? 'group' : 'menu');
 const remaining = (o) => (o.items || []).map((i) => ({ ...i, qty: Math.max(0, int(i.qty) - int(i.refundedQty)) })).filter((i) => i.qty > 0);
 const hasFinancialLock = (o) => !!(o.financialLock || o.pendingChangeId || o.pendingRefundId || o.changeLock || o.refundLock);
 const isMockOrder = (o) => !!(o.mock || o.transactionId === 'MOCK');
+// 运单租约须长于单个运单最坏耗时（快递100取号＋打印＋订阅三次请求）；worker 单轮在 60 秒云函数时限内留余量。
+const WORST_SHIPMENT_MS = 3 * http.TIMEOUT_MS + 6000;
+const LEASE_MS = 60000;
+const WORKER_BUDGET_MS = 45000;
+const COURIER_POLL_MS = 2 * 60e3, COURIER_POLL_MAX_MS = 30 * 60e3;
+const DADA_NOT_FOUND_MS = 10 * 60e3;
+const WORK_STATES = ['queued', 'processing', 'reconcile', 'waybill_created'];
 const STATUS_TEXT = { queued: '待处理', processing: '处理中', reconcile: '待查单', waybill_created: '已取号', printing: '正在打印', print_failed: '打印失败', awaiting_pickup: '待揽收', courier_waiting: '等待骑手', in_transit: '配送中', completed: '已完成', cancelled: '已取消', exception: '异常', failed: '失败', cancellation_check: '取消待确认' };
 
 async function requireAdmin(openid) {
@@ -31,9 +39,6 @@ function assertPaid(o) {
   if (!o || !['paid', 'shipped'].includes(o.status) || !remaining(o).length) bad('订单未付款、已结束或商品已全部退款');
   if (isMockOrder(o) && !require('./pay').isMock()) bad('模拟付款订单不能用于正式制作、核销或配送');
   if (hasFinancialLock(o)) bad('订单正在改单或退款，请处理完成后再履约');
-}
-function assertRefundableShipment(o) {
-  if (o.shipmentId && !o.shippedAt && !['shipped', 'completed'].includes(o.status)) bad('请先取消配送任务，再退款商品');
 }
 function assertDeliveryPayment(o, config, kind) {
   // 快递100面单没有本项目可用的沙箱；模拟付款只能进入达达明确的测试商户环境。
@@ -247,19 +252,38 @@ function publicShipment(s) {
   const { callbackSalt, integrationVersion, leaseToken, ...out } = s;
   return { ...out, stateText: STATUS_TEXT[s.state] || s.state };
 }
-async function fulfillmentOrders(openid, { status, groupId } = {}) {
+// 合包分组里只带列表状态需要的订单字段，完整订单只在 orders 里返回一次。
+const ORDER_REF_FIELDS = ['_id', 'orderNo', 'status', 'source', 'type', 'fulfillment', 'groupId', 'preparationStatus', 'readyAt', 'paidAt', 'total',
+  'logisticsStatus', 'pendingRefundId', 'pendingChangeId', 'financialLock', 'mock'];
+const orderRef = (o) => Object.fromEntries(ORDER_REF_FIELDS.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+const PENDING_MAX = 2000;
+/**
+ * 发货/核销页：只查待处理（已付款未交付）的订单，按付款先后稳定排序，旧的待发货单不会被已完成单挤掉。
+ * scope=delivery 只返回跑腿和快递，scope=instore 只返回堂食和自取；默认全部待处理。
+ */
+async function fulfillmentOrders(openid, { status, groupId, scope } = {}) {
   await requireAdmin(openid);
-  const query = { status: _.in(['paid', 'shipped', 'completed']) };
+  const query = { status: 'paid', archived: _.neq(true) };
   if (groupId) query.groupId = String(groupId);
-  const orders = (await getAll(C('orders').where(query).orderBy('paidAt', 'desc'), 2000)).filter((o) => !o.archived);
-  const shipmentQuery = groupId ? C('shipments').where({ groupId: String(groupId) }) : C('shipments');
-  const shipments = await getAll(shipmentQuery.orderBy('createdAt', 'desc'), 500);
+  const pending = await getAll(C('orders').where(query).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), PENDING_MAX + 1);
+  const truncated = pending.length > PENDING_MAX; if (truncated) pending.length = PENDING_MAX;
+  const delivery = (o) => ['courier', 'express'].includes(fulfillmentOf(o));
+  const shipmentWhere = { ...(groupId ? { groupId: String(groupId) } : {}), ...(status ? { state: String(status) } : {}) };
+  const [shipments, batchRows, c] = await Promise.all([
+    getAll(C('shipments').where(shipmentWhere).orderBy('createdAt', 'desc').orderBy('_id', 'desc'), 200),
+    getAll(C('shipment_batches').orderBy('createdAt', 'desc').orderBy('_id', 'desc'), 50),
+    rawSettings(),
+  ]);
   const batchIds = new Set(shipments.map((s) => s.batchId));
-  const batches = (await getAll(C('shipment_batches').orderBy('createdAt', 'desc'), 100)).filter((b) => !groupId || batchIds.has(b._id));
-  const list = status ? shipments.filter((s) => s.state === status) : shipments;
-  const a = await availability();
-  const groups = buildMergeGroups(orders.filter((o) => o.status === 'paid' && !o.shipmentId && !hasFinancialLock(o))).map((g) => ({ ...g, blockedReason: g.orders.some(isMockOrder) && !a[g.fulfillment]?.mockOrderReady ? a[g.fulfillment]?.mockReason || '模拟订单不能用于正式配送' : '' }));
-  return { orders, groups, shipments: list.map(publicShipment), batches, availability: a, carriers: (await fulfillmentOptions(openid)).carriers };
+  const batches = batchRows.filter((b) => !groupId || batchIds.has(b._id));
+  const a = { courier: { ...configReady('courier', c), ...mockDeliveryInfo('courier', c.dada || {}) }, express: { ...configReady('express', c), ...mockDeliveryInfo('express', c.kuaidi100 || {}) } };
+  const groups = buildMergeGroups(pending.filter((o) => delivery(o) && !o.shipmentId && !hasFinancialLock(o))).map(({ key, orders: list, ...g }) => ({ ...g,
+    orders: list.map(orderRef),
+    blockedReason: list.some(isMockOrder) && !a[g.fulfillment]?.mockOrderReady ? a[g.fulfillment]?.mockReason || '模拟订单不能用于正式配送' : '' }));
+  const strip = require('./orders').stripOrder;
+  const visible = pending.filter((o) => (scope === 'delivery' ? delivery(o) : scope === 'instore' ? ['dinein', 'pickup'].includes(fulfillmentOf(o)) : true));
+  return { orders: visible.map(strip), groups, shipments: shipments.map(publicShipment), batches, availability: a, truncated,
+    carriers: (c.kuaidi100 && c.kuaidi100.carriers || []).filter((x) => x.code && x.partnerId && x.tempId).map((x) => ({ code: x.code, name: x.name || x.code })) };
 }
 function revision(o) {
   return hash(JSON.stringify({ items: o.items, address: o.address, status: o.status, total: o.total, fulfillment: fulfillmentOf(o), groupId: o.groupId, readyAt: o.readyAt || 0, preparingAt: o.preparingAt || 0, shipmentId: o.shipmentId || '', lock: hasFinancialLock(o) }));
@@ -335,8 +359,8 @@ async function claimShipment(id) {
     const s = await txDoc(tx, 'shipments', id);
     if (!s || !['queued', 'processing', 'reconcile', 'waybill_created'].includes(s.state) || s.leaseUntil > now() || s.nextCheckAt > now()) return null;
     const leaseToken = crypto.randomBytes(10).toString('hex');
-    await tx.collection('shipments').doc(id).update({ data: { leaseToken, leaseUntil: now() + 60000, state: 'processing', updatedAt: now() } });
-    return { ...s, leaseToken, leaseUntil: now() + 60000 };
+    await tx.collection('shipments').doc(id).update({ data: { leaseToken, leaseUntil: now() + LEASE_MS, state: 'processing', updatedAt: now() } });
+    return { ...s, leaseToken, leaseUntil: now() + LEASE_MS };
   });
 }
 async function processShipment(id) {
@@ -367,6 +391,10 @@ async function processShipment(id) {
       if (s.submittedAt) {
         const result = await dada.query(c, s);
         if (!result.exists) {
+          // 平台持续查无此单：确认未建单，转为可由店员重新询价发单（沿用原 origin_id，平台按业务号去重）。
+          if (now() - s.submittedAt >= DADA_NOT_FOUND_MS) {
+            await patchShipment(id, { state: 'failed', submittedAt: 0, quoteId: '', quoteExpiresAt: 0, phase: '', error: '平台持续查无此单，确认未发出；可重试重新发单或取消配送', nextCheckAt: 0, leaseUntil: 0, leaseToken: '' }, lease); return true;
+          }
           await patchShipment(id, { state: 'reconcile', error: '前次发单结果未确认，查单暂未找到；继续查证，不重复创建', nextCheckAt: now() + 60000, leaseUntil: 0, leaseToken: '' }, lease); return true;
         }
         await applyDadaResult(s, result, now());
@@ -384,6 +412,10 @@ async function processShipment(id) {
     return true;
   } catch (e) {
     const current = await getDoc('shipments', id), duringPrint = current && current.phase === 'printing';
+    // 达达明确拒单（非网络/500 未知结果）：平台没有建单，清掉发单记录，运单失败可重发或取消，取消时释放订单锁。
+    if (current && current.fulfillment === 'courier' && current.phase === 'courier_submit' && !e.uncertain && !e.manual) {
+      await patchShipment(id, { state: 'failed', submittedAt: 0, quoteId: '', quoteExpiresAt: 0, phase: '', rejectedAt: now(), error: str('平台拒绝发单：' + e.message + '；可重试重新发单或取消配送', 200), nextCheckAt: 0, leaseUntil: 0, leaseToken: '' }, lease); return true;
+    }
     const state = e.manual ? 'exception' : duringPrint ? e.uncertain ? 'printing' : 'print_failed' : current && current.submittedAt ? 'reconcile' : 'failed';
     await patchShipment(id, { state, error: str(e.message, 200), nextCheckAt: state === 'reconcile' ? now() + 60000 : 0, leaseUntil: 0, leaseToken: '' }, lease); return true;
   }
@@ -592,26 +624,44 @@ async function handleCallback(p) {
   await C('integration_events').doc(eventId).set({ data: { kind: 'kuaidi_callback', shipmentId: s._id, at: now() } });
   return { result: true, returnCode: '200', message: '成功' };
 }
-async function maintenance() {
-  const tasks = await getAll(C('shipments').where({ state: _.in(['queued', 'processing', 'reconcile', 'waybill_created', 'cancellation_check', 'courier_waiting', 'in_transit']) }).orderBy('updatedAt', 'asc'), 100);
-  let processed = 0;
-  for (const s of tasks) {
+/** 到期待处理：nextCheckAt 缺省或已到。 */
+const dueNow = () => _.or([{ nextCheckAt: _.exists(false) }, { nextCheckAt: _.lte(now()) }]);
+/**
+ * 履约 worker：只取需要推进的运单（取号、打印、查单），快递在途件靠回调不进队列；跑腿在途件单独按 nextCheckAt 轮询并退避。
+ * 单轮按时间预算处理，剩余时间不够一个运单最坏耗时就留给下一轮。
+ */
+async function maintenance({ budgetMs = WORKER_BUDGET_MS } = {}) {
+  const start = now();
+  const [work, transport] = await Promise.all([
+    C('shipments').where(_.and([{ state: _.in(WORK_STATES) }, dueNow()])).orderBy('nextCheckAt', 'asc').orderBy('updatedAt', 'asc').limit(20).get(),
+    C('shipments').where(_.and([{ fulfillment: 'courier', state: _.in(['courier_waiting', 'in_transit', 'cancellation_check']) }, dueNow()])).orderBy('nextCheckAt', 'asc').orderBy('updatedAt', 'asc').limit(10).get(),
+  ]);
+  let processed = 0, deferred = 0;
+  for (const s of work.data) {
+    if (now() - start + WORST_SHIPMENT_MS > budgetMs) { deferred++; continue; }
     if (s.leaseUntil > now()) continue;
-    if (['queued', 'processing', 'reconcile', 'waybill_created'].includes(s.state)) { if (await processShipment(s._id)) processed++; }
-    else if (s.fulfillment === 'courier') {
-      try { const c = await configFor(s), q = await dada.query(c.dada, s); if (q.exists) await applyDadaResult(s, q, now()); else await patchShipment(s._id, { error: '平台暂未查到原配送任务，等待核对' }); }
-      catch (e) { await patchShipment(s._id, { error: str(e.message, 200), updatedAt: now() }); }
-      processed++;
-    }
-    if (processed >= 2) break;
+    if (await processShipment(s._id)) processed++;
   }
-  return { processed };
+  for (const s of transport.data) {
+    if (now() - start + http.TIMEOUT_MS + 2000 > budgetMs) { deferred++; continue; }
+    if (s.leaseUntil > now()) continue;
+    const failures = int(s.pollFailures);
+    try {
+      const c = await configFor(s), q = await dada.query(c.dada, s);
+      if (q.exists) await applyDadaResult(s, q, now()); else await patchShipment(s._id, { error: '平台暂未查到原配送任务，等待核对' });
+      await patchShipment(s._id, { nextCheckAt: now() + COURIER_POLL_MS, pollFailures: 0 });
+    } catch (e) {
+      await patchShipment(s._id, { error: str(e.message, 200), pollFailures: failures + 1, nextCheckAt: now() + Math.min(COURIER_POLL_MAX_MS, COURIER_POLL_MS * 2 ** Math.min(failures + 1, 4)) });
+    }
+    processed++;
+  }
+  return { processed, deferred };
 }
 
 module.exports = {
   startPreparation, readyOrder, verificationPreview, verifyOrder, verificationQrcode, extendPickup,
   fulfillmentOrders, fulfillmentOptions, createShipmentBatch, shipmentBatch, runShipmentBatch, retryShipmentBatch,
   reprintShipment, cancelShipment, confirmShipmentCancellation, markShipmentHandover,
-  integrationSettings, saveIntegrationSettings, providerReady, availability, buildMergeGroups, assertRefundableShipment,
+  integrationSettings, saveIntegrationSettings, providerReady, availability, buildMergeGroups,
   maintenance, handleCallback,
 };

@@ -266,13 +266,14 @@ async function settleUnpaidOrder(o, reason) {
   }
   return { cancelled: await require('./orders').cancelUnpaid(o._id, reason, paymentId) };
 }
-const EXPIRE_BATCH = 100;
+// 每轮最多 30 单：每单可能查单+关单两次外部请求，配合 deadline 不超出定时任务 60 秒上限。
+const EXPIRE_BATCH = 30;
 const EXPIRE_RETRY_MS = 5 * 60e3;
 /** 超时未付款订单按到期先后处理；失败的单推迟 5 分钟再查，不会让同一批卡死单堵住后面的订单。 */
 async function expireUnpaidOrders({ deadline } = {}) {
   const t = now();
   const list = await C('orders').where(_.and([{ status: 'unpaid' }, { expireAt: _.lt(t) },
-    _.or([{ expireCheckAt: _.exists(false) }, { expireCheckAt: _.lte(t) }])])).orderBy('expireAt', 'asc').limit(EXPIRE_BATCH).get();
+    _.or([{ expireCheckAt: _.exists(false) }, { expireCheckAt: _.lte(t) }])])).orderBy('expireAt', 'asc').orderBy('_id', 'asc').limit(EXPIRE_BATCH).get();
   let cancelled = 0, deferred = 0, paid = 0;
   for (const o of list.data) {
     if (!timeLeft(deadline)) break;

@@ -13,6 +13,8 @@ Module._load = function (req, parent, ...rest) {
 const shop = require('../../cloudfunctions/api/shop.config');
 const common = require('../../cloudfunctions/api/lib/common');
 const orders = require('../../cloudfunctions/api/lib/orders');
+// 顾客流程：先取结算报价拿 quoteToken 再下单（O9/M5）
+const place = async (openid, p) => orders.createOrder(openid, { ...p, quoteToken: (await orders.checkoutQuote(openid, p)).quoteToken });
 const finance = require('../../cloudfunctions/api/lib/finance');
 const changes = require('../../cloudfunctions/api/lib/changes');
 const catalog = require('../../cloudfunctions/api/lib/catalog');
@@ -29,11 +31,11 @@ async function setup() {
   await put('products', 'p', { name: '卷', onSale: true, dinein: true, pickup: true, delivery: true, skus: [{ id: 's', name: '单个', price: 1200, stock: 300 }] });
   await put('settings', 'shop', { latitude: 30, longitude: 120, deliveryTiers: [{ maxM: 5000, fee: 500 }], deliveryMaxM: 5000, rechargeOpen: true, topupTiers: [10000] });
 }
-const pickup = (qty = 1) => orders.createOrder('alice', { source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty }] });
+const pickup = (qty = 1) => place('alice', { source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty }] });
 test.beforeEach(setup);
 
 test('M4：退过运费后只改备注，差价为0且不清零已退运费', async () => {
-  const o = await orders.createOrder('alice', { source: 'menu', mode: 'takeout', fulfillment: 'courier', address: addr, items: [{ productId: 'p', skuId: 's', qty: 2 }] });
+  const o = await place('alice', { source: 'menu', mode: 'takeout', fulfillment: 'courier', address: addr, items: [{ productId: 'p', skuId: 's', qty: 2 }] });
   assert.equal(o.shippingFee, 500);
   await finance.payOrder('alice', { id: o._id });
   await finance.refundOrder('boss', { id: o._id, items: [], shippingAmount: 500, requestId: 'fee' });
@@ -133,7 +135,7 @@ test('C12：读库只把「不存在」当 null，网络异常抛出且不覆盖
   // 余额付款时事务内读用户失败：整单失败，用户的店员身份和余额都不被改写
   await finance.adjustBalance('boss', { openid: 'staff', delta: 5000, reason: '店员测试余额', requestId: 'adj' });
   const before = JSON.parse(JSON.stringify(store().users.staff));
-  const o = await orders.createOrder('staff', { source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty: 1 }] });
+  const o = await place('staff', { source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty: 1 }] });
   mock.__state.getHook = (coll, id) => coll === 'users' && id === 'staff' ? netErr : null;
   await assert.rejects(finance.payOrder('staff', { id: o._id, method: 'balance' }));
   mock.__state.getHook = null;

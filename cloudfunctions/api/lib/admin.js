@@ -1,6 +1,6 @@
 // 店员 / 订单处理 / 统计 / 桌码 / 设置
 const crypto = require('crypto');
-const { cloud, C, _, bad, now, txn, cnDate, cnHM, cnDayStart, getDoc, getAll, getSettings, cleanSettings, str, int } = require('./common');
+const { cloud, db, C, _, bad, now, txn, cnDate, cnHM, cnDayStart, getDoc, getAll, getSettings, cleanSettings, str, int } = require('./common');
 const { PAID_STATES, stripOrder } = require('./orders');
 const pay = require('./pay');
 const notify = require('./notify');
@@ -21,7 +21,7 @@ async function login(openid) {
 // ---------- 店主 ----------
 // 店主是店里唯一能「移除别的店员、看和换邀请码、把店主交给别人」的人，普通店员只能处理日常（商品、订单、设置）。
 // 第一个成为店员的人就是店主；老数据里还没有标记时，最早加入的那位算店主，并顺手补上标记。
-const admins = () => getAll(C('users').where({ role: 'admin' }));
+const admins = () => getAll(C('users').where({ role: 'admin' }).orderBy('_id', 'asc'));
 async function ownerOf(list) {
   let owner = list.find((u) => u.owner);
   if (!owner && list.length) {
@@ -159,37 +159,62 @@ const netItemAmount = (o, i) => o.status === 'refunded' ? 0 : Math.max(0, (i.net
 function assertNoFinancialLock(o) {
   if (o.activeChangeId || o.changeLock || o.pendingChangeId || o.pendingRefundId || o.financialLock || o.activeRefundId || o.refundLock) bad('这单有改单或退款正在处理，请先完成');
   if ((o.mock || o.transactionId === 'MOCK') && !pay.isMock()) bad('测试订单不能在正式营业中交付，请使用真实付款订单');
+  if (o.paidAfterCancel) bad('这单是取消后晚到的付款，请先退款或人工核对库存后再处理');
 }
 
 // ---------- 统计 ----------
 const DAY = 24 * 3600e3;
 const TIMER_STALE_MIN = 30; // 定时任务每 2 分钟跑一次；这么久没动静就当它没在运行
 
+// 待处理订单按履约方式分组的查询条件（兼容旧 type 字段），首页只做 count()。
+const PENDING_KINDS = {
+  instore: { fulfillment: IN_STORE, legacy: IN_STORE },
+  courier: { fulfillment: ['courier', 'delivery'], legacy: ['delivery'] },
+  express: { fulfillment: ['express', 'mail'], legacy: ['mail', 'group'] },
+};
+function pendingWhere(kind) {
+  const k = PENDING_KINDS[kind];
+  const conds = [{ status: 'paid', archived: _.neq(true) }, _.or([{ fulfillment: _.in(k.fulfillment) }, { fulfillment: _.exists(false), type: _.in(k.legacy) }])];
+  if (!pay.isMock()) conds.push({ mock: _.neq(true), transactionId: _.neq('MOCK') });
+  return _.and(conds);
+}
 async function dashboard() {
   const start = cnDayStart();
-  const [todayOrders, pending, unpaid, code, beat, testCount] = await Promise.all([
-    getAll(C('orders').where({ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']), mock: _.neq(true), transactionId: _.neq('MOCK') }), Infinity),
-    getAll(C('orders').where({ status: 'paid', archived: _.neq(true) }), 5000),
+  const [todayOrders, pendingDinein, pendingDelivery, pendingShip, unpaid, code, beat, testCount] = await Promise.all([
+    getAll(C('orders').where({ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']), mock: _.neq(true), transactionId: _.neq('MOCK') }).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), Infinity),
+    C('orders').where(pendingWhere('instore')).count(),
+    C('orders').where(pendingWhere('courier')).count(),
+    C('orders').where(pendingWhere('express')).count(),
     C('orders').where({ status: 'unpaid' }).count(),
     inviteCode(),
     getDoc('counters', 'timer'),
     C('orders').where(_.and([{ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']) }, _.or([{ mock: true }, { transactionId: 'MOCK' }])])).count(),
   ]);
   const income = todayOrders.reduce((s, o) => s + netReceived(o), 0);
-  const activePending = pay.isMock() ? pending : pending.filter((o) => !o.mock && o.transactionId !== 'MOCK');
   return {
     todayCount: todayOrders.length,
     todayIncome: income,
     testCount: testCount.total,
-    pendingDinein: activePending.filter((o) => IN_STORE.includes(fulfillmentOf(o))).length,
-    pendingDelivery: activePending.filter((o) => fulfillmentOf(o) === 'courier').length,
-    pendingShip: activePending.filter((o) => fulfillmentOf(o) === 'express').length,
+    pendingDinein: pendingDinein.total,
+    pendingDelivery: pendingDelivery.total,
+    pendingShip: pendingShip.total,
     unpaid: unpaid.total,
     mockPay: pay.isMock(),
     weakInviteCode: isWeakCode(code),
     // 「超时未付款自动取消」「每天自动补货」都靠定时任务；它没在跑时在首页提醒店主
     timerOk: !!beat && beat.at > now() - TIMER_STALE_MIN * 60e3,
   };
+}
+
+/** 资金流水净额：优先用聚合一次算出，不支持聚合时分页累加。 */
+async function cashFlowSince(start) {
+  const where = { createdAt: _.gte(start), mock: _.neq(true) };
+  const coll = C('ledger');
+  if (typeof coll.aggregate === 'function') {
+    const r = await coll.aggregate().match(where).group({ _id: null, sum: db.command.aggregate.sum('$cashDelta') }).end();
+    return (r.list && r.list[0] && r.list[0].sum) || 0;
+  }
+  return (await getAll(coll.where(where).orderBy('createdAt', 'asc').orderBy('_id', 'asc'), Infinity)).reduce((s, l) => s + (l.cashDelta || 0), 0);
 }
 
 /** 营业数据：最近 N 天每天的收入和单数（按付款时间、北京时间算天），以及卖得最好的面包 */
@@ -201,7 +226,7 @@ async function stats({ days }) {
   const actualTotal = (await C('orders').where(where).count()).total;
   const total = Math.min(5000, actualTotal);
   const pages = await Promise.all(Array.from({ length: Math.ceil(total / 100) }, (x, i) =>
-    C('orders').where(where).orderBy('paidAt', 'asc').skip(i * 100).limit(100).get()));
+    C('orders').where(where).orderBy('paidAt', 'asc').orderBy('_id', 'asc').skip(i * 100).limit(100).get()));
   const orders = pages.reduce((all, r) => all.concat(r.data), []);
   const list = Array.from({ length: n }, (x, i) => {
     const d = cnDate(start + i * DAY);
@@ -235,8 +260,8 @@ async function stats({ days }) {
   }
   const netSales = [...top.values()].reduce((s, i) => s + i.amount, 0);
   const refunds = orders.reduce((s, o) => s + (o.refundAmount || 0), 0);
-  const [cashEntries, testCount] = await Promise.all([
-    getAll(C('ledger').where({ createdAt: _.gte(start), mock: _.neq(true) }), Infinity),
+  const [cashFlow, testCount] = await Promise.all([
+    cashFlowSince(start),
     C('orders').where(_.and([{ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']) }, _.or([{ mock: true }, { transactionId: 'MOCK' }])])).count(),
   ]);
   return {
@@ -249,22 +274,13 @@ async function stats({ days }) {
     categories: [...categories.values()].sort((a, b) => b.qty - a.qty),
     specifications: [...specifications.values()].filter((i) => i.qty > 0 || i.amount > 0).sort((a, b) => b.qty - a.qty || b.amount - a.amount),
     channels: [...channels.values()], fulfillments: [...fulfillments.values()],
-    cashFlow: cashEntries.reduce((s, l) => s + (l.cashDelta || 0), 0),
+    cashFlow,
     testCount: testCount.total,
     truncated: actualTotal > total,
   };
 }
 
 // ---------- 订单 ----------
-const ADMIN_TABS = {
-  dinein: { type: _.in(IN_STORE), status: 'paid' },     // 待出餐（堂食 + 到店自取）
-  delivery: { type: 'delivery', status: 'paid' },       // 待配送（同城外卖）
-  ship: { type: _.in(['mail', 'group']), status: 'paid' }, // 待发货
-  shipped: { status: 'shipped' },
-  done: { status: _.in(['completed', 'refunded']) },
-  all: { status: _.neq('unpaid') },
-};
-
 async function adminOrders({ tab = 'dinein', page = 0, groupId, since, includeArchived = false }) {
   const base = includeArchived ? {} : { archived: _.neq(true) };
   if (groupId) base.groupId = groupId;
@@ -279,15 +295,14 @@ async function adminOrders({ tab = 'dinein', page = 0, groupId, since, includeAr
     ])]);
   } else where = { ...base, ...({ shipped: { status: 'shipped' }, done: { status: _.in(['completed', 'refunded']) }, all: { status: _.neq('unpaid') } }[tab] || { status: _.neq('unpaid') }) };
   const asc = tab === 'dinein' || tab === 'delivery' || tab === 'ship'; // 待处理按先来后到
-  const r = await C('orders').where(where).orderBy(asc ? 'paidAt' : 'createdAt', asc ? 'asc' : 'desc').skip(int(page) * 20).limit(20).get();
+  const r = await C('orders').where(where).orderBy(asc ? 'paidAt' : 'createdAt', asc ? 'asc' : 'desc').orderBy('_id', asc ? 'asc' : 'desc').skip(Math.max(0, int(page)) * 20).limit(20).get();
   return r.data.map(stripOrder);
 }
 
 async function adminOrder({ id, includeArchived = false }) {
   const o = await getDoc('orders', id);
   if (!o || o.archived && !includeArchived) bad('订单不存在');
-  const enrich = require('./orders').enrichOrder;
-  return enrich ? enrich(o, true) : stripOrder(o);
+  return require('./orders').enrichOrder(o);
 }
 
 // 删除订单：只允许删已经结束的单（已取消/已完成/已退款）。
@@ -358,7 +373,13 @@ async function completeOrder({ id }, operator) {
     const o = (await tx.collection('orders').doc(id).get().catch(() => ({}))).data;
     if (!o || !['paid', 'shipped'].includes(o.status)) bad('订单状态不对');
     assertNoFinancialLock(o);
-    await tx.collection('orders').doc(id).update({ data: { status: 'completed', finishedAt: now() } });
+    // 配送单由运单状态驱动：已取号或待揽收的包裹未交寄，不能直接完成。
+    if (o.shipmentId) {
+      const s = (await tx.collection('shipments').doc(o.shipmentId).get().catch(() => ({}))).data;
+      if (!s || !(s.handedOverAt || ['in_transit', 'completed'].includes(s.state))) bad('运单还没有交寄，请先在发货管理确认交寄或取消运单');
+    } else if (o.fulfillmentLocked) bad('配送任务处理中，请在发货管理处理');
+    else if (fulfillmentOf(o) === 'express' && o.status !== 'shipped') bad('快递订单请先填写快递单号发货，再完成');
+    await tx.collection('orders').doc(id).update({ data: { status: 'completed', finishedAt: now(), completedBy: operator || '' } });
   });
   return { ok: true };
 }
@@ -373,7 +394,7 @@ async function groupSummary({ id }) {
   if (!g) bad('团不存在');
   const where = { groupId: id, status: _.in(PAID_STATES) };
   if (!pay.isMock()) Object.assign(where, { mock: _.neq(true), transactionId: _.neq('MOCK') });
-  const orders = await getAll(C('orders').where(where).orderBy('paidAt', 'asc'), Infinity);
+  const orders = await getAll(C('orders').where(where).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), Infinity);
   const totals = new Map(), categories = new Map();
   for (const o of orders) for (const i of o.items) {
     const k = `${i.name}｜${i.skuName}`;
@@ -439,5 +460,5 @@ async function saveSettings({ settings }, openid) {
 module.exports = {
   login, joinAdmin, isAdmin, staff, removeStaff, renameStaff, transferOwner, inviteInfo, setInviteCode, dashboard, stats,
   adminOrders, adminOrder, serveOrder, readyOrder, shipOrder, completeOrder, refundOrder, deleteOrder, groupSummary, tableQrcode, saveSettings,
-  requireOwner, ownerOf, restoreOrder,
+  requireOwner, restoreOrder,
 };

@@ -14,6 +14,8 @@ const shop = require('../../cloudfunctions/api/shop.config');
 const { C } = require('../../cloudfunctions/api/lib/common');
 const pay = require('../../cloudfunctions/api/lib/pay');
 const orders = require('../../cloudfunctions/api/lib/orders');
+// 顾客流程：先取结算报价拿 quoteToken 再下单（O9/M5）
+const place = async (openid, p) => orders.createOrder(openid, { ...p, quoteToken: (await orders.checkoutQuote(openid, p)).quoteToken });
 const finance = require('../../cloudfunctions/api/lib/finance');
 const changes = require('../../cloudfunctions/api/lib/changes');
 const api = require('../../cloudfunctions/api');
@@ -34,7 +36,7 @@ async function setup() {
   await put('products', 'p', { name: '卷', onSale: true, dinein: true, pickup: true, delivery: true, skus: [{ id: 's', name: '单个', price: 1200, stock: 30 }] });
   await put('settings', 'shop', { rechargeOpen: true, topupTiers: [10000] });
 }
-const create = (qty = 1) => orders.createOrder('alice', { source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty }] });
+const create = (qty = 1) => place('alice', { source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty }] });
 /** 拨动 Date.now 的假时钟 */
 function clock() { const real = Date.now; let t = real(); Date.now = () => t; return { add: (ms) => { t += ms; }, restore: () => { Date.now = real; } }; }
 test.beforeEach(setup);
