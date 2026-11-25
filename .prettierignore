@@ -1,13 +1,12 @@
-# 存量代码尚未统一格式化。计划：单独做一次“纯格式化”提交，并把该提交写进 .git-blame-ignore-revs，
-# 之后删除下面「存量」一段，让 npm run format:check 覆盖全部源码。在那之前不要整仓库运行 prettier --write。
+# 存量代码尚未统一格式化。计划：分目录做“纯格式化”提交，并把提交写进 .git-blame-ignore-revs，
+# 之后从下面「存量」一段删掉对应目录，让 npm run format:check 逐步覆盖全部源码。不要整仓库运行 prettier --write。
+# 已完成：tools/art、tools/build-assets.mjs、tools/build-product-images.mjs（见 .git-blame-ignore-revs）。
+# cloudfunctions/、miniprogram/、check-frontend.cjs 等在审计修复并行进行期间暂不格式化，避免大面积合并冲突。
 # —— 存量 ——
 cloudfunctions/
 miniprogram/
-tools/art/
 tools/test/*.test.js
 tools/test/mock-sdk.js
-tools/build-assets.mjs
-tools/build-product-images.mjs
 tools/check-frontend.cjs
 tools/label-printer/
 # —— 始终忽略 ——
