@@ -232,7 +232,8 @@ async function adjustStock(tx, order, lines, direction) {
     await tx.collection('products').doc(id).update({ data: { skus } });
   }
 }
-const requestSignature = (selection, requested, addr, params) => JSON.stringify({ selection, requested, addr, tableId: params.tableId, groupId: params.groupId, remark: params.remark });
+const requestSignature = (selection, requested, addr, params) =>
+  JSON.stringify({ selection, requested, addr, tableId: params.tableId, groupId: params.groupId, remark: params.remark });
 async function createOrder(openid, params) {
   const selection = selectionOf(params), requested = normalizeItems(params.items);
   const orderNo = params.requestId ? 'O' + crypto.createHash('sha256').update(openid + ':' + str(params.requestId, 100)).digest('hex').slice(0, 28) : newOrderNo();

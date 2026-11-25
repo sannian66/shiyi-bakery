@@ -33,7 +33,8 @@ const isInStore = (o) => ['dinein', 'pickup'].includes(fulfillmentOf(o));
 const isDelivery = (o) => ['courier', 'express'].includes(fulfillmentOf(o));
 const isMockOrder = (o) => !!o && !!(o.mock || o.transactionId === 'MOCK');
 /** 未退款的剩余商品行。 */
-const remaining = (o) => (o.items || []).map((i) => ({ ...i, qty: Math.max(0, Math.round(Number(i.qty) || 0) - Math.round(Number(i.refundedQty) || 0)) })).filter((i) => i.qty > 0);
+const whole = (v) => Math.round(Number(v) || 0);
+const remaining = (o) => (o.items || []).map((i) => ({ ...i, qty: Math.max(0, whole(i.qty) - whole(i.refundedQty)) })).filter((i) => i.qty > 0);
 
 /**
  * O13：资金锁期间运单交寄或签收，履约只写 shippedAt/logisticsStatus，不改订单状态。
@@ -53,7 +54,8 @@ function statusAfterUnlock(o, data = {}) {
  */
 function lineReservedAt(order, line) {
   if (line && line.reservedAt) return line.reservedAt;
-  const own = (order && order.items || []).find((x) => line && (line.lineId ? x.lineId === line.lineId : x.productId === line.productId && x.skuId === line.skuId));
+  const same = (x) => (line.lineId ? x.lineId === line.lineId : x.productId === line.productId && x.skuId === line.skuId);
+  const own = line ? (order && order.items || []).find(same) : null;
   return own && own.reservedAt || order && order.createdAt || 0;
 }
 /** 每日补货后返还：补货前占用的数量属于旧批次，不再加回今天。 */
