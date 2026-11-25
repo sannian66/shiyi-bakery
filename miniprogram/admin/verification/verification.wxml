@@ -50,3 +50,4 @@
   <empty wx:if="{{!loading && !orders.length}}" text="没有待核销的到店订单" />
   <home-btn />
 </view>
+<privacy-sheet />

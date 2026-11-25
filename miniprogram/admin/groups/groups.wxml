@@ -21,3 +21,4 @@
 <view style="height: 200rpx"></view>
 <view class="fab" bindtap="add" hover-class="tap-dim">+</view>
 <home-btn />
+<privacy-sheet />

@@ -1,6 +1,7 @@
 const app = getApp();
 const api = require('../../utils/api');
 const { decorateOrder, time, navigate } = require('../../utils/util');
+const privacy = require('../../utils/privacy');
 
 function decoded(value) {
   let text = String(value || '').trim();
@@ -47,7 +48,11 @@ Page({
       const code = scanCode(r.path || r.result);
       if (!code) { this.setData({ preview: null, error: '这个二维码不是订单核销码' }); return; }
       this.setData({ code, error: '' }); await this.preview();
-    }, fail: (e) => { if (!String(e.errMsg || '').includes('cancel')) this.setData({ error: '扫码失败，请重试或手动输入核销码' }); } });
+    }, fail: (e) => {
+      if (String(e.errMsg || '').includes('cancel')) return;
+      if (/privacy|auth|permission/i.test(String(e.errMsg || '')) || e.errno === 104) privacy.explainFail(e, '扫码');
+      this.setData({ error: '扫码失败，请重试或手动输入核销码' });
+    } });
   },
   async preview() {
     if (this.data.busy) return;

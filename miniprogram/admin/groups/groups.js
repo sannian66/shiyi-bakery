@@ -1,5 +1,6 @@
 const api = require('../../utils/api');
 const { time } = require('../../utils/util');
+const privacy = require('../../utils/privacy');
 
 const STATE = { active: '进行中', upcoming: '未开始', ended: '已截团' };
 
@@ -21,7 +22,7 @@ Page({
   summary(e) { wx.navigateTo({ url: '/admin/group-summary/group-summary?id=' + e.currentTarget.dataset.id }); },
   copyLink(e) {
     // 复制小程序路径，可粘贴到公众号文章/群公告里
-    wx.setClipboardData({ data: '/pages/group/group?id=' + e.currentTarget.dataset.id });
+    wx.setClipboardData({ data: '/pages/group/group?id=' + e.currentTarget.dataset.id, fail: (err) => privacy.explainFail(err, '复制') });
   },
   close(e) {
     const { id, closed } = e.currentTarget.dataset;

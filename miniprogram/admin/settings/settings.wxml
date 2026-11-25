@@ -205,3 +205,4 @@
   </view>
 </view>
 <home-btn />
+<privacy-sheet />

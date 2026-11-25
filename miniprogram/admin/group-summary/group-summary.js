@@ -1,5 +1,6 @@
 const api = require('../../utils/api');
 const { decorateOrder, money, navigate } = require('../../utils/util');
+const privacy = require('../../utils/privacy');
 
 Page({
   data: { s: null, loadError: '', onlyUnshipped: true, mergingBusy: false, shippingBatch: null },
@@ -46,6 +47,6 @@ Page({
       const a = o.address || {};
       return `${i + 1}. ${a.name || o.typeText} ${a.phone || o.pickupPhone || ''}\n${o.addressText || o.pickupTimeText}\n${goods}${o.remark ? '\n备注：' + o.remark : ''}`;
     });
-    wx.setClipboardData({ data: `【${s.title}】\n共 ${s.orderCount} 单，¥${money(s.income)}\n\n— 备货 —\n${bake}\n\n— 发货 —\n${lines.join('\n\n')}` });
+    wx.setClipboardData({ data: `【${s.title}】\n共 ${s.orderCount} 单，¥${money(s.income)}\n\n— 备货 —\n${bake}\n\n— 发货 —\n${lines.join('\n\n')}`, fail: (err) => privacy.explainFail(err, '复制') });
   },
 });

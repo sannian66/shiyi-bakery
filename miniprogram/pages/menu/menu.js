@@ -1,6 +1,7 @@
 const app = getApp();
 const api = require('../../utils/api');
 const cart = require('../../utils/cart');
+const privacy = require('../../utils/privacy');
 const { parseScene, navigate } = require('../../utils/util');
 const { menuStatus } = require('../../utils/shop-status');
 const { lowest } = require('../../utils/price-range');
@@ -184,6 +185,7 @@ Page({
         this.setData({ tableId: s.t });
         this.loadTable(s.t);
       },
+      fail: (err) => privacy.explainFail(err, '扫码'),
     });
   },
 

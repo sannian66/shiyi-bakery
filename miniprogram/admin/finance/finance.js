@@ -1,6 +1,7 @@
 const api = require('../../utils/api');
 const { money, time, ledgerLabel, refundLabel, cnTs } = require('../../utils/util');
 const refundResolve = require('../../utils/refund-resolve');
+const privacy = require('../../utils/privacy');
 const ANOMALY = { payment_missing_ledger: '付款没有入账流水', payment_amount_mismatch: '付款与流水金额不符', refund_missing_ledger: '退款没有流水', refund_amount_mismatch: '退款与流水金额不符', refund_allocation_mismatch: '退款分配合计不符', ledger_without_payment: '现金流水找不到付款', ledger_without_refund: '退款流水找不到退款' };
 const requestId = () => 'finance-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 const ask = (options) => new Promise((resolve) => wx.showModal({ ...options, success: resolve, fail: () => resolve({ confirm: false }) }));
@@ -47,7 +48,7 @@ Page({
   onDate(e) { this.setData({ [e.currentTarget.dataset.k]: e.detail.value }); this.load(); },
   clearDates() { this.setData({ fromDate: '', toDate: '' }); this.load(); },
   toggleMock(e) { this.setData({ includeMock: e.detail.value }); this.load(); },
-  copy(e) { if (e.currentTarget.dataset.v) wx.setClipboardData({ data: e.currentTarget.dataset.v }); },
+  copy(e) { if (e.currentTarget.dataset.v) wx.setClipboardData({ data: e.currentTarget.dataset.v, fail: (err) => privacy.explainFail(err, '复制') }); },
   async refundTopup(e) {
     if (this.data.busy) return;
     const t = this.data.topups.find((t) => t._id === e.currentTarget.dataset.id); if (!t) return;

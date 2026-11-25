@@ -1,5 +1,6 @@
 const api = require('../../utils/api');
 const { time } = require('../../utils/util');
+const privacy = require('../../utils/privacy');
 
 const ask = (opts) => new Promise((res) => wx.showModal({ ...opts, success: res }));
 
@@ -57,7 +58,7 @@ Page({
   },
 
   // ---- 邀请码（只有店主能看到这一块） ----
-  copyCode() { if (this.data.code) wx.setClipboardData({ data: this.data.code }); },
+  copyCode() { if (this.data.code) wx.setClipboardData({ data: this.data.code, fail: (err) => privacy.explainFail(err, '复制') }); },
 
   async randomCode() {
     const r = await ask({ title: '换一个新的邀请码？', content: '旧的邀请码会立刻失效；已经加入的店员不受影响。', confirmText: '换一个' });

@@ -1,6 +1,7 @@
 const api = require('../../utils/api');
 const { chooseImages, uploadImages, uploadFailed } = require('../../utils/upload');
 const { cnDate, cnHM, cnTs, navigate } = require('../../utils/util');
+const privacy = require('../../utils/privacy');
 
 const MAX_TIERS = 10;
 const MAX_HERO_PRODUCTS = 10;
@@ -108,6 +109,7 @@ Page({
   chooseLocation() {
     wx.chooseLocation({
       success: (r) => this.setData({ 's.address': r.address + (r.name ? ' ' + r.name : ''), 's.latitude': r.latitude, 's.longitude': r.longitude }),
+      fail: (err) => privacy.explainFail(err, '在地图上选择位置'),
     });
   },
 

@@ -1,6 +1,7 @@
 const api = require('../../utils/api');
 const { decorateOrder, money, time, refundLabel, navigate } = require('../../utils/util');
 const refundResolve = require('../../utils/refund-resolve');
+const privacy = require('../../utils/privacy');
 const NEED_OWNER = 'NEED_OWNER';
 const EXPRESS = ['顺丰速运', '京东快递', '中通快递', '圆通速递', '韵达快递', 'EMS', '其他'];
 const token = (prefix) => prefix + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
@@ -26,8 +27,8 @@ Page({
     this.setData({ busy: true });
     try { const done = await refundResolve.resolve(r, resolution); if (done) { wx.showToast({ title: refundLabel(done.status), icon: 'none' }); await this.load(); } } catch (err) {} finally { this.setData({ busy: false }); }
   },
-  copy(e) { wx.setClipboardData({ data: e.currentTarget.dataset.v }); },
-  copyAddress() { const a = this.data.o.address; if (a) wx.setClipboardData({ data: `${a.name} ${a.phone} ${a.province || ''}${a.city || ''}${a.district || ''}${a.detail}` }); },
+  copy(e) { wx.setClipboardData({ data: e.currentTarget.dataset.v, fail: (err) => privacy.explainFail(err, '复制') }); },
+  copyAddress() { const a = this.data.o.address; if (a) wx.setClipboardData({ data: `${a.name} ${a.phone} ${a.province || ''}${a.city || ''}${a.district || ''}${a.detail}`, fail: (err) => privacy.explainFail(err, '复制') }); },
   callBuyer() { const phoneNumber = this.data.o.address && this.data.o.address.phone; if (phoneNumber) wx.makePhoneCall({ phoneNumber }); },
   callPickup() { if (this.data.o.pickupPhone) wx.makePhoneCall({ phoneNumber: this.data.o.pickupPhone }); },
   start() { this.act('startPreparation', '已开始制作'); },
@@ -40,7 +41,7 @@ Page({
   verify() { const code = this.data.o.verificationCode; navigate('/admin/verification/verification' + (code ? '?code=' + encodeURIComponent(code) : '')); },
   openShip() { const o = this.data.o; if (o.fulfillment !== 'express' || o.shipmentId || o.locked || !['paid', 'shipped'].includes(o.status)) return; this.setData({ shipOpen: true }); }, closeShip() { this.setData({ shipOpen: false }); },
   onExp(e) { this.setData({ expIndex: Number(e.detail.value) }); }, onNo(e) { this.setData({ expressNo: e.detail.value.trim() }); },
-  scanNo() { wx.scanCode({ scanType: ['barCode'], success: (r) => this.setData({ expressNo: r.result }) }); },
+  scanNo() { wx.scanCode({ scanType: ['barCode'], success: (r) => this.setData({ expressNo: r.result }), fail: (err) => privacy.explainFail(err, '扫码') }); },
   async ship() {
     if (!this.data.expressNo || this.data.busy) return;
     const yes = await ask({ title: '确认已经交寄？', content: '填写单号后会标记实际发货并通知顾客。尚未交寄请使用发货管理创建运单。' }); if (!yes.confirm) return;
@@ -92,7 +93,7 @@ Page({
   changeQty(e) { const i = Number(e.currentTarget.dataset.i); this.setData({ [`changeLines[${i}].qty`]: Math.max(0, Math.min(99, Math.floor(Number(e.detail.value) || 0))), changePreview: null }); this.changeToken = null; },
   changeAddress(e) { this.setData({ [`changeAddress.${e.currentTarget.dataset.k}`]: e.detail.value, changePreview: null }); this.changeToken = null; },
   changeRemark(e) { this.setData({ changeRemark: e.detail.value, changePreview: null }); this.changeToken = null; },
-  chooseChangeLocation() { wx.chooseLocation({ success: (r) => { this.setData({ changeAddress: { ...this.data.changeAddress, lat: r.latitude, lng: r.longitude, detail: r.address + (r.name ? ' ' + r.name : '') }, changePreview: null }); this.changeToken = null; } }); },
+  chooseChangeLocation() { wx.chooseLocation({ success: (r) => { this.setData({ changeAddress: { ...this.data.changeAddress, lat: r.latitude, lng: r.longitude, detail: r.address + (r.name ? ' ' + r.name : '') }, changePreview: null }); this.changeToken = null; }, fail: (err) => privacy.explainFail(err, '在地图上选择位置') }); },
   pickChangeItem() { this.setData({ pickOpen: true }); }, closePick() { this.setData({ pickOpen: false }); },
   addChangeItem(e) { const candidate = this.data.candidates.find((c) => c.key === e.currentTarget.dataset.key); if (!candidate) return; const lines = this.data.changeLines.slice(); const old = lines.find((l) => l.productId === candidate.productId && l.skuId === candidate.skuId); if (old) old.qty = Math.min(99, old.qty + 1); else lines.push({ ...candidate, qty: 1 }); this.setData({ changeLines: lines, changePreview: null, pickOpen: false }); this.changeToken = null; },
   changePayload() { return { id: this.id, items: this.data.changeLines.filter((l) => l.qty > 0).map((l) => ({ productId: l.productId, skuId: l.skuId, qty: l.qty })), address: this.data.changeAddress, remark: this.data.changeRemark }; },

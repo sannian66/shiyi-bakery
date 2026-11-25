@@ -82,3 +82,4 @@
   </view>
   <view style="height: 100rpx"></view>
 </view><home-btn />
+<privacy-sheet />

@@ -1,4 +1,5 @@
 const api = require('../../utils/api');
+const privacy = require('../../utils/privacy');
 
 Page({
   data: { list: [], qr: null, qrName: '' },
@@ -41,7 +42,7 @@ Page({
     wx.saveImageToPhotosAlbum({
       filePath: this.data.qr,
       success: () => wx.showToast({ title: '已保存到相册，拿去打印吧', icon: 'none' }),
-      fail: (e) => { if (/auth/.test(e.errMsg)) wx.openSetting(); },
+      fail: (err) => privacy.explainFail(err, '保存图片到相册'),
     });
   },
 });

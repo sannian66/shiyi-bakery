@@ -77,3 +77,4 @@
   <view class="space-60"></view>
 </view>
 <home-btn />
+<privacy-sheet />

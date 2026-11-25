@@ -1,6 +1,14 @@
 <wxs src="/utils/fmt.wxs" module="f" />
 <mock-banner />
-<view class="page">
+<!-- 空托盘与团信息未就绪：不渲染取货方式和付款按钮（评审2-UI #6 #7） -->
+<empty wx:if="{{!lines.length}}" text="托盘是空的">
+  <view class="btn small ghost" hover-class="btn-hover" aria-role="button" bindtap="backToShop">回去挑面包</view>
+</empty>
+<empty wx:elif="{{source === 'group' && groupError}}" plain="{{true}}" text="团购信息没拿到：{{groupError}}">
+  <view class="btn small ghost" hover-class="btn-hover" aria-role="button" bindtap="retryGroup">重新加载</view>
+</empty>
+<view wx:elif="{{source === 'group' && !group}}" class="state-loading" aria-label="加载中"><view class="skel skel-card"></view><view class="skel skel-card short"></view></view>
+<view wx:else class="page">
   <view class="card" id="need-fulfill">
     <view class="mode-row" aria-role="tablist">
       <view wx:if="{{canDinein}}" class="mode-chip {{mode === 'dinein' ? 'on' : ''}}" aria-role="tab" aria-selected="{{mode === 'dinein'}}" hover-class="tap-dim" data-mode="dinein" bindtap="switchMode">堂食</view>
@@ -156,3 +164,4 @@
     <button class="btn pay-btn {{quoteReady ? '' : 'pending'}}" disabled="{{submitting}}" loading="{{submitting}}" aria-disabled="{{!quoteReady}}" bindtap="submit">确认并付款</button>
   </view>
 </view><home-btn />
+<privacy-sheet />

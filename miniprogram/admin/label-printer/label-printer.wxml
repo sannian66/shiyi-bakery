@@ -59,3 +59,4 @@
   <view class="small muted footnote">商品标签打印不会改变订单的制作、核销、发货和库存状态。</view>
 </view>
 <home-btn />
+<privacy-sheet />

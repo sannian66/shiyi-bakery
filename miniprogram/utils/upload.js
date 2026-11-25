@@ -1,10 +1,12 @@
+const privacy = require('./privacy');
 // 选图 → 压缩 → 上传到云存储，返回 fileID（cloud://...，可直接用作 <image src>）
 function chooseImages(count = 9) {
   return new Promise((resolve, reject) => {
     wx.chooseMedia({
       count, mediaType: ['image'], sourceType: ['album', 'camera'], sizeType: ['compressed'],
       success: (r) => resolve(r.tempFiles.map((f) => f.tempFilePath)),
-      fail: reject,
+      // 隐私未同意 / 拒绝授权 / 打开失败给出提示；取消不提示（评审2-UI #9）。调用方收到 handled 后不再重复提示
+      fail: (err) => { privacy.explainFail(err, '选择照片'); reject(Object.assign(err || {}, { handled: true })); },
     });
   });
 }
@@ -35,6 +37,6 @@ async function uploadImages(paths, dir = 'products') {
 /** 用户取消选图不算失败，不弹提示 */
 const isCancel = (e) => /cancel/i.test((e && (e.errMsg || e.message)) || '');
 /** 上传失败统一提示（F17） */
-function uploadFailed(e) { if (!isCancel(e)) wx.showToast({ title: (e && e.message && !e.errMsg && e.message) || '图片上传失败，请重试', icon: 'none' }); }
+function uploadFailed(e) { if (!isCancel(e) && !(e && e.handled)) wx.showToast({ title: (e && e.message && !e.errMsg && e.message) || '图片上传失败，请重试', icon: 'none' }); }
 
 module.exports = { chooseImages, uploadImages, isCancel, uploadFailed };

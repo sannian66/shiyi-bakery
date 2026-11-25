@@ -1,5 +1,6 @@
 const { CLOUD_ENV } = require('./config');
 const api = require('./utils/api');
+const privacy = require('./utils/privacy');
 
 App({
   globalData: {
@@ -15,6 +16,7 @@ App({
 
   onLaunch() {
     wx.cloud.init({ env: CLOUD_ENV || undefined, traceUser: true });
+    privacy.init(); // 自有隐私弹窗（评审2-UI #9）
     this.startLogin();
   },
 

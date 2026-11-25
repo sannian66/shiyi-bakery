@@ -3,7 +3,10 @@
 <view wx:if="{{!o && !loadError}}" class="state-loading">
   <view class="skel skel-title"></view><view class="skel skel-card"></view><view class="skel skel-card short"></view>
 </view>
-<empty wx:elif="{{!o}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" hover-class="btn-hover" bindtap="load">重新加载</view></empty>
+<empty wx:elif="{{!o}}" plain="{{true}}" text="{{loadError}}">
+  <view wx:if="{{noOrder}}" class="btn small ghost" hover-class="btn-hover" aria-role="button" bindtap="goHome">回首页</view>
+  <view wx:else class="btn small ghost" hover-class="btn-hover" aria-role="button" bindtap="load">重新加载</view>
+</empty>
 <view wx:else class="page">
   <view class="head">
     <view class="h-t">{{o.statusText}}</view>
@@ -90,7 +93,15 @@
   <view wx:if="{{o.status === 'unpaid' || canSupplement}}" class="card">
     <view class="between"><text>支付方式</text><text class="muted small">可用余额 ¥{{f.money(wallet.availableBalance)}}</text></view>
     <view class="choice {{method === 'wechat' ? 'on' : ''}}" aria-role="radio" aria-checked="{{method === 'wechat'}}" hover-class="tap-hover" data-method="wechat" bindtap="chooseMethod">微信全额支付</view>
-    <view class="choice {{method === 'balance' ? 'on' : ''}}" aria-role="radio" aria-checked="{{method === 'balance'}}" hover-class="tap-hover" data-method="balance" bindtap="chooseMethod">足额余额支付</view>
+    <view
+      class="choice {{method === 'balance' ? 'on' : ''}} {{insufficient ? 'off' : ''}}"
+      aria-role="radio"
+      aria-checked="{{method === 'balance'}}"
+      aria-disabled="{{insufficient}}"
+      hover-class="tap-hover"
+      data-method="balance"
+      bindtap="balanceTap"
+    >足额余额支付<text wx:if="{{insufficient}}" class="small link-text"> · 余额不足，去充值 ›</text></view>
     <view class="link" hover-class="tap-dim" bindtap="goRecharge">查看余额 / 充值 ›</view>
   </view>
   <view wx:if="{{o.status !== 'unpaid' && o.status !== 'cancelled'}}" class="tip small muted">已付款订单不能自行修改；需要修改请联系店铺。</view>
@@ -106,3 +117,4 @@
   </view>
   <contact-sheet settings="{{shop}}" show="{{contactOpen}}" bind:close="closeContact" />
 </view><home-btn />
+<privacy-sheet />
