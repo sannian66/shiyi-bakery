@@ -1,5 +1,6 @@
 const api = require('../../utils/api');
 const { decorateOrder, money, time, refundLabel, navigate } = require('../../utils/util');
+const refundResolve = require('../../utils/refund-resolve');
 const NEED_OWNER = 'NEED_OWNER';
 const EXPRESS = ['顺丰速运', '京东快递', '中通快递', '圆通速递', '韵达快递', 'EMS', '其他'];
 const token = (prefix) => prefix + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
@@ -15,8 +16,15 @@ Page({
       o.deletable = ['cancelled', 'completed', 'refunded'].includes(o.status) && !o.archived;
       o.readyText = time(o.readyAt);
       o.editable = o.status === 'paid' && !!o.pricingPolicy && !o.locked && !o.preparingAt && !o.readyAt && !o.verifiedAt && !o.verificationAt && !o.shipmentId && !o.fulfillmentLocked && (!o.preparationStatus || o.preparationStatus === 'queued');
-      this.setData({ o, isOwner: !!getApp().globalData.isOwner, refunds: (o.refunds || []).map((r) => ({ ...r, label: refundLabel(r.status), timeText: time(r.createdAt), canReturn: ['success', 'succeeded', 'completed'].includes(r.status) && r.requiresReturn && !r.stockReturned && (r.items || []).some((l) => l.qty > (l.returnedQty || 0)) })), expressNo: o.expressNo || '', expIndex: Math.max(0, EXPRESS.indexOf(o.expressCompany)) });
+      this.setData({ o, isOwner: !!getApp().globalData.isOwner, refunds: (o.refunds || []).map((r) => ({ ...refundResolve.decorate(r), label: refundLabel(r.status), timeText: time(r.createdAt), canReturn: ['success', 'succeeded', 'completed'].includes(r.status) && r.requiresReturn && !r.stockReturned && (r.items || []).some((l) => l.qty > (l.returnedQty || 0)) })), expressNo: o.expressNo || '', expIndex: Math.max(0, EXPRESS.indexOf(o.expressCompany)) });
     } catch (e) { if (!this.data.o) this.setData({ loadError: e.message || '网络不太好' }); }
+  },
+  // 店主结案失败或长时间未完成的退款（重试 / 线下已退 / 撤销），结案后订单资金锁解除
+  async resolveRefund(e) {
+    if (this.data.busy) return; const { id, resolution } = e.currentTarget.dataset;
+    const r = this.data.refunds.find((x) => x._id === id); if (!r || !this.data.isOwner) return;
+    this.setData({ busy: true });
+    try { const done = await refundResolve.resolve(r, resolution); if (done) { wx.showToast({ title: refundLabel(done.status), icon: 'none' }); await this.load(); } } catch (err) {} finally { this.setData({ busy: false }); }
   },
   copy(e) { wx.setClipboardData({ data: e.currentTarget.dataset.v }); },
   copyAddress() { const a = this.data.o.address; if (a) wx.setClipboardData({ data: `${a.name} ${a.phone} ${a.province || ''}${a.city || ''}${a.district || ''}${a.detail}` }); },
@@ -94,7 +102,7 @@ Page({
     const difference = this.data.changePreview.difference;
     const yes = await ask({ title: '确认修改订单？', content: difference > 0 ? `顾客需补 ¥${money(difference)}，补款完成前暂停制作或发货；超时撤销本次修改。` : difference < 0 ? `原路退差价 ¥${money(-difference)}，退款成功后修改生效。` : '差价为0，确认后直接修改生效。' }); if (!yes.confirm) return;
     this.changeToken = this.changeToken || token('change'); this.setData({ busy: true });
-    try { const c = await api.call('createOrderChange', { ...this.changePayload(), quoteToken: this.data.changePreview.quoteToken, requestId: this.changeToken }, { loading: '提交改单' }); this.setData({ changeOpen: false }); wx.showToast({ title: c.difference > 0 ? '请顾客在订单页补款' : '已提交修改', icon: 'none' }); await this.load(); } catch (e) { if (/报价|核算|版本|订单.*变化|重新预览/.test(e.message || '')) { this.setData({ changePreview: null }); this.changeToken = null; } } finally { this.setData({ busy: false }); }
+    try { const c = await api.call('createOrderChange', { ...this.changePayload(), quoteToken: this.data.changePreview.quoteToken, requestId: this.changeToken }, { loading: '提交改单', quietCodes: [NEED_OWNER] }); this.setData({ changeOpen: false }); wx.showToast({ title: c.difference > 0 ? '请顾客在订单页补款' : '已提交修改', icon: 'none' }); await this.load(); } catch (e) { if (api.isCode(e, NEED_OWNER)) { this.changeToken = null; wx.showModal({ title: '金额较大，需店主操作', content: e.message || '这次改单退差价超过店员可直接操作的金额，请联系店主处理。', showCancel: false, confirmText: '知道了' }); } else if (/报价|核算|版本|订单.*变化|重新预览/.test(e.message || '')) { this.setData({ changePreview: null }); this.changeToken = null; } } finally { this.setData({ busy: false }); }
   },
   async cancelChange() { const c = this.data.o.pendingChange; if (!c) return; const yes = await ask({ title: '撤销本次改单？', content: '未完成补款的修改将撤销，新增库存释放，恢复原订单履约。' }); if (yes.confirm) { try { await api.call('cancelOrderChange', { id: c._id || c.id }, { loading: true }); await this.load(); } catch (e) {} } },
   openStock(e) { const r = this.data.refunds.find((r) => r._id === e.currentTarget.dataset.id); if (!r) return; this.setData({ stockOpen: true, stockRefundId: r._id, stockLines: r.items.map((l) => ({ ...l, maxQty: Math.max(0, l.qty - (l.returnedQty || 0)), selectedQty: Math.max(0, l.qty - (l.returnedQty || 0)), name: (this.data.o.items.find((i) => (i.lineId || i.productId + ':' + i.skuId) === l.lineId) || {}).name || '商品' })) }); },

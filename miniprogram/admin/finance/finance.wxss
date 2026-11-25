@@ -2,3 +2,5 @@
 .record { padding: var(--sp-2h) 0; border-top: 2rpx dashed var(--line); font-size: var(--fs-body); line-height: 1.7; }
 .summary .between { padding: var(--sp-1h) 0; font-size: var(--fs-body); }
 .summary .small { margin-top: var(--sp-2); line-height: 1.7; }
+.resolve-row { display: flex; margin-top: var(--sp-1); }
+.resolve-row .op { margin-right: var(--sp-4); }

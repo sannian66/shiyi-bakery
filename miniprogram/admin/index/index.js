@@ -3,7 +3,7 @@ const api = require('../../utils/api');
 const SWITCH_NAMES = { dineinOpen: '堂食接单', pickupOpen: '自取接单', deliveryOpen: '外卖接单', mailOpen: '团购邮寄' };
 
 Page({
-  data: { d: null, settings: null, isOwner: false, loadError: '', settingsError: false, switching: false },
+  data: { d: null, settings: null, isOwner: false, loadError: '', settingsError: false, switching: false, fundsAlert: null },
   onShow() { this.load(); },
   onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
   // 不再静默吞掉非 403 错误（RU2）：失败时显示错误态和“重新加载”，开关在设置到达前禁用
@@ -17,7 +17,12 @@ Page({
         return null;
       });
       const [d, settings, login] = await Promise.all([api.call('dashboard', {}, { silent: true }), settingsP, getApp().login()]);
-      this.setData({ d, settings, settingsError, isOwner: !!login && login.isOwner, loadError: '' });
+      const isOwner = !!login && login.isOwner;
+      this.setData({ d, settings, settingsError, isOwner, loadError: '' });
+      // 资金告警只给店主看（失败待结案、长时间未完成、晚到待退、查单不一致、对账差异）；读取失败不影响首页
+      if (isOwner) {
+        try { this.setData({ fundsAlert: await api.call('fundsAlerts', {}, { silent: true }) }); } catch (err) { this.setData({ fundsAlert: null }); }
+      } else this.setData({ fundsAlert: null });
     } catch (e) {
       if (e.code === 403) return wx.navigateBack();
       const msg = (e && e.message) || '网络不太好';

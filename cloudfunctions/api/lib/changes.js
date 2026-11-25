@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 // 单改作为独立申请：原订单、暂占库存、补退款全部完成后再生效。
-const { C, _, bad, now, txn, getDoc, getSettings, str } = require('./common');
+const { C, _, bad, now, txn, getDoc, getSettings, str, logError, logFail } = require('./common');
 const finance = require('./finance');
 const orders = require('./orders');
 const model = require('./order-model');
@@ -87,7 +87,8 @@ async function createOrderChange(operator, params) {
     if (old) { if (old.signature !== signature) bad('同一次改单请求内容不一致'); return old; }
     const p = await previewIn(tx, params); const o = p.o;
     if (params.quoteToken && params.quoteToken !== p.quoteToken) bad('报价已变化，请重新预览后确认');
-    if (p.difference < 0) finance.assertRefundAllowed(-p.difference, ownerOk);
+    // RM3：改单退差价同样计入店员单笔、本单累计与当日累计限额，不能用多次改单拆分绕过。
+    const staffCharge = p.difference < 0 ? await finance.chargeStaffRefund(tx, { operator, ownerOk, parts: [{ order: o, amount: -p.difference }] }) : null;
     await finance.ensureLegacyPayment(tx, o);
     await orders.adjustStock(tx, o, p.reservedItems, 'reserve');
     const status = p.difference > 0 ? 'awaiting_payment' : p.difference < 0 ? 'refunding' : 'ready';
@@ -103,7 +104,7 @@ async function createOrderChange(operator, params) {
       const refundId = 'F' + id; data.refundId = refundId;
       await finance.reserveRefund(tx, { id: refundId, signature: id, amount: -p.difference, purpose: 'change',
         changeId: id, orderId: o._id, openid: o.openid, operator, reason: '改单退差价', goodsAmount: 0, shippingAmount: 0,
-        items: [], requiresReturn: false, paymentIds: o.paymentIds || [o.orderNo || o._id] });
+        items: [], requiresReturn: false, staffCharge, paymentIds: o.paymentIds || [o.orderNo || o._id] });
     }
     await tx.collection('order_changes').doc(id).set({ data });
     await tx.collection('orders').doc(o._id).update({ data: { pendingChangeId: id, financialLock: true } });
@@ -189,12 +190,13 @@ async function maintenance({ deadline } = {}) {
     if (!timeLeft()) break;
     try { await cancelOrderChange('system', { id: c._id }, true); cancelled++; } catch (e) {
       // 已付款或平台暂不可查：保留库存与履约锁，稍后再核对。
-      deferred++; console.error('change cancel deferred', c._id, e && e.message);
-      await C('order_changes').doc(c._id).update({ data: { nextCheckAt: now() + CHANGE_RETRY_MS, cancelError: String(e && e.message || '').slice(0, 100) } }).catch(() => {});
+      deferred++; await logError('change-cancel', c._id, e);
+      await C('order_changes').doc(c._id).update({ data: { nextCheckAt: now() + CHANGE_RETRY_MS, cancelError: String(e && e.message || '').slice(0, 100) } })
+        .catch(logFail('change-cancel-defer', c._id));
     }
   }
   const ready = await C('order_changes').where({ status: 'paid' }).limit(20).get();
-  for (const c of ready.data) { if (!timeLeft()) break; await commitChange(c._id).catch((e) => console.error('change commit', c._id, e && e.message)); }
+  for (const c of ready.data) { if (!timeLeft()) break; await commitChange(c._id).catch(logFail('change-commit', c._id)); }
   return { changesCancelled: cancelled, changesDeferred: deferred };
 }
 module.exports = { publicChange, previewOrderChange, createOrderChange, commitChange, payChange, confirmChange, cancelOrderChange, maintenance };
