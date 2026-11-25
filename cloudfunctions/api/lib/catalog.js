@@ -248,10 +248,12 @@ async function carryOne(kind, id, times) {
       // 改单生效后的行：最后一批就是这次改单新增的份数，跟着顺延。
       const items = (doc.nextBill.items || []).map((l) => {
         const at = movedKeys.get(l.productId + '|' + l.skuId); if (!at) return l;
-        const reservations = Array.isArray(l.reservations) && l.reservations.length ? [...l.reservations.slice(0, -1), { ...l.reservations[l.reservations.length - 1], at }] : l.reservations;
+        const list = Array.isArray(l.reservations) && l.reservations.length ? l.reservations : null;
+        const reservations = list ? [...list.slice(0, -1), { ...list[list.length - 1], at }] : null;
         return { ...l, reservedAt: at, ...(reservations ? { reservations } : {}) };
       });
-      await tx.collection('order_changes').doc(id).update({ data: { reservedItems: lines, reservedAt: Math.max(...movedKeys.values()), 'nextBill.items': items } });
+      const reservedAt = Math.max(...movedKeys.values());
+      await tx.collection('order_changes').doc(id).update({ data: { reservedItems: lines, reservedAt, 'nextBill.items': items } });
     }
     return moved;
   });

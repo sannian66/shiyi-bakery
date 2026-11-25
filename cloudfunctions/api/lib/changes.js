@@ -45,8 +45,12 @@ async function previewIn(tx, params) {
   for (const l of requested) {
     const previous = original.get(l.productId + '|' + l.skuId);
     if (selection.source === 'group' && !(group.items || []).some((x) => x.productId === l.productId && x.skuId === l.skuId)) bad('团购改单只能选择原团内商品');
-    if (previous && l.qty <= previous.qty - (previous.refundedQty || 0)) lines.push(withBatches(o, { ...previous, qty: l.qty, refundedQty: 0, refundedAmount: 0 }, previous));
-    else lines.push(...(await orders.snapshotLines(tx, selection, [l], group, { checkStock: false, originalPrices })).map((n) => withBatches(o, n, previous)));
+    if (previous && l.qty <= previous.qty - (previous.refundedQty || 0)) {
+      lines.push(withBatches(o, { ...previous, qty: l.qty, refundedQty: 0, refundedAmount: 0 }, previous));
+    } else {
+      const fresh = await orders.snapshotLines(tx, selection, [l], group, { checkStock: false, originalPrices });
+      lines.push(...fresh.map((n) => withBatches(o, n, previous)));
+    }
   }
   const nextVersion = (o.version || 0) + 1;
   lines.forEach((l) => { l.lineId = l.productId + ':' + l.skuId + ':v' + nextVersion; });
@@ -61,7 +65,8 @@ async function previewIn(tx, params) {
     const old = before.get(key), next = after.get(key); const delta = (next ? next.qty : 0) - (old ? old.qty : 0);
     // P2-2：暂占/返还各自带上恰好是哪几份（batches），撤销改单或改单生效返库时按批次判断是否属于补货前的旧批次。
     if (delta > 0) reservedItems.push(batchOf(next, next.reservations ? next.reservations.slice(-1) : null, delta));
-    if (delta < 0) returnedItems.push(batchOf(old, old.inventorySource === 'group' ? null : model.takeBatches(model.liveBatches(o, original.get(key)), 0, -delta), -delta));
+    const gone = delta < 0 && old.inventorySource !== 'group' ? model.takeBatches(model.liveBatches(o, original.get(key)), 0, -delta) : null;
+    if (delta < 0) returnedItems.push(batchOf(old, gone, -delta));
   }
   const paid = o.paidAmount || o.total;
   // 已退过的运费继续免收：只抵新运费以内的部分，改单后仍记为已退运费，不重复向顾客收取。
