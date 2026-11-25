@@ -229,21 +229,21 @@ function returnsWholeOrder(order, lines) {
   const keyOf = (l) => l.lineId || l.productId + ':' + l.skuId;
   return left.every((r) => lines.filter((l) => keyOf(l) === keyOf(r)).reduce((n, l) => n + int(l.qty), 0) === r.qty);
 }
-async function adjustStock(tx, order, lines, direction, { join = false } = {}) {
-  const selection = orderShape(order); const sign = direction === 'reserve' ? -1 : 1;
-  if (selection.source === 'group') {
-    const g = await readDoc(tx, 'groups', order.groupId); if (!g) bad('原团库存不存在，需要核对');
-    const items = g.items.map((x) => ({ ...x }));
-    for (const l of lines) {
-      const gi = items.find((x) => x.productId === l.productId && x.skuId === l.skuId); if (!gi) bad('原团商品库存不存在，需要核对');
-      if (direction === 'reserve' && gi.stock != null && gi.stock - (gi.sold || 0) < l.qty) bad('团购剩余数量不足');
-      gi.sold = Math.max(0, (gi.sold || 0) - sign * l.qty);
-    }
-    // P2-5：参团人数与库存合并为对团文档的一次写（下单 +1；整单取消/退完 −1，P3-9），缩短热点文档的冲突窗口。
-    const joined = direction === 'reserve' ? (join ? 1 : 0) : returnsWholeOrder(order, lines) ? -1 : 0;
-    await tx.collection('groups').doc(g._id).update({ data: { items, ...(joined ? { joined: Math.max(0, (g.joined || 0) + joined) } : {}) } });
-    return;
+async function adjustGroupStock(tx, order, lines, direction, join) {
+  const sign = direction === 'reserve' ? -1 : 1;
+  const g = await readDoc(tx, 'groups', order.groupId); if (!g) bad('原团库存不存在，需要核对');
+  const items = g.items.map((x) => ({ ...x }));
+  for (const l of lines) {
+    const gi = items.find((x) => x.productId === l.productId && x.skuId === l.skuId); if (!gi) bad('原团商品库存不存在，需要核对');
+    if (direction === 'reserve' && gi.stock != null && gi.stock - (gi.sold || 0) < l.qty) bad('团购剩余数量不足');
+    gi.sold = Math.max(0, (gi.sold || 0) - sign * l.qty);
   }
+  // P2-5：参团人数与库存合并为对团文档的一次写（下单 +1；整单取消/退完 −1，P3-9），缩短热点文档的冲突窗口。
+  const joined = direction === 'reserve' ? (join ? 1 : 0) : returnsWholeOrder(order, lines) ? -1 : 0;
+  await tx.collection('groups').doc(g._id).update({ data: { items, ...(joined ? { joined: Math.max(0, (g.joined || 0) + joined) } : {}) } });
+}
+async function adjustStock(tx, order, lines, direction, { join = false } = {}) {
+  if (orderShape(order).source === 'group') return adjustGroupStock(tx, order, lines, direction, join);
   const ids = [...new Set(lines.map((l) => l.productId))];
   const times = direction === 'return' ? await reservationTimes(tx, order, lines) : [];
   for (const id of ids) {
