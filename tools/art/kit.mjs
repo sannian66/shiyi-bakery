@@ -36,15 +36,24 @@ export function filters(id = 'f') {
 }
 
 const pathsToSvg = (drawable, extra = '') =>
-  gen.toPaths(drawable).map(p =>
-    `<path d="${p.d}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" fill="${p.fill || 'none'}" stroke-linecap="round" stroke-linejoin="round" ${extra}/>`
-  ).join('');
+  gen
+    .toPaths(drawable)
+    .map(
+      (p) =>
+        `<path d="${p.d}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" fill="${p.fill || 'none'}" stroke-linecap="round" stroke-linejoin="round" ${extra}/>`,
+    )
+    .join('');
 
 /** 钢笔线：roughjs 抖动描边 */
 export function ink(d, o = {}) {
   const dr = gen.path(d, {
-    stroke: o.color || INK, strokeWidth: o.w ?? 2.2, roughness: o.rough ?? 0.9, bowing: o.bow ?? 0.8,
-    disableMultiStroke: !o.multi, seed: o.seed ?? seedCounter++, preserveVertices: false,
+    stroke: o.color || INK,
+    strokeWidth: o.w ?? 2.2,
+    roughness: o.rough ?? 0.9,
+    bowing: o.bow ?? 0.8,
+    disableMultiStroke: !o.multi,
+    seed: o.seed ?? seedCounter++,
+    preserveVertices: false,
   });
   return `<g filter="url(#pencil)" opacity="${o.opacity ?? 0.92}">${pathsToSvg(dr)}</g>`;
 }

@@ -39,8 +39,31 @@ jobs:
         run: |
           for f in $(git ls-files 'cloudfunctions/*.js'); do node --check "$f"; done
 
+  # 审计 code.md RC3：兼容层曾因子串匹配把 orders-fulfillment 重复跑一遍（Node16 报 201、Node22 报 193），
+  # 矩阵里各自通过也看不出来。这里在同一个 job 里分别用 Node 22 与 Node 16.13 跑一遍，核对用例总数一致。
+  test-count:
+    name: 用例数核对 · Node 16.13 与 22 一致
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Node 22（node --test）
+        run: SHIYI_TEST_COUNT_FILE="$RUNNER_TEMP/count-22.json" node tools/test/run-tests.cjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '16.13'
+      - name: Node 16.13（兼容层）
+        run: |
+          node --version
+          SHIYI_TEST_COUNT_FILE="$RUNNER_TEMP/count-16.json" node tools/test/run-tests.cjs
+      - name: 核对用例总数
+        run: node tools/test/compare-counts.cjs "$RUNNER_TEMP/count-22.json" "$RUNNER_TEMP/count-16.json"
+
   lint:
-    name: ESLint 与格式检查
+    name: ESLint、循环依赖与格式检查
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -51,8 +74,15 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
       - run: npm ci
-      - name: ESLint
+      # error 失败；warning 按规则不得超过 tools/lint-baseline.json（只许减少）
+      - name: ESLint（warning 基线）
         run: npm run lint
+      # 云函数覆盖率门槛（Node 22 内置覆盖率，不需要额外依赖）：行 94%、分支 79%、函数 86%，略低于当前值，只许升不许降
+      - name: 云函数测试覆盖率门槛
+        run: npm run test:coverage
+      # madge：只允许 tools/check-cycles.cjs 里登记的存量循环，新增循环即失败
+      - name: 循环依赖检查
+        run: npm run check:cycles
       - name: Prettier（仅已纳入格式化的文件，见 .prettierignore）
         run: npm run format:check
 

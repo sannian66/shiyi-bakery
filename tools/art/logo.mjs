@@ -1,13 +1,15 @@
 import { svg, ink, wash } from './kit.mjs';
 import fs from 'node:fs';
 // Logo：两根竖立的法棍拼成「11」+ 一缕热气
-const W = 200, H = 200;
+const W = 200,
+  H = 200;
 function baguette(x, y, h, seed) {
   const w = 30;
   const body = `M${x},${y + 14} C${x},${y - 2} ${x + w},${y - 2} ${x + w},${y + 14} L${x + w},${y + h - 14} C${x + w},${y + h + 2} ${x},${y + h + 2} ${x},${y + h - 14}Z`;
   let s = wash(body, '#d29455');
   // 割口
-  let cuts = '', cutsFill = '';
+  let cuts = '',
+    cutsFill = '';
   for (let i = 0; i < 4; i++) {
     const cy = y + 26 + i * ((h - 44) / 3.2);
     cutsFill += `M${x + 7},${cy + 8} q8,-12 17,-10 l-1,6 q-8,0 -14,8Z `;

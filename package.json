@@ -8,16 +8,19 @@
   },
   "scripts": {
     "test": "node tools/test/run-tests.cjs",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include='cloudfunctions/**' --test-coverage-lines=94 --test-coverage-branches=79 --test-coverage-functions=86 tools/test/*.test.js",
     "check:frontend": "node tools/check-frontend.cjs",
-    "lint": "eslint .",
+    "check:cycles": "node tools/check-cycles.cjs",
+    "lint": "node tools/check-lint.cjs",
     "format:check": "prettier --check .",
-    "verify": "npm test && npm run check:frontend && npm run lint",
+    "verify": "npm test && npm run check:frontend && npm run lint && npm run check:cycles",
     "deploy": "sh tools/deploy.sh"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
     "eslint": "^9.39.5",
     "globals": "^17.14.0",
+    "madge": "^8.0.0",
     "prettier": "^3.10.1"
   }
 }

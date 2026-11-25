@@ -1,5 +1,6 @@
 // ESLint 9 平面配置。规则刻意宽松：只把“会在运行时出错”的问题设为 error（如未定义变量），
 // 其余存量风格问题先设为 warn，逐步清理。运行：npm run lint（需要 Node 18.18 以上）。
+// npm run lint 走 tools/check-lint.cjs：error 直接失败；warning 按规则与 tools/lint-baseline.json 比较，只许减少。
 import js from '@eslint/js';
 import globals from 'globals';
 
@@ -26,6 +27,21 @@ const shared = {
   'no-useless-catch': 'warn',
   'no-irregular-whitespace': 'warn',
   'prefer-const': 'off',
+  // 趋势指标（审计 code.md RC6）：存量超标的函数和长行记在基线里，新代码不得再增加。
+  complexity: ['warn', 25],
+  'max-len': [
+    'warn',
+    { code: 160, ignoreUrls: true, ignoreStrings: true, ignoreTemplateLiterals: true, ignoreRegExpLiterals: true },
+  ],
+  // 审计 code.md RC7：不许裸吞 Promise 错误，至少记录日志（例如 finance.logFail）。
+  'no-restricted-syntax': [
+    'warn',
+    {
+      selector:
+        "CallExpression[callee.property.name='catch'] > :matches(ArrowFunctionExpression, FunctionExpression)[body.type='BlockStatement'][body.body.length=0]",
+      message: '不要用 .catch(() => {}) 吞掉错误：至少 console.error 或写入失败记录',
+    },
+  ],
 };
 
 export default [

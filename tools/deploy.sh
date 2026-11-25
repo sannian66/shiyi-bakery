@@ -11,8 +11,10 @@
 #   WX_CLI=/path/to/cli sh tools/deploy.sh  指定开发者工具命令行路径（自动检测失败时用）
 #   sh tools/deploy.sh --list               只列出可部署的云函数
 #
-# 部署前会：运行全部业务测试和前端检查（任何一项失败就停止）、显示目标环境和收款配置、
-# 要求输入 yes 确认。脚本只上传代码，不上传触发器，也不会修改云函数超时时间。
+# 部署前会：运行全部业务测试、前端检查和 lint（任何一项失败就停止；没装 ESLint 时提示并跳过 lint）、
+# 检查 cloudfunctions/ 是否有未提交改动和当前分支、显示目标环境和收款配置，要求输入 yes 确认。
+# 有未提交改动时不能用 --yes 跳过确认（除非 SHIYI_DEPLOY_ALLOW_DIRTY=1）。
+# 脚本只上传代码，不上传触发器，也不会修改云函数超时时间。
 set -eu
 
 ALL_FUNCTIONS="api payNotify fulfillmentWorker logisticsNotify printBridge"
@@ -27,7 +29,7 @@ ASSUME_YES=0
 NAMES=""
 for arg in "$@"; do
   case "$arg" in
-    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     --list) for n in $ALL_FUNCTIONS; do say "$n"; done; exit 0 ;;
     -y|--yes) ASSUME_YES=1 ;;
     -*) die "不认识的选项：$arg（可用 --list、--yes、--help）" ;;
@@ -40,7 +42,7 @@ for arg in "$@"; do
 done
 NAMES="$(printf '%s' "${NAMES:-$ALL_FUNCTIONS}" | sed 's/^ *//')"
 
-command -v node >/dev/null 2>&1 || die "没找到 node，请先安装 Node.js 18 或更高版本（https://nodejs.org）"
+command -v node >/dev/null 2>&1 || die "没找到 node，请先安装 Node.js（16.13 或更高，建议 22：https://nodejs.org）"
 
 # ---------- 1. 找到微信开发者工具命令行 ----------
 find_cli() {
@@ -104,18 +106,42 @@ say "  ✓ 业务测试通过"
 say "▶ 运行前端检查…"
 node tools/check-frontend.cjs >${TMPDIR:-/tmp}/shiyi-deploy-frontend.log 2>&1 || { tail -40 ${TMPDIR:-/tmp}/shiyi-deploy-frontend.log; die "前端检查未通过，已停止部署。完整日志：${TMPDIR:-/tmp}/shiyi-deploy-frontend.log"; }
 say "  ✓ 前端检查通过"
+if [ -d node_modules/eslint ]; then
+  say "▶ 运行代码规范检查（lint）…"
+  node tools/check-lint.cjs >${TMPDIR:-/tmp}/shiyi-deploy-lint.log 2>&1 || { tail -40 ${TMPDIR:-/tmp}/shiyi-deploy-lint.log; die "lint 未通过，已停止部署。完整日志：${TMPDIR:-/tmp}/shiyi-deploy-lint.log"; }
+  say "  ✓ lint 通过"
+else
+  say "  ⚠ 没有安装 ESLint（根目录未 npm ci），跳过 lint"
+fi
 for n in $NAMES; do
   for f in $(find "cloudfunctions/$n" -name '*.js' -not -path '*/node_modules/*'); do
     node --check "$f" || die "$f 有语法错误，已停止部署"
   done
 done
 
-# ---------- 4. 确认 ----------
+# ---------- 4. 代码版本 ----------
+GIT_INFO="（不是 git 仓库，无法确认代码版本）"
+GIT_DIRTY=0
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
+  GIT_INFO="$BRANCH @ $(git rev-parse --short HEAD 2>/dev/null || echo '?')"
+  if ! git diff --quiet HEAD -- cloudfunctions 2>/dev/null || [ -n "$(git ls-files --others --exclude-standard cloudfunctions 2>/dev/null)" ]; then
+    GIT_DIRTY=1
+    GIT_INFO="$GIT_INFO  ⚠ cloudfunctions/ 有未提交的改动，将按工作区现状上传"
+  fi
+  [ "$BRANCH" = "main" ] || GIT_INFO="$GIT_INFO  ⚠ 当前不在 main 分支"
+fi
+if [ "$GIT_DIRTY" -eq 1 ] && [ "$ASSUME_YES" -eq 1 ] && [ "${SHIYI_DEPLOY_ALLOW_DIRTY:-0}" != "1" ]; then
+  die "cloudfunctions/ 有未提交的改动，不能用 --yes 跳过确认。请先提交，或去掉 --yes 手动确认（或设 SHIYI_DEPLOY_ALLOW_DIRTY=1）"
+fi
+
+# ---------- 5. 确认 ----------
 say ""
 say "════════════════ 即将部署 ════════════════"
 say "  目标环境：$ENV_ID"
 say "  云函数：$NAMES"
 say "  开发者工具：$CLI"
+say "  代码版本：$GIT_INFO"
 say "$SUMMARY"
 say "══════════════════════════════════════════"
 if [ "$ASSUME_YES" -ne 1 ]; then
@@ -124,15 +150,15 @@ if [ "$ASSUME_YES" -ne 1 ]; then
   [ "$answer" = "yes" ] || die "已取消，没有上传任何内容"
 fi
 
-# ---------- 5. 上传 ----------
+# ---------- 6. 上传 ----------
 # 新建云函数后线上会短暂处于 Creating 状态，此时更新代码会报错：等状态变为「正常/Active」后重跑即可。
 # shellcheck disable=SC2086
 "$CLI" cloud functions deploy --env "$ENV_ID" --names $NAMES --project "$ROOT" -r --lang zh
 
 say ""
 say "✓ 代码已上传。还需要在微信开发者工具或云开发控制台手动确认："
-say "  1. 超时时间：每个云函数都应为 60 秒。新建的 printBridge 默认只有 3 秒，务必改成 60 秒"
-say "     （云开发控制台 → 云函数 → printBridge → 函数配置 → 编辑 → 超时时间）。"
+say "  1. 超时时间：每个云函数都应为 60 秒。config.json 已写 timeout: 60，但首次新建的云函数（如 printBridge）"
+say "     控制台可能仍是默认 3 秒，请逐个核对（云开发控制台 → 云函数 → 函数配置 → 编辑 → 超时时间）。"
 case " $NAMES " in
   *" api "*|*" fulfillmentWorker "*)
     say "  2. 触发器（命令行不会上传）：在开发者工具左侧右键 cloudfunctions/api 和 cloudfunctions/fulfillmentWorker"

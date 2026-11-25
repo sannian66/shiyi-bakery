@@ -18,7 +18,8 @@ if (!fontsOnly) {
   fs.mkdirSync(tmp, { recursive: true });
 }
 
-const run = (script, out) => execFileSync(process.execPath, [path.join(here, 'art', script), out], { stdio: 'inherit' });
+const run = (script, out) =>
+  execFileSync(process.execPath, [path.join(here, 'art', script), out], { stdio: 'inherit' });
 
 // 1. SVG → PNG（@2x/@3x 足够清晰；砍掉透明边）
 const jobs = [
@@ -31,7 +32,24 @@ for (const [script, name, width] of fontsOnly ? [] : jobs) {
   await png(f, path.join(img, name + '.png'), width);
 }
 if (!fontsOnly) run('icons.mjs', tmp);
-for (const name of fontsOnly ? [] : ['dinein', 'pickup', 'mail', 'group', 'order', 'shop', 'manage', 'contact', 'address', 'empty', 'bread', 'upload', 'home', 'stats']) {
+for (const name of fontsOnly
+  ? []
+  : [
+      'dinein',
+      'pickup',
+      'mail',
+      'group',
+      'order',
+      'shop',
+      'manage',
+      'contact',
+      'address',
+      'empty',
+      'bread',
+      'upload',
+      'home',
+      'stats',
+    ]) {
   await png(path.join(tmp, name + '.svg'), path.join(img, name + '.png'), 160 * 2);
 }
 
@@ -49,19 +67,23 @@ if (!fs.existsSync(fontSrc)) {
 } else {
   // 扫描所有 wxml/js 里的中文 + 常用字符（手写体只用于固定标题，动态商品名不使用手写体）
   const chars = new Set('0123456789¥.:-–—~·×+→›«»%/ ,，。！？、（）()「」');
-  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
-    const p = path.join(d, e.name);
-    if (e.isDirectory()) walk(p);
-    else if (/\.(wxml|js)$/.test(e.name)) for (const c of fs.readFileSync(p, 'utf8')) if (/[　-鿿＀-￯]/.test(c)) chars.add(c);
-  });
+  const walk = (d) =>
+    fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/\.(wxml|js)$/.test(e.name))
+        for (const c of fs.readFileSync(p, 'utf8')) if (/[　-鿿＀-￯]/.test(c)) chars.add(c);
+    });
   walk(path.join(root, 'miniprogram'));
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'.split('').forEach((c) => chars.add(c));
   const text = [...chars].join('');
   const woff2 = await subsetFont(fs.readFileSync(fontSrc), text, { targetFormat: 'woff2' });
   const b64 = woff2.toString('base64');
-  fs.writeFileSync(path.join(root, 'miniprogram/styles/font.wxss'),
+  fs.writeFileSync(
+    path.join(root, 'miniprogram/styles/font.wxss'),
     `/* 自动生成：tools/build-assets.mjs —— 龙藏体 Long Cang（SIL OFL 1.1）子集，${chars.size} 字 */\n` +
-    `@font-face { font-family: "ShiyiHand"; src: url("data:font/woff2;base64,${b64}") format("woff2"); font-display: swap; }\n`);
+      `@font-face { font-family: "ShiyiHand"; src: url("data:font/woff2;base64,${b64}") format("woff2"); font-display: swap; }\n`,
+  );
   console.log(`字体子集：${chars.size} 字，${(woff2.length / 1024).toFixed(1)} KB`);
 }
 
