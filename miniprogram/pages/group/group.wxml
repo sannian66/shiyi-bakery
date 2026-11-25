@@ -1,6 +1,11 @@
 <wxs src="/utils/fmt.wxs" module="f" />
 <mock-banner />
-<view wx:if="{{!g && !loadError}}" class="state-loading"><view class="skel skel-cover"></view><view class="skel skel-title"></view><view class="skel skel-card"></view><view class="skel skel-card short"></view></view>
+<view wx:if="{{!g && !loadError}}" class="state-loading">
+  <view class="skel skel-cover"></view>
+  <view class="skel skel-title"></view>
+  <view class="skel skel-card"></view>
+  <view class="skel skel-card short"></view>
+</view>
 <empty wx:elif="{{!g}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" bindtap="load">重新加载</view></empty>
 <view wx:else class="page">
   <image wx:if="{{g.cover}}" class="cover" src="{{g.cover}}" mode="aspectFill" />
@@ -15,10 +20,13 @@
       <view><text class="muted">开团</text> {{startText}}</view>
       <view><text class="muted">截团</text> {{endText}}</view>
     </view>
-<rich-blocks wx:if="{{g.descriptionBlocks.length}}" blocks="{{g.descriptionBlocks}}" /><view wx:elif="{{g.description}}" class="desc"><text user-select>{{g.description}}</text></view>
+<rich-blocks wx:if="{{g.descriptionBlocks.length}}" blocks="{{g.descriptionBlocks}}" />
+<view wx:elif="{{g.description}}" class="desc"><text user-select>{{g.description}}</text></view>
   </view>
 
-  <scroll-view scroll-x class="group-cats"><text wx:for="{{categories}}" wx:key="_id" class="group-cat {{activeCat === item._id ? 'active' : ''}}" data-id="{{item._id}}" bindtap="pickCategory">{{item.name}}</text></scroll-view>
+  <scroll-view scroll-x class="group-cats">
+    <text wx:for="{{categories}}" wx:key="_id" class="group-cat {{activeCat === item._id ? 'active' : ''}}" data-id="{{item._id}}" bindtap="pickCategory">{{item.name}}</text>
+  </scroll-view>
   <view class="items">
     <view wx:for="{{visibleItems}}" wx:key="skuId" class="it">
       <image class="it-img" src="{{f.img(item.image)}}" mode="aspectFill" data-src="{{item.image}}" bindtap="preview" />

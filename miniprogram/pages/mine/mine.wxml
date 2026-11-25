@@ -42,8 +42,14 @@
 
   <sheet show="{{joinOpen}}" title="店员入口" bind:close="closeJoin">
     <view class="join">
-      <view class="field"><text class="field-label">邀请码</text><input class="field-input" value="{{code}}" bindinput="onCode" placeholder="向店主要" placeholder-class="placeholder" /></view>
-      <view class="field"><text class="field-label">称呼</text><input class="field-input" value="{{nickname}}" bindinput="onNick" placeholder="比如：十一" placeholder-class="placeholder" maxlength="20" /></view>
+      <view class="field">
+        <text class="field-label">邀请码</text>
+        <input class="field-input" value="{{code}}" bindinput="onCode" placeholder="向店主要" placeholder-class="placeholder" />
+      </view>
+      <view class="field">
+        <text class="field-label">称呼</text>
+        <input class="field-input" value="{{nickname}}" bindinput="onNick" placeholder="比如：十一" placeholder-class="placeholder" maxlength="20" />
+      </view>
       <view class="btn block" style="margin-top: 40rpx" bindtap="join">成为店员</view>
     </view>
   </sheet>

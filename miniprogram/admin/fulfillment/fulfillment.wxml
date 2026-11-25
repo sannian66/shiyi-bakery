@@ -1,61 +1,169 @@
 <mock-banner />
 <view class="page adm-page">
-  <view class="between" style="margin-bottom:24rpx"><text class="hand">发货与跑腿管理</text><text wx:if="{{isOwner}}" class="op" bindtap="toggleConfig">{{configOpen ? '收起配置' : '接口与打印机'}}</text></view>
-  <view class="tabs"><view class="btn {{kind === 'express' ? '' : 'ghost'}}" data-kind="express" bindtap="switchKind">快递面单</view><view class="btn {{kind === 'courier' ? '' : 'ghost'}}" data-kind="courier" bindtap="switchKind">跑腿配送</view></view>
-  <view class="card" wx:if="{{kind === 'express' && !availability.express.ready || kind === 'courier' && !availability.courier.ready}}"><view class="muted small">{{kind === 'express' ? availability.express.reason : availability.courier.reason}}</view></view>
+  <view class="between" style="margin-bottom:24rpx">
+    <text class="hand">发货与跑腿管理</text>
+    <text wx:if="{{isOwner}}" class="op" bindtap="toggleConfig">{{configOpen ? '收起配置' : '接口与打印机'}}</text>
+  </view>
+  <view class="tabs">
+    <view class="btn {{kind === 'express' ? '' : 'ghost'}}" data-kind="express" bindtap="switchKind">快递面单</view>
+    <view class="btn {{kind === 'courier' ? '' : 'ghost'}}" data-kind="courier" bindtap="switchKind">跑腿配送</view>
+  </view>
+  <view class="card" wx:if="{{kind === 'express' && !availability.express.ready || kind === 'courier' && !availability.courier.ready}}">
+    <view class="muted small">{{kind === 'express' ? availability.express.reason : availability.courier.reason}}</view>
+  </view>
   <view wx:if="{{availability.express}}" class="muted small">{{kind === 'express' ? availability.express.mockReason : availability.courier.mockReason}}</view>
   <view wx:if="{{configOpen}}" class="config">
     <view class="muted small">密钥只由店主配置。已设置的密钥留空会保留；更换账号不会改动进行中的原任务。</view>
     <view class="card">
       <view class="hand">快递100与云打印</view>
-      <view class="switch-row"><text>启用自动面单</text><switch color="#2f2a26" checked="{{config.kuaidi100.enabled}}" data-path="kuaidi100.enabled" bindchange="configSwitch" /></view>
-      <view class="field"><text class="field-label">接口授权码（key）</text><input password class="field-input" value="{{config.kuaidi100.key}}" placeholder="{{config.kuaidi100.keyConfigured ? '已设置，留空保留' : '快递100接口授权码'}}" data-path="kuaidi100.key" bindinput="configInput" /></view>
-      <view class="field"><text class="field-label">接口密钥（secret）</text><input password class="field-input" value="{{config.kuaidi100.secret}}" placeholder="{{config.kuaidi100.secretConfigured ? '已设置，留空保留' : '快递100接口密钥'}}" data-path="kuaidi100.secret" bindinput="configInput" /></view>
-      <view class="field"><text class="field-label">云打印机设备码</text><input class="field-input" value="{{config.kuaidi100.printerId}}" data-path="kuaidi100.printerId" bindinput="configInput" placeholder="打印机输出的设备码" /></view>
-      <view class="field"><text class="field-label">打印与物流回调地址</text><input class="field-input" value="{{config.kuaidi100.callbackUrl}}" data-path="kuaidi100.callbackUrl" bindinput="configInput" placeholder="logisticsNotify的HTTPS服务地址" /></view>
-      <view class="field"><text class="field-label">每包默认重量（公斤）</text><input type="digit" class="field-input" value="{{config.kuaidi100.defaultWeightKg}}" data-path="kuaidi100.defaultWeightKg" bindinput="configInput" placeholder="按实际商品和包装填写" /></view>
-      <view class="field"><text class="field-label">寄件人姓名</text><input class="field-input" value="{{config.kuaidi100.sender.name}}" data-path="kuaidi100.sender.name" bindinput="configInput" /></view>
-      <view class="field"><text class="field-label">寄件人电话</text><input type="number" class="field-input" value="{{config.kuaidi100.sender.phone}}" data-path="kuaidi100.sender.phone" bindinput="configInput" /></view>
-      <view class="field"><text class="field-label">寄件人完整地址</text><input class="field-input" value="{{config.kuaidi100.sender.address}}" data-path="kuaidi100.sender.address" bindinput="configInput" /></view>
-      <view class="switch-row"><text>订阅物流状态</text><switch color="#2f2a26" checked="{{config.kuaidi100.trackingEnabled}}" data-path="kuaidi100.trackingEnabled" bindchange="configSwitch" /></view>
-      <view class="field"><text class="field-label">物流订阅授权码（可与面单授权码相同）</text><input password class="field-input" value="{{config.kuaidi100.trackingKey}}" data-path="kuaidi100.trackingKey" bindinput="configInput" placeholder="已设置留空保留，需开通订阅服务" /></view>
+      <view class="switch-row">
+        <text>启用自动面单</text>
+        <switch color="#2f2a26" checked="{{config.kuaidi100.enabled}}" data-path="kuaidi100.enabled" bindchange="configSwitch" />
+      </view>
+      <view class="field">
+        <text class="field-label">接口授权码（key）</text>
+        <input password class="field-input" value="{{config.kuaidi100.key}}" placeholder="{{config.kuaidi100.keyConfigured ? '已设置，留空保留' : '快递100接口授权码'}}" data-path="kuaidi100.key" bindinput="configInput" />
+      </view>
+      <view class="field">
+        <text class="field-label">接口密钥（secret）</text>
+        <input password class="field-input" value="{{config.kuaidi100.secret}}" placeholder="{{config.kuaidi100.secretConfigured ? '已设置，留空保留' : '快递100接口密钥'}}" data-path="kuaidi100.secret" bindinput="configInput" />
+      </view>
+      <view class="field">
+        <text class="field-label">云打印机设备码</text>
+        <input class="field-input" value="{{config.kuaidi100.printerId}}" data-path="kuaidi100.printerId" bindinput="configInput" placeholder="打印机输出的设备码" />
+      </view>
+      <view class="field">
+        <text class="field-label">打印与物流回调地址</text>
+        <input class="field-input" value="{{config.kuaidi100.callbackUrl}}" data-path="kuaidi100.callbackUrl" bindinput="configInput" placeholder="logisticsNotify的HTTPS服务地址" />
+      </view>
+      <view class="field">
+        <text class="field-label">每包默认重量（公斤）</text>
+        <input type="digit" class="field-input" value="{{config.kuaidi100.defaultWeightKg}}" data-path="kuaidi100.defaultWeightKg" bindinput="configInput" placeholder="按实际商品和包装填写" />
+      </view>
+      <view class="field">
+        <text class="field-label">寄件人姓名</text>
+        <input class="field-input" value="{{config.kuaidi100.sender.name}}" data-path="kuaidi100.sender.name" bindinput="configInput" />
+      </view>
+      <view class="field">
+        <text class="field-label">寄件人电话</text>
+        <input type="number" class="field-input" value="{{config.kuaidi100.sender.phone}}" data-path="kuaidi100.sender.phone" bindinput="configInput" />
+      </view>
+      <view class="field">
+        <text class="field-label">寄件人完整地址</text>
+        <input class="field-input" value="{{config.kuaidi100.sender.address}}" data-path="kuaidi100.sender.address" bindinput="configInput" />
+      </view>
+      <view class="switch-row">
+        <text>订阅物流状态</text>
+        <switch color="#2f2a26" checked="{{config.kuaidi100.trackingEnabled}}" data-path="kuaidi100.trackingEnabled" bindchange="configSwitch" />
+      </view>
+      <view class="field">
+        <text class="field-label">物流订阅授权码（可与面单授权码相同）</text>
+        <input password class="field-input" value="{{config.kuaidi100.trackingKey}}" data-path="kuaidi100.trackingKey" bindinput="configInput" placeholder="已设置留空保留，需开通订阅服务" />
+      </view>
       <view wx:for="{{config.kuaidi100.carriers}}" wx:key="index" class="card">
         <view class="between"><text>快递授权 {{index + 1}}</text><text class="op danger" data-i="{{index}}" bindtap="removeCarrier">移除</text></view>
-        <view class="field"><text class="field-label">快递公司名称</text><input class="field-input" value="{{item.name}}" data-path="kuaidi100.carriers[{{index}}].name" bindinput="configInput" placeholder="如顺丰速运" /></view>
-        <view class="field"><text class="field-label">快递公司代码</text><input class="field-input" value="{{item.code}}" data-path="kuaidi100.carriers[{{index}}].code" bindinput="configInput" placeholder="如shunfeng，以平台字典为准" /></view>
-        <view class="field"><text class="field-label">月结／电子面单客户号</text><input password class="field-input" value="{{item.partnerId}}" data-path="kuaidi100.carriers[{{index}}].partnerId" bindinput="configInput" placeholder="{{item.partnerIdConfigured ? '已设置，留空保留' : '由当地网点提供'}}" /></view>
-        <view class="field"><text class="field-label">面单账户密码（网点要求时填写）</text><input password class="field-input" value="{{item.partnerKey}}" data-path="kuaidi100.carriers[{{index}}].partnerKey" bindinput="configInput" placeholder="{{item.partnerKeyConfigured ? '已设置，留空保留' : ''}}" /></view>
-        <view class="field"><text class="field-label">面单账户密钥（网点要求时填写）</text><input password class="field-input" value="{{item.partnerSecret}}" data-path="kuaidi100.carriers[{{index}}].partnerSecret" bindinput="configInput" placeholder="{{item.partnerSecretConfigured ? '已设置，留空保留' : ''}}" /></view>
-        <view class="field"><text class="field-label">网点（有要求时填写）</text><input class="field-input" value="{{item.net}}" data-path="kuaidi100.carriers[{{index}}].net" bindinput="configInput" /></view>
-        <view class="field"><text class="field-label">主单模板编号</text><input class="field-input" value="{{item.tempId}}" data-path="kuaidi100.carriers[{{index}}].tempId" bindinput="configInput" /></view>
-        <view class="field"><text class="field-label">快递产品类型（有要求时填写）</text><input class="field-input" value="{{item.expType}}" data-path="kuaidi100.carriers[{{index}}].expType" bindinput="configInput" placeholder="如顺丰标快（陆运），以授权为准" /></view>
+        <view class="field">
+          <text class="field-label">快递公司名称</text>
+          <input class="field-input" value="{{item.name}}" data-path="kuaidi100.carriers[{{index}}].name" bindinput="configInput" placeholder="如顺丰速运" />
+        </view>
+        <view class="field">
+          <text class="field-label">快递公司代码</text>
+          <input class="field-input" value="{{item.code}}" data-path="kuaidi100.carriers[{{index}}].code" bindinput="configInput" placeholder="如shunfeng，以平台字典为准" />
+        </view>
+        <view class="field">
+          <text class="field-label">月结／电子面单客户号</text>
+          <input password class="field-input" value="{{item.partnerId}}" data-path="kuaidi100.carriers[{{index}}].partnerId" bindinput="configInput" placeholder="{{item.partnerIdConfigured ? '已设置，留空保留' : '由当地网点提供'}}" />
+        </view>
+        <view class="field">
+          <text class="field-label">面单账户密码（网点要求时填写）</text>
+          <input password class="field-input" value="{{item.partnerKey}}" data-path="kuaidi100.carriers[{{index}}].partnerKey" bindinput="configInput" placeholder="{{item.partnerKeyConfigured ? '已设置，留空保留' : ''}}" />
+        </view>
+        <view class="field">
+          <text class="field-label">面单账户密钥（网点要求时填写）</text>
+          <input password class="field-input" value="{{item.partnerSecret}}" data-path="kuaidi100.carriers[{{index}}].partnerSecret" bindinput="configInput" placeholder="{{item.partnerSecretConfigured ? '已设置，留空保留' : ''}}" />
+        </view>
+        <view class="field">
+          <text class="field-label">网点（有要求时填写）</text>
+          <input class="field-input" value="{{item.net}}" data-path="kuaidi100.carriers[{{index}}].net" bindinput="configInput" />
+        </view>
+        <view class="field">
+          <text class="field-label">主单模板编号</text>
+          <input class="field-input" value="{{item.tempId}}" data-path="kuaidi100.carriers[{{index}}].tempId" bindinput="configInput" />
+        </view>
+        <view class="field">
+          <text class="field-label">快递产品类型（有要求时填写）</text>
+          <input class="field-input" value="{{item.expType}}" data-path="kuaidi100.carriers[{{index}}].expType" bindinput="configInput" placeholder="如顺丰标快（陆运），以授权为准" />
+        </view>
       </view>
       <view class="btn ghost" bindtap="addCarrier">添加已授权快递</view>
     </view>
     <view class="card">
       <view class="hand">达达／京东秒送</view>
-      <view class="switch-row"><text>启用跑腿发单</text><switch color="#2f2a26" checked="{{config.dada.enabled}}" data-path="dada.enabled" bindchange="configSwitch" /></view>
-      <view class="field"><text class="field-label">应用Key</text><input password class="field-input" value="{{config.dada.appKey}}" data-path="dada.appKey" bindinput="configInput" placeholder="{{config.dada.appKeyConfigured ? '已设置，留空保留' : ''}}" /></view>
-      <view class="field"><text class="field-label">应用密钥</text><input password class="field-input" value="{{config.dada.appSecret}}" data-path="dada.appSecret" bindinput="configInput" placeholder="{{config.dada.appSecretConfigured ? '已设置，留空保留' : ''}}" /></view>
-      <view class="field"><text class="field-label">商户编号（source_id）</text><input class="field-input" value="{{config.dada.sourceId}}" data-path="dada.sourceId" bindinput="configInput" /></view>
-      <view class="field"><text class="field-label">门店编号（shop_no）</text><input class="field-input" value="{{config.dada.shopNo}}" data-path="dada.shopNo" bindinput="configInput" /></view>
-      <view class="field"><text class="field-label">订单回调地址</text><input class="field-input" value="{{config.dada.callbackUrl}}" data-path="dada.callbackUrl" bindinput="configInput" placeholder="logisticsNotify的HTTPS服务地址" /></view>
-      <view class="field"><text class="field-label">每单默认重量（公斤）</text><input type="digit" class="field-input" value="{{config.dada.defaultWeightKg}}" data-path="dada.defaultWeightKg" bindinput="configInput" /></view>
-      <view class="field"><text class="field-label">配送品类编号（选填）</text><input type="number" class="field-input" value="{{config.dada.cargoType}}" data-path="dada.cargoType" bindinput="configInput" /></view>
-      <picker range="{{environments}}" value="{{config.dada.environment === 'sandbox' ? 1 : 0}}" bindchange="setEnvironment"><view class="field-input">{{config.dada.environment === 'sandbox' ? '测试商户环境' : '正式商户环境'}} ›</view></picker>
+      <view class="switch-row">
+        <text>启用跑腿发单</text>
+        <switch color="#2f2a26" checked="{{config.dada.enabled}}" data-path="dada.enabled" bindchange="configSwitch" />
+      </view>
+      <view class="field">
+        <text class="field-label">应用Key</text>
+        <input password class="field-input" value="{{config.dada.appKey}}" data-path="dada.appKey" bindinput="configInput" placeholder="{{config.dada.appKeyConfigured ? '已设置，留空保留' : ''}}" />
+      </view>
+      <view class="field">
+        <text class="field-label">应用密钥</text>
+        <input password class="field-input" value="{{config.dada.appSecret}}" data-path="dada.appSecret" bindinput="configInput" placeholder="{{config.dada.appSecretConfigured ? '已设置，留空保留' : ''}}" />
+      </view>
+      <view class="field">
+        <text class="field-label">商户编号（source_id）</text>
+        <input class="field-input" value="{{config.dada.sourceId}}" data-path="dada.sourceId" bindinput="configInput" />
+      </view>
+      <view class="field">
+        <text class="field-label">门店编号（shop_no）</text>
+        <input class="field-input" value="{{config.dada.shopNo}}" data-path="dada.shopNo" bindinput="configInput" />
+      </view>
+      <view class="field">
+        <text class="field-label">订单回调地址</text>
+        <input class="field-input" value="{{config.dada.callbackUrl}}" data-path="dada.callbackUrl" bindinput="configInput" placeholder="logisticsNotify的HTTPS服务地址" />
+      </view>
+      <view class="field">
+        <text class="field-label">每单默认重量（公斤）</text>
+        <input type="digit" class="field-input" value="{{config.dada.defaultWeightKg}}" data-path="dada.defaultWeightKg" bindinput="configInput" />
+      </view>
+      <view class="field">
+        <text class="field-label">配送品类编号（选填）</text>
+        <input type="number" class="field-input" value="{{config.dada.cargoType}}" data-path="dada.cargoType" bindinput="configInput" />
+      </view>
+      <picker range="{{environments}}" value="{{config.dada.environment === 'sandbox' ? 1 : 0}}" bindchange="setEnvironment">
+        <view class="field-input">{{config.dada.environment === 'sandbox' ? '测试商户环境' : '正式商户环境'}} ›</view>
+      </picker>
     </view>
     <view class="btn block" bindtap="saveConfig">{{busy ? '保存中…' : '保存接口配置'}}</view>
   </view>
   <view wx:if="{{manualCancelId}}" class="card manual">
     <view class="between"><text class="hand">平台取消核对</text><text class="op" bindtap="closeManual">收起</text></view>
-    <view class="field"><text class="field-label">核实结果及说明</text><textarea class="field-input" value="{{manualReason}}" data-field="manualReason" bindinput="manualInput" maxlength="200" placeholder="填写在平台确认取消的记录" /></view>
-    <view class="field"><text class="field-label">实际取消费用（元，未知可留空）</text><input class="field-input" type="digit" value="{{manualFee}}" data-field="manualFee" bindinput="manualInput" placeholder="确认没有取消费请填写0" /></view>
+    <view class="field">
+      <text class="field-label">核实结果及说明</text>
+      <textarea class="field-input" value="{{manualReason}}" data-field="manualReason" bindinput="manualInput" maxlength="200" placeholder="填写在平台确认取消的记录" />
+    </view>
+    <view class="field">
+      <text class="field-label">实际取消费用（元，未知可留空）</text>
+      <input class="field-input" type="digit" value="{{manualFee}}" data-field="manualFee" bindinput="manualInput" placeholder="确认没有取消费请填写0" />
+    </view>
     <view class="btn block" bindtap="saveManualCancel">确认已取消并解锁原单</view>
   </view>
-  <view class="between select-bar"><text class="op" bindtap="selectAll">{{selectedCount === groups.length && groups.length ? '取消全选' : '全选'}}（已选{{selectedCount}}组）</text><text class="op" bindtap="load">刷新</text></view>
-  <picker wx:if="{{kind === 'express'}}" range="{{carriers}}" range-key="name" value="{{carrierIndex}}" bindchange="selectCarrier"><view class="card small">本批快递：{{carriers[carrierIndex].name}} ›</view></picker>
+  <view class="between select-bar">
+    <text class="op" bindtap="selectAll">{{selectedCount === groups.length && groups.length ? '取消全选' : '全选'}}（已选{{selectedCount}}组）</text>
+    <text class="op" bindtap="load">刷新</text>
+  </view>
+  <picker wx:if="{{kind === 'express'}}" range="{{carriers}}" range-key="name" value="{{carrierIndex}}" bindchange="selectCarrier">
+    <view class="card small">本批快递：{{carriers[carrierIndex].name}} ›</view>
+  </picker>
   <view wx:for="{{groups}}" wx:key="id" class="card group {{item.selected ? 'selected' : ''}}">
-    <view class="row" data-id="{{item.id}}" bindtap="toggle"><view class="check">{{item.selected ? '✓' : ''}}</view><view class="flex1"><view class="group-title">{{item.receiver.name || '到店订单'}} · {{item.receiver.phone}}</view><view class="muted small">{{item.label}}</view></view></view>
+    <view class="row" data-id="{{item.id}}" bindtap="toggle">
+      <view class="check">{{item.selected ? '✓' : ''}}</view>
+      <view class="flex1">
+        <view class="group-title">{{item.receiver.name || '到店订单'}} · {{item.receiver.phone}}</view>
+        <view class="muted small">{{item.label}}</view>
+      </view>
+    </view>
     <view class="small" style="margin-top:16rpx">{{item.receiver.province}}{{item.receiver.city}}{{item.receiver.district}} {{item.receiver.detail}}</view>
     <view wx:for="{{item.items}}" wx:for-item="it" wx:key="skuId" class="item-row small">{{it.name}} · {{it.skuName}} ×{{it.qty}}</view>
     <view class="muted small">已收邮费／配送费：¥{{item.shippingText}}；合并后可在订单页退差额</view>
@@ -64,16 +172,24 @@
     <view wx:for="{{item.orders}}" wx:for-item="o" wx:key="_id" class="order-ref" data-id="{{o._id}}" bindtap="openOrder">{{o.orderNo}} · {{o.statusText}} ›</view>
   </view>
   <empty wx:if="{{!loading && !groups.length}}" text="没有待安排的配送订单" />
-  <view wx:if="{{activeBatch}}" class="card" style="margin-top:28rpx"><view class="hand">本次任务</view><view class="muted small">{{activeBatch.done}} / {{activeBatch.total}}组已处理，{{activeBatch.failed}}组需要处理</view><view wx:for="{{activeBatch.shipments}}" wx:key="_id" class="batch-row small">{{item.receiver.name}} · {{item.stateText}}<view wx:if="{{item.error}}" class="error">{{item.error}}</view></view></view>
+  <view wx:if="{{activeBatch}}" class="card" style="margin-top:28rpx">
+    <view class="hand">本次任务</view>
+    <view class="muted small">{{activeBatch.done}} / {{activeBatch.total}}组已处理，{{activeBatch.failed}}组需要处理</view>
+    <view wx:for="{{activeBatch.shipments}}" wx:key="_id" class="batch-row small">{{item.receiver.name}} · {{item.stateText}}<view wx:if="{{item.error}}" class="error">{{item.error}}</view></view>
+  </view>
   <view class="adm-section">运单与配送记录</view>
   <view wx:for="{{shipments}}" wx:key="_id" class="card" style="margin-bottom:24rpx">
-    <view class="between"><text>{{item.receiver.name}} · {{item.fulfillment === 'express' ? '快递' : '跑腿'}}</text><text class="status">{{item.stateText}}</text></view>
+    <view class="between">
+      <text>{{item.receiver.name}} · {{item.fulfillment === 'express' ? '快递' : '跑腿'}}</text>
+      <text class="status">{{item.stateText}}</text>
+    </view>
     <view class="small muted">{{item.createdText}} · {{item.orderIds.length}}笔原单</view>
     <view wx:for="{{item.orderIds}}" wx:for-item="oid" wx:key="*this" class="order-ref" data-id="{{oid}}" bindtap="openOrder">原单 {{oid}} ›</view>
     <view wx:if="{{item.waybill}}" class="small">{{item.carrierName || item.carrier}} · {{item.waybill}}</view>
     <view wx:if="{{item.riderName}}" class="small">骑手：{{item.riderName}} {{item.riderPhone}}</view>
     <view wx:if="{{item.fulfillment === 'courier' && item.actualFee}}" class="small muted">平台实际费：¥{{item.feeText}}</view>
-    <view wx:if="{{item.error}}" class="error small">{{item.error}}</view><view wx:if="{{item.monitoringError}}" class="error small">{{item.monitoringError}}</view>
+    <view wx:if="{{item.error}}" class="error small">{{item.error}}</view>
+    <view wx:if="{{item.monitoringError}}" class="error small">{{item.monitoringError}}</view>
     <view class="tools">
       <view wx:if="{{item.state === 'queued' || item.state === 'failed' || item.state === 'reconcile'}}" class="btn small ghost" data-id="{{item.batchId}}" bindtap="retry">查单／继续处理</view>
       <view wx:if="{{item.canReprint}}" class="btn small ghost" data-id="{{item._id}}" bindtap="reprint">复打原面单</view>

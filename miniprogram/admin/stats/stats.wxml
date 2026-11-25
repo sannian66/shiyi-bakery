@@ -12,7 +12,12 @@
     <view class="kpi"><text class="muted small">商品客单价</text><text class="num big">¥{{f.money(s.avg)}}</text></view>
   </view>
 
-  <view class="card"><view class="between"><text>商品净销售</text><text>¥{{f.money(s.netSales)}}</text></view><view class="between"><text>退款金额</text><text>¥{{f.money(s.refundAmount)}}</text></view><view class="between"><text>微信净收支</text><text>¥{{f.money(s.cashFlow)}}</text></view><view class="small muted">充值不算商品销售，微信净收支按流水发生时间统计。</view></view>
+  <view class="card">
+    <view class="between"><text>商品净销售</text><text>¥{{f.money(s.netSales)}}</text></view>
+    <view class="between"><text>退款金额</text><text>¥{{f.money(s.refundAmount)}}</text></view>
+    <view class="between"><text>微信净收支</text><text>¥{{f.money(s.cashFlow)}}</text></view>
+    <view class="small muted">充值不算商品销售，微信净收支按流水发生时间统计。</view>
+  </view>
   <view wx:if="{{s.truncated}}" class="card small">当前范围订单较多，请缩小日期范围查看完整数据。</view>
   <view wx:if="{{s.testCount}}" class="card small muted">另有 {{s.testCount}} 笔测试单，未计入收入。</view>
   <empty wx:if="{{!s.count}}" text="这几天还没有订单" />
@@ -58,16 +63,51 @@
       </view>
     </view>
 
-    <view wx:if="{{s.categories.length}}" class="card"><view class="card-title">品类汇总</view><view wx:for="{{s.categories}}" wx:key="id" class="tr"><text class="flex1">{{item.name}}</text><text class="td-n">{{item.qty}}份</text><text class="td-n">¥{{f.money(item.amount)}}</text></view></view>
-    <view wx:if="{{s.specifications.length}}" class="card"><view class="card-title">商品与规格</view><view wx:for="{{s.specifications}}" wx:key="id" class="tr"><text class="flex1">{{item.name}}</text><text class="td-n">{{item.qty}}份</text><text class="td-n">¥{{f.money(item.amount)}}</text></view></view>
-    <view class="card"><view class="card-title">订单来源</view><view wx:for="{{s.channels}}" wx:key="id" class="tr"><text class="flex1">{{item.name}}</text><text class="td-n">{{item.qty}}份</text><text class="td-n">¥{{f.money(item.amount)}}</text></view></view>
-    <view class="card"><view class="card-title">交付方式</view><view wx:for="{{s.fulfillments}}" wx:key="id" class="tr"><text class="flex1">{{item.name}}</text><text class="td-n">{{item.qty}}份</text><text class="td-n">¥{{f.money(item.amount)}}</text></view></view>
+    <view wx:if="{{s.categories.length}}" class="card">
+      <view class="card-title">品类汇总</view>
+      <view wx:for="{{s.categories}}" wx:key="id" class="tr">
+        <text class="flex1">{{item.name}}</text>
+        <text class="td-n">{{item.qty}}份</text>
+        <text class="td-n">¥{{f.money(item.amount)}}</text>
+      </view>
+    </view>
+    <view wx:if="{{s.specifications.length}}" class="card">
+      <view class="card-title">商品与规格</view>
+      <view wx:for="{{s.specifications}}" wx:key="id" class="tr">
+        <text class="flex1">{{item.name}}</text>
+        <text class="td-n">{{item.qty}}份</text>
+        <text class="td-n">¥{{f.money(item.amount)}}</text>
+      </view>
+    </view>
+    <view class="card">
+      <view class="card-title">订单来源</view>
+      <view wx:for="{{s.channels}}" wx:key="id" class="tr">
+        <text class="flex1">{{item.name}}</text>
+        <text class="td-n">{{item.qty}}份</text>
+        <text class="td-n">¥{{f.money(item.amount)}}</text>
+      </view>
+    </view>
+    <view class="card">
+      <view class="card-title">交付方式</view>
+      <view wx:for="{{s.fulfillments}}" wx:key="id" class="tr">
+        <text class="flex1">{{item.name}}</text>
+        <text class="td-n">{{item.qty}}份</text>
+        <text class="td-n">¥{{f.money(item.amount)}}</text>
+      </view>
+    </view>
     <!-- 每天明细（表格版） -->
     <view class="card">
-      <view class="between" bindtap="toggleTable"><text class="hand card-title" style="margin-bottom: 0">每天明细</text><text class="op">{{showTable ? '收起' : '展开'}}</text></view>
+      <view class="between" bindtap="toggleTable">
+        <text class="hand card-title" style="margin-bottom: 0">每天明细</text>
+        <text class="op">{{showTable ? '收起' : '展开'}}</text>
+      </view>
       <block wx:if="{{showTable}}">
         <view class="tr th"><text class="td-d">日期</text><text class="td-n">单数</text><text class="td-n">收入</text></view>
-        <view wx:for="{{table}}" wx:key="date" class="tr"><text class="td-d">{{item.date}}</text><text class="td-n">{{item.count}}</text><text class="td-n">¥{{f.money(item.income)}}</text></view>
+        <view wx:for="{{table}}" wx:key="date" class="tr">
+          <text class="td-d">{{item.date}}</text>
+          <text class="td-n">{{item.count}}</text>
+          <text class="td-n">¥{{f.money(item.income)}}</text>
+        </view>
       </block>
     </view>
   </block>

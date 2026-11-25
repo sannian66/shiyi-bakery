@@ -3,15 +3,26 @@
 <view class="page">
   <view class="top">
     <view class="modes">
-      <view class="mode {{mode === 'dinein' ? 'on' : ''}}" data-mode="dinein" bindtap="switchMode"><image class="mode-ico" src="/images/dinein.png" mode="aspectFit" /><text class="hand">堂食</text></view>
-      <view class="mode {{mode === 'takeout' ? 'on' : ''}}" data-mode="takeout" bindtap="switchMode"><image class="mode-ico" src="/images/pickup.png" mode="aspectFit" /><text class="hand">外卖</text></view>
+      <view class="mode {{mode === 'dinein' ? 'on' : ''}}" data-mode="dinein" bindtap="switchMode">
+        <image class="mode-ico" src="/images/dinein.png" mode="aspectFit" />
+        <text class="hand">堂食</text>
+      </view>
+      <view class="mode {{mode === 'takeout' ? 'on' : ''}}" data-mode="takeout" bindtap="switchMode">
+        <image class="mode-ico" src="/images/pickup.png" mode="aspectFit" />
+        <text class="hand">外卖</text>
+      </view>
     </view>
-    <view wx:if="{{mode === 'dinein'}}" class="table" bindtap="scanTable"><text wx:if="{{tableName}}" class="stamp blue">{{tableName}}</text><text wx:else class="muted small">扫桌码 ›</text></view>
+    <view wx:if="{{mode === 'dinein'}}" class="table" bindtap="scanTable">
+      <text wx:if="{{tableName}}" class="stamp blue">{{tableName}}</text>
+      <text wx:else class="muted small">扫桌码 ›</text>
+    </view>
     <view wx:else class="mail-note small muted ellipsis">结算选择到店自取或跑腿配送</view>
   </view>
 
   <view wx:if="{{loading && !sections.length}}" class="loading hand">正在出炉…</view>
-  <empty wx:elif="{{loadError && !sections.length}}" plain="{{true}}" text="菜单没拿到，{{loadError}}"><view class="btn small ghost" bindtap="loadMenu">再试一次</view></empty>
+  <empty wx:elif="{{loadError && !sections.length}}" plain="{{true}}" text="菜单没拿到，{{loadError}}">
+    <view class="btn small ghost" bindtap="loadMenu">再试一次</view>
+  </empty>
   <empty wx:elif="{{!sections.length}}" text="{{mode === 'takeout' ? '暂时没有可以外卖的商品' : '今天的商品还没上架'}}" />
 
   <view wx:else class="body">

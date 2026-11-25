@@ -3,10 +3,27 @@
   <rich-blocks wx:if="{{previewing}}" blocks="{{value}}" />
   <block wx:else>
     <view wx:for="{{value}}" wx:key="id" class="block">
-      <view class="bar"><text class="bar-label">{{item.type === 'heading' ? '标题' : item.type === 'image' ? '图片' : '段落'}} {{index + 1}}</text><view><text class="bar-action" data-i="{{index}}" data-delta="-1" bindtap="move">上移</text><text class="bar-action" data-i="{{index}}" data-delta="1" bindtap="move">下移</text><text class="bar-action danger" data-i="{{index}}" bindtap="remove">删除</text></view></view>
-      <view wx:if="{{item.type === 'image'}}" data-i="{{index}}" bindtap="image"><image wx:if="{{item.image}}" src="{{item.image}}" mode="widthFix" class="image" /><view wx:else class="upload">+ 插入图片</view></view>
-      <block wx:else><textarea class="block-text" value="{{item.text}}" data-i="{{index}}" bindinput="input" auto-height maxlength="5000" placeholder="支持换行" /><view class="bold"><text>加粗</text><switch checked="{{item.bold}}" color="#2f2a26" data-i="{{index}}" bindchange="bold" /></view></block>
+      <view class="bar">
+        <text class="bar-label">{{item.type === 'heading' ? '标题' : item.type === 'image' ? '图片' : '段落'}} {{index + 1}}</text>
+        <view>
+          <text class="bar-action" data-i="{{index}}" data-delta="-1" bindtap="move">上移</text>
+          <text class="bar-action" data-i="{{index}}" data-delta="1" bindtap="move">下移</text>
+          <text class="bar-action danger" data-i="{{index}}" bindtap="remove">删除</text>
+        </view>
+      </view>
+      <view wx:if="{{item.type === 'image'}}" data-i="{{index}}" bindtap="image">
+        <image wx:if="{{item.image}}" src="{{item.image}}" mode="widthFix" class="image" />
+        <view wx:else class="upload">+ 插入图片</view>
+      </view>
+      <block wx:else>
+        <textarea class="block-text" value="{{item.text}}" data-i="{{index}}" bindinput="input" auto-height maxlength="5000" placeholder="支持换行" />
+        <view class="bold"><text>加粗</text><switch checked="{{item.bold}}" color="#2f2a26" data-i="{{index}}" bindchange="bold" /></view>
+      </block>
     </view>
-    <view class="add"><text data-type="heading" bindtap="add">+ 标题</text><text data-type="paragraph" bindtap="add">+ 段落</text><text data-type="image" bindtap="add">+ 图片</text></view>
+    <view class="add">
+      <text data-type="heading" bindtap="add">+ 标题</text>
+      <text data-type="paragraph" bindtap="add">+ 段落</text>
+      <text data-type="image" bindtap="add">+ 图片</text>
+    </view>
   </block>
 </view>

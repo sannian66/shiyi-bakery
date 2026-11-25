@@ -6,9 +6,14 @@
   <view wx:if="{{order}}" class="card">
     <view class="between"><text>本单 {{order.count}} 张标签</text><text wx:if="{{order.mock}}" class="stamp">测试订单</text></view>
     <view class="small muted order-no">{{order.orderNo}}</view>
-    <view wx:for="{{order.items}}" wx:key="skuId" class="goods"><view class="flex1">{{item.name}}<view class="small muted">{{item.skuName}}</view></view><text>×{{item.qty - (item.refundedQty || 0)}}</text></view>
+    <view wx:for="{{order.items}}" wx:key="skuId" class="goods">
+      <view class="flex1">{{item.name}}<view class="small muted">{{item.skuName}}</view></view>
+      <text>×{{item.qty - (item.refundedQty || 0)}}</text>
+    </view>
     <view wx:if="{{!canPrint}}" class="small muted">{{order.locked ? '资金处理中，暂不能打印标签' : '当前订单没有可打印的商品'}}</view>
-    <picker wx:if="{{devices.length}}" range="{{devices}}" range-key="name" value="{{deviceIndex}}" disabled="{{busy || pendingPrint}}" bindchange="selectDevice"><view class="device-picker">打印机：{{selectedDeviceName}} ›</view></picker>
+    <picker wx:if="{{devices.length}}" range="{{devices}}" range-key="name" value="{{deviceIndex}}" disabled="{{busy || pendingPrint}}" bindchange="selectDevice">
+      <view class="device-picker">打印机：{{selectedDeviceName}} ›</view>
+    </picker>
     <view wx:else class="small muted">请店主先配对店内打印电脑。</view>
     <view wx:if="{{pendingPrint}}" class="small muted pending">上次提交结果尚未确认，重试会沿用原任务，避免重复创建。</view>
     <button class="btn block print-button" loading="{{busy}}" disabled="{{busy || (!canPrint && !pendingPrint) || (!devices.length && !pendingPrint)}}" bindtap="print">{{pendingPrint ? '重试提交标签任务' : jobs.length ? '再次打印商品标签' : '打印商品标签'}}</button>
@@ -24,14 +29,20 @@
     <view class="card-title">配对 Windows 打印客户端</view>
     <view wx:if="{{serviceUrl}}" class="small op" bindtap="copyServiceUrl">复制打印服务地址</view>
     <view wx:else class="small muted">电脑打印服务待开通；可先在电脑客户端打印本地测试标签。</view>
-    <view class="field"><text class="field-label">打印机名称</text><input class="field-input" value="{{printerName}}" maxlength="40" bindinput="printerNameInput" placeholder="如店内标签机" /></view>
+    <view class="field">
+      <text class="field-label">打印机名称</text>
+      <input class="field-input" value="{{printerName}}" maxlength="40" bindinput="printerNameInput" placeholder="如店内标签机" />
+    </view>
     <button class="btn ghost block" disabled="{{busy || !serviceUrl}}" bindtap="pair">生成配对码</button>
     <view wx:if="{{pairing}}" class="pair-code" bindtap="copyCode">{{pairing.code}}</view>
     <view wx:if="{{pairing}}" class="small muted">有效至 {{pairing.expiresText}}，点击配对码可复制。将它填入店内电脑的打印客户端，配对完成后刷新此页。</view>
   </view>
   <view class="between history-heading"><text>标签任务记录</text><text class="small muted">{{orderId ? '本订单' : '最近任务'}}</text></view>
   <view wx:for="{{jobs}}" wx:key="id" class="card job">
-    <view class="between"><text>{{item.labelCount}} 张 · {{item.deviceName}}</text><text class="small status {{item.status === 'uncertain' || item.status === 'failed' ? 'error' : ''}}">{{item.statusText}}</text></view>
+    <view class="between">
+      <text>{{item.labelCount}} 张 · {{item.deviceName}}</text>
+      <text class="small status {{item.status === 'uncertain' || item.status === 'failed' ? 'error' : ''}}">{{item.statusText}}</text>
+    </view>
     <view class="small muted order-no" data-id="{{item.orderId}}" bindtap="openOrder">{{item.orderNo}} ›</view>
     <view class="small muted">{{item.timeText}}<text wx:if="{{item.mock}}"> · 测试标签</text></view>
     <view wx:if="{{item.error}}" class="small error">{{item.error}}</view>

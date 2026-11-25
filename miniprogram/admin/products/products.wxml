@@ -12,7 +12,10 @@
     <view class="flex1 info">
       <view class="ellipsis name">{{item.name}}</view>
       <view class="small tags">
-        <text wx:if="{{item.dinein}}" class="chip sky">堂食</text><text wx:if="{{item.pickup}}" class="chip sky">自取</text><text wx:if="{{item.delivery}}" class="chip sky">外卖</text><text wx:if="{{item.mail}}" class="chip crust">邮寄</text>
+        <text wx:if="{{item.dinein}}" class="chip sky">堂食</text>
+        <text wx:if="{{item.pickup}}" class="chip sky">自取</text>
+        <text wx:if="{{item.delivery}}" class="chip sky">外卖</text>
+        <text wx:if="{{item.mail}}" class="chip crust">邮寄</text>
         <text wx:if="{{!item.onSale}}" class="chip">已下架</text>
       </view>
       <view class="row">

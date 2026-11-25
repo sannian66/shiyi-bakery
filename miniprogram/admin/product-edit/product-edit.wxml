@@ -16,8 +16,14 @@
 
   <!-- 基本信息 -->
   <view class="card">
-    <view class="field"><text class="field-label">名称</text><input class="field-input" value="{{p.name}}" data-k="name" bindinput="onInput" placeholder="比如：海盐黄油卷" placeholder-class="placeholder" maxlength="40" /></view>
-    <view class="field"><text class="field-label">一句话</text><input class="field-input" value="{{p.subtitle}}" data-k="subtitle" bindinput="onInput" placeholder="比如：外脆里软，每天限量" placeholder-class="placeholder" maxlength="60" /></view>
+    <view class="field">
+      <text class="field-label">名称</text>
+      <input class="field-input" value="{{p.name}}" data-k="name" bindinput="onInput" placeholder="比如：海盐黄油卷" placeholder-class="placeholder" maxlength="40" />
+    </view>
+    <view class="field">
+      <text class="field-label">一句话</text>
+      <input class="field-input" value="{{p.subtitle}}" data-k="subtitle" bindinput="onInput" placeholder="比如：外脆里软，每天限量" placeholder-class="placeholder" maxlength="60" />
+    </view>
     <view class="field">
       <text class="field-label">分类</text>
       <picker class="field-input" range="{{categories}}" range-key="name" value="{{catIndex}}" bindchange="onCat">
@@ -35,14 +41,26 @@
   <view class="card">
     <view class="between">
       <text class="hand card-title">价格</text>
-      <view class="row small"><text class="muted">多个规格</text><switch color="#2f2a26" checked="{{multi}}" bindchange="toggleMulti" style="transform: scale(0.8)" /></view>
+      <view class="row small">
+        <text class="muted">多个规格</text>
+        <switch color="#2f2a26" checked="{{multi}}" bindchange="toggleMulti" style="transform: scale(0.8)" />
+      </view>
     </view>
     <view wx:for="{{skus}}" wx:key="index" class="sku">
       <input wx:if="{{multi}}" class="sku-name" value="{{item.name}}" data-i="{{index}}" data-k="name" bindinput="onSku" placeholder="规格名，如 整只/半只" placeholder-class="placeholder" maxlength="20" />
       <view class="sku-row">
-        <view class="sku-col"><text class="small muted">价格（元）</text><input type="digit" class="sku-in" value="{{item.price}}" data-i="{{index}}" data-k="price" bindinput="onSku" placeholder="0" placeholder-class="placeholder" /></view>
-        <view class="sku-col"><text class="small muted">今日库存</text><input type="number" class="sku-in" value="{{item.stock}}" data-i="{{index}}" data-k="stock" bindinput="onSku" placeholder="不限" placeholder-class="placeholder" /></view>
-        <view class="sku-col"><text class="small muted">每日数量</text><input type="number" class="sku-in" value="{{item.dailyStock}}" data-i="{{index}}" data-k="dailyStock" bindinput="onSku" placeholder="不补" placeholder-class="placeholder" /></view>
+        <view class="sku-col">
+          <text class="small muted">价格（元）</text>
+          <input type="digit" class="sku-in" value="{{item.price}}" data-i="{{index}}" data-k="price" bindinput="onSku" placeholder="0" placeholder-class="placeholder" />
+        </view>
+        <view class="sku-col">
+          <text class="small muted">今日库存</text>
+          <input type="number" class="sku-in" value="{{item.stock}}" data-i="{{index}}" data-k="stock" bindinput="onSku" placeholder="不限" placeholder-class="placeholder" />
+        </view>
+        <view class="sku-col">
+          <text class="small muted">每日数量</text>
+          <input type="number" class="sku-in" value="{{item.dailyStock}}" data-i="{{index}}" data-k="dailyStock" bindinput="onSku" placeholder="不补" placeholder-class="placeholder" />
+        </view>
         <text wx:if="{{multi && skus.length > 1}}" class="op danger" data-i="{{index}}" bindtap="delSku">删除</text>
       </view>
     </view>
@@ -53,12 +71,30 @@
 
   <!-- 售卖方式 -->
   <view class="card">
-    <view class="switch-row"><view><view>堂食可点</view><view class="field-tip">店里扫桌码能点到</view></view><switch color="#2f2a26" checked="{{p.dinein}}" data-k="dinein" bindchange="onSwitch" /></view>
-    <view class="switch-row"><view><view>可以自取</view><view class="field-tip">顾客先下单付款，晚点来店里拿</view></view><switch color="#2f2a26" checked="{{p.pickup}}" data-k="pickup" bindchange="onSwitch" /></view>
-    <view class="switch-row"><view><view>可以外卖</view><view class="field-tip">出现在「外卖」菜单里，按收货距离算配送费</view></view><switch color="#2f2a26" checked="{{p.delivery}}" data-k="delivery" bindchange="onSwitch" /></view>
-    <view class="switch-row"><view><view>可以邮寄</view><view class="field-tip">主要给团购用；普通点单不再显示邮寄</view></view><switch color="#2f2a26" checked="{{p.mail}}" data-k="mail" bindchange="onSwitch" /></view>
-    <view class="switch-row"><view><view>上架</view><view class="field-tip">关掉就暂时不卖，不会删除</view></view><switch color="#2f2a26" checked="{{p.onSale}}" data-k="onSale" bindchange="onSwitch" /></view>
-    <view class="field"><text class="field-label">排序</text><input type="number" class="field-input" value="{{p.sort}}" data-k="sort" bindinput="onInput" placeholder="数字越大越靠前" placeholder-class="placeholder" /></view>
+    <view class="switch-row">
+      <view><view>堂食可点</view><view class="field-tip">店里扫桌码能点到</view></view>
+      <switch color="#2f2a26" checked="{{p.dinein}}" data-k="dinein" bindchange="onSwitch" />
+    </view>
+    <view class="switch-row">
+      <view><view>可以自取</view><view class="field-tip">顾客先下单付款，晚点来店里拿</view></view>
+      <switch color="#2f2a26" checked="{{p.pickup}}" data-k="pickup" bindchange="onSwitch" />
+    </view>
+    <view class="switch-row">
+      <view><view>可以外卖</view><view class="field-tip">出现在「外卖」菜单里，按收货距离算配送费</view></view>
+      <switch color="#2f2a26" checked="{{p.delivery}}" data-k="delivery" bindchange="onSwitch" />
+    </view>
+    <view class="switch-row">
+      <view><view>可以邮寄</view><view class="field-tip">主要给团购用；普通点单不再显示邮寄</view></view>
+      <switch color="#2f2a26" checked="{{p.mail}}" data-k="mail" bindchange="onSwitch" />
+    </view>
+    <view class="switch-row">
+      <view><view>上架</view><view class="field-tip">关掉就暂时不卖，不会删除</view></view>
+      <switch color="#2f2a26" checked="{{p.onSale}}" data-k="onSale" bindchange="onSwitch" />
+    </view>
+    <view class="field">
+      <text class="field-label">排序</text>
+      <input type="number" class="field-input" value="{{p.sort}}" data-k="sort" bindinput="onInput" placeholder="数字越大越靠前" placeholder-class="placeholder" />
+    </view>
   </view>
 
   <view wx:if="{{id}}" class="center" style="padding: 20rpx 0 40rpx"><text class="op danger" bindtap="remove">归档这个商品</text></view>

@@ -1,1 +1,8 @@
-<sheet show="{{show}}" title="联系店家" bind:close="close"><view class="contact"><image wx:if="{{settings.contactQrcode}}" class="contact-qr" src="{{settings.contactQrcode}}" mode="aspectFit" show-menu-by-longpress /><view wx:if="{{settings.contactQrcode}}" class="muted small">长按二维码添加企业微信</view><view wx:if="{{settings.contactPhone || settings.phone}}" class="btn block" bindtap="call">拨打 {{settings.contactPhone || settings.phone}}</view><view wx:if="{{!settings.contactPhone && !settings.phone && !settings.contactQrcode}}" class="muted">请到店联系店员</view></view></sheet>
+<sheet show="{{show}}" title="联系店家" bind:close="close">
+  <view class="contact">
+    <image wx:if="{{settings.contactQrcode}}" class="contact-qr" src="{{settings.contactQrcode}}" mode="aspectFit" show-menu-by-longpress />
+    <view wx:if="{{settings.contactQrcode}}" class="muted small">长按二维码添加企业微信</view>
+    <view wx:if="{{settings.contactPhone || settings.phone}}" class="btn block" bindtap="call">拨打 {{settings.contactPhone || settings.phone}}</view>
+    <view wx:if="{{!settings.contactPhone && !settings.phone && !settings.contactQrcode}}" class="muted">请到店联系店员</view>
+  </view>
+</sheet>

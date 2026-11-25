@@ -22,7 +22,10 @@
         <swiper-item wx:for="{{heroProducts}}" wx:key="_id">
           <view class="feature-card" data-shelf="hero" data-i="{{index}}" bindtap="goProduct">
             <image class="feature-image" src="{{f.img(item.heroImage)}}" mode="aspectFill" />
-            <view class="feature-meta"><text class="feature-name ellipsis">{{item.name}}</text><view class="feature-price"><price value="{{item.displayPrice}}" size="md" /><text wx:if="{{item.priceFrom}}" class="small muted"> 起</text></view></view>
+            <view class="feature-meta">
+              <text class="feature-name ellipsis">{{item.name}}</text>
+              <view class="feature-price"><price value="{{item.displayPrice}}" size="md" /><text wx:if="{{item.priceFrom}}" class="small muted"> 起</text></view>
+            </view>
           </view>
         </swiper-item>
       </swiper>
@@ -99,8 +102,16 @@
   <!-- 店铺信息：像一张小票 -->
   <view class="receipt">
     <view class="r-row" wx:if="{{settings.hours}}"><text class="r-k">营业</text><text>{{settings.hours}}</text></view>
-    <view class="r-row" wx:if="{{settings.address}}" bindtap="openMap"><text class="r-k">地址</text><text class="flex1">{{settings.address}}</text><text wx:if="{{settings.latitude}}" class="muted">导航 ›</text></view>
-    <view class="r-row" wx:if="{{settings.phone}}" bindtap="call"><text class="r-k">电话</text><text class="flex1">{{settings.phone}}</text><text class="muted">联系 ›</text></view>
+    <view class="r-row" wx:if="{{settings.address}}" bindtap="openMap">
+      <text class="r-k">地址</text>
+      <text class="flex1">{{settings.address}}</text>
+      <text wx:if="{{settings.latitude}}" class="muted">导航 ›</text>
+    </view>
+    <view class="r-row" wx:if="{{settings.phone}}" bindtap="call">
+      <text class="r-k">电话</text>
+      <text class="flex1">{{settings.phone}}</text>
+      <text class="muted">联系 ›</text>
+    </view>
     <view class="r-slogan hand">{{settings.slogan || '每天只烤一炉，卖完就收工'}}</view>
   </view>
 

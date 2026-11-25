@@ -1,21 +1,179 @@
 <wxs src="/utils/fmt.wxs" module="f" />
 <mock-banner />
-<view wx:if="{{!o && !loadError}}" class="state-loading"><view class="skel skel-title"></view><view class="skel skel-card"></view><view class="skel skel-card short"></view></view>
+<view wx:if="{{!o && !loadError}}" class="state-loading">
+  <view class="skel skel-title"></view>
+  <view class="skel skel-card"></view>
+  <view class="skel skel-card short"></view>
+</view>
 <empty wx:elif="{{!o}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" bindtap="load">重新加载</view></empty>
-<view wx:else class="page"><view class="head"><view class="st">{{o.statusText}}</view><view wx:if="{{o.pickupNo}}" class="pk num">{{o.pickupNo}} <text class="stamp blue">{{o.tableName || o.typeText}}</text></view></view>
+<view wx:else class="page">
+  <view class="head">
+    <view class="st">{{o.statusText}}</view>
+    <view wx:if="{{o.pickupNo}}" class="pk num">{{o.pickupNo}} <text class="stamp blue">{{o.tableName || o.typeText}}</text></view>
+  </view>
   <view wx:if="{{o.archived}}" class="card"><text>已归档，账务和统计仍保留。</text><text class="op" bindtap="restore">恢复订单</text></view>
-  <view wx:if="{{o.pendingChange}}" class="card"><view class="card-title">改单处理中，履约暂停</view><view class="small">修改后 ¥{{f.money(o.pendingChange.total)}}<text wx:if="{{o.pendingChange.difference > 0}}">，待补 ¥{{f.money(o.pendingChange.difference)}}</text></view><view wx:for="{{o.pendingChange.nextItems}}" wx:key="lineId" class="small">{{item.name}} {{item.skuName}} ×{{item.qty}}</view><view wx:if="{{o.pendingChange.difference > 0}}" class="op" bindtap="cancelChange">撤销尚未支付的修改</view></view>
-  <view wx:if="{{o.inStore}}" class="card"><view>{{o.pickupTimeText || '到店交付'}}</view><view wx:if="{{o.pickupPhone}}" class="op" bindtap="callPickup">{{o.pickupPhone}} ☎</view><view wx:if="{{o.readyAt}}" class="small muted">{{o.readyText}} 已备好</view><view wx:if="{{o.verificationCode}}" class="small muted">核销凭证 {{o.verificationCode}}</view></view>
-  <view wx:if="{{o.address}}" class="card"><view class="between"><view>{{o.address.name}} <text class="op" bindtap="callBuyer">{{o.address.phone}} ☎</text></view><text class="op" bindtap="copyAddress">复制</text></view><view class="small">{{o.addressText}}</view><view wx:if="{{o.expressNo}}" class="small muted">{{o.expressCompany}} {{o.expressNo}}</view></view>
-  <view class="card"><view class="between"><text class="chip">{{o.typeText}}</text><text class="muted small">{{o.groupTitle}}</text></view><view wx:for="{{o.items}}" wx:key="lineId" class="it"><view class="flex1">{{item.name}}<view class="muted small">{{item.skuName === '默认' ? '' : item.skuName}}<text wx:if="{{item.refundedQty}}"> · 已退 {{item.refundedQty}}份</text></view></view><text class="num">×{{item.qty}}</text><text class="amt">¥{{f.money(item.netAmount == null ? item.price * item.qty : item.netAmount)}}</text></view><view class="dash"></view><view wx:if="{{!o.inStore}}" class="between small"><text>{{o.fulfillment === 'courier' ? '配送费' : '邮费'}}</text><text>¥{{f.money(o.shippingFee)}}</text></view><view wx:if="{{o.discountAmount}}" class="between small"><text>{{o.discountLabel || '优惠'}}</text><text>-¥{{f.money(o.discountAmount)}}</text></view><view class="between"><text>当前订单金额</text><price value="{{o.total}}" size="md" /></view><view wx:if="{{o.refundAmount}}" class="between small"><text>累计退款</text><text>¥{{f.money(o.refundAmount)}}</text></view></view>
+  <view wx:if="{{o.pendingChange}}" class="card">
+    <view class="card-title">改单处理中，履约暂停</view>
+    <view class="small">修改后 ¥{{f.money(o.pendingChange.total)}}<text wx:if="{{o.pendingChange.difference > 0}}">，待补 ¥{{f.money(o.pendingChange.difference)}}</text></view>
+    <view wx:for="{{o.pendingChange.nextItems}}" wx:key="lineId" class="small">{{item.name}} {{item.skuName}} ×{{item.qty}}</view>
+    <view wx:if="{{o.pendingChange.difference > 0}}" class="op" bindtap="cancelChange">撤销尚未支付的修改</view>
+  </view>
+  <view wx:if="{{o.inStore}}" class="card">
+    <view>{{o.pickupTimeText || '到店交付'}}</view>
+    <view wx:if="{{o.pickupPhone}}" class="op" bindtap="callPickup">{{o.pickupPhone}} ☎</view>
+    <view wx:if="{{o.readyAt}}" class="small muted">{{o.readyText}} 已备好</view>
+    <view wx:if="{{o.verificationCode}}" class="small muted">核销凭证 {{o.verificationCode}}</view>
+  </view>
+  <view wx:if="{{o.address}}" class="card">
+    <view class="between">
+      <view>{{o.address.name}} <text class="op" bindtap="callBuyer">{{o.address.phone}} ☎</text></view>
+      <text class="op" bindtap="copyAddress">复制</text>
+    </view>
+    <view class="small">{{o.addressText}}</view>
+    <view wx:if="{{o.expressNo}}" class="small muted">{{o.expressCompany}} {{o.expressNo}}</view>
+  </view>
+  <view class="card">
+    <view class="between"><text class="chip">{{o.typeText}}</text><text class="muted small">{{o.groupTitle}}</text></view>
+    <view wx:for="{{o.items}}" wx:key="lineId" class="it">
+      <view class="flex1">{{item.name}}<view class="muted small">{{item.skuName === '默认' ? '' : item.skuName}}<text wx:if="{{item.refundedQty}}"> · 已退 {{item.refundedQty}}份</text></view></view>
+      <text class="num">×{{item.qty}}</text>
+      <text class="amt">¥{{f.money(item.netAmount == null ? item.price * item.qty : item.netAmount)}}</text>
+    </view>
+    <view class="dash"></view>
+    <view wx:if="{{!o.inStore}}" class="between small">
+      <text>{{o.fulfillment === 'courier' ? '配送费' : '邮费'}}</text>
+      <text>¥{{f.money(o.shippingFee)}}</text>
+    </view>
+    <view wx:if="{{o.discountAmount}}" class="between small"><text>{{o.discountLabel || '优惠'}}</text><text>-¥{{f.money(o.discountAmount)}}</text></view>
+    <view class="between"><text>当前订单金额</text><price value="{{o.total}}" size="md" /></view>
+    <view wx:if="{{o.refundAmount}}" class="between small"><text>累计退款</text><text>¥{{f.money(o.refundAmount)}}</text></view>
+  </view>
   <view wx:if="{{o.remark}}" class="card small">备注：{{o.remark}}</view>
-  <view wx:if="{{refunds.length}}" class="card"><view class="card-title">退款与返库</view><view wx:for="{{refunds}}" wx:key="_id" class="refund-row"><view class="between"><text>{{item.label}}</text><text>¥{{f.money(item.amount)}}</text></view><view class="small muted">{{item.timeText}}<text wx:if="{{item.stockReturned}}"> · 库存已恢复</text></view><view wx:if="{{item.canReturn}}" class="op" data-id="{{item._id}}" bindtap="openStock">验收退回商品并恢复库存</view></view></view>
-  <view class="card small info"><view class="between"><text>订单号</text><text data-v="{{o.orderNo}}" bindtap="copy">{{o.orderNo}}</text></view><view class="between"><text>下单</text><text>{{o.createdText}}</text></view><view wx:if="{{o.paidAt}}" class="between"><text>付款</text><text>{{o.paidText}}</text></view><view wx:if="{{o.mock}}" class="small muted">模拟支付测试单</view></view>
-  <view class="card actions"><button wx:if="{{(o.status === 'paid' || o.status === 'shipped' || o.status === 'completed') && !o.archived && !o.locked && o.count > 0}}" class="btn ghost block" bindtap="printLabels">打印商品标签</button><view wx:if="{{isOwner}}" class="op" bindtap="viewFunds">查看这位顾客的资金与充值</view><button wx:if="{{o.editable}}" class="btn ghost block" bindtap="openChange">修改商品、数量或收件信息</button><button wx:if="{{(o.status === 'paid' || o.status === 'shipped' || o.status === 'completed') && !o.locked}}" class="btn ghost block" bindtap="refund">退商品 / 单独退运费</button><button wx:if="{{o.inStore && o.status === 'paid' && !o.locked}}" class="btn ghost block" bindtap="verify">核销取货 / 预约到店</button><button wx:if="{{!o.inStore && o.status === 'paid' && !o.locked}}" class="btn ghost block" bindtap="fulfillment">发货管理 / 自动面单</button><button wx:if="{{o.fulfillment === 'express' && (o.status === 'paid' || o.status === 'shipped') && !o.shipmentId && !o.locked}}" class="btn ghost block" bindtap="openShip">手工填写已交寄快递单号</button><text wx:if="{{o.deletable}}" class="op" bindtap="remove">归档订单</text></view>
-  <view class="bottom-bar-space"></view><view class="bottom-bar"><text class="muted small flex1">{{o.locked ? '资金处理中，履约暂停' : o.preparationText}}</text><block wx:if="{{o.status === 'paid' && !o.locked}}"><view wx:if="{{o.preparationStatus === 'queued' && (o.source !== 'group' || o.fulfillment !== 'dinein' || o.verifiedAt || o.verificationAt)}}" class="btn" bindtap="start">开始制作</view><view wx:elif="{{o.preparationStatus === 'preparing'}}" class="btn" bindtap="ready">已备好</view><view wx:elif="{{o.fulfillment === 'dinein' && o.readyAt}}" class="btn" bindtap="serve">已出餐</view><view wx:elif="{{!o.inStore}}" class="btn" bindtap="fulfillment">去发货</view></block></view>
-  <sheet show="{{refundOpen}}" title="按商品退款" bind:close="closeRefund"><view class="editor-body"><view class="between"><text class="small muted">按优惠后的实付退，未制作商品自动返库</text><text class="op" bindtap="selectAllRefund">全选</text></view><view wx:for="{{refundLines}}" wx:key="lineId" class="field"><view class="flex1">{{item.name}}<view class="small muted">{{item.skuName}} · 最多{{item.maxQty}}份</view></view><input class="qty-input" type="number" value="{{item.selectedQty}}" data-i="{{index}}" bindinput="refundQty" /></view><view class="field"><text class="field-label">退运费（元）</text><input class="field-input" type="digit" value="{{shippingAmount}}" bindinput="refundShipping" placeholder="只退运费时填写" /></view><view class="small muted">商品全退且尚未产生配送费用时，会一并退剩余运费。</view><view class="field"><text class="field-label">原因</text><input class="field-input" value="{{refundReason}}" bindinput="refundReason" maxlength="200" /></view><view class="between"><text>预计退款</text><text>¥{{f.money(refundEstimate)}}</text></view><button class="btn block" loading="{{busy}}" disabled="{{busy}}" bindtap="submitRefund">确认退款</button></view></sheet>
-  <sheet show="{{changeOpen && !pickOpen}}" title="修改已付款订单" bind:close="closeChange"><view class="editor-body"><view class="small muted">原商品原单价，按原活动门槛重算；新商品用当前店内价或团价。</view><view wx:for="{{changeLines}}" wx:key="skuId" class="field"><view class="flex1">{{item.name}}<view class="small muted">{{item.skuName}}</view></view><input class="qty-input" type="number" value="{{item.qty}}" data-i="{{index}}" bindinput="changeQty" /></view><view class="op" bindtap="pickChangeItem">+ 添加或换商品</view><block wx:if="{{changeAddress}}"><view class="field"><text class="field-label">收件人</text><input class="field-input" value="{{changeAddress.name}}" data-k="name" bindinput="changeAddress" /></view><view class="field"><text class="field-label">电话</text><input class="field-input" value="{{changeAddress.phone}}" data-k="phone" bindinput="changeAddress" /></view><view wx:if="{{o.fulfillment === 'courier'}}" class="op" bindtap="chooseChangeLocation">在地图重新选择位置</view><view wx:else class="field"><text class="field-label">省市区</text><input class="small-field" value="{{changeAddress.province}}" data-k="province" bindinput="changeAddress" /><input class="small-field" value="{{changeAddress.city}}" data-k="city" bindinput="changeAddress" /><input class="small-field" value="{{changeAddress.district}}" data-k="district" bindinput="changeAddress" /></view><view class="field"><text class="field-label">详细地址</text><input class="field-input" value="{{changeAddress.detail}}" data-k="detail" bindinput="changeAddress" /></view></block><view class="field"><text class="field-label">备注</text><input class="field-input" value="{{changeRemark}}" bindinput="changeRemark" maxlength="100" /></view><button class="btn ghost block" bindtap="previewChange">核算修改后金额</button><view wx:if="{{changePreview}}" class="preview"><view>修改后 ¥{{f.money(changePreview.total)}}</view><view>{{changePreview.difference > 0 ? '需补款' : changePreview.difference < 0 ? '退差价' : '差价为零'}} ¥{{f.money(changePreview.difference < 0 ? -changePreview.difference : changePreview.difference)}}</view><button class="btn block" loading="{{busy}}" disabled="{{busy}}" bindtap="submitChange">确认提交修改</button></view></view></sheet>
-  <sheet show="{{pickOpen}}" title="选择改单商品" bind:close="closePick"><view class="editor-body"><view wx:for="{{candidates}}" wx:key="key" class="field" data-key="{{item.key}}" bindtap="addChangeItem"><view class="flex1">{{item.name}}<view class="small muted">{{item.skuName}}</view></view><text>¥{{f.money(item.price)}} +</text></view><empty wx:if="{{!candidates.length}}" text="没有可选商品" /></view></sheet>
-  <sheet show="{{stockOpen}}" title="验收可再售商品" bind:close="closeStock"><view class="editor-body"><view wx:for="{{stockLines}}" wx:key="lineId" class="field"><view class="flex1">{{item.name}}<view class="muted small">最多{{item.maxQty}}份</view></view><input class="qty-input" value="{{item.selectedQty}}" type="number" data-i="{{index}}" bindinput="stockQty" /></view><button class="btn block" bindtap="submitStock">确认验收并恢复库存</button></view></sheet>
-  <sheet show="{{shipOpen}}" title="手动交寄兜底" bind:close="closeShip"><view class="editor-body"><view class="field"><text class="field-label">快递</text><picker range="{{express}}" value="{{expIndex}}" bindchange="onExp"><view class="picker-box">{{express[expIndex]}}</view></picker></view><view class="field"><text class="field-label">单号</text><input class="field-input" value="{{expressNo}}" bindinput="onNo" placeholder="快递单号" placeholder-class="placeholder" /><text class="op" bindtap="scanNo">扫码</text></view><button class="btn block" bindtap="ship">确认已经交寄</button></view></sheet>
+  <view wx:if="{{refunds.length}}" class="card">
+    <view class="card-title">退款与返库</view>
+    <view wx:for="{{refunds}}" wx:key="_id" class="refund-row">
+      <view class="between"><text>{{item.label}}</text><text>¥{{f.money(item.amount)}}</text></view>
+      <view class="small muted">{{item.timeText}}<text wx:if="{{item.stockReturned}}"> · 库存已恢复</text></view>
+      <view wx:if="{{item.canReturn}}" class="op" data-id="{{item._id}}" bindtap="openStock">验收退回商品并恢复库存</view>
+    </view>
+  </view>
+  <view class="card small info">
+    <view class="between"><text>订单号</text><text data-v="{{o.orderNo}}" bindtap="copy">{{o.orderNo}}</text></view>
+    <view class="between"><text>下单</text><text>{{o.createdText}}</text></view>
+    <view wx:if="{{o.paidAt}}" class="between"><text>付款</text><text>{{o.paidText}}</text></view>
+    <view wx:if="{{o.mock}}" class="small muted">模拟支付测试单</view>
+  </view>
+  <view class="card actions">
+    <button wx:if="{{(o.status === 'paid' || o.status === 'shipped' || o.status === 'completed') && !o.archived && !o.locked && o.count > 0}}" class="btn ghost block" bindtap="printLabels">打印商品标签</button>
+    <view wx:if="{{isOwner}}" class="op" bindtap="viewFunds">查看这位顾客的资金与充值</view>
+    <button wx:if="{{o.editable}}" class="btn ghost block" bindtap="openChange">修改商品、数量或收件信息</button>
+    <button wx:if="{{(o.status === 'paid' || o.status === 'shipped' || o.status === 'completed') && !o.locked}}" class="btn ghost block" bindtap="refund">退商品 / 单独退运费</button>
+    <button wx:if="{{o.inStore && o.status === 'paid' && !o.locked}}" class="btn ghost block" bindtap="verify">核销取货 / 预约到店</button>
+    <button wx:if="{{!o.inStore && o.status === 'paid' && !o.locked}}" class="btn ghost block" bindtap="fulfillment">发货管理 / 自动面单</button>
+    <button wx:if="{{o.fulfillment === 'express' && (o.status === 'paid' || o.status === 'shipped') && !o.shipmentId && !o.locked}}" class="btn ghost block" bindtap="openShip">手工填写已交寄快递单号</button>
+    <text wx:if="{{o.deletable}}" class="op" bindtap="remove">归档订单</text>
+  </view>
+  <view class="bottom-bar-space"></view>
+  <view class="bottom-bar">
+    <text class="muted small flex1">{{o.locked ? '资金处理中，履约暂停' : o.preparationText}}</text>
+    <block wx:if="{{o.status === 'paid' && !o.locked}}">
+      <view wx:if="{{o.preparationStatus === 'queued' && (o.source !== 'group' || o.fulfillment !== 'dinein' || o.verifiedAt || o.verificationAt)}}" class="btn" bindtap="start">开始制作</view>
+      <view wx:elif="{{o.preparationStatus === 'preparing'}}" class="btn" bindtap="ready">已备好</view>
+      <view wx:elif="{{o.fulfillment === 'dinein' && o.readyAt}}" class="btn" bindtap="serve">已出餐</view>
+      <view wx:elif="{{!o.inStore}}" class="btn" bindtap="fulfillment">去发货</view>
+    </block>
+  </view>
+  <sheet show="{{refundOpen}}" title="按商品退款" bind:close="closeRefund">
+    <view class="editor-body">
+      <view class="between"><text class="small muted">按优惠后的实付退，未制作商品自动返库</text><text class="op" bindtap="selectAllRefund">全选</text></view>
+      <view wx:for="{{refundLines}}" wx:key="lineId" class="field">
+        <view class="flex1">{{item.name}}<view class="small muted">{{item.skuName}} · 最多{{item.maxQty}}份</view></view>
+        <input class="qty-input" type="number" value="{{item.selectedQty}}" data-i="{{index}}" bindinput="refundQty" />
+      </view>
+      <view class="field">
+        <text class="field-label">退运费（元）</text>
+        <input class="field-input" type="digit" value="{{shippingAmount}}" bindinput="refundShipping" placeholder="只退运费时填写" />
+      </view>
+      <view class="small muted">商品全退且尚未产生配送费用时，会一并退剩余运费。</view>
+      <view class="field">
+        <text class="field-label">原因</text>
+        <input class="field-input" value="{{refundReason}}" bindinput="refundReason" maxlength="200" />
+      </view>
+      <view class="between"><text>预计退款</text><text>¥{{f.money(refundEstimate)}}</text></view>
+      <button class="btn block" loading="{{busy}}" disabled="{{busy}}" bindtap="submitRefund">确认退款</button>
+    </view>
+  </sheet>
+  <sheet show="{{changeOpen && !pickOpen}}" title="修改已付款订单" bind:close="closeChange">
+    <view class="editor-body">
+      <view class="small muted">原商品原单价，按原活动门槛重算；新商品用当前店内价或团价。</view>
+      <view wx:for="{{changeLines}}" wx:key="skuId" class="field">
+        <view class="flex1">{{item.name}}<view class="small muted">{{item.skuName}}</view></view>
+        <input class="qty-input" type="number" value="{{item.qty}}" data-i="{{index}}" bindinput="changeQty" />
+      </view>
+      <view class="op" bindtap="pickChangeItem">+ 添加或换商品</view>
+      <block wx:if="{{changeAddress}}">
+        <view class="field">
+          <text class="field-label">收件人</text>
+          <input class="field-input" value="{{changeAddress.name}}" data-k="name" bindinput="changeAddress" />
+        </view>
+        <view class="field">
+          <text class="field-label">电话</text>
+          <input class="field-input" value="{{changeAddress.phone}}" data-k="phone" bindinput="changeAddress" />
+        </view>
+        <view wx:if="{{o.fulfillment === 'courier'}}" class="op" bindtap="chooseChangeLocation">在地图重新选择位置</view>
+        <view wx:else class="field">
+          <text class="field-label">省市区</text>
+          <input class="small-field" value="{{changeAddress.province}}" data-k="province" bindinput="changeAddress" />
+          <input class="small-field" value="{{changeAddress.city}}" data-k="city" bindinput="changeAddress" />
+          <input class="small-field" value="{{changeAddress.district}}" data-k="district" bindinput="changeAddress" />
+        </view>
+        <view class="field">
+          <text class="field-label">详细地址</text>
+          <input class="field-input" value="{{changeAddress.detail}}" data-k="detail" bindinput="changeAddress" />
+        </view>
+      </block>
+      <view class="field">
+        <text class="field-label">备注</text>
+        <input class="field-input" value="{{changeRemark}}" bindinput="changeRemark" maxlength="100" />
+      </view>
+      <button class="btn ghost block" bindtap="previewChange">核算修改后金额</button>
+      <view wx:if="{{changePreview}}" class="preview">
+        <view>修改后 ¥{{f.money(changePreview.total)}}</view>
+        <view>{{changePreview.difference > 0 ? '需补款' : changePreview.difference < 0 ? '退差价' : '差价为零'}} ¥{{f.money(changePreview.difference < 0 ? -changePreview.difference : changePreview.difference)}}</view>
+        <button class="btn block" loading="{{busy}}" disabled="{{busy}}" bindtap="submitChange">确认提交修改</button>
+      </view>
+    </view>
+  </sheet>
+  <sheet show="{{pickOpen}}" title="选择改单商品" bind:close="closePick">
+    <view class="editor-body">
+      <view wx:for="{{candidates}}" wx:key="key" class="field" data-key="{{item.key}}" bindtap="addChangeItem">
+        <view class="flex1">{{item.name}}<view class="small muted">{{item.skuName}}</view></view>
+        <text>¥{{f.money(item.price)}} +</text>
+      </view>
+      <empty wx:if="{{!candidates.length}}" text="没有可选商品" />
+    </view>
+  </sheet>
+  <sheet show="{{stockOpen}}" title="验收可再售商品" bind:close="closeStock">
+    <view class="editor-body">
+      <view wx:for="{{stockLines}}" wx:key="lineId" class="field">
+        <view class="flex1">{{item.name}}<view class="muted small">最多{{item.maxQty}}份</view></view>
+        <input class="qty-input" value="{{item.selectedQty}}" type="number" data-i="{{index}}" bindinput="stockQty" />
+      </view>
+      <button class="btn block" bindtap="submitStock">确认验收并恢复库存</button>
+    </view>
+  </sheet>
+  <sheet show="{{shipOpen}}" title="手动交寄兜底" bind:close="closeShip">
+    <view class="editor-body">
+      <view class="field">
+        <text class="field-label">快递</text>
+        <picker range="{{express}}" value="{{expIndex}}" bindchange="onExp"><view class="picker-box">{{express[expIndex]}}</view></picker>
+      </view>
+      <view class="field">
+        <text class="field-label">单号</text>
+        <input class="field-input" value="{{expressNo}}" bindinput="onNo" placeholder="快递单号" placeholder-class="placeholder" />
+        <text class="op" bindtap="scanNo">扫码</text>
+      </view>
+      <button class="btn block" bindtap="ship">确认已经交寄</button>
+    </view>
+  </sheet>
 </view><home-btn />

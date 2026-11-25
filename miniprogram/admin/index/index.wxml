@@ -37,8 +37,14 @@
   <view class="menu">
     <view class="m" data-url="/admin/fulfillment/fulfillment" bindtap="go"><image src="/images/mail.png" mode="aspectFit" /><text>发货管理</text></view>
     <view class="m" data-url="/admin/verification/verification" bindtap="go"><image src="/images/pickup.png" mode="aspectFit" /><text>核销管理</text></view>
-    <view wx:if="{{isOwner}}" class="m" data-url="/admin/finance/finance" bindtap="go"><image src="/images/order.png" mode="aspectFit" /><text>资金流水</text></view>
-    <view class="m" data-url="/admin/product-edit/product-edit" bindtap="go"><image src="/images/upload.png" mode="aspectFit" /><text class="hand">上新面包</text></view>
+    <view wx:if="{{isOwner}}" class="m" data-url="/admin/finance/finance" bindtap="go">
+      <image src="/images/order.png" mode="aspectFit" />
+      <text>资金流水</text>
+    </view>
+    <view class="m" data-url="/admin/product-edit/product-edit" bindtap="go">
+      <image src="/images/upload.png" mode="aspectFit" />
+      <text class="hand">上新面包</text>
+    </view>
     <view class="m" data-url="/admin/products/products" bindtap="go"><image src="/images/bread.png" mode="aspectFit" /><text class="hand">商品管理</text></view>
     <view class="m" data-url="/admin/groups/groups" bindtap="go"><image src="/images/group.png" mode="aspectFit" /><text class="hand">开团</text></view>
     <view class="m" data-url="/admin/orders/orders?tab=all" bindtap="go"><image src="/images/order.png" mode="aspectFit" /><text class="hand">全部订单</text></view>
