@@ -135,3 +135,14 @@ test('O5 补货后发起的改单暂占在撤销时照常返还', async () => {
   await changes.cancelOrderChange('boss', { id: c._id });
   assert.equal(await stock(), 10);
 });
+
+test('F7 顾客不能列出全部桌码，只能凭扫码桌码解析单桌；店员可列表', async () => {
+  const t = await catalog.saveTable({ table: { name: '1号桌' } });
+  assert.match(t._id, /^T[A-Z2-9]{10}$/);
+  const denied = await call('tableList', {}, 'alice');
+  assert.equal(denied.ok, false); assert.equal(denied.code, 403);
+  const one = await call('table', { id: t._id }, 'alice');
+  assert.deepEqual(one.data, { _id: t._id, name: '1号桌' });
+  const list = await call('tableList', {}, 'boss');
+  assert.deepEqual(list.data, [{ _id: t._id, name: '1号桌' }]);
+});

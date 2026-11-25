@@ -276,15 +276,16 @@ async function deleteCategory({ id }) {
 
 // ---------- 桌台 ----------
 async function tables() {
-  const list = await getAll(C('tables').where({ deleted: _.neq(true) }));
+  const list = await getAll(C('tables').where({ deleted: _.neq(true) }).orderBy('_id', 'asc'));
   return list.sort((a, b) => (a.sort || 0) - (b.sort || 0) || a.createdAt - b.createdAt);
 }
 async function saveTable({ table }) {
   const name = str(table && table.name, 12);
   if (!name) bad('请填写桌号');
   if (table._id) { await C('tables').doc(table._id).update({ data: { name, sort: int(table.sort) } }); return { _id: table._id }; }
-  // 桌码 scene 最长 32 字符，所以桌台用自己生成的短 ID
-  const id = 'T' + Math.random().toString(36).slice(2, 8).toUpperCase();
+  // 桌码 scene 最长 32 字符，所以桌台用自己生成的短 ID；桌码即堂食凭证，用密码学随机数避免被猜到
+  const abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  const id = 'T' + Array.from(crypto.randomBytes(10), (b) => abc[b % abc.length]).join('');
   await C('tables').doc(id).set({ data: { name, sort: int(table.sort), deleted: false, createdAt: now() } });
   return { _id: id };
 }

@@ -19,7 +19,6 @@ const PUBLIC = {
   groups: () => catalog.groupList(),
   group: (p) => catalog.groupDetail(p),
   table: (p) => catalog.tableInfo(p),
-  tableList: () => catalog.tables().then((l) => l.map((t) => ({ _id: t._id, name: t.name }))), // 开发版/体验版测试用选桌
   createOrder: (p, u) => orders.createOrder(u, p),
   deliveryQuote: (p, u) => orders.quoteSend(u, p),
   checkoutQuote: (p, u) => orders.checkoutQuote(u, p),
@@ -56,6 +55,7 @@ const ADMIN = {
   saveCategory: (p) => catalog.saveCategory(p),
   deleteCategory: (p) => catalog.deleteCategory(p),
   tables: () => catalog.tables(),
+  tableList: () => catalog.tables().then((l) => l.map((t) => ({ _id: t._id, name: t.name }))), // 测试选桌仅店员可用；顾客只能凭扫码桌码解析单桌
   saveTable: (p) => catalog.saveTable(p),
   deleteTable: (p) => catalog.deleteTable(p),
   tableQrcode: (p) => admin.tableQrcode(p),
