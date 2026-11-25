@@ -10,3 +10,5 @@
 .right { text-align: right; flex-shrink: 0; }
 .pk { margin-top: 16rpx; padding-top: 16rpx; border-top: 2rpx dashed var(--line); color: var(--ink-2); }
 .pk .num { font-size: 34rpx; }
+.names .ellipsis { display: block; }
+.no-more { padding: 30rpx; }
