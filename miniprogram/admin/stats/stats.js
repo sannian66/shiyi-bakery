@@ -23,6 +23,7 @@ Page({
     table: [],      // 每天明细（新的在上）
     showTable: false,
     loading: false,
+    loadError: '',
   },
 
   onShow() { this.load(); },
@@ -39,7 +40,7 @@ Page({
     // 重新加载时保留上一次的图（变淡一点），不闪、不跳
     this.setData({ loading: true });
     try {
-      const s = await api.call('stats', { days: this.data.days });
+      const s = await api.call('stats', { days: this.data.days }, { silent: true });
       const n = s.days.length;
       const max = niceMax(Math.max.apply(null, s.days.map((d) => d.income)));
       const every = n > 10 ? 5 : 1; // 天数多时横轴隔 5 天写一个日期，最后一天（今天）一定写
@@ -56,9 +57,11 @@ Page({
         sel: n - 1,
         best: s.top.map((t) => ({ ...t, w: Math.round((t.qty / maxQty) * 1000) / 10 })),
         table: s.days.slice().reverse(),
+        loadError: '',
       });
     } catch (e) {
-      if (e.code === 403) wx.navigateBack();
+      if (e.code === 403) return wx.navigateBack();
+      this.setData({ loadError: (e && e.message) || '网络不太好' });
     }
     this.setData({ loading: false });
   },

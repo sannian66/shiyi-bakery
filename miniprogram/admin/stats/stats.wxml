@@ -1,10 +1,20 @@
 <wxs src="/utils/fmt.wxs" module="f" />
 <mock-banner />
 <!-- 时间范围：管下面所有的数 -->
-<view class="tabs">
-  <view wx:for="{{ranges}}" wx:key="days" class="tab {{days === item.days ? 'on' : ''}}" data-d="{{item.days}}" bindtap="switchRange">{{item.name}}</view>
+<view class="tabs" aria-role="tablist">
+  <view wx:for="{{ranges}}" wx:key="days" class="tab {{days === item.days ? 'on' : ''}}" aria-role="tab" aria-selected="{{days === item.days}}" hover-class="tap-dim" data-d="{{item.days}}" bindtap="switchRange">{{item.name}}</view>
 </view>
 
+<!-- 首次加载骨架 / 失败重试（RU3）；已有图表时切换范围失败只轻提示 -->
+<view wx:if="{{!s && !loadError}}" class="state-loading">
+  <view class="skel skel-card short"></view>
+  <view class="skel skel-card"></view>
+  <view class="skel skel-card short"></view>
+</view>
+<empty wx:elif="{{!s}}" plain="{{true}}" text="营业数据没拿到：{{loadError}}">
+  <view class="btn small ghost" hover-class="btn-hover" bindtap="load">重新加载</view>
+</empty>
+<view wx:elif="{{loadError}}" class="state-error" bindtap="load">{{loadError}} · 当前显示的是上一次的数据，点这里重试</view>
 <view wx:if="{{s}}" class="page {{loading ? 'dim' : ''}}">
   <view class="kpis">
     <view class="kpi"><text class="muted small">收入</text><text class="num big">¥{{f.money(s.income)}}</text></view>
@@ -40,7 +50,7 @@
           <view class="grid" style="top: 50%"></view>
           <view class="grid base" style="top: 100%"></view>
           <view class="cols">
-            <view wx:for="{{bars}}" wx:key="date" class="col {{sel === index ? 'on' : ''}}" data-i="{{index}}" bindtap="pick">
+            <view wx:for="{{bars}}" wx:key="date" class="col {{sel === index ? 'on' : ''}}" aria-role="button" aria-label="{{item.date}}，收入{{f.money(item.income)}}元，{{item.count}}单" data-i="{{index}}" bindtap="pick">
               <view class="bar" style="height: {{item.h}}%"></view>
             </view>
           </view>
@@ -97,7 +107,7 @@
     </view>
     <!-- 每天明细（表格版） -->
     <view class="card">
-      <view class="between" bindtap="toggleTable">
+      <view class="between" hover-class="tap-dim" aria-role="button" bindtap="toggleTable">
         <text class="hand card-title" style="margin-bottom: 0">每天明细</text>
         <text class="op">{{showTable ? '收起' : '展开'}}</text>
       </view>

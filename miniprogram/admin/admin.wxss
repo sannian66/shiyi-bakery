@@ -18,3 +18,6 @@
 .adm-page { padding: var(--sp-3) var(--sp-4) calc(var(--sp-5) + env(safe-area-inset-bottom)); }
 .adm-page .card { margin-left: 0; margin-right: 0; margin-top: var(--sp-3); margin-bottom: var(--sp-3); }
 .adm-page .adm-section { margin-left: 0; margin-right: 0; }
+
+/* 悬浮“+”按钮下方留白 */
+.fab-space { height: calc(200rpx + env(safe-area-inset-bottom)); }
