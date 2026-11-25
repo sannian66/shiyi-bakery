@@ -422,6 +422,9 @@ async function patchShipment(id, patch, lease) {
     // RO9：持租约的每次写入顺带续租（外部调用前都会先写一次），慢响应期间不被他人接手。
     if (lease && !('leaseUntil' in patch)) data.leaseUntil = now() + LEASE_MS;
     if (['in_transit', 'completed', 'cancelled'].includes(s.state) && data.state && !['in_transit', 'completed', 'cancelled', 'exception'].includes(data.state)) delete data.state;
+    // P3-1：取消核对中/异常的运单，迟到的打印等回调只记 printedAt、error，不把状态改回待揽收（避免对可能已取消的面单点交寄）。
+    const HELD = ['cancellation_check', 'exception'], FINAL = ['in_transit', 'completed', 'cancelled', 'exception', 'cancellation_check'];
+    if (HELD.includes(s.state) && data.state && !FINAL.includes(data.state)) { delete data.state; if (data.error === '') delete data.error; }
     if (s.printedAt && data.state === 'printing') data.state = 'awaiting_pickup';
     await tx.collection('shipments').doc(id).update({ data }); return { ...s, ...data };
   });

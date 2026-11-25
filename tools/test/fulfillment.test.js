@@ -339,3 +339,16 @@ test('定时worker禁止顾客直接调用，HTTP回调透传原body给签名验
   assert.equal(mock.__state.functionCalls.at(-1).data.body, raw);
   await worker.main({ Type: 'Timer' }); assert.equal(mock.__state.functionCalls.at(-1).data.action, '__fulfillmentWorker');
 });
+
+test('P3-1 取消待确认/异常的运单：迟到的打印成功回调只记打印时间，不改回待揽收，也不能点交寄', async () => {
+  for (const held of ['cancellation_check', 'exception']) {
+    await seedOrder('late-' + held, { address: { ...address(), detail: '地址' + held } }); const b = await batch(['late-' + held], { requestId: 'late-' + held });
+    await fulfillment.runShipmentBatch('staff', { id: b._id });
+    const id = b.shipments[0]._id;
+    await db.collection('shipments').doc(id).update({ data: { state: held, printedAt: 0, error: '人工核对中' } });
+    await fulfillment.handleCallback(printCallback(await read('shipments', id)));
+    const after = await read('shipments', id);
+    assert.equal(after.state, held); assert.ok(after.printedAt > 0); assert.equal(after.error, '人工核对中');
+    await assert.rejects(fulfillment.markShipmentHandover('staff', { id }), /不能确认交寄/);
+  }
+});
