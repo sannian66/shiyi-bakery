@@ -6,5 +6,9 @@ tools/fonts-src/*.ttf
 project.private.config.json
 # 本地测试产物
 /tmp/
+# 本地打包产物（如标签打印 Windows 客户端 zip），源码在 tools/label-printer/
+/outputs/
+# 本地生成的说明页/报告，不入库
+.answer-me-with-html/
 # 早期自建服务器草稿，已改用微信云开发，可手动删除
 /server/
