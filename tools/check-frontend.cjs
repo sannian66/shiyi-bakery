@@ -338,6 +338,13 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   h.api(() => ({ checked: 120, pending: [], differences: [{ openid: 'u2', balance: 100, ledgerBalance: 90 }], done: true })); await p.check();
   assert.equal(p.data.reconcile.statusText, '已核对 120 位顾客，1 项差异');
  });
+ await test('原手绘 hero.png 只作素材保留：页面不引用，打包时排除（只用派生的 hero-logo.png）', () => {
+  const project = JSON.parse(fs.readFileSync(path.join(ROOT, '../project.config.json'), 'utf8'));
+  assert.ok((project.packOptions.ignore || []).some((r) => r.type === 'file' && r.value === 'images/hero.png'), 'packOptions.ignore 应排除 images/hero.png');
+  assert.ok(fs.existsSync(path.join(ROOT, 'images/hero.png')), '原素材保留，不删除不覆盖');
+  for (const file of files(ROOT).filter((f) => /\.(wxml|wxss|js|json)$/.test(f))) assert.ok(!/\/images\/hero\.png|images\/hero\.png/.test(fs.readFileSync(file, 'utf8')), path.relative(ROOT, file) + ' 仍引用 hero.png');
+  assert.ok(fs.readFileSync(path.join(ROOT, 'pages/index/index.wxml'), 'utf8').includes('/images/hero-logo.png'));
+ });
  await test('sitemap 只收录公开页面，后台与交易页不收录', () => {
   const sitemap = JSON.parse(fs.readFileSync(path.join(ROOT, 'sitemap.json'), 'utf8'));
   const rules = sitemap.rules; const last = rules.at(-1);

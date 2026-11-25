@@ -47,7 +47,12 @@
   },
   "simulatorPluginLibVersion": {},
   "packOptions": {
-    "ignore": [],
+    "ignore": [
+      {
+        "type": "file",
+        "value": "images/hero.png"
+      }
+    ],
     "include": []
   },
   "editorSetting": {}
