@@ -128,7 +128,8 @@ async function ensureCollections() {
 async function logError(scope, refId, e, extra) {
   const row = { scope: String(scope || '').slice(0, 40), refId: String(refId || '').slice(0, 80),
     code: String(e && (e.code || e.errCode) || '').slice(0, 60), msg: String(e && (e.message || e.errMsg) || e || '').slice(0, 300), at: now() };
-  if (extra && typeof extra === 'object') row.extra = String(JSON.stringify(extra, (k, v) => (/openid|secret|token|sign|key/i.test(k) ? undefined : v)) || '').slice(0, 1000);
+  const safe = (k, v) => (/openid|secret|token|sign|key/i.test(k) ? undefined : v);
+  if (extra && typeof extra === 'object') row.extra = String(JSON.stringify(extra, safe) || '').slice(0, 1000);
   console.error('[' + row.scope + ']', row.refId, row.code, row.msg);
   try { await C('errors').add({ data: row }); } catch (err) { console.error('logError write failed', err && err.message); }
   return row;
@@ -336,6 +337,7 @@ const int = (v, d = 0) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : 
 
 module.exports = {
   cloud, db, _, C, BizError, bad, now, txn, cnDate, cnHM, isHM, cnDayStart, getDoc, txGet, isNotFound, getAll, getAllCapped, READ_CAP,
-  ensureCollections, logError, logFail, withTimeout, quoteSecret, quoteSign, quoteVerify, resetSecretCache, COLLECTIONS, getSettings, cleanSettings, DEFAULT_SETTINGS, str, int,
+  ensureCollections, logError, logFail, withTimeout, quoteSecret, quoteSign, quoteVerify, resetSecretCache, COLLECTIONS,
+  getSettings, cleanSettings, DEFAULT_SETTINGS, str, int,
   cleanContentBlocks, cleanOpeningHours, cleanMemberLevels,
 };
