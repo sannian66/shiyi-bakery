@@ -1,6 +1,7 @@
 // 商品、分类、桌台、开团 —— 顾客侧只读 + 管理侧增删改
 const crypto = require('crypto');
 const { C, _, bad, now, txn, cnDate, cnHM, getDoc, txGet, getAll, getSettings, str, int, cleanContentBlocks } = require('./common');
+const { PAID_STATES, lineReservedAt, isOldBatch } = require('./order-model');
 
 const PRODUCT_FIELDS = ['name', 'subtitle', 'description', 'images', 'categoryId', 'dinein', 'pickup', 'delivery', 'mail', 'onSale', 'sort', 'skus'];
 
@@ -139,50 +140,130 @@ const requestDocId = (prefix, requestId) => prefix + crypto.createHash('sha256')
 
 async function adminProducts() {
   const [cats, prods] = await Promise.all([getAll(C('categories').orderBy('_id', 'asc')), getAll(C('products').orderBy('_id', 'asc'))]);
-  const { autoRestockTime } = await getSettings();
-  return { categories: cats.sort(byWeight), products: prods.filter((p) => !p.archived).sort(byWeight).map((p) => ({ ...p, skus: (p.skus || []).filter((s) => !s.archived), pickup: canPickup(p), delivery: canDeliver(p) })), autoRestockTime };
+  const [{ autoRestockTime }, restockState] = await Promise.all([getSettings(), getDoc('counters', 'auto-restock')]);
+  const restockFailed = restockState && restockState.date === cnDate() && Array.isArray(restockState.failed) ? restockState.failed.length : 0;
+  return { restockFailed, restockWarning: restockFailed ? `今天有${restockFailed}个商品自动补货未成功，请点「一键补货」` : '', categories: cats.sort(byWeight), products: prods.filter((p) => !p.archived).sort(byWeight).map((p) => ({ ...p, skus: (p.skus || []).filter((s) => !s.archived), pickup: canPickup(p), delivery: canDeliver(p) })), autoRestockTime };
 }
 
 /**
  * 一键补货：把填了「每日数量」的规格，库存恢复成每日数量（每天出炉后点一下），并记下 restockedAt。
- * 补货前已被占用的数量（未付款、待退款、改单暂占）之后返还时按 restockedAt 判断属于旧批次，不再叠加到今天的库存。
+ * 补货前已付款的占用属于旧批次，之后退款时按 restockedAt 判断不再叠加到今天的库存。
+ * RO3：补货时仍未付款（或补货后才付款）的单、待补款改单的暂占，之后付款仍会从“今天这一炉”出货，
+ * 所以补货后立刻把这些占用顺延到新批次：从今天库存扣除，并把行的 reservedAt 改为补货时间（取消时照常返还）。
+ * @param {string[]} [onlyIds] 只补这些商品（自动补货失败项重试用）
  */
-async function restock() {
-  const prods = (await getAll(C('products').orderBy('_id', 'asc'))).filter((p) => !p.archived && (p.skus || []).some((s) => !s.archived && s.dailyStock != null));
+async function restock(onlyIds) {
+  const daily = (p) => !p.archived && (p.skus || []).some((s) => !s.archived && s.dailyStock != null);
+  const all = (await getAll(C('products').orderBy('_id', 'asc'))).filter(daily);
+  const prods = onlyIds ? all.filter((p) => onlyIds.includes(p._id)) : all;
+  const t = now();
   // 放进事务里重新读一次，避免和顾客同时下单扣库存互相覆盖
   const one = (p) => txn(async (tx) => {
     const cur = await txGet(tx, 'products', p._id);
     if (!cur) return 0;
-    const t = now();
     const next = cur.skus.map((s) => (!s.archived && s.dailyStock != null ? { ...s, stock: s.dailyStock, restockedAt: t } : s));
     await tx.collection('products').doc(p._id).update({ data: { skus: next, updatedAt: t } });
     return next.filter((s) => !s.archived && s.dailyStock != null).length;
   });
-  // 云函数有运行时长限制，所以同时处理，每批 10 个
-  let products = 0, skus = 0;
+  // 云函数有运行时长限制，所以同时处理，每批 10 个；单个商品失败不影响其他商品（RO16），失败的记下来。
+  let products = 0, skus = 0, firstError = null; const failed = [], done = [];
   for (let i = 0; i < prods.length; i += 10) {
-    for (const n of await Promise.all(prods.slice(i, i + 10).map(one))) if (n) { products++; skus += n; }
+    const batch = prods.slice(i, i + 10), results = await Promise.allSettled(batch.map(one));
+    results.forEach((r, k) => {
+      if (r.status === 'rejected') { failed.push(batch[k]._id); firstError ||= r.reason; console.error('restock', batch[k]._id, r.reason && r.reason.message); }
+      else if (r.value) { products++; skus += r.value; done.push(batch[k]._id); }
+    });
   }
-  return { products, skus };
+  if (failed.length && !done.length) throw firstError; // 全部失败（如数据库不可用）：整体报错，库存未改
+  const carried = done.length ? await carryReservations(new Set(done), t) : 0;
+  return { products, skus, ...(failed.length ? { failed } : {}), ...(carried ? { carried } : {}) };
+}
+
+/** 该行是否需要顺延到 restockedAt 这一批：商品库存、该规格按每日数量补过、占用早于补货。 */
+function carryLines(lines, order, product, restockedAt) {
+  const out = [];
+  for (const [i, l] of (lines || []).entries()) {
+    if (l.productId !== product._id || l.inventorySource === 'group') continue;
+    const sku = (product.skus || []).find((x) => x.id === l.skuId);
+    const qty = Math.max(0, int(l.qty) - int(l.refundedQty));
+    if (sku && qty && sku.restockedAt === restockedAt && isOldBatch(sku, lineReservedAt(order, l))) out.push({ i, sku, qty });
+  }
+  return out;
+}
+/** 顺延一张订单（未付款或补货后才付款）或一笔待补款改单的暂占。每单一个事务，重读后判断，重复执行不重复扣。 */
+async function carryOne(kind, id, productIds, restockedAt) {
+  return txn(async (tx) => {
+    const doc = await txGet(tx, kind === 'order' ? 'orders' : 'order_changes', id); if (!doc) return 0;
+    if (kind === 'order' && !(doc.status === 'unpaid' || PAID_STATES.includes(doc.status) && doc.paidAt > restockedAt)) return 0;
+    if (kind === 'change' && !['awaiting_payment', 'paid'].includes(doc.status)) return 0;
+    const order = kind === 'order' ? doc : { createdAt: doc.reservedAt || doc.createdAt, items: [] };
+    const lines = (kind === 'order' ? doc.items : doc.reservedItems).map((l) => ({ ...l }));
+    let moved = 0;
+    for (const pid of productIds) {
+      const product = await txGet(tx, 'products', pid); if (!product) continue;
+      const hits = carryLines(lines, order, product, restockedAt); if (!hits.length) continue;
+      const skus = product.skus.map((x) => ({ ...x }));
+      for (const h of hits) {
+        skus.find((x) => x.id === h.sku.id).stock -= h.qty; // 可能为负：表示今天已承诺超过日产，后续下单会被拦住
+        lines[h.i].reservedAt = restockedAt; moved += h.qty;
+      }
+      await tx.collection('products').doc(pid).update({ data: { skus } });
+    }
+    if (!moved) return 0;
+    if (kind === 'order') await tx.collection('orders').doc(id).update({ data: { items: lines } });
+    else {
+      const keys = new Set(lines.filter((l) => l.reservedAt === restockedAt).map((l) => l.productId + '|' + l.skuId));
+      const items = (doc.nextBill.items || []).map((l) => (keys.has(l.productId + '|' + l.skuId) ? { ...l, reservedAt: restockedAt } : l));
+      await tx.collection('order_changes').doc(id).update({ data: { reservedItems: lines, reservedAt: restockedAt, 'nextBill.items': items } });
+    }
+    return moved;
+  });
+}
+async function carryReservations(productIds, restockedAt) {
+  const [unpaid, paidLate, changes] = await Promise.all([
+    getAll(C('orders').where({ status: 'unpaid', createdAt: _.lt(restockedAt) }).orderBy('createdAt', 'asc').orderBy('_id', 'asc'), 500),
+    getAll(C('orders').where({ status: _.in(PAID_STATES), paidAt: _.gt(restockedAt), createdAt: _.lt(restockedAt) }).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), 200),
+    getAll(C('order_changes').where({ status: _.in(['awaiting_payment', 'paid']), createdAt: _.lt(restockedAt) }).orderBy('createdAt', 'asc').orderBy('_id', 'asc'), 200),
+  ]);
+  const touches = (lines) => (lines || []).some((l) => productIds.has(l.productId) && l.inventorySource !== 'group');
+  const jobs = [...[...unpaid, ...paidLate].filter((o) => touches(o.items)).map((o) => ['order', o._id]),
+    ...changes.filter((c) => touches(c.reservedItems)).map((c) => ['change', c._id])];
+  let moved = 0;
+  for (const [kind, id] of jobs) {
+    const ids = [...productIds];
+    try { moved += await carryOne(kind, id, ids, restockedAt); }
+    catch (e) { console.error('restock carry', kind, id, e && e.message); }
+  }
+  return moved;
 }
 
 /**
  * 每天自动补货（定时任务每 2 分钟来问一次）：店铺设置里填了时间、现在已经到点、今天还没补过，就补一次。
- * 「今天补过了」记在 counters/auto-restock 里，先记再补：宁可漏一次（店主可以手动点），
- * 也不要因为出错每 2 分钟重复补、把刚卖掉的库存又加回去。
+ * 「今天补过了」记在 counters/auto-restock 里，先记再补：不会因为出错每 2 分钟重复补、把刚卖掉的库存又加回去。
+ * RO16：补完把失败的商品记下来（failed），当天后续轮次只重试这些商品，最多 3 次；店员在商品页能看到未补成功的数量。
  */
+const RESTOCK_RETRIES = 3;
 async function autoRestock() {
   const { autoRestockTime } = await getSettings();
   if (!autoRestockTime || cnHM() < autoRestockTime) return null;
   const today = cnDate();
-  const first = await txn(async (tx) => {
+  const plan = await txn(async (tx) => {
     const ref = tx.collection('counters').doc('auto-restock');
     const c = await txGet(tx, 'counters', 'auto-restock');
-    if (c && c.date === today) return false;
-    await ref.set({ data: { date: today, at: now() } });
-    return true;
+    if (c && c.date === today) {
+      const failed = Array.isArray(c.failed) ? c.failed : [];
+      if (!failed.length || int(c.retries) >= RESTOCK_RETRIES) return null;
+      await ref.update({ data: { retries: int(c.retries) + 1, at: now() } });
+      return { ids: failed };
+    }
+    await ref.set({ data: { date: today, at: now(), failed: [], retries: 0 } });
+    return { ids: null };
   });
-  return first ? restock() : null;
+  if (!plan) return null;
+  const r = await restock(plan.ids || undefined);
+  await C('counters').doc('auto-restock').update({ data: { failed: r.failed || [], finishedAt: now() } })
+    .catch((e) => console.error('auto-restock result', e && e.message));
+  return r;
 }
 
 async function saveProduct({ product, requestId }) {

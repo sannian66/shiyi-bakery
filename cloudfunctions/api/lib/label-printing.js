@@ -8,7 +8,7 @@ const PAIR_TTL = 5 * 60e3;
 const LEASE_TTL = 5 * 60e3;
 const queueId = (deviceId) => 'label-queue-' + deviceId;
 const orderLockId = (orderId) => 'label-order-' + hash(orderId).slice(0, 40);
-const locks = (o) => !!(o.financialLock || o.pendingChangeId || o.pendingRefundId || o.changeLock || o.refundLock || o.activeChangeId || o.activeRefundId);
+const { hasFinancialLock: locks } = require('./order-model'); // 资金锁判断统一在 order-model（RC5）
 const statusAllowed = (o) => o && !o.archived && ['paid', 'shipped', 'completed'].includes(o.status) && !locks(o);
 async function requireAdmin(openid) { if (!openid || !await admin.isAdmin(openid)) bad('没有管理权限', 403); }
 const read = txGet; // 只有「不存在」当 null，其余异常让事务失败（C12）
