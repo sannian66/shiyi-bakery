@@ -1,5 +1,6 @@
 const app = getApp();
 const api = require('../../utils/api');
+const cart = require('../../utils/cart');
 
 Page({
   data: { isAdmin: false, contactOpen: false, settings: null, joinOpen: false, joining: false, code: '', nickname: '', tapCount: 0 },
@@ -8,7 +9,7 @@ Page({
   onLoad(q) { if (q && q.join === '1') this.setData({ joinOpen: true }); },
 
   async onShow() {
-    if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 3 });
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 3, badge: cart.trayCount(getApp().globalData.menuMode) });
     await app.ensureLogin();
     this.setData({ isAdmin: app.globalData.isAdmin, settings: app.globalData.settings });
   },

@@ -19,6 +19,10 @@
     </view>
     <view wx:else class="mail-note small muted ellipsis">结算选择到店自取或跑腿配送</view>
   </view>
+  <view wx:if="{{!status.open}}" class="closed-bar" aria-role="alert">
+    <text class="stamp ink">{{mode === 'dinein' ? '休息中' : '暂停'}}</text><text class="closed-text">{{status.text}}，可以先逛逛</text>
+  </view>
+  <view wx:if="{{refreshError && sections.length}}" class="state-error refresh-bar" aria-role="button" hover-class="tap-dim" bindtap="loadMenu">菜单没更新（{{refreshError}}）· 点这里重试</view>
 
   <view wx:if="{{loading && !sections.length}}" class="loading hand">正在出炉…</view>
   <empty wx:elif="{{loadError && !sections.length}}" plain="{{true}}" text="菜单没拿到，{{loadError}}">
@@ -36,7 +40,16 @@
     </scroll-view>
 
     <!-- 右：商品 -->
-    <scroll-view scroll-y class="goods" scroll-into-view="{{scrollInto}}" scroll-with-animation bindscroll="onGoodsScroll">
+    <scroll-view
+      scroll-y
+      class="goods"
+      scroll-into-view="{{scrollInto}}"
+      scroll-with-animation
+      refresher-enabled
+      refresher-triggered="{{refreshing}}"
+      bindrefresherrefresh="onRefresh"
+      bindscroll="onGoodsScroll"
+    >
       <view id="top"></view>
       <view wx:for="{{sections}}" wx:for-item="sec" wx:for-index="si" wx:key="si" class="section" id="sec-{{si}}">
         <view class="sec-title">{{sec.cat.name}}</view>
@@ -49,8 +62,8 @@
             <text class="name clamp-2">{{p.name}}</text>
             <text class="sub ellipsis">{{p.subtitle}}</text>
             <view class="foot">
-              <price value="{{p.skus[0].price}}" size="sm" />
-              <text wx:if="{{p.skus.length > 1}}" class="from muted">起</text>
+              <price value="{{p.fromPrice}}" size="sm" />
+              <text wx:if="{{p.priceVaries}}" class="from muted">起</text>
               <view class="flex1"></view>
               <view
                 wx:if="{{p.skus.length > 1}}"
@@ -89,7 +102,13 @@
       <price wx:if="{{sum.count}}" value="{{sum.total}}" size="md" />
       <text wx:else class="muted">托盘还是空的</text>
     </view>
-    <view class="btn tray-btn {{sum.count ? '' : 'disabled'}}" aria-role="button" aria-disabled="{{!sum.count}}" hover-class="btn-hover" bindtap="checkout">去结算</view>
+    <view
+      class="btn tray-btn {{sum.count && status.open ? '' : 'disabled'}}"
+      aria-role="button"
+      aria-disabled="{{!sum.count || !status.open}}"
+      hover-class="btn-hover"
+      bindtap="checkout"
+    >{{status.open ? '去结算' : '休息中'}}</view>
   </view>
 
   <!-- 托盘明细：从托盘条上方展开的抽屉，底栏和托盘条都留在外面 -->

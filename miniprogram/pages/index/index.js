@@ -1,6 +1,8 @@
 const app = getApp();
 const api = require('../../utils/api');
+const cart = require('../../utils/cart');
 const { countdown, cnParts } = require('../../utils/util');
+const { lowest } = require('../../utils/price-range');
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 const groupClock = (g, t) => ({ state: t < g.startAt ? 'upcoming' : t >= g.endAt ? 'ended' : 'active', cd: t < g.startAt ? countdown(g.startAt - t) : countdown(g.endAt - t) });
@@ -41,7 +43,7 @@ Page({
   },
 
   async onShow() {
-    if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 0 });
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 0, badge: cart.trayCount(getApp().globalData.menuMode) });
     // 代次号：await 期间切走或返回，回来的旧流程不再建定时器（F3/C26）
     const gen = this.showGen = (this.showGen || 0) + 1;
     this.visible = true;
@@ -64,8 +66,9 @@ Page({
   async load() {
     try {
       const r = await api.call('home', {}, { silent: true });
-      this.groupsRaw = r.groups || [];
-      const featured = r.featured || [];
+      this.groupsRaw = (r.groups || []).map((g) => { const lo = lowest(g.items); return { ...g, fromPrice: lo.price, fromOrigin: lo.origin, priceVaries: lo.varies }; });
+      // “起”价统一取可售规格最低价（评审2-UI #5）
+      const featured = (r.featured || []).map((p) => { const lo = lowest(p.skus); return { ...p, fromPrice: lo.price, priceVaries: lo.varies }; });
       const candidates = Array.isArray(r.heroProducts) ? r.heroProducts : [r.heroProduct].concat(featured);
       const seen = new Set(), heroProducts = [];
       candidates.forEach((p) => {

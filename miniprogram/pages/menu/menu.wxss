@@ -12,6 +12,14 @@ mock-banner { flex-shrink: 0; }
 .table { flex-shrink: 0; min-height: 72rpx; display: flex; align-items: center; padding: 0 var(--sp-1); }
 .table-scan { color: var(--sky-ink); font-size: var(--fs-body); }
 .mail-note { flex: 1; text-align: right; }
+.mode, .table { position: relative; }
+/* 热区补到 88rpx（评审2-UI #19）：外观保持 72rpx，伪元素上下各扩 8rpx */
+.mode::after, .table::after { content: ''; position: absolute; left: 0; right: 0; top: calc((var(--hit) - 72rpx) / -2); bottom: calc((var(--hit) - 72rpx) / -2); }
+/* 营业状态条（评审2-UI #3） */
+.closed-bar { flex-shrink: 0; display: flex; align-items: center; margin: 0 var(--sp-4) var(--sp-2); padding: var(--sp-1h) var(--sp-3); background: var(--paper-2); border-radius: var(--r-sm); font-size: var(--fs-sm); color: var(--ink-2); }
+.closed-bar .stamp { margin-right: var(--sp-2); flex-shrink: 0; }
+.closed-text { flex: 1; }
+.refresh-bar { flex-shrink: 0; }
 .loading { text-align: center; padding-top: 200rpx; font-size: var(--fs-h3); color: var(--muted); }
 
 .body { flex: 1; min-height: 0; display: flex; }

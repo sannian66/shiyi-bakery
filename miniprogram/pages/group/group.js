@@ -24,7 +24,7 @@ Page({
       wx.setNavigationBarTitle({ title: g.title });
       const products = new Map();
       g.items.forEach((i) => { if (!products.has(i.productId)) products.set(i.productId, { _id: i.productId, name: i.name, skus: [] }); products.get(i.productId).skus.push({ id: i.skuId, name: i.skuName, price: i.price, stock: i.stock == null ? null : Math.max(0, i.stock - i.sold) }); });
-      cart.sync(this.scope, Array.from(products.values()));
+      cart.notifyChange(cart.syncNotice(cart.sync(this.scope, Array.from(products.values()))));
       const cats = new Map(); g.items.forEach((i) => cats.set(i.categoryId || '', i.categoryName || '其他'));
       this.setData({ g, startText: time(g.startAt), endText: time(g.endAt), categories: [{ _id: '__all__', name: '全部' }].concat(Array.from(cats, ([id, name]) => ({ _id: id, name }))) });
       this.filterItems();

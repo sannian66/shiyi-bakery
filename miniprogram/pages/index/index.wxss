@@ -59,6 +59,7 @@
 .shelf { white-space: nowrap; display: flex; padding: 0 0 var(--sp-2h) var(--sp-4); }
 .loaf { display: inline-flex; flex-direction: column; width: 230rpx; margin-right: var(--sp-3); flex-shrink: 0; }
 .loaf-img { width: 230rpx; height: 230rpx; border-radius: 120rpx 120rpx 16rpx 16rpx; background: var(--paper-2); }
+.loaf-price { display: flex; align-items: baseline; }
 .loaf-name { margin: var(--sp-1h) 0 var(--sp-1); font-size: var(--fs-body); }
 .shelf-end { width: 32rpx; flex-shrink: 0; }
 

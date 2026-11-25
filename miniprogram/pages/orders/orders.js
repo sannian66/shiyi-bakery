@@ -1,4 +1,5 @@
 const api = require('../../utils/api');
+const cart = require('../../utils/cart');
 const { decorateOrder, navigate } = require('../../utils/util');
 
 const TABS = [
@@ -12,7 +13,7 @@ Page({
   data: { tabs: TABS, tab: 'all', list: [], loading: false, noMore: false, stale: false, loadError: '' },
 
   onShow() {
-    if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 2 });
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 2, badge: cart.trayCount(getApp().globalData.menuMode) });
     this.reload();
   },
   onPullDownRefresh() { this.reload().then(() => wx.stopPullDownRefresh()); },

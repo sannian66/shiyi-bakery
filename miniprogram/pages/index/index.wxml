@@ -63,8 +63,8 @@
           <text class="muted small">{{item.joined}} 人已接龙</text>
         </view>
         <view class="ticket-foot">
-          <price value="{{item.items[0].price}}" size="sm" origin="{{item.items[0].originPrice}}" />
-          <text wx:if="{{item.items.length > 1}}" class="muted small"> 起</text>
+          <price value="{{item.fromPrice}}" size="sm" origin="{{item.fromOrigin}}" />
+          <text wx:if="{{item.priceVaries}}" class="muted small"> 起</text>
           <view class="flex1"></view>
           <text class="go hand">去接龙 →</text>
         </view>
@@ -107,7 +107,7 @@
       <view wx:for="{{featured}}" wx:key="_id" class="loaf" hover-class="tap-dim" aria-role="button" data-i="{{index}}" bindtap="goProduct">
         <image class="loaf-img" aria-hidden="true" src="{{f.img(item.images[0])}}" mode="aspectFill" />
         <view class="loaf-name ellipsis">{{item.name}}</view>
-        <price value="{{item.skus[0].price}}" tag size="sm" />
+        <view class="loaf-price"><price value="{{item.fromPrice}}" tag size="sm" /><text wx:if="{{item.priceVaries}}" class="muted small"> 起</text></view>
       </view>
       <view class="shelf-end"></view>
     </scroll-view>
