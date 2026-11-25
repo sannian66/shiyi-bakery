@@ -50,12 +50,30 @@ function cnDayStart(ts = now()) {
   return d.getTime() - 8 * 3600 * 1000;
 }
 
+/** SDK 对「文档或集合不存在」会抛错；只有这类错误当作 null，网络、限流、权限等异常继续抛出。 */
+const NOT_FOUND_CODES = [-502004, -502005, 'DATABASE_DOCUMENT_NOT_EXIST', 'DATABASE_COLLECTION_NOT_EXIST', 'RESOURCE_NOT_FOUND'];
+function isNotFound(e) {
+  if (!e) return false;
+  if (NOT_FOUND_CODES.includes(e.errCode) || NOT_FOUND_CODES.includes(e.code)) return true;
+  return /cannot find document|does not exist|not exists?\b|document.*not found|collection.*not (exist|found)|不存在/i.test(String(e.errMsg || e.message || ''));
+}
 async function getDoc(coll, id) {
   try {
     const r = await C(coll).doc(String(id)).get();
     return r.data || null;
   } catch (e) {
-    return null; // 文档不存在时 SDK 会抛错
+    if (isNotFound(e)) return null;
+    throw e;
+  }
+}
+/** 事务内读单个文档：不存在返回 null，其他异常抛出让事务整体失败。 */
+async function txGet(tx, coll, id) {
+  try {
+    const r = await tx.collection(coll).doc(String(id)).get();
+    return r && r.data || null;
+  } catch (e) {
+    if (isNotFound(e)) return null;
+    throw e;
   }
 }
 
@@ -239,7 +257,7 @@ const str = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);
 const int = (v, d = 0) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : d);
 
 module.exports = {
-  cloud, db, _, C, BizError, bad, now, txn, cnDate, cnHM, isHM, cnDayStart, getDoc, getAll,
+  cloud, db, _, C, BizError, bad, now, txn, cnDate, cnHM, isHM, cnDayStart, getDoc, txGet, isNotFound, getAll,
   ensureCollections, getSettings, cleanSettings, DEFAULT_SETTINGS, str, int,
   cleanContentBlocks, cleanOpeningHours, cleanMemberLevels,
 };

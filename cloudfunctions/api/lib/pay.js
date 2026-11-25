@@ -3,10 +3,17 @@ const crypto = require('crypto');
 const { cloud, bad } = require('./common');
 const shop = require('../shop.config');
 const nonce = () => crypto.randomBytes(16).toString('hex');
-const isMock = () => !shop.MCH_ID && !!shop.MOCK_PAY;
-const unavailable = () => !shop.MCH_ID && !shop.MOCK_PAY;
+// 模拟支付只在 shop.config.js 的 MOCK_ENVS 白名单环境生效；其他环境没有商户号就是「未开通收款」。
+const currentEnv = () => { try { return String(cloud.getWXContext().ENV || ''); } catch (_) { return ''; } };
+const mockEnvAllowed = () => Array.isArray(shop.MOCK_ENVS) && shop.MOCK_ENVS.includes(currentEnv());
+const isMock = () => !shop.MCH_ID && !!shop.MOCK_PAY && mockEnvAllowed();
+const unavailable = () => !shop.MCH_ID && !isMock();
+// 微信 JSAPI 统一下单要求 time_expire 距当前至少 5 分钟，留 1 分钟余量。
+const MIN_PAY_WINDOW_MS = 6 * 60e3;
 const wxTime = (ts) => new Date(ts + 8 * 3600e3).toISOString().replace(/\D/g, '').slice(0, 14);
 const success = (r) => r && (r.returnCode || r.return_code) === 'SUCCESS' && (r.resultCode || r.result_code || 'SUCCESS') === 'SUCCESS';
+const failed = (r) => !r || (r.returnCode || r.return_code) === 'FAIL' || (r.resultCode || r.result_code) === 'FAIL';
+const errCodeOf = (r) => String(r && (r.errCode || r.err_code || r.errcode) || '').toUpperCase();
 
 async function unifiedPayment(p, openid, ctx) {
   if (unavailable()) bad('小店暂未开通在线收款');
@@ -14,26 +21,36 @@ async function unifiedPayment(p, openid, ctx) {
     body: String(p.title || '十一的面包订单').slice(0, 40), outTradeNo: p.paymentNo || p._id,
     spbillCreateIp: ctx && ctx.CLIENTIP || '127.0.0.1', subMchId: shop.MCH_ID, totalFee: p.amount,
     envId: cloud.getWXContext().ENV, functionName: 'payNotify', nonceStr: nonce(), tradeType: 'JSAPI',
-    openid, timeExpire: wxTime(p.expireAt),
+    openid, timeExpire: wxTime(Math.max(p.expireAt, Date.now() + MIN_PAY_WINDOW_MS)),
   });
-  if (!success(r) || !r.payment) bad('发起支付失败：' + (r.errCodeDes || r.err_code_des || r.returnMsg || '请稍后再试'));
+  if (!success(r) || !r.payment) bad('发起支付失败：' + (r.errCodeDes || r.err_code_des || r.returnMsg || r.return_msg || '请稍后再试'));
   return r.payment;
 }
 async function unifiedOrder(o, openid, ctx) {
   return unifiedPayment({ paymentNo: o.orderNo, amount: o.total, expireAt: o.expireAt, title: '十一的面包-' + (o.items[0] && o.items[0].name || '订单') }, openid, ctx);
 }
+/** 查单：ORDERNOTEXIST 表示微信侧从未生成这笔单（统一下单失败），按未付款处理，不再抛错卡住取消。 */
 async function query(paymentNo) {
   const r = await cloud.cloudPay.queryOrder({ subMchId: shop.MCH_ID, outTradeNo: paymentNo, nonceStr: nonce() });
-  if ((r.returnCode || r.return_code) === 'FAIL' || (r.resultCode || r.result_code) === 'FAIL') bad('微信查单尚未成功，请稍后重试');
+  if (failed(r)) {
+    if ((r && (r.returnCode || r.return_code)) !== 'FAIL' && errCodeOf(r) === 'ORDERNOTEXIST') {
+      return { paid: false, state: 'NOTEXIST', amount: null, paymentNo, openid: '', transactionId: '', raw: r };
+    }
+    bad('微信查单尚未成功，请稍后重试');
+  }
   const state = r.tradeState || r.trade_state;
   const rawAmount = r.totalFee === undefined ? r.total_fee : r.totalFee;
   return { paid: state === 'SUCCESS', state, amount: rawAmount === undefined ? null : Number(rawAmount),
     paymentNo: r.outTradeNo || r.out_trade_no || paymentNo, openid: r.subOpenid || r.sub_openid || r.openid || '',
     transactionId: r.transactionId || r.transaction_id || '', raw: r };
 }
+/** 关单：已关闭或微信侧不存在都视为已关闭；已付款返回 paid，由调用方查单入账，不能取消。 */
 async function close(paymentNo) {
   const r = await cloud.cloudPay.closeOrder({ subMchId: shop.MCH_ID, outTradeNo: paymentNo, nonceStr: nonce() });
-  if ((r.returnCode || r.return_code) === 'FAIL' || (r.resultCode || r.result_code) === 'FAIL') {
+  if (failed(r)) {
+    const code = errCodeOf(r);
+    if ((r && (r.returnCode || r.return_code)) !== 'FAIL' && (code === 'ORDERCLOSED' || code === 'ORDERNOTEXIST')) return { closed: true, state: code };
+    if ((r && (r.returnCode || r.return_code)) !== 'FAIL' && code === 'ORDERPAID') return { closed: false, paid: true, state: code };
     bad('微信付款单关闭失败，请稍后核对后再操作');
   }
   return { closed: true };
@@ -57,4 +74,4 @@ async function queryRefund(refundNo) {
   }
   return { status, refundNo };
 }
-module.exports = { isMock, unavailable, unifiedOrder, unifiedPayment, query, close, refund, queryRefund };
+module.exports = { isMock, unavailable, currentEnv, mockEnvAllowed, MIN_PAY_WINDOW_MS, wxTime, unifiedOrder, unifiedPayment, query, close, refund, queryRefund };

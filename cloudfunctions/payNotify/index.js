@@ -2,6 +2,8 @@
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 exports.main = async (event) => {
+  // 微信支付回调不带用户身份；小程序端直接 callFunction('payNotify') 会带 OPENID，一律拒绝，不替顾客发起查单。
+  if (cloud.getWXContext().OPENID) return { errcode: 403, errmsg: 'forbidden' };
   const orderNo = event && (event.outTradeNo || event.out_trade_no);
   if (!orderNo) return { errcode: 0, errmsg: '' };
   try {

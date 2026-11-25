@@ -1,6 +1,6 @@
 // 十一的面包 · 业务云函数入口
 // 小程序端统一调用：wx.cloud.callFunction({ name: 'api', data: { action, ...params } })
-const { cloud, C, now, getDoc, ensureCollections, BizError, getSettings } = require('./lib/common');
+const { cloud, C, now, txn, getDoc, txGet, ensureCollections, BizError, getSettings } = require('./lib/common');
 const catalog = require('./lib/catalog');
 const orders = require('./lib/orders');
 const admin = require('./lib/admin');
@@ -109,33 +109,68 @@ const ADMIN = {
   setInviteCode: (p, u) => admin.setInviteCode(u, p),
 };
 
-/**
- * 顺手做一次后台维护：取消超时未付款的订单、到点自动补货（各做各的，一个出错不连累另一个）。
- * 触发器在跑时用不着它（有 10 分钟内的心跳就跳过）；触发器没上传时，店主/店员打开管理页就顺带做一次，
- * 这样不传触发器也能自动补货、释放超时订单的库存。2 分钟最多做一次，不影响速度。
- */
-async function lazyMaintenance() {
-  const [beat, last] = await Promise.all([getDoc('counters', 'timer'), getDoc('counters', 'maintenance')]);
-  if (beat && beat.at > now() - 10 * 60e3) return;      // 定时触发器在跑，交给它
-  if (last && last.at > now() - 2 * 60e3) return;       // 刚做过
-  await C('counters').doc('maintenance').set({ data: { at: now() } });
-  try { await orders.expireJob(); } catch (e) { console.error('lazy expire', e); }
-  try { await catalog.autoRestock(); } catch (e) { console.error('lazy restock', e); }
-  try { await finance().maintenance(); } catch (e) { console.error('lazy finance', e.message); }
-  try { await changes().maintenance(); } catch (e) { console.error('lazy changes', e.message); }
+// ---------- 后台维护（定时任务 / 管理页兜底） ----------
+// 云函数最长 60 秒：总预算 50 秒，每个子任务开始前检查剩余时间；没轮到的子任务记下来，下一轮排在最前面。
+const TIMER_BUDGET_MS = 50e3;
+const TASK_MIN_MS = 5e3;     // 剩余不足 5 秒就不再开新的子任务
+const LAZY_BUDGET_MS = 15e3; // 管理页兜底只占用很短时间，不拖慢店员操作
+// 先释放超时单和超时改单的库存，再按每日数量补货（与原顺序一致），资金维护与对账最后。
+const MAINTENANCE_TASKS = ['changes', 'expire', 'restock', 'finance'];
+const runTask = {
+  restock: () => catalog.autoRestock(),
+  changes: (deadline) => changes().maintenance({ deadline }),
+  expire: (deadline) => orders.expireJob({ deadline }),
+  finance: (deadline) => finance().maintenance({ deadline }),
+};
+async function runMaintenance(budgetMs) {
+  const start = now(); const deadline = start + budgetMs;
+  const out = { cancelled: 0, autoCompleted: 0, restocked: null, tasks: {} };
+  let state = null;
+  try { state = await getDoc('counters', 'maintenance-state'); } catch (e) { console.error('maintenance state', e.message); }
+  const first = (state && Array.isArray(state.skipped) ? state.skipped : []).filter((t) => MAINTENANCE_TASKS.includes(t));
+  const order = [...first, ...MAINTENANCE_TASKS.filter((t) => !first.includes(t))];
+  // 轮转时补货仍排在超时取消之后，避免先补货再返库叠加超过当天数量。
+  if (order.indexOf('restock') < order.indexOf('expire')) order.splice(order.indexOf('expire'), 0, ...order.splice(order.indexOf('restock'), 1));
+  const skipped = [];
+  for (const name of order) {
+    if (deadline - now() < TASK_MIN_MS) { skipped.push(name); out.tasks[name] = { skipped: true }; continue; }
+    const t0 = now();
+    try {
+      const r = await runTask[name](deadline);
+      if (name === 'expire') Object.assign(out, r);
+      else if (name === 'restock') out.restocked = r;
+      else out[name] = r;
+      out.tasks[name] = { ok: true, ms: now() - t0 };
+    } catch (e) {
+      console.error('maintenance ' + name, e && e.message);
+      out.tasks[name] = { ok: false, ms: now() - t0, error: String(e && e.message || e).slice(0, 120) };
+    }
+  }
+  try { await C('counters').doc('maintenance-state').set({ data: { at: now(), skipped, tasks: out.tasks } }); } catch (e) { console.error('maintenance state write', e.message); }
+  return out;
 }
 
-/** 定时任务（每 2 分钟一次）：取消超时未付款的订单、到点自动补货。各做各的，一个出错不连累另一个 */
+/**
+ * 顺手做一次后台维护：触发器在跑时用不着它（有 10 分钟内的心跳就跳过）；触发器没上传时，
+ * 店主/店员打开管理页就顺带做一次。2 分钟最多做一次（事务里抢占，并发请求不会重复做），且只占很短的时间预算。
+ */
+async function lazyMaintenance() {
+  const beat = await getDoc('counters', 'timer');
+  if (beat && beat.at > now() - 10 * 60e3) return;      // 定时触发器在跑，交给它
+  const claimed = await txn(async (tx) => {
+    const last = await txGet(tx, 'counters', 'maintenance');
+    if (last && last.at > now() - 2 * 60e3) return false; // 刚做过
+    await tx.collection('counters').doc('maintenance').set({ data: { at: now() } });
+    return true;
+  });
+  if (claimed) await runMaintenance(LAZY_BUDGET_MS);
+}
+
+/** 定时任务（每 2 分钟一次）：取消超时未付款的订单、补货、退款核对、撤销超时改单与对账。各做各的，一个出错不连累另一个 */
 async function timerJob({ source = '', eventType = '' } = {}) {
-  const out = { cancelled: 0, autoCompleted: 0, restocked: null };
   // 心跳最先写（就一次写）：店铺管理首页靠它判断定时任务有没有在运行。
-  // 云函数默认只给 3 秒，建表检查之类的慢活儿放到后面，别耽误心跳
   try { await C('counters').doc('timer').set({ data: { at: now(), source: typeof source === 'string' ? source.slice(0, 128) : '', eventType: typeof eventType === 'string' ? eventType.slice(0, 64) : '' } }); } catch (e) { console.error('timer heartbeat', e); }
-  try { Object.assign(out, await orders.expireJob()); } catch (e) { console.error('expireJob', e); }
-  try { out.restocked = await catalog.autoRestock(); } catch (e) { console.error('autoRestock', e); }
-  try { out.finance = await finance().maintenance(); } catch (e) { console.error('finance maintenance', e.message); }
-  try { out.changes = await changes().maintenance(); } catch (e) { console.error('changes maintenance', e.message); }
-  return out;
+  return runMaintenance(TIMER_BUDGET_MS);
 }
 
 async function recordTimerDiagnostic(event, ctx) {
@@ -165,16 +200,25 @@ exports.main = async (event, context) => {
       return { ok: true, data: await labelPrinting().bridge(event.request || {}, event.clientIp) };
     } catch (e) { return { ok: false, code: e.code || 500, msg: e.code ? e.message : '打印服务暂时不可用' }; }
   }
-  const trustedTimerSource = typeof ctx.SOURCE === 'string' && ctx.SOURCE.split(',')[0] === 'wx_trigger';
-  if (event && (event.Type === 'Timer' || event.Type === 'timer' && trustedTimerSource)) {
-    if (openid) return { ok: false, code: 403, msg: '定时维护只能由云端触发' };
+  // 定时维护只认平台上下文里的 SOURCE：真实触发器为 wx_trigger；大写 Timer 另允许开发者工具云端测试（wx_devtools）。
+  const firstSource = typeof ctx.SOURCE === 'string' ? ctx.SOURCE.split(',')[0] : '';
+  const timerEvent = event && (event.Type === 'Timer' || event.Type === 'timer');
+  if (timerEvent && (openid || !(firstSource === 'wx_trigger' || event.Type === 'Timer' && firstSource === 'wx_devtools'))) {
+    return { ok: false, code: 403, msg: '定时维护只能由云端触发' };
+  }
+  if (timerEvent) {
     return timerJob({ source: ctx.SOURCE, eventType: event.Type });
   }
 
   // 支付回调转发（来自 payNotify 云函数，云函数互调时没有 OPENID）
   if (event && event.action === '__payNotify') {
     if (openid) return { ok: false, msg: 'forbidden' };
-    return orders.verifyAndMarkPaid(String(event.orderNo || ''));
+    const orderNo = String(event.orderNo || '').slice(0, 64);
+    if (!orderNo) return { ok: false, msg: 'missing orderNo' };
+    try { return await orders.verifyAndMarkPaid(orderNo); } catch (e) {
+      console.error('payNotify verify', e && e.message);
+      return { ok: false, code: e.code || 500, msg: e.code ? e.message : '查单失败，等待微信重试' };
+    }
   }
   if (event && ['__logisticsNotify', '__fulfillmentWorker'].includes(event.action)) {
     if (openid) return { ok: false, code: 403, msg: '仅允许云端回调' };
@@ -193,7 +237,8 @@ exports.main = async (event, context) => {
     if (!fn && ADMIN[action]) {
       if (!(await admin.isAdmin(openid))) throw new BizError('没有管理权限', 403);
       fn = ADMIN[action];
-      await lazyMaintenance(); // 店员打开管理页时顺带处理（触发器没上传时的兜底）
+      // 店员打开管理页时顺带处理（触发器没上传时的兜底）；兜底失败不影响店员本次操作
+      try { await lazyMaintenance(); } catch (e) { console.error('lazy maintenance', e && e.message); }
     }
     if (!fn) throw new BizError('未知操作：' + action, 404);
     return { ok: true, data: await fn(params, openid, ctx) };
