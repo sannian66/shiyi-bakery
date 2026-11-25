@@ -9,14 +9,17 @@ const TABS = [
 ];
 
 Page({
-  data: { tabs: TABS, tab: 'all', list: [], loading: false, noMore: false, stale: false },
+  data: { tabs: TABS, tab: 'all', list: [], loading: false, noMore: false, stale: false, loadError: '' },
 
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 2 });
     this.reload();
   },
   onPullDownRefresh() { this.reload().then(() => wx.stopPullDownRefresh()); },
-  onReachBottom() { if (!this.data.noMore && !this.data.loading) this.fetch(); },
+  retry() { if (!this.data.loading) this.reload(); },
+  // 翻页失败：保留已加载的订单，只在底部给“再试一次”
+  retryMore() { if (!this.data.loading) this.fetch(); },
+  onReachBottom() { if (!this.data.noMore && !this.data.loading && !this.data.loadError) this.fetch(); },
 
   switchTab(e) {
     const tab = e.currentTarget.dataset.k;
@@ -41,10 +44,14 @@ Page({
       if (seq !== this.fetchSeq || tab !== this.data.tab) return;
       this.page = page + 1;
       const rows = r.map(decorateOrder);
-      if (reset) this.setData({ list: rows, noMore: r.length < 20, stale: false, loading: false });
-      else { const n = this.data.list.length, patch = { noMore: r.length < 20, loading: false }; rows.forEach((o, i) => { patch[`list[${n + i}]`] = o; }); this.setData(patch); }
+      if (reset) this.setData({ list: rows, noMore: r.length < 20, stale: false, loading: false, loadError: '' });
+      else { const n = this.data.list.length, patch = { noMore: r.length < 20, loading: false, loadError: '' }; rows.forEach((o, i) => { patch[`list[${n + i}]`] = o; }); this.setData(patch); }
     } catch (e) {
-      if (seq === this.fetchSeq) this.setData({ loading: false, stale: false });
+      // 失败不能落进“还没有订单”（RU1）：切 tab 失败时旧列表属于别的 tab，一并清掉，显示失败态和重试
+      if (seq !== this.fetchSeq) return;
+      const msg = (e && e.message) || '网络不太好';
+      if (reset) this.setData({ list: [], loading: false, stale: false, loadError: msg });
+      else this.setData({ loading: false, loadError: msg });
     }
   },
 
