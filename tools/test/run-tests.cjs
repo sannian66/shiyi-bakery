@@ -1,21 +1,50 @@
 #!/usr/bin/env node
 // 统一的业务测试入口：npm test 调用。
 // - Node 18+：交给内置 `node --test`，逐个列出 tools/test/*.test.js（不依赖 shell 通配符，Windows 也能用）。
-// - Node 16.13（云函数线上运行时）没有 node:test：用下面的最小兼容层顺序执行同一批测试，
+// - Node 16.13（云函数线上运行时）没有 node:test：用下面的最小兼容层执行同一批测试，每个文件一个子进程，
 //   支持 test / test.beforeEach / test.afterEach / describe / skip，足够覆盖本仓库的写法。
+// 参数：可传若干测试文件名（如 fulfillment.test.js 或 fulfillment），按**完整文件名**精确匹配，
+//   不做子串匹配（否则 fulfillment 会连带 orders-fulfillment.test.js）。
+// 环境变量 SHIYI_TEST_COUNT_FILE=<路径>：结束时把 { node, files, tests, pass, fail, skipped } 写成 JSON，
+//   供 CI 核对 Node16 兼容层与 node --test 的用例总数一致（tools/test/compare-counts.cjs）。
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
 
 const dir = __dirname;
-const filter = process.argv.slice(2);
-let files = fs
+const all = fs
   .readdirSync(dir)
   .filter((f) => f.endsWith('.test.js'))
   .sort();
-if (filter.length) files = files.filter((f) => filter.some((name) => f.includes(name)));
-files = files.map((f) => path.join(dir, f));
+
+/** 把命令行参数解析成测试文件名：只接受完整文件名（可带路径）或去掉 .test.js 的完整名字。 */
+function selectFiles(args, available) {
+  if (!args.length) return available.slice();
+  const picked = [];
+  const unknown = [];
+  for (const arg of args) {
+    const base = path.basename(arg);
+    const name = base.endsWith('.test.js') ? base : base + '.test.js';
+    if (available.includes(name)) {
+      if (!picked.includes(name)) picked.push(name);
+    } else unknown.push(arg);
+  }
+  if (unknown.length) {
+    console.error('没有这些测试文件（需写完整文件名）：' + unknown.join('、'));
+    process.exit(1);
+  }
+  return picked;
+}
+
+function writeCount(summary) {
+  const out = process.env.SHIYI_TEST_COUNT_FILE;
+  if (!out || process.env.SHIYI_TEST_SHIM_CHILD) return;
+  fs.writeFileSync(out, JSON.stringify({ node: process.version, ...summary }, null, 2) + '\n');
+}
+
+const names = selectFiles(process.argv.slice(2), all);
+const files = names.map((f) => path.join(dir, f));
 if (!files.length) {
   console.error('没有找到测试文件：tools/test/*.test.js');
   process.exit(1);
@@ -24,7 +53,28 @@ if (!files.length) {
 const major = Number(process.versions.node.split('.')[0]);
 const forceShim = process.env.SHIYI_TEST_SHIM === '1';
 if (major >= 18 && !forceShim) {
-  const result = cp.spawnSync(process.execPath, ['--test', ...files], { stdio: 'inherit' });
+  if (!process.env.SHIYI_TEST_COUNT_FILE) {
+    const result = cp.spawnSync(process.execPath, ['--test', ...files], { stdio: 'inherit' });
+    process.exit(result.status === null ? 1 : result.status);
+  }
+  // 需要计数：固定 TAP 输出（各版本格式一致），转发给终端的同时解析汇总行。
+  const result = cp.spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...files], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  process.stdout.write(result.stdout || '');
+  process.stderr.write(result.stderr || '');
+  const num = (key) => {
+    const m = new RegExp('^# ' + key + ' (\\d+)$', 'm').exec(result.stdout || '');
+    return m ? Number(m[1]) : null;
+  };
+  writeCount({
+    files: files.length,
+    tests: num('tests'),
+    pass: num('pass'),
+    fail: num('fail'),
+    skipped: num('skipped'),
+  });
   process.exit(result.status === null ? 1 : result.status);
 }
 
@@ -38,6 +88,7 @@ if (!process.env.SHIYI_TEST_SHIM_CHILD && files.length > 1) {
     skipped = 0;
   const started = Date.now();
   for (const file of files) {
+    // 传完整文件名，子进程只加载这一个文件。
     const r = cp.spawnSync(process.execPath, [__filename, path.basename(file)], {
       encoding: 'utf8',
       env: { ...process.env, SHIYI_TEST_SHIM_CHILD: '1' },
@@ -55,6 +106,7 @@ if (!process.env.SHIYI_TEST_SHIM_CHILD && files.length > 1) {
     fail += Number(m[3]);
     skipped += Number(m[4]);
   }
+  writeCount({ files: files.length, tests: total, pass, fail, skipped });
   console.log(
     `# node ${process.version}（兼容层，逐文件隔离）files ${files.length} tests ${total} pass ${pass} fail ${fail} skipped ${skipped} duration_ms ${Date.now() - started}`,
   );
@@ -135,6 +187,7 @@ Module._load = function (request, ...rest) {
       );
     }
   }
+  writeCount({ files: files.length, tests: tests.length, pass, fail, skipped });
   console.log(
     `# node ${process.version}（兼容层）tests ${tests.length} pass ${pass} fail ${fail} skipped ${skipped} duration_ms ${Date.now() - started}`,
   );
