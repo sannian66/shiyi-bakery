@@ -26,7 +26,6 @@ const BASELINE = [
     'cloudfunctions/api/lib/orders.js',
     'cloudfunctions/api/lib/fulfillment.js',
   ],
-  ['cloudfunctions/api/lib/orders.js', 'cloudfunctions/api/lib/fulfillment.js'],
 ];
 
 /** 环的规范形式：从字典序最小的文件开始转一圈，方便与基线比较（与 madge 报告的起点无关）。 */
