@@ -45,3 +45,4 @@ module.exports = {
     shipped: { id: '', fields: {} }, // 例：{ thing1: 'items', thing2: 'expressCompany', character_string3: 'expressNo' }
   },
 };
+// x
