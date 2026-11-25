@@ -223,7 +223,13 @@ function returnBatches(order, l, fallbackAt) {
   const offset = Math.max(0, Math.min(int(src.refundedQty), int(src.qty) - qty));
   return model.takeBatches(model.lineBatches(order, src), offset, qty);
 }
-async function adjustStock(tx, order, lines, direction) {
+/** P3-9：这次返还是否把订单剩下的商品全部退回（按行 ID 对齐；改单暂占的新行 ID 不同，不会误判）。 */
+function returnsWholeOrder(order, lines) {
+  const left = model.remaining(order); if (!left.length) return false;
+  const keyOf = (l) => l.lineId || l.productId + ':' + l.skuId;
+  return left.every((r) => lines.filter((l) => keyOf(l) === keyOf(r)).reduce((n, l) => n + int(l.qty), 0) === r.qty);
+}
+async function adjustStock(tx, order, lines, direction, { join = false } = {}) {
   const selection = orderShape(order); const sign = direction === 'reserve' ? -1 : 1;
   if (selection.source === 'group') {
     const g = await readDoc(tx, 'groups', order.groupId); if (!g) bad('原团库存不存在，需要核对');
@@ -233,7 +239,10 @@ async function adjustStock(tx, order, lines, direction) {
       if (direction === 'reserve' && gi.stock != null && gi.stock - (gi.sold || 0) < l.qty) bad('团购剩余数量不足');
       gi.sold = Math.max(0, (gi.sold || 0) - sign * l.qty);
     }
-    await tx.collection('groups').doc(g._id).update({ data: { items } }); return;
+    // P2-5：参团人数与库存合并为对团文档的一次写（下单 +1；整单取消/退完 −1，P3-9），缩短热点文档的冲突窗口。
+    const joined = direction === 'reserve' ? (join ? 1 : 0) : returnsWholeOrder(order, lines) ? -1 : 0;
+    await tx.collection('groups').doc(g._id).update({ data: { items, ...(joined ? { joined: Math.max(0, (g.joined || 0) + joined) } : {}) } });
+    return;
   }
   const ids = [...new Set(lines.map((l) => l.productId))];
   const times = direction === 'return' ? await reservationTimes(tx, order, lines) : [];
@@ -330,11 +339,7 @@ async function placeOrder(openid, params, { selection, settings, requested, addr
       shippingRefundedAmount: 0, createdAt: now(), expireAt: now() + shop.UNPAID_TIMEOUT_MIN * 60e3, currentPaymentId: orderNo,
       paymentIds: [orderNo], requestSignature: signature };
     await claimUnpaidSlot(tx, openid, orderNo, doc.expireAt);
-    await adjustStock(tx, doc, lines, 'reserve');
-    if (group) {
-      const latest = await readDoc(tx, 'groups', group._id);
-      await tx.collection('groups').doc(group._id).update({ data: { joined: (latest.joined || 0) + 1 } });
-    }
+    await adjustStock(tx, doc, lines, 'reserve', { join: !!group });
     await tx.collection('orders').doc(orderNo).set({ data: doc });
     await finance().ensurePayment(tx, { id: orderNo, openid, amount: doc.total, purpose: 'order', targetId: orderNo,
       orderId: orderNo, expireAt: doc.expireAt, title: '十一的面包-' + lines[0].name });
@@ -343,11 +348,8 @@ async function placeOrder(openid, params, { selection, settings, requested, addr
 }
 async function releaseStock(tx, order) {
   if (order.stockReturned) return;
+  // 团购参团人数在 adjustStock 里随整单返还一起减（P2-5 合并写）。
   await adjustStock(tx, order, order.items.map((l) => ({ ...l, qty: l.qty - (l.refundedQty || 0) })).filter((l) => l.qty > 0), 'return');
-  if (orderShape(order).source === 'group') {
-    const g = await readDoc(tx, 'groups', order.groupId);
-    await tx.collection('groups').doc(g._id).update({ data: { joined: Math.max(0, (g.joined || 0) - 1) } });
-  }
 }
 async function cancelUnpaid(orderNo, reason, expectedPaymentId) {
   return withTxRetry(() => txn(async (tx) => {

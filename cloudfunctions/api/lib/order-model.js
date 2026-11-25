@@ -97,12 +97,13 @@ function isTxConflict(e) {
   return /transaction.*(conflict|abort)|write ?conflict|conflict.*transaction|事务.*冲突|写冲突/i.test(String(e.errMsg || e.message || ''));
 }
 const BUSY_MESSAGE = '现在下单的人有点多，请稍等一下再点一次（不会重复扣款或重复下单）';
-async function withTxRetry(run, { tries = 3, message = BUSY_MESSAGE, waitMs = 60 } = {}) {
+// P2-5：开团瞬间几十人同时下单时，5 次重试、线性退避加随机抖动（错开同一时刻的重试），总等待约 1 秒内。
+async function withTxRetry(run, { tries = 5, message = BUSY_MESSAGE, waitMs = 60 } = {}) {
   for (let i = 1; ; i++) {
     try { return await run(); } catch (e) {
       if (!isTxConflict(e)) throw e;
       if (i >= tries) throw Object.assign(new BizError(message, 'BUSY'), { retryable: true, cause: e });
-      await new Promise((r) => setTimeout(r, waitMs * i));
+      await new Promise((r) => setTimeout(r, waitMs * i + Math.floor(Math.random() * waitMs)));
     }
   }
 }

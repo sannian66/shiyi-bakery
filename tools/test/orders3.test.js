@@ -214,3 +214,50 @@ test('P2-4 快递100/京东秒送：只有官方码表里明确拒绝的码算�
     }
   } finally { http.postForm = real.form; http.postJSON = real.json; }
 });
+
+// ---------- P2-5 / P3-9 团购热点写与参团人数 ----------
+async function groupSetup() {
+  await put('groups', 'g', { title: '周末团', startAt: clock - 1, endAt: clock + 3600e3, closed: false, joined: 0, allowedFulfillments: ['pickup'],
+    pickupStartAt: clock, pickupEndAt: clock + 86400e3,
+    items: [{ productId: 'p', skuId: 's', name: '可颂', skuName: '单个', price: 1000, stock: 100, sold: 0 }] });
+}
+async function joinGroup(who, qty, requestId) {
+  mock.__state.openid = who;
+  const params = { source: 'group', mode: 'takeout', fulfillment: 'pickup', groupId: 'g', items: [{ productId: 'p', skuId: 's', qty }] };
+  const q = await orders.checkoutQuote(who, params);
+  return orders.createOrder(who, { ...params, quoteToken: q.quoteToken, requestId });
+}
+test('P2-5 团购下单对团文档只写一次（库存与参团人数合并）；冲突重试 5 次', async () => {
+  await groupSetup();
+  const db = mock.database(), realTx = db.runTransaction; let groupWrites = 0;
+  db.runTransaction = (fn) => realTx.call(db, (tx) => fn({ collection: (n) => {
+    const c = tx.collection(n);
+    return n !== 'groups' ? c : { ...c, doc: (id) => { const d = c.doc(id); return { ...d, update: (arg) => { groupWrites++; return d.update(arg); } }; } };
+  } }));
+  try { await joinGroup('alice', 2, 'g1'); } finally { db.runTransaction = realTx; }
+  assert.equal(groupWrites, 1);
+  const g = await read('groups', 'g');
+  assert.equal(g.joined, 1); assert.equal(g.items[0].sold, 2);
+  let n = 0;
+  const model = require('../../cloudfunctions/api/lib/order-model');
+  await assert.rejects(model.withTxRetry(async () => { n++; throw { errCode: -502001 }; }, { waitMs: 0 }), (e) => e.code === 'BUSY');
+  assert.equal(n, 5);
+});
+
+test('P3-9 团购整单退款减参团人数；部分退款不减；超时取消照常减', async () => {
+  await groupSetup();
+  const a = await joinGroup('alice', 2, 'a'); const b = await joinGroup('bob', 1, 'b'); const c = await joinGroup('mallory', 1, 'c');
+  assert.equal((await read('groups', 'g')).joined, 3);
+  await finance.payOrder('alice', { id: a._id }); await finance.payOrder('bob', { id: b._id });
+  const line = (await read('orders', a._id)).items[0];
+  await finance.refundOrder('boss', { id: a._id, requestId: 'fa1', items: [{ lineId: line.lineId, qty: 1 }], reason: 'x' });
+  assert.equal((await read('groups', 'g')).joined, 3, '部分退款不减人数');
+  await finance.refundOrder('boss', { id: a._id, requestId: 'fa2', items: [{ lineId: line.lineId, qty: 1 }], reason: 'x' });
+  assert.equal((await read('groups', 'g')).joined, 2, '退完减 1');
+  const bl = (await read('orders', b._id)).items[0];
+  await finance.refundOrder('boss', { id: b._id, requestId: 'fb', items: [{ lineId: bl.lineId, qty: 1 }], reason: 'x' });
+  assert.equal((await read('groups', 'g')).joined, 1);
+  await orders.cancelUnpaid(c._id, 'timeout');
+  const g = await read('groups', 'g');
+  assert.equal(g.joined, 0); assert.equal(g.items[0].sold, 0);
+});
