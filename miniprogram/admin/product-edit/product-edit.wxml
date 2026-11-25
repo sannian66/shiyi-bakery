@@ -61,7 +61,7 @@
   </view>
 
   <view wx:if="{{id}}" class="center" style="padding: 20rpx 0 40rpx"><text class="op danger" bindtap="remove">归档这个商品</text></view>
-  <view style="height: 180rpx"></view>
+  <view class="bottom-bar-space"></view>
   <view class="bottom-bar">
     <button class="btn block" hover-class="btn-hover" disabled="{{saving || uploading}}" bindtap="save">{{id ? '保存' : '上架'}}</button>
   </view>

@@ -5,18 +5,18 @@ const EXPRESS = ['顺丰速运', '京东快递', '中通快递', '圆通速递',
 const token = (prefix) => prefix + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 const ask = (options) => new Promise((resolve) => wx.showModal({ ...options, success: resolve, fail: () => resolve({ confirm: false }) }));
 Page({
-  data: { o: null, isOwner: false, express: EXPRESS, expIndex: 0, expressNo: '', shipOpen: false, busy: false, refunds: [], refundOpen: false, refundLines: [], shippingAmount: '', refundReason: '', refundEstimate: 0, changeOpen: false, changeLines: [], changeAddress: null, changeRemark: '', changePreview: null, candidates: [], pickOpen: false, stockOpen: false, stockLines: [], stockRefundId: '', },
+  data: { o: null, loadError: '', isOwner: false, express: EXPRESS, expIndex: 0, expressNo: '', shipOpen: false, busy: false, refunds: [], refundOpen: false, refundLines: [], shippingAmount: '', refundReason: '', refundEstimate: 0, changeOpen: false, changeLines: [], changeAddress: null, changeRemark: '', changePreview: null, candidates: [], pickOpen: false, stockOpen: false, stockLines: [], stockRefundId: '', },
   // 首次打开只在 onShow 加载一次（原 onLoad + onShow 会请求两次，C28）
   onLoad(q) { this.id = q.id; this.includeArchived = q.includeArchived === '1'; },
   onShow() { if (this.id) this.load(); },
   async load() {
     try {
-      const o = decorateOrder(await api.call('adminOrder', { id: this.id, includeArchived: this.includeArchived }));
+      const o = decorateOrder(await api.call('adminOrder', { id: this.id, includeArchived: this.includeArchived }, { silent: !this.data.o }));
       o.deletable = ['cancelled', 'completed', 'refunded'].includes(o.status) && !o.archived;
       o.readyText = time(o.readyAt);
       o.editable = o.status === 'paid' && !!o.pricingPolicy && !o.locked && !o.preparingAt && !o.readyAt && !o.verifiedAt && !o.verificationAt && !o.shipmentId && !o.fulfillmentLocked && (!o.preparationStatus || o.preparationStatus === 'queued');
       this.setData({ o, isOwner: !!getApp().globalData.isOwner, refunds: (o.refunds || []).map((r) => ({ ...r, label: refundLabel(r.status), timeText: time(r.createdAt), canReturn: ['success', 'succeeded', 'completed'].includes(r.status) && r.requiresReturn && !r.stockReturned && (r.items || []).some((l) => l.qty > (l.returnedQty || 0)) })), expressNo: o.expressNo || '', expIndex: Math.max(0, EXPRESS.indexOf(o.expressCompany)) });
-    } catch (e) {}
+    } catch (e) { if (!this.data.o) this.setData({ loadError: e.message || '网络不太好' }); }
   },
   copy(e) { wx.setClipboardData({ data: e.currentTarget.dataset.v }); },
   copyAddress() { const a = this.data.o.address; if (a) wx.setClipboardData({ data: `${a.name} ${a.phone} ${a.province || ''}${a.city || ''}${a.district || ''}${a.detail}` }); },

@@ -19,6 +19,7 @@ const heroSelection = (ids, products) => {
 Page({
   labelPrinter() { navigate('/admin/label-printer/label-printer'); },
   data: {
+    loadError: '',
     s: null, isOwner: false, products: [], heroProducts: [], heroCandidates: [], heroIndex: 0, storyBlocks: [], openingDays: [], levels: [], topups: [], pauseDate: '', pauseTime: '19:00',
     shippingFee: '',
     freeShippingOver: '',
@@ -28,10 +29,12 @@ Page({
     deliveryFreeYuan: '',
   },
 
+  reload() { this.onLoad(); },
   async onLoad() {
+    this.setData({ loadError: '' });
     try {
       await getApp().ensureLogin();
-      const s = await api.call('settings', {}, { loading: true });
+      const s = await api.call('settings', {}, { silent: true });
       const { products: allProducts } = await api.call('products');
       const products = (allProducts || []).filter((p) => p.onSale && !p.archived && !p.deleted);
       const hero = heroSelection(Array.isArray(s.heroProductIds) ? s.heroProductIds : [s.heroProductId], products);
@@ -46,7 +49,7 @@ Page({
         deliveryMaxKm: String((s.deliveryMaxM || 0) / 1000),
         deliveryFreeYuan: s.deliveryFreeOver ? yuan(s.deliveryFreeOver) : '',
       });
-    } catch (e) {}
+    } catch (e) { if (!this.data.s) this.setData({ loadError: e.message || '网络不太好' }); }
   },
 
   onInput(e) { this.setData({ ['s.' + e.currentTarget.dataset.k]: e.detail.value }); },

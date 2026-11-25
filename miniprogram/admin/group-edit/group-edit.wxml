@@ -44,7 +44,7 @@
     <block-editor value="{{blocks}}" folder="groups" bind:change="onBlocks" />
   </view>
 
-  <view style="height: 180rpx"></view>
+  <view class="bottom-bar-space"></view>
   <view class="bottom-bar"><view class="btn block" bindtap="save">{{id ? '保存' : '开团'}}</view></view>
 
   <sheet show="{{pickOpen}}" title="选择团购商品" bind:close="closePick">

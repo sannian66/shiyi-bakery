@@ -2,19 +2,19 @@ const api = require('../../utils/api');
 const { decorateOrder, money, navigate } = require('../../utils/util');
 
 Page({
-  data: { s: null, onlyUnshipped: true, mergingBusy: false, shippingBatch: null },
+  data: { s: null, loadError: '', onlyUnshipped: true, mergingBusy: false, shippingBatch: null },
   onLoad(q) { this.id = q.id; this.shippingBatchId = wx.getStorageSync('shipping-refund:' + this.id) || ''; },
   onShow() { this.load(); clearInterval(this.shippingTimer); if (this.shippingBatchId) { this.pollShippingBatch(); this.shippingTimer = setInterval(() => this.pollShippingBatch(), 10000); } },
   onHide() { clearInterval(this.shippingTimer); }, onUnload() { clearInterval(this.shippingTimer); },
   onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
   async load() {
     try {
-      const s = await api.call('groupSummary', { id: this.id });
+      const s = await api.call('groupSummary', { id: this.id }, { silent: !this.data.s });
       s.orders = s.orders.map(decorateOrder);
       s.mergeGroups = (s.mergeGroups || []).map((g) => ({ ...g, expectedShippingYuan: money(g.totalShipping), orders: (g.orders || []).map(decorateOrder) }));
       this.setData({ s });
       wx.setNavigationBarTitle({ title: s.title });
-    } catch (e) {}
+    } catch (e) { if (!this.data.s) this.setData({ loadError: e.message || '网络不太好' }); }
   },
   toggle() { this.setData({ onlyUnshipped: !this.data.onlyUnshipped }); },
   open(e) { navigate('/admin/order/order?id=' + e.currentTarget.dataset.id); },

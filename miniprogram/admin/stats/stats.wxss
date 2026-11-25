@@ -1,7 +1,7 @@
 @import "../admin.wxss";
 .dim { opacity: 0.55; }
 
-.kpis { display: flex; margin: 24rpx 32rpx 0; padding: 26rpx 0; background: rgba(188, 214, 238, 0.45); border-radius: 60rpx 16rpx 60rpx 16rpx / 16rpx 60rpx 16rpx 60rpx; }
+.kpis { display: flex; margin: 24rpx 32rpx 0; padding: 26rpx 0; background: var(--sky-a45); border-radius: 60rpx 16rpx 60rpx 16rpx / 16rpx 60rpx 16rpx 60rpx; }
 .kpi { flex: 1; display: flex; flex-direction: column; align-items: center; }
 .big { font-size: 52rpx; line-height: 1.3; }
 
@@ -18,13 +18,13 @@
 .tick { position: absolute; right: 14rpx; transform: translateY(-50%); font-size: 20rpx; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .plot { position: relative; flex: 1; min-width: 0; }
 .grid { position: absolute; left: 0; right: 0; height: 0; border-top: 2rpx solid var(--line); }
-.grid.base { border-top-color: #cfc3b0; }
+.grid.base { border-top-color: var(--line-strong); }
 .cols { position: absolute; inset: 0; display: flex; }
 /* 整列都能点，不用正好点在柱子上 */
 .col { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; }
-.col.on { background: rgba(188, 214, 238, 0.4); }
-.bar { width: calc(100% - 4rpx); max-width: 48rpx; background: #c98a4f; border-radius: 8rpx 8rpx 0 0; }
-.col.on .bar { background: #a56c38; }
+.col.on { background: var(--sky-a45); }
+.bar { width: calc(100% - 4rpx); max-width: 48rpx; background: var(--crust); border-radius: 8rpx 8rpx 0 0; }
+.col.on .bar { background: var(--crust-deep); }
 
 .xaxis { display: flex; height: 44rpx; margin-left: 84rpx; }
 .xslot { position: relative; flex: 1; min-width: 0; }
@@ -35,7 +35,7 @@
 .best:last-child { border-bottom: none; padding-bottom: 0; }
 /* 右边留出 130rpx 给「86 份」这个数字：最长的横条也不会把数字挤出卡片 */
 .hrow { display: flex; align-items: center; margin-top: 8rpx; padding-right: 130rpx; }
-.hbar { flex-shrink: 0; height: 16rpx; min-width: 6rpx; background: #c98a4f; border-radius: 0 8rpx 8rpx 0; }
+.hbar { flex-shrink: 0; height: 16rpx; min-width: 6rpx; background: var(--crust); border-radius: 0 8rpx 8rpx 0; }
 .hval { flex-shrink: 0; margin-left: 14rpx; font-size: 24rpx; color: var(--ink-2); white-space: nowrap; }
 
 /* —— 每天明细 —— */

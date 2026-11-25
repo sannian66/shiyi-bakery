@@ -1,9 +1,10 @@
 .block-text { width: 100%; min-height: 100rpx; margin-top: 18rpx; font-size: 28rpx; line-height: 1.7; }
-.toolbar { text-align: right; color: var(--sky-deep); font-size: 26rpx; padding: 14rpx 0; }
+.toolbar { text-align: right; color: var(--sky-ink); font-size: 26rpx; padding: 14rpx 0; }
 .block { padding: 20rpx 0; border-bottom: 2rpx dashed var(--line); }
 .bar, .bold { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 24rpx; }
 .bar-label, .bar-action { margin-right: 18rpx; }
-.bar-action { color: var(--sky-deep); }
-.image { width: 100%; display: block; margin: 18rpx 0; border-radius: 10rpx; }
+.bar-action { display: inline-flex; align-items: center; min-height: 64rpx; padding: 0 16rpx; margin-right: 0; color: var(--sky-ink); }
+.bar-action.danger { color: var(--stamp-ink); margin-left: 16rpx; }
+.image { width: 100%; display: block; margin: 18rpx 0; border-radius: var(--r-xs); }
 .upload { padding: 48rpx; text-align: center; background: var(--paper); margin-top: 18rpx; }
-.add { display: flex; justify-content: space-between; color: var(--sky-deep); padding: 22rpx 0; font-size: 28rpx; }
+.add { display: flex; justify-content: space-between; color: var(--sky-ink); padding: 22rpx 0; font-size: 28rpx; }

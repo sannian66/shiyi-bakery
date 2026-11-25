@@ -72,6 +72,6 @@
   </block>
 
   <view class="note small muted">按付款时间算天；收入已经扣掉退款，整单退款的面包不算卖出。商品退款扣减对应数量和金额，归档订单仍保留统计。</view>
-  <view style="height: 60rpx"></view>
+  <view class="space-60"></view>
 </view>
 <home-btn />

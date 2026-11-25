@@ -1,4 +1,4 @@
-.stepper { display: inline-flex; align-items: center; }
+.stepper { display: inline-flex; align-items: center; justify-content: flex-end; min-width: 164rpx; } /* 0→1 时不再把价格挤着左移（U30） */
 /* 手绘圆圈保持 52rpx，伪元素把可点区域扩到 88rpx（U2）；数字最小 60rpx，保证两侧热区不重叠 */
 .b {
   width: 52rpx; height: 52rpx; line-height: 46rpx; text-align: center; font-size: 38rpx; box-sizing: border-box;

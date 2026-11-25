@@ -120,8 +120,11 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.equal(p.data.capsuleInset, 106);
   assert.ok(p.data.dateText);
   const template = fs.readFileSync(path.join(ROOT, 'pages/index/index.wxml'), 'utf8');
-  assert.ok(template.includes('class="logo" src="/images/hero.png"'));
-  assert.equal((template.match(/\/images\/hero\.png/g) || []).length, 1);
+  // 店招小logo：原图 hero.png 或其缩小派生图 hero-logo.png（由图片压缩分支提供），只出现一次
+  const logo = template.match(/class="logo" src="\/images\/(hero(?:-logo)?\.png)"/);
+  assert.ok(logo, '首页店招应使用 hero.png 或 hero-logo.png');
+  assert.equal((template.match(/\/images\/hero(?:-logo)?\.png/g) || []).length, 1);
+  if (!fs.existsSync(path.join(ROOT, 'images', logo[1]))) console.warn('WARN 首页店招引用的 /images/' + logo[1] + ' 尚不存在，需与图片压缩分支一起合并');
   assert.ok(template.includes('padding-right: {{capsuleInset}}px'));
   assert.ok(!template.includes('door-s'));
   assert.ok(template.includes('进店坐坐') && template.includes('外卖跑腿'));

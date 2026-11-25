@@ -3,7 +3,7 @@
 .scan { margin: 28rpx 0; }
 .code-row { display: flex; align-items: center; gap: 18rpx; }
 .code-input { flex: 1; min-width: 0; padding: 20rpx; background: var(--paper-2); border-radius: 12rpx; font-size: 26rpx; }
-.error { color: var(--stamp); line-height: 1.8; padding-top: 18rpx; }
+.error { color: var(--stamp-ink); line-height: 1.8; padding-top: 18rpx; }
 .preview { margin-top: 28rpx; }
 .order-no { font-size: 26rpx; }
 .status { font-size: 26rpx; }

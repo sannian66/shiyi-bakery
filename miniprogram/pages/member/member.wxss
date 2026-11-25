@@ -1,8 +1,8 @@
-.op { color: var(--sky-deep); font-size: 26rpx; padding: 6rpx 0 6rpx 24rpx; }
+.card > .link { padding-left: 0; }
 .member-card { padding: 36rpx; }
 .member-level { font-size: 38rpx; margin-bottom: 32rpx; }
 .balance { font-size: 64rpx; margin: 12rpx 0 24rpx; }
 .amounts { display: flex; flex-wrap: wrap; gap: 14rpx; margin: 22rpx 0; }
-.amount { padding: 20rpx 30rpx; border: 2rpx solid var(--line); border-radius: 12rpx; }
-.amount.on { background: var(--sky); border-color: var(--sky-deep); }
+.amount { padding: 20rpx 30rpx; border: 3rpx solid var(--line); border-radius: var(--r-chip-hand); }
+.amount.on { background: var(--sky-a45); border-color: var(--ink); }
 .record { border-top: 2rpx dashed var(--line); padding: 20rpx 0; font-size: 26rpx; }
