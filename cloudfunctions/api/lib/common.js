@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 
@@ -7,7 +8,9 @@ const C = (name) => db.collection(name);
 
 const COLLECTIONS = ['users', 'categories', 'products', 'tables', 'groups', 'orders', 'settings', 'counters',
   'payments', 'refunds', 'ledger', 'topups', 'order_changes', 'verifications', 'shipments', 'shipment_batches', 'integration_events', 'shipping_refund_batches',
-  'label_printer_pairs', 'label_printers', 'label_print_jobs'];
+  'label_printer_pairs', 'label_printers', 'label_print_jobs', 'errors'];
+// 集合清单版本：新增集合时改这个数，冷启动只读一次 counters/schema 标记，缺失时才建集合。
+const SCHEMA_VERSION = COLLECTIONS.length + ':2026-11-26';
 
 class BizError extends Error {
   constructor(msg, code = 400) { super(msg); this.code = code; }
@@ -77,25 +80,100 @@ async function txGet(tx, coll, id) {
   }
 }
 
-/** 取全部（突破单次 100 条限制） */
+/** 读取上限：任何「取全部」都不允许无上限读取（云函数 60 秒、回包 1MB）。 */
+const READ_CAP = 5000;
+/** 取全部（突破单次 100 条限制），最多 max 条（不超过 READ_CAP）；需要知道是否截断用 getAllCapped。 */
 async function getAll(query, max = 1000) {
+  return (await getAllCapped(query, max)).rows;
+}
+/** 分页读取至多 max 条，返回 { rows, truncated }：读到上限时 truncated=true，调用方必须把它告诉前端。 */
+async function getAllCapped(query, max = 1000) {
+  const cap = Math.min(READ_CAP, Number.isFinite(Number(max)) && Number(max) > 0 ? Math.floor(Number(max)) : READ_CAP);
   const out = [];
-  for (let skip = 0; skip < max; skip += 100) {
-    const pageSize = Math.min(100, max - skip);
+  for (let skip = 0; skip < cap; skip += 100) {
+    const pageSize = Math.min(100, cap - skip);
     const r = await query.skip(skip).limit(pageSize).get();
     out.push(...r.data);
-    if (r.data.length < pageSize) break;
+    if (r.data.length < pageSize) return { rows: out, truncated: false };
   }
-  return out;
+  // 恰好读满：再探一条判断是否还有
+  const more = await query.skip(cap).limit(1).get();
+  return { rows: out, truncated: more.data.length > 0 };
 }
 
-/** 首次运行自动建集合（已存在会报错，忽略） */
+/**
+ * 首次运行自动建集合：冷启动先读 counters/schema 标记，版本一致就不再调用 createCollection；
+ * 缺失或版本变化时才逐个创建（已存在报错忽略）并写标记。进程内只做一次。
+ */
 let ensured = false;
+let ensuring = null;
 async function ensureCollections() {
   if (ensured) return;
-  await Promise.all(COLLECTIONS.map((n) => db.createCollection(n).catch(() => {})));
-  ensured = true;
+  if (!ensuring) ensuring = (async () => {
+    let mark = null;
+    try { mark = await getDoc('counters', 'schema'); } catch (e) { mark = null; }
+    if (!mark || mark.version !== SCHEMA_VERSION) {
+      await Promise.all(COLLECTIONS.map((n) => db.createCollection(n).catch(() => null))); // 已存在会报错，属正常
+      try { await C('counters').doc('schema').set({ data: { version: SCHEMA_VERSION, at: now() } }); } catch (e) { console.error('schema mark', e && e.message); }
+    }
+    ensured = true;
+  })().finally(() => { ensuring = null; });
+  return ensuring;
 }
+
+/**
+ * RC7：资金等关键路径的错误不再静默吞掉。写一条 errors 记录（截断、不含敏感字段），自身失败只打日志，绝不抛出。
+ * scope 如 'refund'、'balance'、'late'；refId 为相关单据 id。
+ */
+async function logError(scope, refId, e, extra) {
+  const row = { scope: String(scope || '').slice(0, 40), refId: String(refId || '').slice(0, 80),
+    code: String(e && (e.code || e.errCode) || '').slice(0, 60), msg: String(e && (e.message || e.errMsg) || e || '').slice(0, 300), at: now() };
+  if (extra && typeof extra === 'object') row.extra = String(JSON.stringify(extra, (k, v) => (/openid|secret|token|sign|key/i.test(k) ? undefined : v)) || '').slice(0, 1000);
+  console.error('[' + row.scope + ']', row.refId, row.code, row.msg);
+  try { await C('errors').add({ data: row }); } catch (err) { console.error('logError write failed', err && err.message); }
+  return row;
+}
+/** 便于 promise.catch(logFail('refund', id)) 的写法 */
+const logFail = (scope, refId, extra) => (e) => logError(scope, refId, e, extra);
+
+/** 给外部调用（微信支付等）加显式超时：超时抛 code=TIMEOUT，结果视为「不确定」，由调用方按退避重试/核对。 */
+function withTimeout(promise, ms, label = '外部接口') {
+  let timer;
+  const t = new Promise((_resolve, reject) => { timer = setTimeout(() => reject(Object.assign(new Error(label + '超时'), { code: 'TIMEOUT' })), ms); });
+  return Promise.race([promise, t]).finally(() => clearTimeout(timer));
+}
+
+// ---------- 服务端密钥（报价签名） ----------
+// 密钥存 settings/secret.quoteSecret（顾客读不到），首次使用时事务内自动生成；也可用云函数环境变量 QUOTE_SECRET 覆盖。
+let quoteSecretCache = '';
+async function quoteSecret() {
+  if (process.env.QUOTE_SECRET) return process.env.QUOTE_SECRET;
+  if (quoteSecretCache) return quoteSecretCache;
+  const doc = await getDoc('settings', 'secret');
+  if (doc && doc.quoteSecret) return (quoteSecretCache = doc.quoteSecret);
+  quoteSecretCache = await txn(async (tx) => {
+    const cur = await txGet(tx, 'settings', 'secret');
+    if (cur && cur.quoteSecret) return cur.quoteSecret;
+    const secret = crypto.randomBytes(32).toString('hex');
+    if (cur) await tx.collection('settings').doc('secret').update({ data: { quoteSecret: secret } });
+    else await tx.collection('settings').doc('secret').set({ data: { quoteSecret: secret } });
+    return secret;
+  });
+  return quoteSecretCache;
+}
+const canonical = (data) => (typeof data === 'string' ? data : JSON.stringify(data));
+/** 报价签名：HMAC-SHA256(服务端密钥, data)，data 为字符串或可 JSON 序列化对象，返回 64 位十六进制。 */
+async function quoteSign(data) {
+  return crypto.createHmac('sha256', await quoteSecret()).update(canonical(data)).digest('hex');
+}
+/** 校验报价签名（常量时间比较）；签名格式不对直接 false。 */
+async function quoteVerify(data, sig) {
+  if (typeof sig !== 'string' || !/^[0-9a-f]{64}$/.test(sig)) return false;
+  const expect = Buffer.from(await quoteSign(data), 'hex');
+  return crypto.timingSafeEqual(expect, Buffer.from(sig, 'hex'));
+}
+/** 测试用：清掉进程内密钥缓存（内存数据库重置后） */
+const resetSecretCache = () => { quoteSecretCache = ''; ensured = false; };
 
 // ---------- 店铺设置 ----------
 const DEFAULT_SETTINGS = {
@@ -257,7 +335,7 @@ const str = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);
 const int = (v, d = 0) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : d);
 
 module.exports = {
-  cloud, db, _, C, BizError, bad, now, txn, cnDate, cnHM, isHM, cnDayStart, getDoc, txGet, isNotFound, getAll,
-  ensureCollections, getSettings, cleanSettings, DEFAULT_SETTINGS, str, int,
+  cloud, db, _, C, BizError, bad, now, txn, cnDate, cnHM, isHM, cnDayStart, getDoc, txGet, isNotFound, getAll, getAllCapped, READ_CAP,
+  ensureCollections, logError, logFail, withTimeout, quoteSecret, quoteSign, quoteVerify, resetSecretCache, COLLECTIONS, getSettings, cleanSettings, DEFAULT_SETTINGS, str, int,
   cleanContentBlocks, cleanOpeningHours, cleanMemberLevels,
 };
