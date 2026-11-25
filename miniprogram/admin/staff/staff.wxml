@@ -1,11 +1,13 @@
 <mock-banner />
-<view class="tip small muted">新店员：打开小程序「我的」页，连续点 5 下最底部的小字，输入邀请码即可加入。连续输错 5 次要等 1 小时才能再试。</view>
+<view class="tip small muted">新店员：点店主转发的「店员入口」卡片（或在「我的」页连续点 5 下最底部的小字），输入邀请码即可加入。连续输错 5 次要等 1 小时才能再试。</view>
 
 <!-- 邀请码：只有店主能看到和更换 -->
 <view wx:if="{{isOwner}}" class="card">
-  <view class="between"><text class="hand card-title" style="margin-bottom: 0">店员邀请码</text><text class="op" bindtap="copyCode">复制</text></view>
+  <view class="between"><text class="hand card-title" style="margin-bottom: 0">店员邀请码</text><text class="op" hover-class="tap-dim" bindtap="copyCode">复制</text></view>
   <text class="code" user-select>{{code || '…'}}</text>
-  <view class="row"><text class="op first" bindtap="randomCode">换一个随机的</text><text class="op" bindtap="customCode">自己定一个</text></view>
+  <view class="row"><text class="op first" hover-class="tap-dim" bindtap="randomCode">换一个随机的</text><text class="op" hover-class="tap-dim" bindtap="customCode">自己定一个</text></view>
+  <!-- 转发店员入口卡片（RU26）：卡片只带入口，不带邀请码；邀请码另外私下告诉新店员 -->
+  <button class="btn small ghost share-join" open-type="share" hover-class="btn-hover">把店员入口发给新店员</button>
   <view class="field-tip code-tip">换了之后旧的邀请码立刻失效，已经加入的店员不受影响。只有店主能看到和更换邀请码。</view>
 </view>
 <view wx:elif="{{loaded}}" class="tip small muted">邀请码只有店主能看到，需要的话找店主要。移除店员也要找店主。</view>

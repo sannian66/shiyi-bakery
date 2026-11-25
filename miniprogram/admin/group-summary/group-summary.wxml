@@ -51,7 +51,7 @@
     <view class="op" bindtap="pollShippingBatch">刷新退款进度</view>
   </view>
   <view class="between bar">
-    <view class="row small" bindtap="toggle"><view class="check">{{onlyUnshipped ? '✓' : ''}}</view>只看待发货</view>
+    <view class="row small only-row" aria-role="checkbox" aria-checked="{{!!onlyUnshipped}}" hover-class="tap-dim" bindtap="toggle"><view class="check" aria-hidden="true">{{onlyUnshipped ? '✓' : ''}}</view>只看待发货</view>
     <text class="op" bindtap="copyAll">复制全部（发给快递/存表格）</text>
   </view>
 

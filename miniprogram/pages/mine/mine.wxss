@@ -11,3 +11,5 @@
 .shop-ico { width: 80rpx; height: 80rpx; margin-right: var(--sp-2); }
 .foot { text-align: center; font-size: var(--fs-cap); padding: var(--sp-6) 0 var(--sp-2h); letter-spacing: 4rpx; }
 .join { padding: var(--sp-1) var(--sp-4h) var(--sp-5); }
+
+.join-btn { margin-top: var(--sp-4h); }

@@ -21,7 +21,7 @@
     </view>
     <view class="muted small">请按上面的剩余数量核销。已退款商品不交付。</view>
     <view wx:if="{{preview.reason}}" class="error">{{preview.reason}}</view>
-    <view wx:if="{{preview.canVerify}}" class="btn block confirm" bindtap="confirm">{{busy ? '处理中…' : preview.groupDinein ? '确认到店，核销并开始制作' : '确认已交付，完成核销'}}</view>
+    <view wx:if="{{preview.canVerify}}" class="btn block confirm {{busy ? 'disabled' : ''}}" aria-role="button" aria-disabled="{{busy}}" hover-class="{{busy ? 'none' : 'btn-hover'}}" bindtap="confirm">{{busy ? '处理中…' : preview.groupDinein ? '确认到店，核销并开始制作' : '确认已交付，完成核销'}}</view>
     <view wx:if="{{preview.canExtend}}" class="btn ghost block confirm" bindtap="openExtend">与顾客确认后延长领取时间</view>
     <view wx:if="{{extendOpen}}" class="extend-panel">
       <view class="muted small">新的领取截止时间（北京时间）</view>

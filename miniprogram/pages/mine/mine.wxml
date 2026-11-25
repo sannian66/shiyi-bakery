@@ -50,7 +50,7 @@
         <text class="field-label">称呼</text>
         <input class="field-input" value="{{nickname}}" bindinput="onNick" placeholder="比如：十一" placeholder-class="placeholder" maxlength="20" />
       </view>
-      <view class="btn block" style="margin-top: 40rpx" bindtap="join">成为店员</view>
+      <view class="btn block join-btn {{joining ? 'disabled' : ''}}" aria-role="button" aria-disabled="{{joining}}" hover-class="{{joining ? 'none' : 'btn-hover'}}" bindtap="join">{{joining ? '加入中…' : '成为店员'}}</view>
     </view>
   </sheet>
 </view>

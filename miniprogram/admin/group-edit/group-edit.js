@@ -113,12 +113,16 @@ Page({
     // 新开团带 requestId：超时重试不会开出两个团（F8）
     if (!id) this.createRequestId = this.createRequestId || requestId('group');
     this.saving = true;
+    this.setData({ saving: true });
     try {
       await api.call('saveGroup', id ? { group } : { group, requestId: this.createRequestId }, { loading: '保存中' });
       wx.showModal({
         title: id ? '已保存' : '开团成功', content: '回到列表后可以把团分享到微信群', showCancel: false,
         success: () => wx.navigateBack(),
       });
-    } catch (e) { this.saving = false; }
+    } catch (e) {
+      this.saving = false;
+      this.setData({ saving: false });
+    }
   },
 });

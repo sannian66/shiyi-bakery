@@ -10,3 +10,6 @@
 .hot { color: var(--stamp-ink); }
 
 .merge-group { border-top: 2rpx dashed var(--line); padding: var(--sp-3) 0; line-height: 1.8; font-size: var(--fs-body); }
+
+/* 整行可点，热区 ≥72rpx（RU13） */
+.only-row { min-height: 72rpx; }

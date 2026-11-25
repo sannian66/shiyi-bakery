@@ -8,13 +8,13 @@
     </view>
     <view class="field">
       <text class="field-label">开团</text>
-      <picker mode="date" value="{{startDate}}" data-k="startDate" bindchange="onPick" class="dt">{{startDate}}</picker>
-      <picker mode="time" value="{{startTime}}" data-k="startTime" bindchange="onPick" class="dt">{{startTime}}</picker>
+      <picker mode="date" value="{{startDate}}" data-k="startDate" bindchange="onPick"><view class="picker-box dt">{{startDate}}</view></picker>
+      <picker mode="time" value="{{startTime}}" data-k="startTime" bindchange="onPick"><view class="picker-box dt">{{startTime}}</view></picker>
     </view>
     <view class="field">
       <text class="field-label">截团</text>
-      <picker mode="date" value="{{endDate}}" data-k="endDate" bindchange="onPick" class="dt">{{endDate}}</picker>
-      <picker mode="time" value="{{endTime}}" data-k="endTime" bindchange="onPick" class="dt">{{endTime}}</picker>
+      <picker mode="date" value="{{endDate}}" data-k="endDate" bindchange="onPick"><view class="picker-box dt">{{endDate}}</view></picker>
+      <picker mode="time" value="{{endTime}}" data-k="endTime" bindchange="onPick"><view class="picker-box dt">{{endTime}}</view></picker>
     </view>
     <view class="field">
       <text class="field-label">结算交付说明</text>
@@ -89,21 +89,23 @@
   </view>
 
   <view class="bottom-bar-space"></view>
-  <view class="bottom-bar"><view class="btn block" bindtap="save">{{id ? '保存' : '开团'}}</view></view>
+  <view class="bottom-bar">
+    <view class="btn block {{saving ? 'disabled' : ''}}" aria-role="button" aria-disabled="{{saving}}" hover-class="{{saving ? 'none' : 'btn-hover'}}" bindtap="save">{{saving ? '保存中…' : id ? '保存' : '开团'}}</view>
+  </view>
 
   <sheet show="{{pickOpen}}" title="选择团购商品" bind:close="closePick">
     <scroll-view scroll-x class="pick-cats">
-      <text wx:for="{{pickCategories}}" wx:key="_id" class="pick-cat {{pickCat === item._id ? 'active' : ''}}" data-id="{{item._id}}" bindtap="pickCategory">{{item.name}}</text>
+      <text wx:for="{{pickCategories}}" wx:key="_id" class="pick-cat {{pickCat === item._id ? 'active' : ''}}" aria-role="tab" aria-selected="{{pickCat === item._id}}" data-id="{{item._id}}" bindtap="pickCategory">{{item.name}}</text>
     </scroll-view>
-    <view wx:for="{{visibleCandidates}}" wx:key="key" class="cand {{item.on ? 'on' : ''}}" data-key="{{item.key}}" bindtap="toggleCand">
-      <view class="check">{{item.on ? '✓' : ''}}</view>
-      <image class="thumb" src="{{f.img(item.image)}}" mode="aspectFill" />
+    <view wx:for="{{visibleCandidates}}" wx:key="key" class="cand {{item.on ? 'on' : ''}}" aria-role="checkbox" aria-checked="{{!!item.on}}" hover-class="tap-hover" data-key="{{item.key}}" bindtap="toggleCand">
+      <view class="check" aria-hidden="true">{{item.on ? '✓' : ''}}</view>
+      <image class="thumb" aria-hidden="true" src="{{f.img(item.image)}}" mode="aspectFill" />
       <text class="flex1">{{item.name}}<text wx:if="{{item.skuName !== '默认'}}" class="muted"> · {{item.skuName}}</text></text>
       <text class="muted">¥{{f.money(item.originPrice)}}</text>
     </view>
     <empty wx:if="{{!candidates.length}}" text="先去上新几个商品吧" />
     <view style="height: 40rpx"></view>
-    <view slot="footer" style="padding: 20rpx 36rpx"><view class="btn block" bindtap="confirmPick">选好了</view></view>
+    <view slot="footer" class="pick-foot"><view class="btn block" hover-class="btn-hover" bindtap="confirmPick">选好了</view></view>
   </sheet>
 </view>
 <home-btn />

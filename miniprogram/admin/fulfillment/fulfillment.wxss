@@ -6,7 +6,7 @@
 .group.selected .check { background: var(--ink); color: var(--paper); }
 .group-title { font-weight: 600; }
 .item-row { padding: var(--sp-1) 0; }
-.order-ref { padding: var(--sp-1h) 0; color: var(--sky-ink); font-size: var(--fs-sm); }
+.order-ref { display: flex; align-items: center; min-height: 72rpx; padding: var(--sp-1h) 0; color: var(--sky-ink); font-size: var(--fs-sm); }
 .tools { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-2); }
 .tools .btn { padding: var(--sp-1h) var(--sp-2h); }
 .error { color: var(--stamp-ink); padding-top: var(--sp-1h); }
@@ -20,3 +20,5 @@
 .batch-row { padding: var(--sp-2) 0; border-bottom: 2rpx dashed var(--line); }
 .muted.small { line-height: 1.7; }
 .select-bar { margin: var(--sp-3) 0; }
+
+.pick-row { min-height: var(--hit); }

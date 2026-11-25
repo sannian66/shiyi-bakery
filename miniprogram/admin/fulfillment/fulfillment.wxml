@@ -135,7 +135,7 @@
         <view class="field-input">{{config.dada.environment === 'sandbox' ? '测试商户环境' : '正式商户环境'}} ›</view>
       </picker>
     </view>
-    <view class="btn block" bindtap="saveConfig">{{busy ? '保存中…' : '保存接口配置'}}</view>
+    <view class="btn block {{busy ? 'disabled' : ''}}" aria-role="button" aria-disabled="{{busy}}" hover-class="{{busy ? 'none' : 'btn-hover'}}" bindtap="saveConfig">{{busy ? '保存中…' : '保存接口配置'}}</view>
   </view>
   <view wx:if="{{manualCancelId}}" class="card manual">
     <view class="between"><text class="hand">平台取消核对</text><text class="op" bindtap="closeManual">收起</text></view>
@@ -157,8 +157,8 @@
     <view class="card small">本批快递：{{carriers[carrierIndex].name}} ›</view>
   </picker>
   <view wx:for="{{groups}}" wx:key="id" class="card group {{item.selected ? 'selected' : ''}}">
-    <view class="row" data-id="{{item.id}}" bindtap="toggle">
-      <view class="check">{{item.selected ? '✓' : ''}}</view>
+    <view class="row pick-row" aria-role="checkbox" aria-checked="{{!!item.selected}}" hover-class="tap-dim" data-id="{{item.id}}" bindtap="toggle">
+      <view class="check" aria-hidden="true">{{item.selected ? '✓' : ''}}</view>
       <view class="flex1">
         <view class="group-title">{{item.receiver.name || '到店订单'}} · {{item.receiver.phone}}</view>
         <view class="muted small">{{item.label}}</view>
@@ -169,7 +169,7 @@
     <view class="muted small">已收邮费／配送费：¥{{item.shippingText}}；合并后可在订单页退差额</view>
     <view wx:if="{{item.blockedReason}}" class="error small">{{item.blockedReason}}</view>
     <view wx:if="{{item.groupTitle}}" class="muted small">{{item.groupTitle}}</view>
-    <view wx:for="{{item.orders}}" wx:for-item="o" wx:key="_id" class="order-ref" data-id="{{o._id}}" bindtap="openOrder">{{o.orderNo}} · {{o.statusText}} ›</view>
+    <view wx:for="{{item.orders}}" wx:for-item="o" wx:key="_id" class="order-ref" hover-class="tap-dim" data-id="{{o._id}}" bindtap="openOrder">{{o.orderNo}} · {{o.statusText}} ›</view>
   </view>
   <empty wx:if="{{!loading && !groups.length}}" text="没有待安排的配送订单" />
   <view wx:if="{{activeBatch}}" class="card" style="margin-top:28rpx">
@@ -184,7 +184,7 @@
       <text class="status">{{item.stateText}}</text>
     </view>
     <view class="small muted">{{item.createdText}} · {{item.orderIds.length}}笔原单</view>
-    <view wx:for="{{item.orderIds}}" wx:for-item="oid" wx:key="*this" class="order-ref" data-id="{{oid}}" bindtap="openOrder">原单 {{oid}} ›</view>
+    <view wx:for="{{item.orderIds}}" wx:for-item="oid" wx:key="*this" class="order-ref" hover-class="tap-dim" data-id="{{oid}}" bindtap="openOrder">原单 {{oid}} ›</view>
     <view wx:if="{{item.waybill}}" class="small">{{item.carrierName || item.carrier}} · {{item.waybill}}</view>
     <view wx:if="{{item.riderName}}" class="small">骑手：{{item.riderName}} {{item.riderPhone}}</view>
     <view wx:if="{{item.fulfillment === 'courier' && item.actualFee}}" class="small muted">平台实际费：¥{{item.feeText}}</view>
@@ -202,7 +202,7 @@
   <!-- 批量主按钮固定在底部，选中数实时显示，不用滚到长列表最后（U32） -->
   <view class="bottom-bar">
     <text class="flex1 small">已选 {{selectedCount}} 组</text>
-    <view class="btn {{selectedCount && !busy ? '' : 'disabled'}}" bindtap="startBatch">{{busy ? '任务处理中…' : kind === 'express' ? '取号并打印面单' : '发起跑腿配送'}}</view>
+    <view class="btn {{selectedCount && !busy ? '' : 'disabled'}}" aria-role="button" aria-disabled="{{!selectedCount || busy}}" hover-class="{{selectedCount && !busy ? 'btn-hover' : 'none'}}" bindtap="startBatch">{{busy ? '任务处理中…' : kind === 'express' ? '取号并打印面单' : '发起跑腿配送'}}</view>
   </view>
   <home-btn />
 </view>

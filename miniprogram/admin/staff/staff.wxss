@@ -6,3 +6,5 @@
 .code { display: block; margin: var(--sp-2) 0 var(--sp-1); font-size: var(--fs-h1); font-weight: 600; letter-spacing: 8rpx; word-break: break-all; }
 .op.first { padding-left: 0; }
 .code-tip { margin-top: var(--sp-2); line-height: 1.7; }
+
+.share-join { margin-top: var(--sp-2); }

@@ -1,5 +1,7 @@
 @import "../admin.wxss";
-.dt { padding: var(--sp-1) var(--sp-2h); margin-right: var(--sp-2); background: var(--paper); border-radius: 8rpx; }
+/* 日期时间用全局 .picker-box（72rpx 热区，RU13） */
+.dt { margin-right: var(--sp-2); }
+.pick-foot { padding: var(--sp-2h) var(--sp-4); }
 .gi { display: flex; padding: var(--sp-2h) 0; border-bottom: 2rpx dashed var(--line); }
 .gi .thumb { width: 110rpx; height: 110rpx; }
 .gi-body { margin-left: var(--sp-2h); }
