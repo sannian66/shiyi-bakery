@@ -1,1 +1,10 @@
-{"triggers":[{"name":"resumeFulfillment","type":"timer","config":"0 */1 * * * * *"}]}
+{
+  "triggers": [
+    {
+      "name": "resumeFulfillment",
+      "type": "timer",
+      "config": "0 */1 * * * * *"
+    }
+  ],
+  "timeout": 60
+}

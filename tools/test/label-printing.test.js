@@ -190,7 +190,19 @@ test('HTTP打印入口透传受限动作并使用平台IP，不返回异常敏�
   const forwarded = mock.__state.functionCalls[0]; assert.equal(forwarded.name, 'api'); assert.equal(forwarded.data.action, '__labelPrinterBridge'); assert.equal(forwarded.data.clientIp, 'platform-ip');
   mock.__state.functionHandler = async () => { throw new Error('private-secret'); };
   const fail = await printBridge.main({ httpMethod: 'POST', body: JSON.stringify(request) });
-  assert.equal(fail.statusCode, 400); assert.ok(!fail.body.includes('private-secret'));
+  assert.equal(fail.statusCode, 503, '服务端调用失败返回 503，客户端按暂时不可用重试'); assert.ok(!fail.body.includes('private-secret'));
+  for (const [result, expected] of [[{ ok: false, code: 500, msg: '打印服务暂时不可用' }, 503], [null, 503], [{ ok: 'yes' }, 503], [{ ok: false, code: 403, msg: '设备已撤销' }, 403], [{ ok: false, code: 400, msg: '配对码无效' }, 400], [{ ok: false, code: 404, msg: '任务不存在' }, 400]]) {
+    mock.__state.functionHandler = async () => ({ result });
+    assert.equal((await printBridge.main({ httpMethod: 'POST', body: JSON.stringify(request) })).statusCode, expected, JSON.stringify(result));
+  }
+});
+
+test('C41：五个云函数的 config.json 都固定 60 秒超时，不依赖控制台手工设置', () => {
+  const fs = require('fs'), path = require('path');
+  for (const name of ['api', 'payNotify', 'fulfillmentWorker', 'logisticsNotify', 'printBridge']) {
+    const config = JSON.parse(fs.readFileSync(path.join(__dirname, '../../cloudfunctions', name, 'config.json'), 'utf8'));
+    assert.equal(config.timeout, 60, name);
+  }
 });
 
 test('小程序不能绕过内部打印入口，配对设备凭据不授予订单或退款权限', async () => {

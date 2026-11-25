@@ -1,6 +1,9 @@
 {
   "permissions": {
-    "openapi": ["wxacode.getUnlimited", "subscribeMessage.send"]
+    "openapi": [
+      "wxacode.getUnlimited",
+      "subscribeMessage.send"
+    ]
   },
   "triggers": [
     {
@@ -8,5 +11,6 @@
       "type": "timer",
       "config": "0 */2 * * * * *"
     }
-  ]
+  ],
+  "timeout": 60
 }
