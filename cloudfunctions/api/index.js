@@ -50,6 +50,7 @@ const ADMIN = {
   stats: (p) => admin.stats(p),
   products: () => catalog.adminProducts(),
   saveProduct: (p) => catalog.saveProduct(p),
+  adjustProductStock: (p) => catalog.adjustProductStock(p),
   deleteProduct: (p) => catalog.deleteProduct(p),
   restock: () => catalog.restock(),
   saveCategory: (p) => catalog.saveCategory(p),

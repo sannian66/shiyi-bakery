@@ -709,7 +709,8 @@ test('没有定时触发器时，店员打开管理页也会取消超时订单�
     // 定时触发器在跑（10 分钟内有心跳）时，管理操作就不再顺带做
     clock.add(5 * 60e3);
     await timer();
-    await ok('saveProduct', { product: { _id: s.p1, skus: [{ id: s.sku(s.p1, 0), name: '单个', price: 1200, stock: 2, dailyStock: 8 }, { id: s.sku(s.p1, 1), name: '四个装', price: 4200, stock: null }] } });
+    // 编辑商品不再覆盖库存（O1），改库存走单独的 adjustProductStock
+    await ok('adjustProductStock', { id: s.p1, skuId: s.sku(s.p1, 0), stock: 2, expectedStock: await adminStock() });
     clock.add(60);
     await ok('dashboard');
     assert.equal(await adminStock(), 2, '有触发器时交给触发器，管理页不重复补货');
