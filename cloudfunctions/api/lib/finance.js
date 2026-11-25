@@ -1,12 +1,23 @@
 // 付款、储值、退款及追加式流水。外部微信调用不放进数据库事务。
 const crypto = require('crypto');
-const { C, _, bad, now, txn, cnDate, getDoc, txGet, getAll, getSettings, str } = require('./common');
+const { C, _, bad, now, txn, cnDate, cnDayStart, getDoc, txGet, getAll, getAllCapped, getSettings, str, logError, logFail } = require('./common');
 const pay = require('./pay');
 const shop = require('../shop.config');
 const newId = (prefix) => prefix + now().toString(36) + crypto.randomBytes(6).toString('hex');
 // 只把「文档不存在」当 null；读失败（网络、限流）让事务整体失败，避免把空档案写回覆盖用户。
 const read = (tx, coll, id) => txGet(tx, coll, id);
 const timeLeft = (deadline) => !deadline || now() < deadline;
+// RO2：开始一项可能调用微信的工作前，剩余时间必须够它的最坏耗时（每次支付接口有 PAY_TIMEOUT_MS 显式超时）。
+const hasTime = (deadline, ms) => !deadline || deadline - now() >= ms;
+const WECHAT_STEP_MS = () => (pay.PAY_TIMEOUT_MS || 8e3);
+const EXPIRE_RESERVE_MS = 25e3; // 查单 + 关单 + 事务
+const REFUND_RESERVE_MS = () => 3 * WECHAT_STEP_MS() + 3e3; // 查退款 + 申请退款 + 复查
+// 维护队列退避（RM2/RC8）：第 1 次失败下一轮（约 2 分钟后）再查，之后 2、4、8… 分钟，最长 6 小时；连续失败 5 次标记需要关注。
+const RETRY_BASE_MS = 2 * 60e3;
+const RETRY_MAX_MS = 6 * 3600e3;
+const ATTENTION_FAILS = 5;
+const backoff = (fails) => (fails <= 1 ? 0 : Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (fails - 2)));
+const due = (t) => _.or([{ nextCheckAt: _.exists(false) }, { nextCheckAt: _.lte(t) }]);
 // 付款记录自身的环境决定是否走微信查单/关单，不跟当前全局模拟开关变化。
 const isLivePayment = (p) => !!p && (p.environment ? p.environment === 'live' : !p.mock && p.transactionId !== 'MOCK');
 const paymentMayExist = (p) => isLivePayment(p) && (p.method || 'wechat') === 'wechat' && !!(p.initiatedAt || p.initiatingAt);
@@ -30,10 +41,46 @@ async function requireOwner(openid) {
 async function isOwnerOperator(openid) {
   try { await requireOwner(openid); return true; } catch (e) { if (e && e.code === 403) return false; throw e; }
 }
-/** 店员单笔退款超过 STAFF_REFUND_LIMIT 需要店主操作；0 或未配置 = 不限制（旧行为）。 */
+const staffLimit = () => Number(shop.STAFF_REFUND_LIMIT) || 0;
+const staffDailyLimit = () => (shop.STAFF_DAILY_REFUND_LIMIT === undefined ? staffLimit() * 3 : Number(shop.STAFF_DAILY_REFUND_LIMIT) || 0);
+const yuan = (fen) => '¥' + (fen / 100);
+/** 店员单笔退款超过 STAFF_REFUND_LIMIT 需要店主操作；0 或未配置 = 不限制。返回 code:'NEED_OWNER'（RM10）。 */
 function assertRefundAllowed(amount, ownerOk) {
-  const limit = Number(shop.STAFF_REFUND_LIMIT) || 0;
-  if (limit > 0 && amount > limit && !ownerOk) bad('单笔退款超过 ¥' + (limit / 100) + '，需要店主操作', 403);
+  const limit = staffLimit();
+  if (limit > 0 && amount > limit && !ownerOk) bad('单笔退款超过 ' + yuan(limit) + '，需要店主操作', 'NEED_OWNER');
+}
+/**
+ * RM3：店员退款三道限额（店主不受限）：单笔、同一订单店员累计、店员当日累计（北京时间）。
+ * 在预留退款的同一事务里累加计数，返回 staffCharge 记到退款单上，撤销退款时扣回。
+ * parts：[{ order, amount }]，合并退邮费时一次传多单。
+ */
+async function chargeStaffRefund(tx, { operator, ownerOk, parts }) {
+  const limit = staffLimit();
+  if (ownerOk || limit <= 0) return null;
+  const total = parts.reduce((s, x) => s + x.amount, 0);
+  assertRefundAllowed(total, false);
+  for (const { order, amount } of parts) {
+    if (order && (order.opRefundTotal || 0) + amount > limit) bad('本单店员累计退款将超过 ' + yuan(limit) + '，需要店主操作', 'NEED_OWNER');
+  }
+  const day = cnDate();
+  const dayId = 'staff-refund-' + day + '-' + crypto.createHash('sha256').update(String(operator)).digest('hex').slice(0, 16);
+  const c = await read(tx, 'counters', dayId);
+  const dayTotal = (c && c.amount || 0) + total;
+  const daily = staffDailyLimit();
+  if (daily > 0 && dayTotal > daily) bad('今日店员累计退款将超过 ' + yuan(daily) + '，需要店主操作', 'NEED_OWNER');
+  await tx.collection('counters').doc(dayId).set({ data: { amount: dayTotal, day, at: now() } });
+  for (const { order, amount } of parts) {
+    if (order) await tx.collection('orders').doc(order._id).update({ data: { opRefundTotal: (order.opRefundTotal || 0) + amount } });
+  }
+  return { dayId, amount: total };
+}
+/** 撤销退款时扣回店员累计（只扣本单份额与当日计数，不影响已成功的退款）。 */
+async function releaseStaffCharge(tx, r, order) {
+  const charge = r.staffCharge;
+  if (!charge) return;
+  const c = await read(tx, 'counters', charge.dayId);
+  if (c) await tx.collection('counters').doc(charge.dayId).update({ data: { amount: Math.max(0, (c.amount || 0) - r.amount) } });
+  if (order) await tx.collection('orders').doc(order._id).update({ data: { opRefundTotal: Math.max(0, (order.opRefundTotal || 0) - r.amount) } });
 }
 function publicPayment(p) {
   return { _id: p._id, paymentNo: p.paymentNo, purpose: p.purpose, amount: p.amount, method: p.method,
@@ -48,7 +95,8 @@ async function userIn(tx, openid) {
   u.netConsumption = Number(u.netConsumption) || 0;
   u.walletLots = Array.isArray(u.walletLots) ? u.walletLots.map((l) => ({ ...l })) : [];
   const assigned = u.walletLots.reduce((s, l) => s + (l.available || 0), 0);
-  if (u.balance - u.frozenBalance > assigned) u.walletLots.push({ topupId: '', available: u.balance - u.frozenBalance - assigned, mock: true });
+  // RM14：旧格式余额没有充值批次，来源不明：暂按测试余额隔离（正式订单不能用），同时标 legacy 让对账报出来由店主核对。
+  if (u.balance - u.frozenBalance > assigned) u.walletLots.push({ topupId: '', available: u.balance - u.frozenBalance - assigned, mock: true, legacy: true });
   return u;
 }
 async function saveUser(tx, u) {
@@ -73,13 +121,14 @@ async function changeConsumption(tx, openid, delta, levels, mockMode = pay.isMoc
   if (reached && (!u[levelKey] || reached.threshold > u[levelKey].threshold)) u[levelKey] = { ...reached };
   await saveUser(tx, u);
 }
-async function consumeWallet(tx, u, amount) {
-  const eligible = u.walletLots.filter((l) => !!l.mock === pay.isMock());
+async function consumeWallet(tx, u, amount, { includeLegacy = false } = {}) {
+  // 店主调减余额（includeLegacy）可以扣旧格式余额，用于把核对过的旧余额转成正式余额。
+  const eligible = u.walletLots.filter((l) => !!l.mock === pay.isMock() || includeLegacy && l.legacy);
   if (eligible.reduce((sum, l) => sum + (l.available || 0), 0) < amount) bad('余额不足，模拟余额不能用于正式订单，请微信全额支付或先充值');
   let left = amount; const allocations = [];
   for (const l of eligible) {
     const n = Math.min(left, l.available || 0); if (!n) continue;
-    l.available -= n; left -= n; allocations.push({ topupId: l.topupId || '', amount: n, mock: !!l.mock });
+    l.available -= n; left -= n; allocations.push({ topupId: l.topupId || '', amount: n, mock: !!l.mock, ...(l.legacy ? { legacy: true } : {}) });
     if (l.topupId) {
       const t = await read(tx, 'topups', l.topupId);
       if (!t) bad('充值来源需要核对');
@@ -91,6 +140,13 @@ async function consumeWallet(tx, u, amount) {
   u.balance -= amount; await saveUser(tx, u);
   const merged = new Map(); allocations.forEach((a) => merged.set(a.topupId, (merged.get(a.topupId) || 0) + a.amount));
   return [...merged].map(([topupId, amount]) => ({ topupId, amount, mock: pay.isMock() }));
+}
+/** RM9：晚到付款按付款方式记账：微信记现金流（模拟单为 0），余额付款记余额扣减；mock 取付款记录自身。 */
+function latePaymentLedger(tx, p, transactionId, note) {
+  const wechat = (p.method || 'wechat') === 'wechat';
+  return ledger(tx, 'late-payment-' + p._id, { type: wechat ? 'payment' : 'balance_consume', openid: p.openid, orderId: p.orderId || '',
+    paymentId: p._id, amount: p.amount, paymentMethod: p.method || 'wechat', mock: !!p.mock,
+    cashDelta: wechat && transactionId !== 'MOCK' && !p.mock ? p.amount : 0, walletDelta: wechat ? 0 : -p.amount, note });
 }
 async function restoreWallet(tx, payment, amount) {
   const u = await userIn(tx, payment.openid);
@@ -177,14 +233,14 @@ async function markPaymentPaid(paymentNo, transactionId, verified) {
       if (o && o.status !== 'cancelled' && (!o.currentPaymentId || o.currentPaymentId === p._id)) await paidOrderIn(tx, o, p, settings.memberLevels);
       else {
         await tx.collection('payments').doc(p._id).update({ data: { automaticRefundRequired: true } });
-        await ledger(tx, 'late-payment-' + p._id, { type: 'payment', openid: p.openid, orderId: p.orderId || '', paymentId: p._id, amount: p.amount, paymentMethod: p.method, cashDelta: transactionId === 'MOCK' ? 0 : p.amount, note: o && o.status === 'cancelled' ? '订单已取消付款晚到待退' : '已撤销付款晚到待退' });
+        await latePaymentLedger(tx, p, transactionId, o && o.status === 'cancelled' ? '订单已取消付款晚到待退' : '已撤销付款晚到待退');
         return { changed: true, payment: p, late: true };
       }
     } else if (p.purpose === 'topup') {
       const topup = await read(tx, 'topups', p.targetId);
       if (!topup || topup.status !== 'unpaid') {
         await tx.collection('payments').doc(p._id).update({ data: { automaticRefundRequired: true } });
-        await ledger(tx, 'late-payment-' + p._id, { type: 'payment', openid: p.openid, paymentId: p._id, amount: p.amount, paymentMethod: p.method, cashDelta: transactionId === 'MOCK' ? 0 : p.amount, note: '充值晚到待退' });
+        await latePaymentLedger(tx, p, transactionId, '充值晚到待退');
         return { changed: true, payment: p, late: true };
       }
       const u = await userIn(tx, p.openid); u.balance += p.amount;
@@ -197,14 +253,14 @@ async function markPaymentPaid(paymentNo, transactionId, verified) {
       const change = await read(tx, 'order_changes', p.targetId);
       if (!change || change.status === 'cancelled') {
         await tx.collection('payments').doc(p._id).update({ data: { automaticRefundRequired: true } });
-        await ledger(tx, 'late-payment-' + p._id, { type: 'payment', openid: p.openid, orderId: p.orderId, paymentId: p._id, amount: p.amount, paymentMethod: p.method, cashDelta: transactionId === 'MOCK' ? 0 : p.amount, note: '改单补款晚到待退' });
+        await latePaymentLedger(tx, p, transactionId, '改单补款晚到待退');
         return { changed: true, payment: p, late: true };
       }
       if (!['awaiting_payment', 'paid'].includes(change.status)) bad('改单状态需要核对');
       const o = await read(tx, 'orders', p.orderId);
       if (!o || o.pendingChangeId !== change._id) {
         await tx.collection('payments').doc(p._id).update({ data: { automaticRefundRequired: true } });
-        await ledger(tx, 'late-payment-' + p._id, { type: 'payment', openid: p.openid, orderId: p.orderId, paymentId: p._id, amount: p.amount, paymentMethod: p.method, cashDelta: transactionId === 'MOCK' ? 0 : p.amount, note: '改单补款晚到待退' });
+        await latePaymentLedger(tx, p, transactionId, '改单补款晚到待退');
         return { changed: true, payment: p, late: true };
       }
       await tx.collection('orders').doc(o._id).update({ data: { paidAmount: (o.paidAmount || o.total) + p.amount,
@@ -422,9 +478,12 @@ function publicLedgerRow(r) {
 }
 function publicRefund(r) {
   return { _id: r._id, status: r.status, purpose: r.purpose || '', amount: r.amount, goodsAmount: r.goodsAmount || 0, shippingAmount: r.shippingAmount || 0,
+    orderId: r.orderId || '', topupId: r.topupId || '', changeId: r.changeId || '',
     reason: r.reason || '', requiresReturn: !!r.requiresReturn, stockReturned: !!r.stockReturned, stockReturnError: r.stockReturnError || '',
     items: (r.items || []).map((l) => ({ lineId: l.lineId, productId: l.productId, skuId: l.skuId, qty: l.qty, amount: l.amount, returnedQty: l.returnedQty || 0 })),
-    error: r.error || '', createdAt: r.createdAt, finishedAt: r.finishedAt || 0 };
+    error: r.error || '', errCode: r.lastError && r.lastError.code || '', needsAttention: !!r.needsAttention, checkFails: r.checkFails || 0,
+    nextCheckAt: r.nextCheckAt || 0, failedAt: r.failedAt || 0, resolution: r.resolution || '', resolutionNote: r.resolutionNote || '',
+    createdAt: r.createdAt, finishedAt: r.finishedAt || 0 };
 }
 async function wallet(openid) {
   const [u, s, rows, topups] = await Promise.all([getDoc('users', openid), getSettings(),
@@ -526,32 +585,40 @@ async function refundOrder(operator, params) {
       amount = money(params.amount); unallocated = true;
     }
     if (!amount && !items.length) bad('请选择退款商品或运费');
-    assertRefundAllowed(amount, ownerOk);
+    const staffCharge = await chargeStaffRefund(tx, { operator, ownerOk, parts: [{ order: o, amount }] });
     const requiresReturn = hasStarted(o) || !!o.paidAfterCancel;
     const refund = await reserveRefund(tx, { id, signature, amount, purpose: 'order', openid: o.openid, orderId: o._id,
-      operator, reason: str(params.reason, 200), items, goodsAmount, shippingAmount, requiresReturn, unallocated, mock: !!o.mock || o.transactionId === 'MOCK', legacy: o.schemaVersion !== 3,
+      operator, reason: str(params.reason, 200), items, goodsAmount, shippingAmount, requiresReturn, unallocated, staffCharge,
+      mock: !!o.mock || o.transactionId === 'MOCK', legacy: o.schemaVersion !== 3,
       paymentIds: o.paymentIds || [o.orderNo || o._id] });
     await tx.collection('orders').doc(o._id).update({ data: { pendingRefundId: id, financialLock: true } });
     return refund;
   });
   await processRefund(r._id); return getDoc('refunds', r._id);
 }
-async function completeAllocation(refundId, index) {
+const FINAL_ALLOC = ['success', 'offline'];
+const allocDone = (a) => FINAL_ALLOC.includes(a.status);
+const isWechatAlloc = (a, p) => a.method !== 'balance' && !!p && p.transactionId !== 'MOCK' && isLivePayment(p);
+/** 一笔分配落账：成功（微信/余额原路）或店主确认线下已退（offline）。幂等。 */
+async function completeAllocation(refundId, index, offline) {
   await txn(async (tx) => {
     const r = await read(tx, 'refunds', refundId); const a = r && r.allocations[index];
-    if (!r || !a || a.status === 'success') return;
+    if (!r || !a || allocDone(a)) return;
     const p = await read(tx, 'payments', a.paymentId); if (!p) bad('退款付款记录需要核对');
     let walletReturned = p.walletReturned || {};
     if (a.method === 'balance') walletReturned = await restoreWallet(tx, p, a.amount);
-    const allocations = r.allocations.map((x, i) => i === index ? { ...x, status: 'success', finishedAt: now() } : x);
+    const next = offline ? { ...a, status: 'offline', finishedAt: now(), offlineNote: offline.note, offlineBy: offline.operator, error: '' }
+      : { ...a, status: 'success', finishedAt: now(), error: '' };
+    const allocations = r.allocations.map((x, i) => (i === index ? next : x));
     await tx.collection('payments').doc(p._id).update({ data: { refundedAmount: (p.refundedAmount || 0) + a.amount,
       reservedRefundAmount: Math.max(0, (p.reservedRefundAmount || 0) - a.amount), walletReturned } });
     await tx.collection('refunds').doc(refundId).update({ data: { allocations } });
+    const live = a.method === 'wechat' && p.transactionId !== 'MOCK' && !p.mock;
     await ledger(tx, 'refund-' + refundId + '-' + index, { type: 'refund', openid: r.openid, orderId: r.orderId || '',
-      topupId: r.topupId || '', paymentId: p._id, refundId, paymentMethod: a.method, amount: a.amount,
-      cashDelta: a.method === 'wechat' && p.transactionId !== 'MOCK' ? -a.amount : 0,
-      walletDelta: a.method === 'balance' ? a.amount : 0,
-      mock: !!p.mock || p.transactionId === 'MOCK', note: r.reason || (r.purpose === 'topup' ? '充值本金退款' : '订单退款') });
+      topupId: r.topupId || '', paymentId: p._id, refundId, paymentMethod: offline ? 'offline' : a.method, amount: a.amount,
+      cashDelta: live ? -a.amount : 0, walletDelta: a.method === 'balance' ? a.amount : 0, ...(offline ? { offline: true, operator: offline.operator } : {}),
+      mock: !!p.mock || p.transactionId === 'MOCK',
+      note: offline ? '线下已退：' + offline.note : r.reason || (r.purpose === 'topup' ? '充值本金退款' : '订单退款') });
   });
 }
 async function inventoryReturnAvailable(tx, o, items) {
@@ -565,106 +632,174 @@ async function inventoryReturnAvailable(tx, o, items) {
   }
   return true;
 }
+async function finishTopupRefund(tx, r) {
+  const topup = await read(tx, 'topups', r.topupId); const u = await userIn(tx, r.openid);
+  u.balance -= r.amount; u.frozenBalance = Math.max(0, u.frozenBalance - r.amount);
+  u.walletFrozenLots = (u.walletFrozenLots || []).filter((l) => l.topupId !== r.topupId); await saveUser(tx, u);
+  const refunded = (topup.refundedAmount || 0) + r.amount;
+  await tx.collection('topups').doc(r.topupId).update({ data: { refundedAmount: refunded, pendingRefundAmount: 0,
+    status: refunded === topup.amount ? 'refunded' : 'paid' } });
+  await ledger(tx, 'topup-wallet-refund-' + r._id, { type: 'balance_refund', openid: r.openid, topupId: r.topupId, refundId: r._id,
+    mock: !!r.mock, amount: r.amount, walletDelta: -r.amount, note: '扣回已原路退还的充值本金' });
+}
+async function returnStockAfterRefund(tx, r, o) {
+  if (!(r.items.length && !r.requiresReturn && !o.stockReturned && !o.paidAfterCancel)) return;
+  if (await inventoryReturnAvailable(tx, o, r.items)) {
+    await require('./orders').adjustStock(tx, o, r.items, 'return');
+    await tx.collection('refunds').doc(r._id).update({ data: { stockReturned: true, items: r.items.map((l) => ({ ...l, returnedQty: l.qty })) } });
+  } else {
+    // 历史库存被删除不能让已到账退款停在处理中；钱和数量先落账，返库单独核对。
+    await tx.collection('refunds').doc(r._id).update({ data: { requiresReturn: true, stockReturnError: '原库存记录缺失，退款已成功，请核对返库存' } });
+  }
+}
+async function finishOrderRefund(tx, r, levels) {
+  const o = await read(tx, 'orders', r.orderId);
+  if (!o) bad('退款原订单需要核对');
+  const data = { refundAmount: (o.refundAmount || 0) + r.amount };
+  if (r.purpose === 'order') {
+    const key = (l) => l.lineId || l.productId + ':' + l.skuId;
+    const items = o.items.map((l) => {
+      const selected = r.items.find((x) => x.lineId === key(l));
+      return selected ? { ...l, refundedQty: (l.refundedQty || 0) + selected.qty, refundedAmount: (l.refundedAmount || 0) + selected.amount } : l;
+    });
+    data.items = items; data.shippingRefundedAmount = (o.shippingRefundedAmount || 0) + r.shippingAmount;
+    data.pendingRefundId = ''; data.financialLock = !!o.shippingRefundBatchId; data.version = (o.version || 0) + 1;
+    if (items.every((l) => l.qty === (l.refundedQty || 0)) || r.unallocated && data.refundAmount >= (o.paidAmount || o.total)) {
+      data.status = 'refunded'; data.finishedAt = now();
+    }
+    Object.assign(data, require('./orders').statusAfterUnlock(o, data)); // O13：锁期间已交寄的单补齐状态
+    await returnStockAfterRefund(tx, r, o);
+    if (r.goodsAmount) {
+      await changeConsumption(tx, o.openid, -r.goodsAmount, levels, !!r.mock);
+      await ledger(tx, 'sales-refund-' + r._id, { type: 'sale_adjustment', openid: o.openid, orderId: o._id,
+        amount: r.goodsAmount, mock: !!r.mock, salesDelta: -r.goodsAmount, note: '退商品减少净消费' });
+    }
+  }
+  await tx.collection('orders').doc(o._id).update({ data });
+}
 async function finishRefund(refundId) {
   const s = await getSettings();
   await txn(async (tx) => {
     const r = await read(tx, 'refunds', refundId);
-    if (!r || r.status === 'success' || !r.allocations.every((a) => a.status === 'success')) return;
+    if (!r || r.status === 'success' || r.status === 'cancelled' || !r.allocations.every(allocDone)) return;
+    r._id = refundId;
     if (r.purpose === 'late') {
       for (const a of r.allocations) await tx.collection('payments').doc(a.paymentId).update({ data: { automaticRefundRequired: false } });
-    } else if (r.purpose === 'topup') {
-      const topup = await read(tx, 'topups', r.topupId); const u = await userIn(tx, r.openid);
-      u.balance -= r.amount; u.frozenBalance = Math.max(0, u.frozenBalance - r.amount); u.walletFrozenLots = (u.walletFrozenLots || []).filter((l) => l.topupId !== r.topupId); await saveUser(tx, u);
-      await tx.collection('topups').doc(r.topupId).update({ data: { refundedAmount: (topup.refundedAmount || 0) + r.amount,
-        pendingRefundAmount: 0, status: (topup.refundedAmount || 0) + r.amount === topup.amount ? 'refunded' : 'paid' } });
-      await ledger(tx, 'topup-wallet-refund-' + refundId, { type: 'balance_refund', openid: r.openid, topupId: r.topupId, refundId, mock: !!r.mock, amount: r.amount, walletDelta: -r.amount, note: '扣回已原路退还的充值本金' });
-    } else if (r.orderId && r.purpose !== 'late') {
-      const o = await read(tx, 'orders', r.orderId);
-      if (!o) bad('退款原订单需要核对');
-      const data = { refundAmount: (o.refundAmount || 0) + r.amount };
-      if (r.purpose === 'order') {
-        const items = o.items.map((l) => {
-          const selected = r.items.find((x) => x.lineId === (l.lineId || l.productId + ':' + l.skuId));
-          return selected ? { ...l, refundedQty: (l.refundedQty || 0) + selected.qty, refundedAmount: (l.refundedAmount || 0) + selected.amount } : l;
-        });
-        data.items = items; data.shippingRefundedAmount = (o.shippingRefundedAmount || 0) + r.shippingAmount;
-        data.pendingRefundId = ''; data.financialLock = !!o.shippingRefundBatchId; data.version = (o.version || 0) + 1;
-        if (items.every((l) => l.qty === (l.refundedQty || 0)) || r.unallocated && data.refundAmount >= (o.paidAmount || o.total)) {
-          data.status = 'refunded'; data.finishedAt = now();
-        }
-        Object.assign(data, require('./orders').statusAfterUnlock(o, data)); // O13：锁期间已交寄的单补齐状态
-        if (r.items.length && !r.requiresReturn && !o.stockReturned && !o.paidAfterCancel) {
-          if (await inventoryReturnAvailable(tx, o, r.items)) {
-            await require('./orders').adjustStock(tx, o, r.items, 'return');
-            await tx.collection('refunds').doc(refundId).update({ data: { stockReturned: true,
-              items: r.items.map((l) => ({ ...l, returnedQty: l.qty })) } });
-          } else {
-            // 历史库存被删除不能让已到账退款停在处理中；钱和数量先落账，返库单独核对。
-            await tx.collection('refunds').doc(refundId).update({ data: { requiresReturn: true, stockReturnError: '原库存记录缺失，退款已成功，请核对返库存' } });
-          }
-        }
-        if (r.goodsAmount) {
-          await changeConsumption(tx, o.openid, -r.goodsAmount, s.memberLevels, !!r.mock);
-          await ledger(tx, 'sales-refund-' + refundId, { type: 'sale_adjustment', openid: o.openid, orderId: o._id,
-            amount: r.goodsAmount, mock: !!r.mock, salesDelta: -r.goodsAmount, note: '退商品减少净消费' });
-        }
-      }
-      await tx.collection('orders').doc(o._id).update({ data });
-    }
-    await tx.collection('refunds').doc(refundId).update({ data: { status: 'success', finishedAt: now(), processingUntil: 0, error: '' } });
+    } else if (r.purpose === 'topup') await finishTopupRefund(tx, r);
+    else if (r.orderId) await finishOrderRefund(tx, r, s.memberLevels);
+    const offline = r.allocations.some((a) => a.status === 'offline');
+    await tx.collection('refunds').doc(refundId).update({ data: { status: 'success', finishedAt: now(), processingUntil: 0, error: '',
+      nextCheckAt: 0, needsAttention: false, ...(offline ? { resolution: 'offline' } : {}) } });
   });
   const r = await getDoc('refunds', refundId);
   if (r && r.status === 'success' && r.purpose === 'change') await require('./changes').commitChange(r.changeId);
+}
+/** 微信确认原退款号已关闭/不存在后换新子退款号（旧号记入 previousRefundNos），事务内防并发。 */
+async function rotateRefundNo(refundId, i, expectNo) {
+  return txn(async (tx) => {
+    const current = await read(tx, 'refunds', refundId); const part = current.allocations[i];
+    if (allocDone(part) || part.refundNo !== expectNo) return part;
+    const attempt = (part.attempt || 0) + 1;
+    const refundNo = 'R' + crypto.createHash('sha256').update(refundId + part.paymentId + ':retry:' + attempt).digest('hex').slice(0, 27);
+    const next = { ...part, refundNo, attempt, submittedAt: 0, status: 'pending', error: '', errCode: '',
+      previousRefundNos: [...(part.previousRefundNos || []), part.refundNo] };
+    await tx.collection('refunds').doc(refundId).update({ data: { allocations: current.allocations.map((x, j) => (j === i ? next : x)) } });
+    return next;
+  });
+}
+async function patchAllocation(refundId, i, patch) {
+  await txn(async (tx) => {
+    const current = await read(tx, 'refunds', refundId);
+    if (!current || allocDone(current.allocations[i])) return;
+    const allocations = current.allocations.map((x, j) => (j === i ? { ...x, ...patch(x) } : x));
+    await tx.collection('refunds').doc(refundId).update({ data: { allocations } });
+  });
+}
+const CHANGE_MSG = '微信退款异常（顾客银行卡作废或冻结），请到微信支付商户平台处理后选择「线下已退」';
+/**
+ * 处理一笔分配，返回 { ok } / { pending } / { transient } / { failed }。
+ * 先查退款（已提交过才查）→ 成功落账；处理中等待；CHANGE 进入失败终态；关闭则换号；未受理用同一退款号补发（微信按号幂等）。
+ */
+async function processAllocation(refundId, r, i) {
+  let a = r.allocations[i];
+  const p = await getDoc('payments', a.paymentId);
+  if (!p) return { failed: { code: 'NO_PAYMENT', msg: '原付款记录缺失，请核对' } };
+  if (!isWechatAlloc(a, p)) { await completeAllocation(refundId, i); return { ok: true }; }
+  let q = a.submittedAt ? await pay.queryRefund(a.refundNo) : { status: 'NOT_FOUND' };
+  if (q.status === 'SUCCESS') { await completeAllocation(refundId, i); return { ok: true }; }
+  if (q.status === 'PROCESSING') return { pending: true, summary: q.summary };
+  if (q.status === 'CHANGE') return { failed: { code: 'CHANGE', msg: CHANGE_MSG }, summary: q.summary };
+  if (q.status === 'REFUNDCLOSE') {
+    a = await rotateRefundNo(refundId, i, a.refundNo);
+    if (allocDone(a)) return { ok: true };
+  }
+  await patchAllocation(refundId, i, (x) => ({ submittedAt: x.submittedAt || now() }));
+  try {
+    await pay.refund({ orderNo: p.paymentNo, refundNo: a.refundNo, total: p.amount, amount: a.amount, reason: r.reason });
+  } catch (e) {
+    const d = e && e.data || {};
+    // 同号可能早已受理（如超时后补发）：先复查，确认没成功再判断。
+    const again = await pay.queryRefund(a.refundNo).catch((err) => ({ status: 'UNKNOWN', err }));
+    if (again.status === 'SUCCESS') { await completeAllocation(refundId, i); return { ok: true }; }
+    if (again.status === 'PROCESSING') return { pending: true, summary: again.summary };
+    const error = { code: d.errCode || 'UNKNOWN', msg: d.errMsg || e.message || '退款未受理' };
+    return d.transient === false ? { failed: error, summary: d.summary } : { transient: error, summary: d.summary };
+  }
+  q = await pay.queryRefund(a.refundNo);
+  if (q.status === 'SUCCESS') { await completeAllocation(refundId, i); return { ok: true }; }
+  if (q.status === 'PROCESSING' || q.status === 'NOT_FOUND' || q.status === 'UNKNOWN') return { pending: true, summary: q.summary };
+  if (q.status === 'CHANGE') return { failed: { code: 'CHANGE', msg: CHANGE_MSG }, summary: q.summary };
+  return { transient: { code: q.status, msg: '微信退款待核对' }, summary: q.summary };
+}
+/** 一轮处理没有全部成功时记录进度：确定性失败进入 failed 终态并保存原因；暂时失败/处理中按退避推迟下一次核对。 */
+async function recordRefundProgress(refundId, results) {
+  const failedIdx = results.map((x, i) => (x && x.failed ? i : -1)).filter((i) => i >= 0);
+  const transient = results.find((x) => x && x.transient);
+  const failure = failedIdx.length ? results[failedIdx[0]].failed : null;
+  const state = await txn(async (tx) => {
+    const r = await read(tx, 'refunds', refundId);
+    if (!r || r.status !== 'processing') return null;
+    const allocations = r.allocations.map((a, i) => {
+      const x = results[i]; if (!x || allocDone(a)) return a;
+      const err = x.failed || x.transient;
+      return { ...a, ...(x.failed ? { status: 'failed' } : {}), ...(err ? { errCode: err.code, error: err.msg } : {}),
+        ...(x.summary ? { lastResponse: x.summary } : {}), lastCheckedAt: now() };
+    });
+    const checkFails = transient ? (r.checkFails || 0) + 1 : r.checkFails || 0;
+    const polls = (r.pendingPolls || 0) + (transient ? 0 : 1);
+    const data = { allocations, checkFails, pendingPolls: polls, lastCheckedAt: now() };
+    if (failure) Object.assign(data, { status: 'failed', failedAt: now(), error: failure.msg, lastError: { ...failure, at: now() }, nextCheckAt: 0 });
+    else {
+      data.nextCheckAt = now() + backoff(transient ? checkFails : Math.min(polls, 6));
+      data.error = transient ? '微信退款暂未成功（' + transient.transient.code + '）：' + transient.transient.msg : '微信退款处理中';
+      if (transient) data.lastError = { ...transient.transient, at: now() };
+      data.needsAttention = checkFails >= ATTENTION_FAILS;
+    }
+    await tx.collection('refunds').doc(refundId).update({ data });
+    return data;
+  });
+  if (state && (failure || transient)) await logError('refund', refundId, failure || transient.transient, { status: state.status || 'processing' });
 }
 async function processRefund(refundId) {
   const token = newId('lease');
   const claimed = await txn(async (tx) => {
     const r = await read(tx, 'refunds', refundId);
-    if (!r || r.status === 'success' || r.processingUntil > now()) return false;
+    if (!r || r.status !== 'processing' || r.processingUntil > now()) return false;
     await tx.collection('refunds').doc(refundId).update({ data: { processingUntil: now() + 60000, processingToken: token } }); return true;
   });
   if (!claimed) return;
   try {
-    let r = await getDoc('refunds', refundId);
+    const r = await getDoc('refunds', refundId);
+    const results = [];
     for (let i = 0; i < r.allocations.length; i++) {
-      let a = r.allocations[i]; if (a.status === 'success') continue;
-      const p = await getDoc('payments', a.paymentId);
-      if (a.method === 'balance' || p.transactionId === 'MOCK') { await completeAllocation(refundId, i); r = await getDoc('refunds', refundId); continue; }
-      try {
-        let q = a.submittedAt ? await pay.queryRefund(a.refundNo) : { status: 'NOT_FOUND' };
-        if (q.status === 'REFUNDCLOSE' || q.status === 'CLOSED') {
-          // 微信已确认原退款关闭，才能换子退款号；不确定/处理中仍沿用原号。
-          a = await txn(async (tx) => {
-            const current = await read(tx, 'refunds', refundId); const part = current.allocations[i];
-            if (part.status === 'success' || part.refundNo !== a.refundNo) return part;
-            const attempt = (part.attempt || 0) + 1;
-            const refundNo = 'R' + crypto.createHash('sha256').update(refundId + part.paymentId + ':retry:' + attempt).digest('hex').slice(0, 27);
-            const next = { ...part, refundNo, attempt, submittedAt: 0, previousRefundNos: [...(part.previousRefundNos || []), part.refundNo] };
-            await tx.collection('refunds').doc(refundId).update({ data: { allocations: current.allocations.map((x, j) => j === i ? next : x) } });
-            return next;
-          });
-          if (a.status === 'success') continue;
-          q = { status: 'NOT_FOUND' };
-        }
-        if (q.status !== 'SUCCESS' && q.status !== 'PROCESSING') {
-          await txn(async (tx) => {
-            const current = await read(tx, 'refunds', refundId);
-            if (!current || current.allocations[i].status === 'success') return;
-            const allocations = current.allocations.map((x, j) => j === i ? { ...x, submittedAt: x.submittedAt || now() } : x);
-            await tx.collection('refunds').doc(refundId).update({ data: { allocations } });
-          });
-          // 查询未确定受理时，用同一退款号补发；微信按退款号幂等。
-          try { await pay.refund({ orderNo: p.paymentNo, refundNo: a.refundNo, total: p.amount, amount: a.amount, reason: r.reason }); } catch (e) {}
-          q = await pay.queryRefund(a.refundNo);
-        }
-        if (q.status === 'SUCCESS') await completeAllocation(refundId, i);
-        else await C('refunds').doc(refundId).update({ data: { error: q.status === 'PROCESSING' ? '微信退款处理中' : '微信退款待核对', status: 'processing' } });
-      } catch (e) {
-        await C('refunds').doc(refundId).update({ data: { error: '退款待核对，请稍后查询', status: 'processing' } });
+      if (allocDone(r.allocations[i])) { results.push({ ok: true }); continue; }
+      try { results.push(await processAllocation(refundId, r, i)); } catch (e) {
+        results.push({ transient: { code: String(e && e.code || 'ERROR'), msg: String(e && e.message || '退款待核对').slice(0, 120) } });
       }
-      r = await getDoc('refunds', refundId);
     }
-    await finishRefund(refundId);
+    const fresh = await getDoc('refunds', refundId);
+    if (fresh.allocations.every(allocDone)) await finishRefund(refundId);
+    else await recordRefundProgress(refundId, results);
   } finally {
     await txn(async (tx) => {
       const r = await read(tx, 'refunds', refundId);
@@ -700,7 +835,8 @@ async function refundTopup(operator, { id: topupId, amount, requestId, reason })
     if (!topup || topup.status !== 'paid' || topup.pendingRefundAmount) bad('充值单状态不支持退款');
     const u = await userIn(tx, topup.openid); const lot = u.walletLots.find((l) => l.topupId === topupId);
     if (!lot || lot.available < amount || u.balance - u.frozenBalance < amount) bad('退款超过该笔尚未消费的本金');
-    lot.available -= amount; u.frozenBalance += amount; u.walletFrozenLots = [...(u.walletFrozenLots || []), { topupId, amount, mock: !!lot.mock }]; await saveUser(tx, u);
+    lot.available -= amount; u.frozenBalance += amount;
+    u.walletFrozenLots = [...(u.walletFrozenLots || []), { topupId, amount, mock: !!lot.mock }]; await saveUser(tx, u);
     await tx.collection('topups').doc(topupId).update({ data: { pendingRefundAmount: amount } });
     return reserveRefund(tx, { id, signature, amount, purpose: 'topup', topupId, openid: topup.openid, operator,
       reason: str(reason, 200), mock: !!topup.mock, items: [], goodsAmount: 0, shippingAmount: 0, paymentIds: [topup.paymentId] });
@@ -711,22 +847,66 @@ async function refundLatePayment(p) {
   const id = 'L' + crypto.createHash('sha256').update(p._id).digest('hex').slice(0, 28);
   const r = await txn((tx) => reserveRefund(tx, { id, signature: p._id, amount: p.amount, purpose: 'late',
     openid: p.openid, orderId: p.orderId || '', operator: 'system', reason: '已撤销付款的晚到回调自动退回',
-    items: [], goodsAmount: 0, shippingAmount: 0, paymentIds: [p._id] }));
+    items: [], goodsAmount: 0, shippingAmount: 0, mock: !!p.mock, paymentIds: [p._id] }));
   await processRefund(r._id);
 }
-async function financeLedger(operator, { from, to, openid } = {}) {
-  await requireOwner(operator);
-  if (from && !Number.isFinite(Number(from)) || to && !Number.isFinite(Number(to))) bad('日期范围无效');
-  const filters = []; if (openid) filters.push({ openid });
-  if (from) filters.push({ createdAt: _.gte(Number(from)) }); if (to) filters.push({ createdAt: _.lt(Number(to)) });
-  let query = C('ledger');
-  if (filters.length) query = query.where(_.and ? _.and(filters) : Object.assign({}, ...filters.slice(0, from && to ? -1 : undefined)));
-  const [all, topups, users] = await Promise.all([allRows(query.orderBy('createdAt', 'desc')),
-    allRows(openid ? C('topups').where({ openid }).orderBy('createdAt', 'desc') : C('topups').orderBy('createdAt', 'desc')), allRows(C('users'))]);
-  const rows = all.filter((r) => (!from || r.createdAt >= Number(from)) && (!to || r.createdAt < Number(to)) && (!openid || r.openid === openid));
-  return { ledger: rows, topups, users: users.map((u) => ({ _id: u._id, nickname: u.nickname || '', ...walletSummary(u),
+
+// ---------- 资金流水（RC1：按时间段分页，汇总用聚合） ----------
+const DAY_MS = 24 * 3600e3;
+const LEDGER_PAGE = 50;
+const LEDGER_MAX_DAYS = 93;
+/** 汇总现金流/余额/商品净销售：优先聚合；不支持聚合时分页累加至多 READ_CAP 条并返回 truncated。 */
+async function sumLedger(where) {
+  const coll = C('ledger');
+  if (typeof coll.aggregate === 'function') {
+    const $ = _.aggregate;
+    const r = await coll.aggregate().match(where).group({ _id: null, cash: $.sum('$cashDelta'), wallet: $.sum('$walletDelta'), sales: $.sum('$salesDelta') }).end();
+    const x = r.list && r.list[0] || {};
+    return { cash: x.cash || 0, wallet: x.wallet || 0, sales: x.sales || 0, truncated: false };
+  }
+  const { rows, truncated } = await getAllCapped(coll.where(where).orderBy('createdAt', 'asc').orderBy('_id', 'asc'), 5000);
+  return rows.reduce((s, r) => ({ ...s, cash: s.cash + (r.cashDelta || 0), wallet: s.wallet + (r.walletDelta || r.balanceDelta || 0),
+    sales: s.sales + (r.salesDelta || 0) }), { cash: 0, wallet: 0, sales: 0, truncated });
+}
+function ledgerRange({ from, to }) {
+  from = Number(from) || 0; to = Number(to) || 0;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to < 0) bad('日期范围无效');
+  if (!from && !to) return { from: cnDayStart() - 6 * DAY_MS, to: now() + 1, defaulted: true }; // 默认近 7 天（北京时间）
+  if (!to) to = now() + 1;
+  if (to <= from) bad('结束日期要晚于开始日期');
+  if (to - from > LEDGER_MAX_DAYS * DAY_MS) bad('一次最多查询 ' + LEDGER_MAX_DAYS + ' 天的流水');
+  return { from, to, defaulted: false };
+}
+function memberSummary(u) {
+  return { _id: u._id, nickname: u.nickname || '', ...walletSummary(u),
     netConsumption: u[pay.isMock() ? 'mockNetConsumption' : 'netConsumption'] || 0,
-    level: u[pay.isMock() ? 'mockMemberLevel' : 'memberLevel'] || { id: 'base', name: '普通会员', threshold: 0 } })) };
+    level: u[pay.isMock() ? 'mockMemberLevel' : 'memberLevel'] || { id: 'base', name: '普通会员', threshold: 0 } };
+}
+/**
+ * 资金流水（店主）：按时间段（默认近 7 天）分页，每页 50 条，hasMore 表示还有下一页；
+ * summary 为整个时间段的汇总（聚合求和）；topups 为该时间段/该顾客最近 50 笔充值；
+ * users 只返回本页涉及的顾客（不再读取全部用户）。includeMock=false 排除模拟流水。
+ */
+async function financeLedger(operator, params = {}) {
+  await requireOwner(operator);
+  const range = ledgerRange(params);
+  const openid = str(params.openid, 128);
+  const page = Math.max(0, Math.floor(Number(params.page) || 0));
+  const size = Math.min(100, Math.max(10, Math.floor(Number(params.pageSize) || LEDGER_PAGE)));
+  const conds = [{ createdAt: _.gte(range.from) }, { createdAt: _.lt(range.to) }];
+  if (openid) conds.push({ openid });
+  if (params.includeMock === false) conds.push({ mock: _.neq(true) });
+  const where = _.and(conds);
+  const topupWhere = openid ? { openid } : { createdAt: _.gte(range.from) };
+  const [rowsRes, summary, topups] = await Promise.all([
+    C('ledger').where(where).orderBy('createdAt', 'desc').orderBy('_id', 'desc').skip(page * size).limit(size + 1).get(),
+    sumLedger(where),
+    C('topups').where(topupWhere).orderBy('createdAt', 'desc').limit(50).get()]);
+  const rows = rowsRes.data.slice(0, size);
+  const ids = [...new Set([openid, ...rows.map((r) => r.openid), ...topups.data.map((t) => t.openid)].filter(Boolean))].slice(0, 100);
+  const users = ids.length ? (await C('users').where({ _id: _.in(ids) }).limit(ids.length).get()).data : [];
+  return { ledger: rows, page, pageSize: size, hasMore: rowsRes.data.length > size, from: range.from, to: range.to, defaultRange: range.defaulted,
+    summary, topups: topups.data, users: users.map(memberSummary) };
 }
 async function adjustBalance(operator, { openid, delta, reason, requestId }) {
   await requireOwner(operator); openid = str(openid, 128); if (!openid) bad('请选择要调整余额的会员'); delta = Number(delta);
@@ -735,7 +915,7 @@ async function adjustBalance(operator, { openid, delta, reason, requestId }) {
   return txn(async (tx) => {
     const old = await read(tx, 'ledger', id); if (old) { if (old.walletDelta !== delta) bad('同一次调整金额不一致'); return { ok: true }; }
     const u = await userIn(tx, openid);
-    if (delta < 0) await consumeWallet(tx, u, -delta);
+    if (delta < 0) await consumeWallet(tx, u, -delta, { includeLegacy: true });
     else { u.balance += delta; u.walletLots.push({ topupId: '', available: delta, mock: pay.isMock() }); await saveUser(tx, u); }
     await ledger(tx, id, { type: 'adjustment', openid, operator, amount: Math.abs(delta), walletDelta: delta, note: str(reason, 200) });
     return { ok: true };
@@ -743,24 +923,35 @@ async function adjustBalance(operator, { openid, delta, reason, requestId }) {
 }
 const RECONCILE_BATCH = 50;
 const RECONCILE_MAX_DIFFERENCES = 200;
+/** 旧格式余额：没有按充值批次分配的部分（RM14），对账单独列出由店主核对，不默认当成正式余额。 */
+function legacyAmount(u) {
+  const assigned = (Array.isArray(u.walletLots) ? u.walletLots : []).filter((l) => !l.legacy).reduce((s, l) => s + (l.available || 0), 0);
+  return Math.max(0, (u.balance || 0) - (u.frozenBalance || 0) - assigned);
+}
 /** 一批会员对账：先读会员，再汇总这批会员的余额流水，最后复读会员；期间余额有变动的记为待复核。 */
 async function reconcileUsers(users) {
-  if (!users.length) return { pending: [], differences: [] };
+  if (!users.length) return { pending: [], differences: [], legacy: [] };
   const ids = users.map((u) => u._id);
-  const rows = await allRows(C('ledger').where({ openid: _.in(ids) }).orderBy('createdAt', 'asc'));
+  const { rows } = await getAllCapped(C('ledger').where({ openid: _.in(ids) }).orderBy('createdAt', 'asc').orderBy('_id', 'asc'), 5000);
   const after = new Map((await C('users').where({ _id: _.in(ids) }).limit(ids.length).get()).data.map((u) => [u._id, u]));
   const sums = new Map(); rows.forEach((r) => sums.set(r.openid, (sums.get(r.openid) || 0) + (r.walletDelta || r.balanceDelta || 0)));
-  const pending = [], differences = [];
+  const pending = [], differences = [], legacy = [];
   for (const u of users) {
     const last = after.get(u._id);
     if (!last || (last.walletVersion || 0) !== (u.walletVersion || 0) || last.balance !== u.balance) { pending.push(u._id); continue; }
     if ((u.balance || 0) !== (sums.get(u._id) || 0)) differences.push({ openid: u._id, balance: u.balance || 0, ledgerBalance: sums.get(u._id) || 0 });
+    if (legacyAmount(u)) legacy.push({ openid: u._id, amount: legacyAmount(u) });
   }
-  return { pending, differences };
+  return { pending, differences, legacy };
+}
+function mergeReconcile(st, r, ids) {
+  const drop = (list) => list.filter((d) => !ids.includes(d.openid));
+  st.differences = [...drop(st.differences), ...r.differences].slice(0, RECONCILE_MAX_DIFFERENCES);
+  st.legacy = [...drop(st.legacy || []), ...r.legacy].slice(0, RECONCILE_MAX_DIFFERENCES);
 }
 /**
  * 每日余额对账：按会员 _id 游标分批，进度存在 counters/wallet-reconcile，可跨多次定时任务续跑。
- * 店主手动核对时：当天已完成则重新开始一轮，未完成则接着上次进度。
+ * 店主手动核对时：当天已完成则重新开始一轮，未完成则接着上次进度。legacy 为旧格式余额（RM14）。
  */
 async function walletReconcile(operator, params, { deadline } = {}) {
   if (operator) await requireOwner(operator);
@@ -769,20 +960,19 @@ async function walletReconcile(operator, params, { deadline } = {}) {
   let st = await getDoc('counters', 'wallet-reconcile');
   const recheck = st && st.day === day && st.done && (st.pending || []).length && !operator;
   if (!st || st.day !== day || st.done && !recheck || st.cursor === undefined) {
-    st = { day, cursor: '', checked: 0, pending: [], differences: [], done: false, startedAt: now() };
+    st = { day, cursor: '', checked: 0, pending: [], differences: [], legacy: [], done: false, startedAt: now() };
   }
   if (recheck) {
     const ids = st.pending.slice(0, RECONCILE_BATCH);
     const users = (await C('users').where({ _id: _.in(ids) }).limit(ids.length).get()).data;
     const r = await reconcileUsers(users);
-    st.pending = [...st.pending.slice(ids.length), ...r.pending];
-    st.differences = [...st.differences.filter((d) => !ids.includes(d.openid)), ...r.differences].slice(0, RECONCILE_MAX_DIFFERENCES);
+    st.pending = [...st.pending.slice(ids.length), ...r.pending]; mergeReconcile(st, r, ids);
     st.checked += users.length - r.pending.length;
   }
   while (!st.done && timeLeft(deadline)) {
     const batch = (await C('users').where({ _id: _.gt(st.cursor) }).orderBy('_id', 'asc').limit(RECONCILE_BATCH).get()).data;
     const r = await reconcileUsers(batch);
-    st.pending = [...st.pending, ...r.pending]; st.differences = [...st.differences, ...r.differences].slice(0, RECONCILE_MAX_DIFFERENCES);
+    st.pending = [...st.pending, ...r.pending]; mergeReconcile(st, r, []);
     st.checked += batch.length - r.pending.length;
     if (batch.length) st.cursor = batch[batch.length - 1]._id;
     if (batch.length < RECONCILE_BATCH) st.done = true;
@@ -791,7 +981,128 @@ async function walletReconcile(operator, params, { deadline } = {}) {
   }
   const { _id, ...data } = st; data.at = now();
   await C('counters').doc('wallet-reconcile').set({ data });
-  return { checked: st.checked, pending: st.pending, differences: st.differences, done: !!st.done };
+  return { checked: st.checked, pending: st.pending, differences: st.differences, legacy: st.legacy || [], done: !!st.done };
+}
+// ---------- RM1/RM5：店主结案（重试 / 线下已退 / 撤销） ----------
+const RESOLVE_ACTIONS = ['retry', 'offline', 'cancel'];
+/** 结案前向微信确认每笔未完成的分配：已成功的直接落账；仍在处理或查不清的拒绝结案，避免一笔钱退两次。 */
+async function confirmNoWechatRefund(refundId, action) {
+  const r = await getDoc('refunds', refundId);
+  for (let i = 0; i < r.allocations.length; i++) {
+    const a = r.allocations[i];
+    if (allocDone(a) || a.status === 'cancelled') continue;
+    const p = await getDoc('payments', a.paymentId);
+    if (!isWechatAlloc(a, p) || !a.submittedAt) continue;
+    const q = await pay.queryRefund(a.refundNo);
+    if (q.status === 'SUCCESS') { await completeAllocation(refundId, i); continue; }
+    if (q.status === 'PROCESSING') bad('微信仍在处理这笔退款，请稍后再结案');
+    if (q.status === 'CHANGE' && action !== 'offline') bad('微信退款异常（CHANGE）只能在商户平台处理后选择「线下已退」');
+    if (q.status === 'UNKNOWN' && a.errCode !== 'CHANGE') bad('暂时查不到微信退款结果，请稍后再试');
+  }
+  return getDoc('refunds', refundId);
+}
+async function retryRefund(r) {
+  for (let i = 0; i < r.allocations.length; i++) {
+    const a = r.allocations[i];
+    if (a.status === 'failed') {
+      if (a.errCode === 'CHANGE') bad('微信退款异常（CHANGE）不能直接重试，请到商户平台处理后选择「线下已退」');
+      await rotateRefundNo(r._id, i, a.refundNo);
+    }
+  }
+  await txn(async (tx) => {
+    const cur = await read(tx, 'refunds', r._id);
+    if (!cur || !['failed', 'processing'].includes(cur.status)) bad('这笔退款已经结束');
+    await tx.collection('refunds').doc(r._id).update({ data: { status: 'processing', checkFails: 0, pendingPolls: 0, nextCheckAt: 0,
+      needsAttention: false, error: '', retriedAt: now() } });
+  });
+  await processRefund(r._id);
+}
+async function offlineRefund(r, operator, note) {
+  for (let i = 0; i < r.allocations.length; i++) {
+    if (!allocDone(r.allocations[i])) await completeAllocation(r._id, i, { operator, note });
+  }
+  await finishRefund(r._id);
+  await C('refunds').doc(r._id).update({ data: { resolution: 'offline', resolutionNote: note, resolvedBy: operator, resolvedAt: now() } });
+}
+async function unlockOrderAfterCancel(tx, r) {
+  const o = await read(tx, 'orders', r.orderId);
+  if (!o) return null;
+  const unlock = { pendingRefundId: o.pendingRefundId === r._id ? '' : o.pendingRefundId || '',
+    financialLock: !!o.shippingRefundBatchId || !!o.pendingChangeId && r.purpose !== 'change' };
+  if (r.purpose === 'change') {
+    const c = await read(tx, 'order_changes', r.changeId);
+    if (c && c.status === 'refunding') {
+      await require('./orders').adjustStock(tx, o, c.reservedItems || [], 'return');
+      await tx.collection('order_changes').doc(c._id).update({ data: { status: 'cancelled', cancelledAt: now(), cancelReason: 'refund_cancelled' } });
+    }
+    if (o.pendingChangeId === r.changeId) Object.assign(unlock, { pendingChangeId: '', financialLock: !!o.shippingRefundBatchId });
+  }
+  await tx.collection('orders').doc(o._id).update({ data: { ...unlock, ...require('./orders').statusAfterUnlock(o, unlock) } });
+  return o;
+}
+async function unfreezeTopup(tx, r) {
+  const u = await userIn(tx, r.openid); const topup = await read(tx, 'topups', r.topupId);
+  const frozen = (u.walletFrozenLots || []).find((l) => l.topupId === r.topupId);
+  const amount = frozen ? frozen.amount : r.amount;
+  let lot = u.walletLots.find((l) => l.topupId === r.topupId);
+  if (!lot) { lot = { topupId: r.topupId, available: 0, mock: !!r.mock }; u.walletLots.push(lot); }
+  lot.available += amount; u.frozenBalance = Math.max(0, u.frozenBalance - amount);
+  u.walletFrozenLots = (u.walletFrozenLots || []).filter((l) => l.topupId !== r.topupId);
+  await saveUser(tx, u);
+  if (topup) await tx.collection('topups').doc(topup._id).update({ data: { pendingRefundAmount: 0 } });
+}
+async function cancelRefund(r, operator, note) {
+  if (r.purpose === 'late') bad('晚到付款必须退回顾客；如已线下退回，请选择「线下已退」');
+  await txn(async (tx) => {
+    const cur = await read(tx, 'refunds', r._id);
+    if (!cur || !['failed', 'processing'].includes(cur.status)) bad('这笔退款已经结束');
+    if (cur.allocations.some(allocDone)) bad('这笔退款已有部分到账，不能撤销；剩余部分请选择重试或线下已退');
+    cur._id = r._id;
+    for (const a of cur.allocations) {
+      const p = await read(tx, 'payments', a.paymentId);
+      if (p) await tx.collection('payments').doc(p._id).update({ data: { reservedRefundAmount: Math.max(0, (p.reservedRefundAmount || 0) - a.amount) } });
+    }
+    let order = null;
+    if (cur.purpose === 'topup') await unfreezeTopup(tx, cur);
+    else if (cur.orderId) order = await unlockOrderAfterCancel(tx, cur);
+    await releaseStaffCharge(tx, cur, order && await read(tx, 'orders', order._id));
+    await tx.collection('refunds').doc(r._id).update({ data: { status: 'cancelled', cancelledAt: now(), resolution: 'cancel',
+      resolutionNote: note, resolvedBy: operator, resolvedAt: now(), nextCheckAt: 0, needsAttention: false, processingUntil: 0,
+      allocations: cur.allocations.map((a) => ({ ...a, status: 'cancelled' })) } });
+  });
+}
+/**
+ * 店主结案一笔失败或长时间未完成的退款，解开订单资金锁：
+ * - retry：失败分配换新退款号再提交（CHANGE 除外）；
+ * - offline：店主已用其他方式退给顾客，填写说明后按「线下已退」落账（现金流记退出、标注 offline），订单照常完成退款；
+ * - cancel：本次退款作废，释放预留额度；订单解锁、改单退差价撤销改单并返还暂占库存、充值退款解冻余额。
+ * 结案前先向微信核对，微信已成功的直接落账，处理中或查不清的拒绝结案。
+ */
+async function resolveRefund(operator, { id, action, note } = {}) {
+  await requireOwner(operator);
+  if (!RESOLVE_ACTIONS.includes(action)) bad('请选择重试、线下已退或撤销');
+  note = str(note, 200);
+  if (action !== 'retry' && note.length < 2) bad('请填写结案说明（如线下退款方式、凭证号或撤销原因）');
+  let r = await getDoc('refunds', id);
+  if (!r) bad('退款记录不存在');
+  if (r.status === 'success' || r.status === 'cancelled') return publicRefund(r);
+  r = await confirmNoWechatRefund(id, action);
+  if (r.allocations.every(allocDone)) { await finishRefund(id); return publicRefund(await getDoc('refunds', id)); }
+  r._id = id;
+  if (action === 'retry') await retryRefund(r);
+  else if (action === 'offline') await offlineRefund(r, operator, note);
+  else await cancelRefund(r, operator, note);
+  const done = await getDoc('refunds', id);
+  if (done.shippingRefundBatchId) await processShippingRefundBatch(done.shippingRefundBatchId);
+  return publicRefund(done);
+}
+/** 后台「需要处理的退款」列表：失败终态与多次未成功的，店主据此结案。 */
+async function refundIssues(operator) {
+  await requireAdmin(operator);
+  const [failed, attention] = await Promise.all([
+    C('refunds').where({ status: 'failed' }).orderBy('failedAt', 'desc').limit(50).get(),
+    C('refunds').where({ status: 'processing', needsAttention: true }).orderBy('createdAt', 'asc').limit(50).get()]);
+  return { refunds: [...failed.data, ...attention.data].map(publicRefund) };
 }
 async function orderFinance(o) {
   const [payments, refunds] = await Promise.all([C('payments').where({ orderId: o._id }).get(), C('refunds').where({ orderId: o._id }).get()]);
@@ -808,6 +1119,23 @@ function publicShippingRefundBatch(b) {
   return { _id: b._id, id: b._id, status: b.status, totalShippingAmount: b.totalShippingAmount,
     expectedShippingAmount: b.expectedShippingAmount, refundAmount: b.refundAmount, results: b.results, updatedAt: b.updatedAt || b.createdAt };
 }
+async function readMergedOrders(tx, orderIds) {
+  const list = [];
+  for (const orderId of orderIds) {
+    const o = await read(tx, 'orders', orderId); const shape = o && require('./orders').orderShape(o);
+    if (!o || shape.source !== 'group' || !['courier', 'express'].includes(shape.fulfillment) || !['paid', 'shipped', 'completed', 'refunded'].includes(o.status)) {
+      bad('只能处理已付款的同团配送订单');
+    }
+    if (o.financialLock || o.pendingRefundId || o.pendingChangeId || o.shippingRefundBatchId) bad('订单有进行中的改单或退款');
+    if (!o.address || !o.address.name || !o.address.phone || !o.address.detail) bad('合并订单地址不完整');
+    if (list.length && (shippingAddressKey(o) !== shippingAddressKey(list[0]) || (o.shipmentId || '') !== (list[0].shipmentId || ''))) {
+      bad('合并退邮费要求同用户、同团、同地址、同方式，且属于同一包裹或均未打包');
+    }
+    await ensureLegacyPayment(tx, o); list.push(o);
+  }
+  return list;
+}
+const shippingLeft = (o) => Math.max(0, o.shippingFee - (o.shippingRefundedAmount || 0));
 async function refundMergedShipping(operator, { orderIds, expectedShippingAmount, requestId }) {
   await requireAdmin(operator); expectedShippingAmount = money(expectedShippingAmount, true); const ownerOk = await isOwnerOperator(operator);
   if (!Array.isArray(orderIds) || orderIds.length < 2 || orderIds.length > 20 || new Set(orderIds).size !== orderIds.length) bad('请选择2至20笔不同的合并订单');
@@ -817,28 +1145,20 @@ async function refundMergedShipping(operator, { orderIds, expectedShippingAmount
   const batch = await txn(async (tx) => {
     const old = await read(tx, 'shipping_refund_batches', id);
     if (old) { if (old.signature !== signature) bad('同一次合并邮费确认内容不一致'); return old; }
-    const list = [];
-    for (const orderId of orderIds) {
-      const o = await read(tx, 'orders', orderId); const shape = o && require('./orders').orderShape(o);
-      if (!o || shape.source !== 'group' || !['courier', 'express'].includes(shape.fulfillment) || !['paid', 'shipped', 'completed', 'refunded'].includes(o.status)) bad('只能处理已付款的同团配送订单');
-      if (o.financialLock || o.pendingRefundId || o.pendingChangeId || o.shippingRefundBatchId) bad('订单有进行中的改单或退款');
-      if (!o.address || !o.address.name || !o.address.phone || !o.address.detail) bad('合并订单地址不完整');
-      if (list.length && (shippingAddressKey(o) !== shippingAddressKey(list[0]) || (o.shipmentId || '') !== (list[0].shipmentId || ''))) bad('合并退邮费要求同用户、同团、同地址、同方式，且属于同一包裹或均未打包');
-      await ensureLegacyPayment(tx, o); list.push(o);
-    }
-    const totalShippingAmount = list.reduce((sum, o) => sum + Math.max(0, o.shippingFee - (o.shippingRefundedAmount || 0)), 0);
+    const list = await readMergedOrders(tx, orderIds);
+    const totalShippingAmount = list.reduce((sum, o) => sum + shippingLeft(o), 0);
     if (expectedShippingAmount > totalShippingAmount) bad('应收邮费不能高于当前已收邮费');
     const refundAmount = totalShippingAmount - expectedShippingAmount; let left = refundAmount; const results = [];
-    assertRefundAllowed(refundAmount, ownerOk);
     list.sort((a, b) => b.createdAt - a.createdAt || b._id.localeCompare(a._id));
-    for (const o of list) {
-      const amount = Math.min(left, Math.max(0, o.shippingFee - (o.shippingRefundedAmount || 0))); left -= amount;
+    const shares = list.map((o) => { const amount = Math.min(left, shippingLeft(o)); left -= amount; return { order: o, amount }; });
+    const staffCharge = await chargeStaffRefund(tx, { operator, ownerOk, parts: shares.filter((x) => x.amount) });
+    for (const { order: o, amount } of shares) {
       let refundId = '';
       if (amount) {
         refundId = 'F' + crypto.createHash('sha256').update(id + o._id).digest('hex').slice(0, 28);
         await reserveRefund(tx, { id: refundId, signature: id + ':' + o._id, amount, purpose: 'order', openid: o.openid, orderId: o._id,
           operator, reason: '合并发货退多收邮费', items: [], goodsAmount: 0, shippingAmount: amount, requiresReturn: false,
-          shippingRefundBatchId: id, paymentIds: o.paymentIds || [o.orderNo || o._id] });
+          shippingRefundBatchId: id, staffCharge: staffCharge && { ...staffCharge, amount }, paymentIds: o.paymentIds || [o.orderNo || o._id] });
       }
       results.push({ orderId: o._id, refundId, amount, status: amount ? 'processing' : 'success', error: '' });
       if (refundAmount) await tx.collection('orders').doc(o._id).update({ data: { shippingRefundBatchId: id,
@@ -851,6 +1171,30 @@ async function refundMergedShipping(operator, { orderIds, expectedShippingAmount
   await processShippingRefundBatch(batch._id);
   return publicShippingRefundBatch(await getDoc('shipping_refund_batches', batch._id));
 }
+const BATCH_DONE = ['success', 'cancelled'];
+async function syncShippingBatch(id) {
+  return txn(async (tx) => {
+    const current = await read(tx, 'shipping_refund_batches', id); if (!current || current.status === 'success') return null;
+    const results = [];
+    for (const row of current.results) {
+      const r = row.refundId ? await read(tx, 'refunds', row.refundId) : null;
+      results.push({ ...row, status: r ? r.status : 'success', error: r && r.error || '' });
+    }
+    const done = results.every((r) => BATCH_DONE.includes(r.status));
+    if (done) {
+      for (const orderId of current.orderIds) {
+        const o = await read(tx, 'orders', orderId);
+        if (!o || o.shippingRefundBatchId !== id) bad('合并邮费状态需要核对');
+        const unlock = { shippingRefundBatchId: '', financialLock: !!o.pendingChangeId, pendingRefundId: '' };
+        await tx.collection('orders').doc(orderId).update({ data: { ...unlock, ...require('./orders').statusAfterUnlock(o, unlock) } });
+      }
+    }
+    const fails = done ? 0 : (current.checkFails || 0) + 1;
+    await tx.collection('shipping_refund_batches').doc(id).update({ data: { results, status: done ? 'success' : 'processing', updatedAt: now(),
+      checkFails: fails, nextCheckAt: done ? 0 : now() + backoff(fails) } });
+    return done;
+  });
+}
 async function processShippingRefundBatch(id) {
   const token = newId('sb');
   const claimed = await txn(async (tx) => {
@@ -861,56 +1205,193 @@ async function processShippingRefundBatch(id) {
   if (!claimed) return;
   try {
     const b = await getDoc('shipping_refund_batches', id);
-    const pending = b.results.filter((r) => r.refundId && r.status !== 'success').slice(0, 5);
-    for (const row of pending) await processRefund(row.refundId).catch(() => {});
-    await txn(async (tx) => {
-      const current = await read(tx, 'shipping_refund_batches', id); if (!current || current.status === 'success') return;
-      const results = [];
-      for (const row of current.results) {
-        const r = row.refundId ? await read(tx, 'refunds', row.refundId) : null;
-        results.push({ ...row, status: r ? r.status : 'success', error: r && r.error || '' });
-      }
-      const done = results.every((r) => r.status === 'success');
-      if (done) for (const orderId of current.orderIds) {
-        const o = await read(tx, 'orders', orderId);
-        if (!o || o.shippingRefundBatchId !== id) bad('合并邮费状态需要核对');
-        const unlock = { shippingRefundBatchId: '', financialLock: false, pendingRefundId: '' };
-        await tx.collection('orders').doc(orderId).update({ data: { ...unlock, ...require('./orders').statusAfterUnlock(o, unlock) } });
-      }
-      await tx.collection('shipping_refund_batches').doc(id).update({ data: { results, status: done ? 'success' : 'processing', updatedAt: now() } });
-    });
+    const pending = b.results.filter((r) => r.refundId && !BATCH_DONE.includes(r.status)).slice(0, 5);
+    for (const row of pending) await processRefund(row.refundId).catch(logFail('shipping-refund', row.refundId));
+    await syncShippingBatch(id);
   } finally {
-    await txn(async (tx) => { const b = await read(tx, 'shipping_refund_batches', id);
-      if (b && b.processingToken === token) await tx.collection('shipping_refund_batches').doc(id).update({ data: { processingUntil: 0 } }); });
+    await txn(async (tx) => {
+      const b = await read(tx, 'shipping_refund_batches', id);
+      if (b && b.processingToken === token) await tx.collection('shipping_refund_batches').doc(id).update({ data: { processingUntil: 0 } });
+    });
   }
 }
 async function shippingRefundBatch(operator, { id }) {
   await requireAdmin(operator); const b = await getDoc('shipping_refund_batches', id);
   if (!b) bad('合并邮费任务不存在'); return publicShippingRefundBatch(b);
 }
-const logFail = (scope, id) => (e) => console.error('finance maintenance', scope, id, e && e.message);
-/** 资金维护：每一步前检查剩余时间，处理不完的留给下一轮。 */
+// ---------- RM8：每日逐笔资金核对 ----------
+// 前一天（北京时间）：每笔正式付款都有对应入账流水且金额一致；每笔成功退款分配都有退款流水；
+// 每条现金流水都能对上付款记录或退款分配。异常计数与前 50 条明细写 counters/funds-reconcile，首页告警。
+const FUNDS_MAX_ANOMALIES = 50;
+const FUNDS_CAP = 3000;
+async function docsByIds(coll, ids) {
+  const map = new Map();
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    (await C(coll).where({ _id: _.in(chunk) }).limit(chunk.length).get()).data.forEach((d) => map.set(d._id, d));
+  }
+  return map;
+}
+const isLiveRecord = (x) => !x.mock && x.transactionId !== 'MOCK' && x.environment !== 'mock';
+const expectedPaymentCash = (p) => ((p.method || 'wechat') === 'wechat' ? p.amount : 0);
+async function checkPayments(range, add) {
+  const where = _.and([{ status: 'paid' }, { paidAt: _.gte(range.from) }, { paidAt: _.lt(range.to) }]);
+  const { rows, truncated } = await getAllCapped(C('payments').where(where).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), FUNDS_CAP);
+  const list = rows.filter((p) => isLiveRecord(p) && !p.legacy && p.transactionId !== 'BALANCE' || p.method === 'balance' && isLiveRecord(p));
+  const ledgers = await docsByIds('ledger', list.flatMap((p) => ['payment-' + p._id, 'late-payment-' + p._id]));
+  for (const p of list) {
+    const l = ledgers.get('payment-' + p._id) || ledgers.get('late-payment-' + p._id);
+    if (!l) add('payment_missing_ledger', p._id, p.amount);
+    else if ((l.cashDelta || 0) !== expectedPaymentCash(p)) add('payment_amount_mismatch', p._id, p.amount, l.cashDelta || 0);
+  }
+  return { checked: list.length, truncated };
+}
+async function checkRefunds(range, add) {
+  const where = _.and([{ status: 'success' }, { finishedAt: _.gte(range.from) }, { finishedAt: _.lt(range.to) }, { mock: _.neq(true) }]);
+  const { rows, truncated } = await getAllCapped(C('refunds').where(where).orderBy('finishedAt', 'asc').orderBy('_id', 'asc'), FUNDS_CAP);
+  const ids = rows.flatMap((r) => (r.allocations || []).map((a, i) => 'refund-' + r._id + '-' + i));
+  const ledgers = await docsByIds('ledger', ids);
+  const payments = await docsByIds('payments', [...new Set(rows.flatMap((r) => (r.allocations || []).map((a) => a.paymentId)))]);
+  for (const r of rows) {
+    const sum = (r.allocations || []).reduce((s, a) => s + a.amount, 0);
+    if (sum !== r.amount) add('refund_allocation_mismatch', r._id, r.amount, sum);
+    (r.allocations || []).forEach((a, i) => {
+      const l = ledgers.get('refund-' + r._id + '-' + i); const p = payments.get(a.paymentId);
+      const expect = a.method === 'wechat' && p && isLiveRecord(p) ? -a.amount : 0;
+      if (!l) add('refund_missing_ledger', r._id, a.amount);
+      else if ((l.cashDelta || 0) !== expect) add('refund_amount_mismatch', r._id, expect, l.cashDelta || 0);
+    });
+  }
+  return { checked: rows.length, truncated };
+}
+async function checkCashLedger(range, add) {
+  const where = _.and([{ createdAt: _.gte(range.from) }, { createdAt: _.lt(range.to) }, { mock: _.neq(true) }, { cashDelta: _.neq(0) }]);
+  const { rows, truncated } = await getAllCapped(C('ledger').where(where).orderBy('createdAt', 'asc').orderBy('_id', 'asc'), FUNDS_CAP);
+  const cash = rows.filter((l) => l.cashDelta);
+  const payments = await docsByIds('payments', [...new Set(cash.filter((l) => l.cashDelta > 0).map((l) => l.paymentId).filter(Boolean))]);
+  const refunds = await docsByIds('refunds', [...new Set(cash.filter((l) => l.cashDelta < 0).map((l) => l.refundId).filter(Boolean))]);
+  for (const l of cash) {
+    if (l.cashDelta > 0) {
+      const p = payments.get(l.paymentId);
+      if (!p || p.status !== 'paid' || p.amount !== l.cashDelta) add('ledger_without_payment', l._id, l.cashDelta);
+    } else {
+      const r = refunds.get(l.refundId);
+      const a = r && (r.allocations || []).find((x) => x.paymentId === l.paymentId && allocDone(x));
+      if (!r || !a) add('ledger_without_refund', l._id, l.cashDelta);
+    }
+  }
+  return { checked: cash.length, truncated };
+}
+/** 逐笔核对一天的资金（默认昨天）；结果写 counters/funds-reconcile。operator 为空时由定时维护调用。 */
+async function fundsReconcile(operator, { day } = {}) {
+  if (operator) await requireOwner(operator);
+  const start = day ? Number(day) : cnDayStart() - DAY_MS;
+  const range = { from: start, to: start + DAY_MS };
+  const anomalies = []; let anomalyCount = 0;
+  const add = (kind, ref, expected, actual) => {
+    anomalyCount++;
+    if (anomalies.length < FUNDS_MAX_ANOMALIES) anomalies.push({ kind, ref, expected, ...(actual === undefined ? {} : { actual }) });
+  };
+  const payments = await checkPayments(range, add);
+  const refunds = await checkRefunds(range, add);
+  const cash = await checkCashLedger(range, add);
+  const out = { day: cnDate(start), from: range.from, done: true, at: now(), anomalyCount, anomalies,
+    checked: { payments: payments.checked, refunds: refunds.checked, cashLedger: cash.checked },
+    truncated: payments.truncated || refunds.truncated || cash.truncated };
+  await C('counters').doc('funds-reconcile').set({ data: out });
+  if (anomalyCount) await logError('funds-reconcile', out.day, { code: 'ANOMALY', message: anomalyCount + ' 项资金核对异常' }, { kinds: anomalies.map((a) => a.kind).slice(0, 10) });
+  return out;
+}
+/** 首页资金告警（后端字段，前端只显示一条告警条）：需要处理的退款、长时间未完成、晚到待退、查单不一致、对账异常。 */
+async function fundsAlerts() {
+  const t = now();
+  const [failed, attention, stuck, late, verify, recon, wallet] = await Promise.all([
+    C('refunds').where({ status: 'failed' }).count(),
+    C('refunds').where({ status: 'processing', needsAttention: true }).count(),
+    C('refunds').where({ status: 'processing', createdAt: _.lt(t - 6 * 3600e3) }).count(),
+    C('payments').where({ automaticRefundRequired: true, createdAt: _.lt(t - 3600e3) }).count(),
+    C('payments').where({ verifyErrorAt: _.gt(0), status: _.neq('paid') }).count(),
+    getDoc('counters', 'funds-reconcile'), getDoc('counters', 'wallet-reconcile')]);
+  const alerts = { failedRefunds: failed.total, attentionRefunds: attention.total, stuckRefunds: stuck.total, lateRefunds: late.total,
+    verifyErrors: verify.total, reconcileDay: recon && recon.day || '', reconcileAnomalies: recon && recon.anomalyCount || 0,
+    walletDifferences: wallet && (wallet.differences || []).length || 0, legacyBalances: wallet && (wallet.legacy || []).length || 0 };
+  const parts = [];
+  if (alerts.failedRefunds) parts.push(alerts.failedRefunds + ' 笔退款失败待结案');
+  if (alerts.attentionRefunds + alerts.stuckRefunds) parts.push(Math.max(alerts.attentionRefunds, alerts.stuckRefunds) + ' 笔退款长时间未完成');
+  if (alerts.lateRefunds) parts.push(alerts.lateRefunds + ' 笔晚到付款待退回');
+  if (alerts.verifyErrors) parts.push(alerts.verifyErrors + ' 笔付款金额或付款人不一致');
+  if (alerts.reconcileAnomalies) parts.push(alerts.reconcileDay + ' 对账 ' + alerts.reconcileAnomalies + ' 项差异');
+  if (alerts.walletDifferences) parts.push(alerts.walletDifferences + ' 位顾客余额与流水不一致');
+  if (alerts.legacyBalances) parts.push(alerts.legacyBalances + ' 位顾客有旧格式余额待核对');
+  return { ...alerts, count: parts.length, text: parts.join('；') };
+}
+
+// ---------- 资金维护 ----------
+/** 资金维护：每项开始前检查剩余时间够不够它的最坏耗时；各队列按 nextCheckAt 退避，失败不占名额，处理不完的留给下一轮。 */
+async function maintainRefunds(deadline, out) {
+  const t = now();
+  const list = await C('refunds').where(_.and([{ status: 'processing' }, due(t)])).orderBy('nextCheckAt', 'asc').orderBy('createdAt', 'asc').limit(20).get();
+  for (const r of list.data) {
+    const reserve = r.mock ? 2e3 : REFUND_RESERVE_MS();
+    if (!hasTime(deadline, reserve)) return false;
+    await processRefund(r._id).catch(logFail('refund', r._id)); out.refundsChecked++;
+  }
+  return true;
+}
+async function deferPayment(p, scope, e) {
+  const fails = (p.checkFails || 0) + 1;
+  await logError(scope, p._id, e);
+  await C('payments').doc(p._id).update({ data: { checkFails: fails, nextCheckAt: now() + backoff(fails), lastError: String(e && e.message || '').slice(0, 120) } })
+    .catch(logFail(scope + '-defer', p._id));
+}
+async function maintainPayments(deadline) {
+  const t = now();
+  // 余额已扣但生效事务中断时，完成原付款，不再扣第二次。
+  const held = await C('payments').where(_.and([{ status: 'balance_reserved' }, due(t)])).orderBy('nextCheckAt', 'asc').limit(20).get();
+  for (const p of held.data) {
+    if (!hasTime(deadline, 3e3)) return false;
+    if (p.walletAllocations) await markPaymentPaid(p._id, 'BALANCE').catch((e) => deferPayment(p, 'balance', e));
+  }
+  const late = await C('payments').where(_.and([{ automaticRefundRequired: true }, due(t)])).orderBy('nextCheckAt', 'asc').limit(20).get();
+  for (const p of late.data) {
+    if (!hasTime(deadline, REFUND_RESERVE_MS())) return false;
+    await refundLatePayment(p).catch((e) => deferPayment(p, 'late', e));
+    const r = await getDoc('refunds', 'L' + crypto.createHash('sha256').update(p._id).digest('hex').slice(0, 28));
+    // 退款本身已退避或进入失败终态：付款记录同步推迟，不再每轮重复占名额。
+    if (r && r.status !== 'success') await C('payments').doc(p._id).update({ data: { nextCheckAt: r.status === 'failed' ? now() + RETRY_MAX_MS : r.nextCheckAt || now() + RETRY_BASE_MS } });
+  }
+  return true;
+}
+async function maintainBatches(deadline) {
+  const list = await C('shipping_refund_batches').where(_.and([{ status: 'processing' }, due(now())])).orderBy('nextCheckAt', 'asc').limit(10).get();
+  for (const b of list.data) {
+    if (!hasTime(deadline, REFUND_RESERVE_MS())) return false;
+    await processShippingRefundBatch(b._id).catch(logFail('shipping', b._id));
+  }
+  return true;
+}
 async function maintenance({ deadline } = {}) {
   const out = { refundsChecked: 0 };
-  const pending = await C('refunds').where({ status: 'processing' }).orderBy('createdAt', 'asc').limit(20).get();
-  for (const r of pending.data) { if (!timeLeft(deadline)) return { ...out, partial: true }; await processRefund(r._id).catch(logFail('refund', r._id)); out.refundsChecked++; }
-  // 余额已扣但生效事务中断时，完成原付款，不再扣第二次。
-  const held = await C('payments').where({ status: 'balance_reserved' }).limit(20).get();
-  for (const p of held.data) { if (!timeLeft(deadline)) return { ...out, partial: true }; if (p.walletAllocations) await markPaymentPaid(p._id, 'BALANCE').catch(logFail('balance', p._id)); }
-  const late = await C('payments').where({ automaticRefundRequired: true }).limit(20).get();
-  for (const p of late.data) { if (!timeLeft(deadline)) return { ...out, partial: true }; await refundLatePayment(p).catch(logFail('late', p._id)); }
-  const shipping = await C('shipping_refund_batches').where({ status: 'processing' }).limit(10).get();
-  for (const b of shipping.data) { if (!timeLeft(deadline)) return { ...out, partial: true }; await processShippingRefundBatch(b._id).catch(logFail('shipping', b._id)); }
+  if (!await maintainRefunds(deadline, out)) return { ...out, partial: true };
+  if (!await maintainPayments(deadline)) return { ...out, partial: true };
+  if (!await maintainBatches(deadline)) return { ...out, partial: true };
   if (!timeLeft(deadline)) return { ...out, partial: true };
   const c = await getDoc('counters', 'wallet-reconcile');
   if (!c || c.day !== cnDate() || !c.done || c.pending && c.pending.length) {
     const r = await walletReconcile('', {}, { deadline: deadline || now() + 40e3 });
     out.reconcile = { checked: r.checked, done: r.done, differences: r.differences.length, pending: r.pending.length };
+    if (!r.done) return { ...out, partial: true };
+  }
+  const f = await getDoc('counters', 'funds-reconcile');
+  if ((!f || f.day !== cnDate(cnDayStart() - DAY_MS)) && hasTime(deadline, 10e3)) {
+    const r = await fundsReconcile('');
+    out.funds = { day: r.day, anomalies: r.anomalyCount };
   }
   return out;
 }
-module.exports = { newId, read, money, operationId, requireAdmin, requireOwner, isOwnerOperator, assertRefundAllowed, ledger, userIn, saveUser,
-  isLivePayment, paymentMayExist, closeWechatPayment, settleUnpaidOrder, expireUnpaidOrders, publicLedgerRow, publicRefund,
+module.exports = { newId, read, money, operationId, requireAdmin, requireOwner, isOwnerOperator, assertRefundAllowed, chargeStaffRefund, releaseStaffCharge,
+  ledger, userIn, saveUser, isLivePayment, paymentMayExist, closeWechatPayment, settleUnpaidOrder, expireUnpaidOrders, publicLedgerRow, publicRefund,
   changeConsumption, ensurePayment, ensureLegacyPayment, markPaymentPaid, verifyPayment, payRecord, payOrder,
-  wallet, createTopup, payTopup, confirmTopup, reserveRefund, processRefund, refundOrder, returnRefundStock,
-  refundTopup, financeLedger, adjustBalance, walletReconcile, orderFinance, maintenance, hasStarted, publicPayment, refundMergedShipping, shippingRefundBatch, processShippingRefundBatch };
+  wallet, createTopup, payTopup, confirmTopup, reserveRefund, processRefund, refundOrder, returnRefundStock, resolveRefund, refundIssues,
+  refundTopup, financeLedger, adjustBalance, walletReconcile, fundsReconcile, fundsAlerts, orderFinance, maintenance, hasStarted, publicPayment,
+  refundMergedShipping, shippingRefundBatch, processShippingRefundBatch, backoff };
