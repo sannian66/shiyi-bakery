@@ -23,7 +23,8 @@ const changes = require('../../cloudfunctions/api/lib/changes');
 const api = require('../../cloudfunctions/api/index');
 const LIB = path.join(__dirname, '../../cloudfunctions/api/lib');
 const db = mock.database();
-const real = { now: Date.now, MCH_ID: shop.MCH_ID, MOCK_PAY: shop.MOCK_PAY, runTransaction: db.runTransaction, quoteSign: common.quoteSign, quoteVerify: common.quoteVerify };
+const real = { now: Date.now, MCH_ID: shop.MCH_ID, MOCK_PAY: shop.MOCK_PAY, runTransaction: db.runTransaction,
+  quoteSign: common.quoteSign, quoteVerify: common.quoteVerify };
 let clock;
 const put = (coll, id, data) => common.C(coll).doc(id).set({ data });
 const read = async (coll, id) => (await common.C(coll).doc(id).get()).data;
