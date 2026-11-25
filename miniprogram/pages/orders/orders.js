@@ -17,8 +17,6 @@ Page({
   },
   onPullDownRefresh() { this.reload().then(() => wx.stopPullDownRefresh()); },
   retry() { if (!this.data.loading) this.reload(); },
-  // 翻页失败：保留已加载的订单，只在底部给“再试一次”
-  retryMore() { if (!this.data.loading) this.fetch(); },
   onReachBottom() { if (!this.data.noMore && !this.data.loading && !this.data.loadError) this.fetch(); },
 
   switchTab(e) {
@@ -44,14 +42,15 @@ Page({
       if (seq !== this.fetchSeq || tab !== this.data.tab) return;
       this.page = page + 1;
       const rows = r.map(decorateOrder);
+      this.listTab = tab;
       if (reset) this.setData({ list: rows, noMore: r.length < 20, stale: false, loading: false, loadError: '' });
       else { const n = this.data.list.length, patch = { noMore: r.length < 20, loading: false, loadError: '' }; rows.forEach((o, i) => { patch[`list[${n + i}]`] = o; }); this.setData(patch); }
     } catch (e) {
-      // 失败不能落进“还没有订单”（RU1）：切 tab 失败时旧列表属于别的 tab，一并清掉，显示失败态和重试
+      // 失败不能落进“还没有订单”（RU1）：切 tab 失败时旧列表属于别的 tab，清掉并显示失败态和重试；同 tab 刷新失败保留旧列表
       if (seq !== this.fetchSeq) return;
       const msg = (e && e.message) || '网络不太好';
-      if (reset) this.setData({ list: [], loading: false, stale: false, loadError: msg });
-      else this.setData({ loading: false, loadError: msg });
+      if (reset && this.listTab !== tab) this.setData({ list: [], loading: false, stale: false, loadError: msg });
+      else this.setData({ loading: false, stale: false, loadError: msg });
     }
   },
 

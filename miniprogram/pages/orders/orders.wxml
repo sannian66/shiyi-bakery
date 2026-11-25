@@ -34,7 +34,7 @@
   <empty wx:elif="{{!loading && !list.length}}" text="还没有订单">
     <view class="btn small ghost" hover-class="btn-hover" bindtap="goMenu">去挑面包</view>
   </empty>
-  <view wx:if="{{loadError && list.length}}" class="state-error" bindtap="retryMore">更多订单没拿到 · 点这里再试</view>
+  <view wx:if="{{loadError && list.length}}" class="state-error" bindtap="retry">订单没刷新成功 · 点这里再试</view>
   <view wx:if="{{list.length && noMore}}" class="center muted small no-more">— 没有更多了 —</view>
 </view>
 <view class="tabbar-space"></view>
