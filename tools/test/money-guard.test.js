@@ -104,6 +104,25 @@ test('M8：定时维护只接受 wx_trigger（大写 Timer 另允许开发者工
   assert.equal((await api.main({ Type: 'timer' })).cancelled, 0);
 });
 
+test('M8：fulfillmentWorker 与 api 同一来源规则，大写 Timer 也要校验 SOURCE', async () => {
+  const worker = require('../../cloudfunctions/fulfillmentWorker');
+  mock.__state.openid = ''; mock.__state.functionHandler = async () => ({ result: { ok: true, data: { processed: 0 } } });
+  const calls = () => mock.__state.functionCalls.filter((c) => c.data && c.data.action === '__fulfillmentWorker').length;
+  for (const source of ['', 'wx_client', 'wx_http', 'wx_unauth', 'wx_function']) {
+    mock.__state.source = source;
+    for (const Type of ['Timer', 'timer']) assert.equal((await worker.main({ Type })).ok, false, source + Type);
+  }
+  assert.equal(calls(), 0, '伪造来源不能驱动运单续跑');
+  mock.__state.source = 'wx_devtools';
+  assert.equal((await worker.main({ Type: 'timer' })).ok, false);
+  assert.equal((await worker.main({ Type: 'Timer' })).ok, true);
+  mock.__state.source = 'wx_trigger,scf';
+  assert.equal((await worker.main({ Type: 'timer' })).ok, true);
+  mock.__state.openid = 'alice'; mock.__state.source = 'wx_trigger';
+  assert.equal((await worker.main({ Type: 'Timer' })).ok, false, '带 OPENID 的调用即使来源可信也拒绝');
+  assert.equal(calls(), 2);
+});
+
 test('M9：店员单笔退款超过阈值需店主，阈值为0时保持旧行为', async () => {
   const o = await pickup(20); await finance.payOrder('alice', { id: o._id });
   await assert.rejects(finance.refundOrder('staff', { id: o._id, items: [{ lineId: o.items[0].lineId, qty: 17 }] }), /需要店主/);

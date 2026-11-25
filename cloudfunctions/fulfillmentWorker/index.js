@@ -20,9 +20,12 @@ async function recordTimerDiagnostic(event, ctx) {
 exports.main = async (event) => {
   const ctx = cloud.getWXContext();
   await recordTimerDiagnostic(event, ctx);
-  const trustedTimerSource = typeof ctx.SOURCE === 'string' && ctx.SOURCE.split(',')[0] === 'wx_trigger';
-  const timerEvent = event && (event.Type === 'Timer' || event.Type === 'timer' && trustedTimerSource);
-  if (ctx.OPENID || !timerEvent) return { ok: false, msg: 'forbidden' };
+  // 与 api 入口同一规则（M8）：只认平台上下文 SOURCE。真实触发器为 wx_trigger（大小写 Type 都接受）；
+  // 大写 Timer 另允许开发者工具云端测试（wx_devtools）。无来源、伪造来源或带 OPENID 一律拒绝。
+  const firstSource = typeof ctx.SOURCE === 'string' ? ctx.SOURCE.split(',')[0] : '';
+  const timerEvent = event && (event.Type === 'Timer' || event.Type === 'timer');
+  const trusted = firstSource === 'wx_trigger' || (event && event.Type === 'Timer' && firstSource === 'wx_devtools');
+  if (ctx.OPENID || !timerEvent || !trusted) return { ok: false, msg: 'forbidden' };
   const result = await cloud.callFunction({ name: 'api', data: { action: '__fulfillmentWorker' } });
   if (result.result && result.result.ok === true) {
     try {
