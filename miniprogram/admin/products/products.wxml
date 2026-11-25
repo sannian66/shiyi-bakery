@@ -14,7 +14,7 @@
 <empty wx:elif="{{!loaded}}" plain="{{true}}" text="商品没拿到：{{loadError}}">
   <view class="btn small ghost" hover-class="btn-hover" bindtap="load">重新加载</view>
 </empty>
-<view wx:elif="{{loadError}}" class="state-error" bindtap="load">列表可能不是最新的 · 点这里刷新</view>
+<view wx:elif="{{loadError}}" class="state-error" bindtap="load" hover-class="tap-dim">列表可能不是最新的 · 点这里刷新</view>
 <view wx:for="{{groups}}" wx:for-item="g" wx:key="index" wx:if="{{g.items.length}}" class="adm-list">
   <view class="adm-section">{{g.cat.name}}</view>
   <view wx:for="{{g.items}}" wx:key="_id" class="item {{item.onSale ? '' : 'off'}}" hover-class="tap-hover" hover-stay-time="80" data-id="{{item._id}}" bindtap="edit">

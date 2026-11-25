@@ -22,10 +22,10 @@
       </view>
       <view class="small muted">{{item.since}} 加入</view>
     </view>
-    <text wx:if="{{item.me}}" class="op" bindtap="rename">改称呼</text>
-    <text wx:if="{{isOwner && !item.me}}" class="op" data-i="{{index}}" bindtap="transfer">设为店主</text>
-    <text wx:if="{{isOwner && !item.me}}" class="op danger sep" data-i="{{index}}" bindtap="remove">移除</text>
-    <text wx:if="{{!isOwner && item.me}}" class="op danger" data-i="{{index}}" bindtap="remove">退出</text>
+    <text wx:if="{{item.me}}" class="op" bindtap="rename" hover-class="tap-dim">改称呼</text>
+    <text wx:if="{{isOwner && !item.me}}" class="op" data-i="{{index}}" bindtap="transfer" hover-class="tap-dim">设为店主</text>
+    <text wx:if="{{isOwner && !item.me}}" class="op danger sep" data-i="{{index}}" bindtap="remove" hover-class="tap-dim">移除</text>
+    <text wx:if="{{!isOwner && item.me}}" class="op danger" data-i="{{index}}" bindtap="remove" hover-class="tap-dim">退出</text>
   </view>
 </view>
 <home-btn />

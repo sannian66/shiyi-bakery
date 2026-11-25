@@ -4,7 +4,7 @@
   <text class="hand intro-t">一起接龙，统一烤、统一寄</text>
   <text class="muted small">截团后按单烤制，烤好就发，比平时更新鲜</text>
 </view>
-<view wx:for="{{list}}" wx:key="_id" class="g {{item.state}}" data-id="{{item._id}}" bindtap="open">
+<view wx:for="{{list}}" wx:key="_id" class="g {{item.state}}" data-id="{{item._id}}" bindtap="open" hover-class="tap-dim">
   <image class="cover" src="{{f.img(item.cover || item.items[0].image)}}" mode="aspectFill" />
   <view class="g-body">
     <view class="g-title">{{item.title}}</view>
@@ -26,7 +26,7 @@
   <view wx:if="{{item.state === 'ended'}}" class="ended-stamp"><text class="stamp ink round">截团</text></view>
 </view>
 <block wx:if="{{loading && !list.length}}"><view wx:for="{{[1, 2, 3]}}" wx:key="*this" class="skel skel-card skel-list"></view></block>
-<empty wx:elif="{{loadError && !list.length}}" plain="{{true}}" text="团购没拿到，{{loadError}}"><view class="btn small ghost" bindtap="load">再试一次</view></empty>
+<empty wx:elif="{{loadError && !list.length}}" plain="{{true}}" text="团购没拿到，{{loadError}}"><view class="btn small ghost" bindtap="load" hover-class="btn-hover">再试一次</view></empty>
 <empty wx:elif="{{loaded && !list.length}}" text="最近没有开团，过几天再来看看" />
 <view class="space-60"></view>
 <home-btn />

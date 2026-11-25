@@ -38,7 +38,7 @@
       </view>
     </view>
 
-    <view wx:if="{{settingsError && !settings}}" class="card state-error" bindtap="load">接单开关没读到，不显示开关以免误判 · 点这里重试</view>
+    <view wx:if="{{settingsError && !settings}}" class="card state-error" bindtap="load" hover-class="tap-dim">接单开关没读到，不显示开关以免误判 · 点这里重试</view>
     <view wx:else class="card">
       <view class="switch-row"><text>堂食接单</text><switch color="{{ui.ink}}" disabled="{{!settings || switching}}" checked="{{settings.dineinOpen}}" data-key="dineinOpen" bindchange="toggle" /></view>
       <view class="switch-row"><text>自取接单</text><switch color="{{ui.ink}}" disabled="{{!settings || switching}}" checked="{{settings.pickupOpen}}" data-key="pickupOpen" bindchange="toggle" /></view>

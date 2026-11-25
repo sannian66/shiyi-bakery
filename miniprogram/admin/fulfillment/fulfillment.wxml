@@ -3,11 +3,11 @@
 <view class="page adm-page">
   <view class="between" style="margin-bottom:24rpx">
     <text class="hand">发货与跑腿管理</text>
-    <text wx:if="{{isOwner}}" class="op" bindtap="toggleConfig">{{configOpen ? '收起配置' : '接口与打印机'}}</text>
+    <text wx:if="{{isOwner}}" class="op" bindtap="toggleConfig" hover-class="tap-dim">{{configOpen ? '收起配置' : '接口与打印机'}}</text>
   </view>
   <view class="tabs">
-    <view class="btn {{kind === 'express' ? '' : 'ghost'}}" data-kind="express" bindtap="switchKind">快递面单</view>
-    <view class="btn {{kind === 'courier' ? '' : 'ghost'}}" data-kind="courier" bindtap="switchKind">跑腿配送</view>
+    <view class="btn {{kind === 'express' ? '' : 'ghost'}}" data-kind="express" bindtap="switchKind" hover-class="btn-hover">快递面单</view>
+    <view class="btn {{kind === 'courier' ? '' : 'ghost'}}" data-kind="courier" bindtap="switchKind" hover-class="btn-hover">跑腿配送</view>
   </view>
   <view class="card" wx:if="{{kind === 'express' && !availability.express.ready || kind === 'courier' && !availability.courier.ready}}">
     <view class="muted small">{{kind === 'express' ? availability.express.reason : availability.courier.reason}}</view>
@@ -62,7 +62,7 @@
         <input password class="field-input" value="{{config.kuaidi100.trackingKey}}" data-path="kuaidi100.trackingKey" bindinput="configInput" placeholder="已设置留空保留，需开通订阅服务" />
       </view>
       <view wx:for="{{config.kuaidi100.carriers}}" wx:key="index" class="card">
-        <view class="between"><text>快递授权 {{index + 1}}</text><text class="op danger" data-i="{{index}}" bindtap="removeCarrier">移除</text></view>
+        <view class="between"><text>快递授权 {{index + 1}}</text><text class="op danger" data-i="{{index}}" bindtap="removeCarrier" hover-class="tap-dim">移除</text></view>
         <view class="field">
           <text class="field-label">快递公司名称</text>
           <input class="field-input" value="{{item.name}}" data-path="kuaidi100.carriers[{{index}}].name" bindinput="configInput" placeholder="如顺丰速运" />
@@ -96,7 +96,7 @@
           <input class="field-input" value="{{item.expType}}" data-path="kuaidi100.carriers[{{index}}].expType" bindinput="configInput" placeholder="如顺丰标快（陆运），以授权为准" />
         </view>
       </view>
-      <view class="btn ghost" bindtap="addCarrier">添加已授权快递</view>
+      <view class="btn ghost" bindtap="addCarrier" hover-class="btn-hover">添加已授权快递</view>
     </view>
     <view class="card">
       <view class="hand">达达／京东秒送</view>
@@ -139,7 +139,7 @@
     <view class="btn block {{busy ? 'disabled' : ''}}" aria-role="button" aria-disabled="{{busy}}" hover-class="{{busy ? 'none' : 'btn-hover'}}" bindtap="saveConfig">{{busy ? '保存中…' : '保存接口配置'}}</view>
   </view>
   <view wx:if="{{manualCancelId}}" class="card manual">
-    <view class="between"><text class="hand">平台取消核对</text><text class="op" bindtap="closeManual">收起</text></view>
+    <view class="between"><text class="hand">平台取消核对</text><text class="op" bindtap="closeManual" hover-class="tap-dim">收起</text></view>
     <view class="field">
       <text class="field-label">核实结果及说明</text>
       <textarea class="field-input" value="{{manualReason}}" data-field="manualReason" bindinput="manualInput" maxlength="200" placeholder="填写在平台确认取消的记录" />
@@ -148,11 +148,11 @@
       <text class="field-label">实际取消费用（元，未知可留空）</text>
       <input class="field-input" type="digit" value="{{manualFee}}" data-field="manualFee" bindinput="manualInput" placeholder="确认没有取消费请填写0" />
     </view>
-    <view class="btn block" bindtap="saveManualCancel">确认已取消并解锁原单</view>
+    <view class="btn block" bindtap="saveManualCancel" hover-class="btn-hover">确认已取消并解锁原单</view>
   </view>
   <view class="between select-bar">
-    <text class="op" bindtap="selectAll">{{selectedCount === groups.length && groups.length ? '取消全选' : '全选'}}（已选{{selectedCount}}组）</text>
-    <text class="op" bindtap="load">刷新</text>
+    <text class="op" bindtap="selectAll" hover-class="tap-dim">{{selectedCount === groups.length && groups.length ? '取消全选' : '全选'}}（已选{{selectedCount}}组）</text>
+    <text class="op" bindtap="load" hover-class="tap-dim">刷新</text>
   </view>
   <picker wx:if="{{kind === 'express'}}" range="{{carriers}}" range-key="name" value="{{carrierIndex}}" bindchange="selectCarrier">
     <view class="card small">本批快递：{{carriers[carrierIndex].name}} ›</view>
@@ -192,11 +192,11 @@
     <view wx:if="{{item.error}}" class="error small">{{item.error}}</view>
     <view wx:if="{{item.monitoringError}}" class="error small">{{item.monitoringError}}</view>
     <view class="tools">
-      <view wx:if="{{item.state === 'queued' || item.state === 'failed' || item.state === 'reconcile'}}" class="btn small ghost" data-id="{{item.batchId}}" bindtap="retry">查单／继续处理</view>
-      <view wx:if="{{item.canReprint}}" class="btn small ghost" data-id="{{item._id}}" bindtap="reprint">复打原面单</view>
-      <view wx:if="{{item.canHandover}}" class="btn small" data-id="{{item._id}}" bindtap="handover">已交给快递</view>
-      <view wx:if="{{item.canCancel}}" class="btn small ghost" data-id="{{item._id}}" bindtap="cancel">取消任务</view>
-      <view wx:if="{{isOwner && (item.state === 'cancellation_check' || item.state === 'exception' || item.state === 'reconcile')}}" class="btn small ghost" data-id="{{item._id}}" bindtap="confirmCancel">平台核对后确认取消</view>
+      <view wx:if="{{item.state === 'queued' || item.state === 'failed' || item.state === 'reconcile'}}" class="btn small ghost" data-id="{{item.batchId}}" bindtap="retry" hover-class="btn-hover">查单／继续处理</view>
+      <view wx:if="{{item.canReprint}}" class="btn small ghost" data-id="{{item._id}}" bindtap="reprint" hover-class="btn-hover">复打原面单</view>
+      <view wx:if="{{item.canHandover}}" class="btn small" data-id="{{item._id}}" bindtap="handover" hover-class="btn-hover">已交给快递</view>
+      <view wx:if="{{item.canCancel}}" class="btn small ghost" data-id="{{item._id}}" bindtap="cancel" hover-class="btn-hover">取消任务</view>
+      <view wx:if="{{isOwner && (item.state === 'cancellation_check' || item.state === 'exception' || item.state === 'reconcile')}}" class="btn small ghost" data-id="{{item._id}}" bindtap="confirmCancel" hover-class="btn-hover">平台核对后确认取消</view>
     </view>
   </view>
   <view class="bottom-bar-space"></view>

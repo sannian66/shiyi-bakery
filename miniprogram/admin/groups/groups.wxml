@@ -1,23 +1,23 @@
 <mock-banner />
 <view class="adm-list" style="padding-top: 20rpx">
   <view wx:for="{{list}}" wx:key="_id" class="g">
-    <view class="between" data-id="{{item._id}}" bindtap="summary">
+    <view class="between" data-id="{{item._id}}" bindtap="summary" hover-class="tap-dim">
       <text class="g-title flex1 ellipsis">{{item.title}}</text>
       <text class="stamp {{item.state === 'active' ? '' : 'ink'}} st">{{item.stateText}}</text>
     </view>
     <view class="small muted">{{item.range}}</view>
     <view class="small" style="margin-top: 8rpx">{{item.joined}} 单 · 共 {{item.sold}} 份 · {{item.items.length}} 款</view>
     <view class="ops">
-      <text class="op" data-id="{{item._id}}" bindtap="summary">备货/发货清单</text>
-      <text class="op" data-id="{{item._id}}" bindtap="edit">编辑</text>
-      <text class="op" data-id="{{item._id}}" bindtap="copyLink">复制路径</text>
+      <text class="op" data-id="{{item._id}}" bindtap="summary" hover-class="tap-dim">备货/发货清单</text>
+      <text class="op" data-id="{{item._id}}" bindtap="edit" hover-class="tap-dim">编辑</text>
+      <text class="op" data-id="{{item._id}}" bindtap="copyLink" hover-class="tap-dim">复制路径</text>
       <text class="op danger" data-id="{{item._id}}" data-closed="{{item.closed}}" bindtap="close">{{item.closed ? '重新开放' : '截团'}}</text>
     </view>
   </view>
 </view>
 <empty wx:if="{{loaded && !list.length}}" text="还没开过团">
-  <view class="btn small" bindtap="add">发起第一个团</view>
+  <view class="btn small" bindtap="add" hover-class="btn-hover">发起第一个团</view>
 </empty>
 <view style="height: 200rpx"></view>
-<view class="fab" bindtap="add">+</view>
+<view class="fab" bindtap="add" hover-class="tap-dim">+</view>
 <home-btn />

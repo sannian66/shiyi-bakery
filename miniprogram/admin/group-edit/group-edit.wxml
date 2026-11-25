@@ -58,13 +58,13 @@
     <view wx:if="{{!carriers.length}}" class="field-tip">快递授权由店主在发货管理中配置；发货批次可更换快递。</view>
   </view>
   <view class="card">
-    <view class="between"><text class="hand card-title">团购商品</text><text class="op" bindtap="openPick">+ 选商品</text></view>
+    <view class="between"><text class="hand card-title">团购商品</text><text class="op" bindtap="openPick" hover-class="tap-dim">+ 选商品</text></view>
     <view wx:for="{{items}}" wx:key="key" class="gi">
       <image class="thumb" src="{{f.img(item.image)}}" mode="aspectFill" />
       <view class="flex1 gi-body">
         <view class="between">
           <text class="ellipsis">{{item.name}}<text wx:if="{{item.skuName !== '默认'}}" class="muted"> · {{item.skuName}}</text></text>
-          <text class="op danger" data-i="{{index}}" bindtap="delItem">移除</text>
+          <text class="op danger" data-i="{{index}}" bindtap="delItem" hover-class="tap-dim">移除</text>
         </view>
         <view class="gi-row">
           <view class="gi-col">
@@ -79,13 +79,13 @@
         <view wx:if="{{item.sold}}" class="small muted">已接龙 {{item.sold}} 份</view>
       </view>
     </view>
-    <view wx:if="{{!items.length}}" class="center muted small" style="padding: 30rpx" bindtap="openPick">还没选商品，点这里选</view>
+    <view wx:if="{{!items.length}}" class="center muted small" style="padding: 30rpx" bindtap="openPick" hover-class="tap-dim">还没选商品，点这里选</view>
   </view>
 
   <view class="card">
     <view class="between"><text class="hand card-title">封面</text><text class="small muted">不传就用第一个商品的图</text></view>
     <image wx:if="{{g.cover}}" class="cover" src="{{g.cover}}" mode="aspectFill" bindtap="pickCover" />
-    <view wx:else class="cover add wobble" bindtap="pickCover"><text class="muted">+ 上传封面</text></view>
+    <view wx:else class="cover add wobble" bindtap="pickCover" hover-class="tap-dim"><text class="muted">+ 上传封面</text></view>
     <block-editor value="{{blocks}}" folder="groups" bind:change="onBlocks" />
   </view>
 
@@ -96,7 +96,7 @@
 
   <sheet show="{{pickOpen}}" title="选择团购商品" bind:close="closePick">
     <scroll-view scroll-x class="pick-cats">
-      <text wx:for="{{pickCategories}}" wx:key="_id" class="pick-cat {{pickCat === item._id ? 'active' : ''}}" aria-role="tab" aria-selected="{{pickCat === item._id}}" data-id="{{item._id}}" bindtap="pickCategory">{{item.name}}</text>
+      <text wx:for="{{pickCategories}}" wx:key="_id" class="pick-cat {{pickCat === item._id ? 'active' : ''}}" aria-role="tab" aria-selected="{{pickCat === item._id}}" data-id="{{item._id}}" bindtap="pickCategory" hover-class="tap-dim">{{item.name}}</text>
     </scroll-view>
     <view wx:for="{{visibleCandidates}}" wx:key="key" class="cand {{item.on ? 'on' : ''}}" aria-role="checkbox" aria-checked="{{!!item.on}}" hover-class="tap-hover" data-key="{{item.key}}" bindtap="toggleCand">
       <view class="check" aria-hidden="true">{{item.on ? '✓' : ''}}</view>

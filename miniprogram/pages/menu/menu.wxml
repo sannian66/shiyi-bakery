@@ -74,11 +74,11 @@
 
   <!-- 托盘（购物车）条 -->
   <view class="tray {{sum.count ? 'has' : ''}} {{trayLift ? 'lift' : ''}}">
-    <view class="tray-ico {{bump ? 'bump' : ''}}" aria-role="button" aria-label="托盘{{sum.count ? '，' + sum.count + '件' : '，空的'}}" bindtap="toggleCart">
+    <view class="tray-ico {{bump ? 'bump' : ''}}" aria-role="button" aria-label="托盘{{sum.count ? '，' + sum.count + '件' : '，空的'}}" bindtap="toggleCart" hover-class="tap-dim">
       <image aria-hidden="true" src="/images/tray.png" mode="aspectFit" />
       <text wx:if="{{sum.count}}" class="tray-n">{{sum.count}}</text>
     </view>
-    <view class="tray-sum" aria-role="button" bindtap="toggleCart">
+    <view class="tray-sum" aria-role="button" bindtap="toggleCart" hover-class="tap-dim">
       <price wx:if="{{sum.count}}" value="{{sum.total}}" size="md" />
       <text wx:else class="muted">托盘还是空的</text>
     </view>

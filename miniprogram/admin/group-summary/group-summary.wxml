@@ -5,7 +5,7 @@
   <view class="skel skel-card"></view>
   <view class="skel skel-card short"></view>
 </view>
-<empty wx:elif="{{!s}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" bindtap="load">重新加载</view></empty>
+<empty wx:elif="{{!s}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" bindtap="load" hover-class="btn-hover">重新加载</view></empty>
 <view wx:else class="page">
   <view class="stats">
     <view><text class="num big">{{s.orderCount}}</text><text class="muted small"> 单</text></view>
@@ -24,11 +24,11 @@
     <view wx:for="{{s.categories}}" wx:key="id" class="between small"><text>{{item.name}}</text><text>{{item.qty}}份 · ¥{{f.money(item.amount)}}</text></view>
   </view>
   <view class="card">
-    <view class="between"><text class="card-title">合并履约</text><text class="op" bindtap="goFulfillment">批量发货 / 面单 →</text></view>
+    <view class="between"><text class="card-title">合并履约</text><text class="op" bindtap="goFulfillment" hover-class="tap-dim">批量发货 / 面单 →</text></view>
     <view wx:for="{{s.mergeGroups}}" wx:for-item="group" wx:for-index="gi" wx:key="id" class="merge-group">
       <view>{{group.label}}</view>
       <view class="small muted">{{group.receiver.name}} {{group.receiver.phone}} {{group.receiver.detail}}</view>
-      <view wx:for="{{group.orders}}" wx:for-item="order" wx:key="_id" class="small" data-id="{{order._id}}" bindtap="open">订单 {{order.orderNo}} · {{order.statusText}}<text wx:if="{{order.remark}}"> · {{order.remark}}</text></view>
+      <view wx:for="{{group.orders}}" wx:for-item="order" wx:key="_id" class="small" data-id="{{order._id}}" bindtap="open" hover-class="tap-dim">订单 {{order.orderNo}} · {{order.statusText}}<text wx:if="{{order.remark}}"> · {{order.remark}}</text></view>
       <view wx:for="{{group.items}}" wx:for-item="line" wx:key="skuId" class="between small">
         <text>{{line.name}} {{line.skuName}}</text>
         <text>×{{line.qty}}</text>
@@ -38,7 +38,7 @@
         <view class="field">
           <text class="field-label">最终应收（元）</text>
           <input class="field-input" type="digit" value="{{group.expectedShippingYuan}}" data-i="{{gi}}" bindinput="expectedShipping" />
-          <text class="op" data-i="{{gi}}" bindtap="refundMerged">确认退差额</text>
+          <text class="op" data-i="{{gi}}" bindtap="refundMerged" hover-class="tap-dim">确认退差额</text>
         </view>
       </block>
     </view>
@@ -48,14 +48,14 @@
     <view class="card-title">合并邮费退款 · {{shippingBatch.statusText}}</view>
     <view class="small">已收 ¥{{f.money(shippingBatch.totalShippingAmount)}} / 应收 ¥{{f.money(shippingBatch.expectedShippingAmount)}} / 退差额 ¥{{f.money(shippingBatch.refundAmount)}}</view>
     <view wx:for="{{shippingBatch.results}}" wx:key="orderId" class="small">订单 {{item.orderId}} · ¥{{f.money(item.amount)}} · {{item.statusText}}<text wx:if="{{item.error}}"> {{item.error}}</text></view>
-    <view class="op" bindtap="pollShippingBatch">刷新退款进度</view>
+    <view class="op" bindtap="pollShippingBatch" hover-class="tap-dim">刷新退款进度</view>
   </view>
   <view class="between bar">
     <view class="row small only-row" aria-role="checkbox" aria-checked="{{!!onlyUnshipped}}" hover-class="tap-dim" bindtap="toggle"><view class="check" aria-hidden="true">{{onlyUnshipped ? '✓' : ''}}</view>只看待发货</view>
-    <text class="op" bindtap="copyAll">复制全部（发给快递/存表格）</text>
+    <text class="op" bindtap="copyAll" hover-class="tap-dim">复制全部（发给快递/存表格）</text>
   </view>
 
-  <view wx:for="{{s.orders}}" wx:key="_id" wx:if="{{!onlyUnshipped || item.status === 'paid'}}" class="o" data-id="{{item._id}}" bindtap="open">
+  <view wx:for="{{s.orders}}" wx:key="_id" wx:if="{{!onlyUnshipped || item.status === 'paid'}}" class="o" data-id="{{item._id}}" bindtap="open" hover-class="tap-dim">
     <view class="between">
       <text><text class="nm">{{item.address.name || item.typeText}}</text> <text class="small muted">{{item.address.phone}}</text></text>
       <text class="small {{item.status === 'paid' ? 'hot' : 'muted'}}">{{item.statusText}}</text>

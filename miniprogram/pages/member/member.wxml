@@ -10,7 +10,7 @@
   <empty wx:elif="{{!wallet}}" plain="{{true}}" text="会员信息没拿到：{{error}}">
     <view class="btn small ghost" hover-class="btn-hover" bindtap="load">重新加载</view>
   </empty>
-  <view wx:elif="{{error}}" class="state-error" bindtap="load">余额可能不是最新的 · 点这里刷新</view>
+  <view wx:elif="{{error}}" class="state-error" bindtap="load" hover-class="tap-dim">余额可能不是最新的 · 点这里刷新</view>
   <block wx:if="{{wallet}}">
     <view class="card member-card">
       <view class="between"><text class="member-level">{{wallet.level.name || '普通会员'}}</text><text class="small muted">会员中心</text></view>

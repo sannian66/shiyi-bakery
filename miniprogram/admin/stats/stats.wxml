@@ -14,7 +14,7 @@
 <empty wx:elif="{{!s}}" plain="{{true}}" text="营业数据没拿到：{{loadError}}">
   <view class="btn small ghost" hover-class="btn-hover" bindtap="load">重新加载</view>
 </empty>
-<view wx:elif="{{loadError}}" class="state-error" bindtap="load">{{loadError}} · 当前显示的是上一次的数据，点这里重试</view>
+<view wx:elif="{{loadError}}" class="state-error" bindtap="load" hover-class="tap-dim">{{loadError}} · 当前显示的是上一次的数据，点这里重试</view>
 <view wx:if="{{s}}" class="page {{loading ? 'dim' : ''}}">
   <view class="kpis">
     <view class="kpi"><text class="muted small">收入</text><text class="num big">¥{{f.money(s.income)}}</text></view>
@@ -50,7 +50,7 @@
           <view class="grid" style="top: 50%"></view>
           <view class="grid base" style="top: 100%"></view>
           <view class="cols">
-            <view wx:for="{{bars}}" wx:key="date" class="col {{sel === index ? 'on' : ''}}" aria-role="button" aria-label="{{item.date}}，收入{{f.money(item.income)}}元，{{item.count}}单" data-i="{{index}}" bindtap="pick">
+            <view wx:for="{{bars}}" wx:key="date" class="col {{sel === index ? 'on' : ''}}" aria-role="button" aria-label="{{item.date}}，收入{{f.money(item.income)}}元，{{item.count}}单" data-i="{{index}}" bindtap="pick" hover-class="tap-dim">
               <view class="bar" style="height: {{item.h}}%"></view>
             </view>
           </view>

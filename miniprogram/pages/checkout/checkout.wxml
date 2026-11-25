@@ -89,7 +89,7 @@
     <view class="link wx-addr" hover-class="tap-dim" bindtap="useWechatAddress">用微信收货地址填入收件人 ›</view>
   </view>
   <view wx:elif="{{fulfillment === 'express'}}" class="envelope" id="need-address" hover-class="tap-dim" aria-role="button" bindtap="chooseAddress">
-    <view class="env-stamp" aria-hidden="true"><image src="/images/mail.png" mode="aspectFit" /></view>
+    <view class="env-stamp" aria-hidden="true"><image src="/images/mail.png" mode="aspectFit" aria-hidden="true" /></view>
     <view class="small muted env-kind">团购快递邮寄</view>
     <block wx:if="{{address}}">
       <view class="env-to">{{address.name}}</view>

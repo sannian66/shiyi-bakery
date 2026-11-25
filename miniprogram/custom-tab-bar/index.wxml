@@ -4,6 +4,7 @@
     aria-selected="{{selected === index}}"
     aria-label="{{item.text}}{{index === 1 && badge > 0 ? '，托盘' + badge + '件' : ''}}"
     data-i="{{index}}"
+    hover-class="tap-dim"
     bindtap="go"
   >
     <view class="wash" aria-hidden="true"></view>
