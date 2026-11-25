@@ -7,7 +7,8 @@
 - 微信云开发，小程序端 `miniprogram/`，云函数 `cloudfunctions/`，业务入口 `api/index.js` 按 action 分发。
 - `PUBLIC` 为顾客入口；`ADMIN` 先检查 `users.role === 'admin'`。资金流水、充值本金退款、余额调整、会员充值规则、接口密钥、邀请码和店主转交还要 `requireOwner`。
 - 店主为首位加入的店员；旧数据无标记时 `ownerOf` 补最早店员。店里还没有店员时，只能用一次性开店码 `settings/secret.bootstrapCode`（或云函数环境变量 `ADMIN_BOOTSTRAP_CODE`）成为店主，事务内核销、用后作废；普通邀请码在首位店主出现前不生效。`ADMIN_INVITE_CODE` 默认留空，邀请码由店主在店员页设置并存 `settings/secret`。邀请码失败5次锁1小时，手机更新存 `settings/secret`，不在公共设置返回。
-- 店员单笔退款（含改单退差价、合并退邮费）超过 `shop.config.js` 的 `STAFF_REFUND_LIMIT`（分，默认20000，0为不限）返回 `NEED_OWNER`，由店主操作；前端提示“需店主操作”并换新请求号。
+- 店员退款（含改单退差价、合并退邮费）在预留退款的同一事务里检查三道限额：单笔及同一订单店员累计不超过 `shop.config.js` 的 `STAFF_REFUND_LIMIT`（分，默认20000，0为不限），该店员当日（北京时间）累计不超过 `STAFF_DAILY_REFUND_LIMIT`（默认60000）；超过返回字符串 code `NEED_OWNER`，由店主操作；前端提示“需店主操作”并换新请求号。撤销退款扣回累计。
+- 微信退款被确定性拒绝或异常（CHANGE）进入 `failed` 终态并记录原因，订单保持资金锁；店主用 `resolveRefund`（参数 `resolution`=retry/offline/cancel，线下已退和撤销须填说明）结案，结案前先查微信、期间占用退款租约。维护队列按 `nextCheckAt` 指数退避，连续5次失败标记需要关注。每天自动逐笔核对前一天资金（`fundsReconcile`），异常与失败退款由 `fundsAlerts` 在后台首页提醒店主。
 - `tableList` 只在 `ADMIN` 下（测试选桌）；顾客只能凭扫码桌码 `table` 解析单桌，新桌码用密码学随机数。
 - `lib/catalog.js`：商品、分类、桌台、开团、图文及库存补货；`lib/rules.js`：北京时间营业时段及临时暂停；`lib/pricing.js`：活动分摊与费用。
 - `lib/orders.js`：订单来源/履约兼容、下单与库存、报价、取消；`lib/finance.js`：独立付款、原路退款、储值、追加流水、邮费退款任务及对账；`lib/changes.js`：后台改单、差价及暂占库存。
