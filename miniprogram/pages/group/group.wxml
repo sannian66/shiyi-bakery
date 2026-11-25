@@ -11,14 +11,13 @@
     <view class="facts small">
       <view><text class="muted">开团</text> {{startText}}</view>
       <view><text class="muted">截团</text> {{endText}}</view>
-      <view wx:if="{{g.shipNote}}"><text class="muted">发货</text> {{g.shipNote}}</view>
-      <view><text class="muted">邮费</text> {{g.freeShipping ? '包邮' : '按店铺邮费规则'}}</view>
     </view>
-    <view wx:if="{{g.description}}" class="desc"><text user-select>{{g.description}}</text></view>
+<rich-blocks wx:if="{{g.descriptionBlocks.length}}" blocks="{{g.descriptionBlocks}}" /><view wx:elif="{{g.description}}" class="desc"><text user-select>{{g.description}}</text></view>
   </view>
 
+  <scroll-view scroll-x class="group-cats"><text wx:for="{{categories}}" wx:key="_id" class="group-cat {{activeCat === item._id ? 'active' : ''}}" data-id="{{item._id}}" bindtap="pickCategory">{{item.name}}</text></scroll-view>
   <view class="items">
-    <view wx:for="{{g.items}}" wx:key="skuId" class="it">
+    <view wx:for="{{visibleItems}}" wx:key="skuId" class="it">
       <image class="it-img" src="{{f.img(item.image)}}" mode="aspectFill" data-src="{{item.image}}" bindtap="preview" />
       <view class="it-body">
         <view class="it-name">{{item.name}}</view>
@@ -31,7 +30,7 @@
         <view class="it-foot">
           <price value="{{item.price}}" origin="{{item.originPrice}}" size="sm" />
           <view class="flex1"></view>
-          <stepper wx:if="{{state === 'active' && f.left(item.stock, item.sold) !== 0}}" value="{{sum.bySku[item.productId + '|' + item.skuId] || 0}}" max="{{item.stock === null ? 99 : f.left(item.stock, item.sold)}}" data-i="{{index}}" bind:change="change" />
+          <stepper wx:if="{{state === 'active' && f.left(item.stock, item.sold) !== 0}}" value="{{sum.bySku[item.productId + '|' + item.skuId] || 0}}" max="{{item.stock === null ? 99 : f.left(item.stock, item.sold)}}" data-i="{{item.originalIndex}}" bind:change="change" />
         </view>
       </view>
     </view>
@@ -44,10 +43,10 @@
       <block wx:if="{{sum.count}}"><text class="small muted">已选 {{sum.count}} 份 </text><price value="{{sum.total}}" size="md" /></block>
       <text wx:else class="muted small">选好份数就能接龙</text>
     </view>
-    <button class="btn" hover-class="btn-hover" disabled="{{state !== 'active'}}" bindtap="join">
+    <button class="btn action-btn" hover-class="btn-hover" disabled="{{state !== 'active'}}" bindtap="join">
       {{state === 'upcoming' ? '还没开团' : state === 'ended' ? '已截团' : '我要接龙'}}
     </button>
-    <button class="share" open-type="share"><text class="hand">分享</text></button>
+    <button class="btn ghost action-btn" open-type="share">分享</button>
   </view>
 </view>
 <home-btn />

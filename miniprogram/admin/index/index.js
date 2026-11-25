@@ -1,13 +1,14 @@
 const api = require('../../utils/api');
 
 Page({
-  data: { d: null, settings: null },
+  data: { d: null, settings: null, isOwner: false },
   onShow() { this.load(); },
   onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
   async load() {
     try {
-      const [d, settings] = await Promise.all([api.call('dashboard'), api.call('settings')]);
-      this.setData({ d, settings });
+      await getApp().ready;
+      const [d, settings, login] = await Promise.all([api.call('dashboard'), api.call('settings'), getApp().login()]);
+      this.setData({ d, settings, isOwner: !!login && login.isOwner });
     } catch (e) {
       if (e.code === 403) wx.navigateBack();
     }

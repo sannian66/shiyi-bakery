@@ -2,7 +2,7 @@ const app = getApp();
 const api = require('../../utils/api');
 
 Page({
-  data: { isAdmin: false, settings: null, joinOpen: false, code: '', nickname: '', tapCount: 0 },
+  data: { isAdmin: false, contactOpen: false, settings: null, joinOpen: false, code: '', nickname: '', tapCount: 0 },
 
   async onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 3 });
@@ -14,10 +14,9 @@ Page({
   goGroups() { wx.navigateTo({ url: '/pages/groups/groups' }); },
   goAdmin() { wx.navigateTo({ url: '/admin/index/index' }); },
   address() { wx.chooseAddress({ success: (a) => wx.setStorageSync('last_address', a) }); },
-  call() {
-    const s = this.data.settings;
-    if (s && s.phone) wx.makePhoneCall({ phoneNumber: s.phone });
-  },
+  goMember() { wx.navigateTo({ url: '/pages/member/member' }); },
+  call() { this.setData({ contactOpen: true }); },
+  closeContact() { this.setData({ contactOpen: false }); },
   openMap() {
     const s = this.data.settings;
     if (s && s.latitude) wx.openLocation({ latitude: s.latitude, longitude: s.longitude, name: s.shopName, address: s.address });
@@ -35,6 +34,7 @@ Page({
   async join() {
     try {
       await api.call('joinAdmin', { code: this.data.code, nickname: this.data.nickname }, { loading: true });
+      await app.login();
       app.globalData.isAdmin = true;
       this.setData({ isAdmin: true, joinOpen: false });
       wx.showToast({ title: '欢迎加入', icon: 'success' });

@@ -1,96 +1,16 @@
 <wxs src="/utils/fmt.wxs" module="f" />
 <view class="page">
-  <!-- 堂食：桌号 -->
-  <view wx:if="{{type === 'dinein'}}" class="card where">
-    <view>
-      <view class="hand where-t">送到 <text class="stamp blue">{{tableName || '未扫桌码'}}</text></view>
-      <view class="muted small">付款后我们会把面包端到你桌上</view>
-    </view>
-    <image class="where-ico" src="/images/dinein.png" mode="aspectFit" />
+  <view class="card"><view class="mode-row"><view wx:if="{{canDinein}}" class="mode-chip {{mode === 'dinein' ? 'on' : ''}}" data-mode="dinein" bindtap="switchMode">堂食</view><view wx:if="{{canTakeout}}" class="mode-chip {{mode === 'takeout' ? 'on' : ''}}" data-mode="takeout" bindtap="switchMode">外卖</view></view><view wx:if="{{source === 'group'}}" class="small muted">{{group.title}}</view>
+    <view wx:if="{{mode === 'takeout'}}" class="fulfill-options"><view wx:for="{{options}}" wx:key="fulfillment" class="fulfill {{fulfillment === item.fulfillment ? 'selected' : ''}}" data-f="{{item.fulfillment}}" bindtap="chooseFulfillment"><view>{{item.label}}</view><view wx:if="{{quote.recommendedFulfillment === item.fulfillment}}" class="small recommended">推荐</view><view wx:if="{{item.reason}}" class="small muted">{{item.reason}}</view></view></view>
   </view>
-
-  <!-- 到店自取：去哪拿、几点来、怎么联系 -->
-  <view wx:elif="{{type === 'pickup'}}" class="card">
-    <view class="where">
-      <view class="flex1" style="margin-right: 20rpx">
-        <view class="hand where-t">到店自取</view>
-        <view class="muted small">{{settings.address || '付款后到店里报取餐号就能拿'}}</view>
-        <view wx:if="{{settings.hours}}" class="muted small">营业 {{settings.hours}}</view>
-      </view>
-      <image class="where-ico" src="/images/pickup.png" mode="aspectFit" />
-    </view>
-    <view class="dash"></view>
-    <view class="field">
-      <text class="field-label">几点来拿</text>
-      <picker class="field-input" mode="time" start="{{nowTime}}" value="{{pickupTime || nowTime}}" bindchange="onPickupTime">
-        <text wx:if="{{pickupTime}}">{{pickupTime}}</text><text wx:else class="placeholder">尽快（点这里选时间）</text>
-      </picker>
-      <text wx:if="{{pickupTime}}" class="link-op" bindtap="clearPickupTime">改回尽快</text>
-    </view>
-    <view class="field">
-      <text class="field-label">手机号</text>
-      <input class="field-input" type="number" maxlength="11" value="{{pickupPhone}}" bindinput="onPickupPhone" placeholder="选填，方便我们联系你" placeholder-class="placeholder" />
-    </view>
-  </view>
-
-  <!-- 邮寄/团购：地址，做成信封 -->
-  <view wx:else class="envelope" bindtap="chooseAddress">
-    <view class="env-stamp"><image src="/images/mail.png" mode="aspectFit" /></view>
-    <block wx:if="{{address}}">
-      <view class="env-to hand">寄给 {{address.userName}}</view>
-      <view class="env-phone">{{address.telNumber}}</view>
-      <view class="env-addr">{{address.provinceName}}{{address.cityName}}{{address.countyName}} {{address.detailInfo}}</view>
-      <view class="env-change muted small">换一个地址 ›</view>
-    </block>
-    <block wx:else>
-      <view class="env-to hand">填写收件地址 ›</view>
-      <view class="muted small">使用微信收货地址，一键填好</view>
-    </block>
-  </view>
-
-  <view wx:if="{{type === 'group' && group}}" class="card">
-    <view class="row"><text class="chip crust">团购</text><text class="ellipsis flex1">{{group.title}}</text></view>
-    <view wx:if="{{group.shipNote}}" class="muted small" style="margin-top: 10rpx">发货：{{group.shipNote}}</view>
-  </view>
-  <view wx:if="{{type === 'mail' && settings.mailNote}}" class="tip small muted">{{settings.mailNote}}</view>
-
-  <!-- 商品小票 -->
-  <view class="card receipt">
-    <view class="r-title hand">— 十一的面包 —</view>
-    <view wx:for="{{lines}}" wx:key="skuId" class="line">
-      <image class="thumb" src="{{f.img(item.image)}}" mode="aspectFill" />
-      <view class="flex1 line-info">
-        <view class="ellipsis">{{item.name}}</view>
-        <view class="muted small"><text wx:if="{{item.skuName !== '默认'}}">{{item.skuName}} · </text>× {{item.qty}}</view>
-      </view>
-      <price value="{{item.price * item.qty}}" size="sm" />
-    </view>
-    <view class="dash"></view>
-    <view class="between sum-row"><text class="muted">商品</text><text>¥{{f.money(goods)}}</text></view>
-    <view wx:if="{{type === 'mail' || type === 'group'}}" class="between sum-row">
-      <text class="muted">邮费</text>
-      <text wx:if="{{shippingFee === 0}}" class="hand free">包邮</text>
-      <text wx:else>¥{{f.money(shippingFee)}}</text>
-    </view>
-    <view wx:if="{{freeGap > 0}}" class="small gap">再买 ¥{{f.money(freeGap)}} 就包邮啦</view>
-    <view class="dash"></view>
-    <view class="between"><text class="hand total-k">合计</text><price value="{{total}}" size="lg" /></view>
-  </view>
-
-  <view class="card">
-    <view class="field">
-      <text class="field-label">备注</text>
-      <input class="field-input" placeholder="比如：切片 / 少糖 / 不要葱" placeholder-class="placeholder" maxlength="100" value="{{remark}}" bindinput="onRemark" />
-    </view>
-  </view>
-
-  <view wx:if="{{canNotify}}" class="tip small muted notify-tip">付款时点一下「允许」，面包{{type === 'mail' || type === 'group' ? '寄出时' : '好了'}}会在微信里通知你</view>
-  <view wx:if="{{mockPay}}" class="tip small mock">⚠ 测试模式：点击付款会直接算支付成功，不会真的扣钱</view>
-  <view style="height: 200rpx"></view>
-
-  <view class="bottom-bar">
-    <view class="total"><text class="muted small">需付 </text><price value="{{total}}" size="md" /></view>
-    <button class="btn" hover-class="btn-hover" disabled="{{submitting || !lines.length}}" bindtap="submit">{{type === 'group' ? '接龙并付款' : '付款'}}</button>
-  </view>
-</view>
-<home-btn />
+  <view wx:if="{{fulfillment === 'dinein'}}" class="card"><view class="where"><view><view class="where-t">{{source === 'group' ? '按团约定时间到店' : '堂食点单'}}</view><view wx:if="{{source === 'group'}}" class="muted small">{{pickupWindow || '请查看该团约定的到店时间'}}，到店核销后出餐</view><view wx:else class="muted small" bindtap="scanTable">{{tableName || '请先扫桌码'}} ›</view></view><image class="where-ico" src="/images/dinein.png" mode="aspectFit" /></view></view>
+  <view wx:elif="{{fulfillment === 'pickup'}}" class="card"><view class="where" bindtap="openMap"><view class="flex1"><view class="where-t">到店自取</view><view class="small">{{settings.address || '门店地址暂未填写'}}</view><view class="muted small">营业 {{settings.hours}} · 点击导航</view><view wx:if="{{source === 'group'}}" class="small">{{pickupWindow}}</view></view><image class="where-ico" src="/images/pickup.png" mode="aspectFit" /></view><view wx:if="{{source === 'menu'}}" class="field"><text class="field-label">几点来拿</text><picker class="field-input" mode="time" start="{{nowTime}}" value="{{pickupTime || nowTime}}" bindchange="onPickupTime">{{pickupTime || '尽快（点这里选时间）'}}</picker><text wx:if="{{pickupTime}}" class="link-op" bindtap="clearPickupTime">尽快</text></view><view class="field"><text class="field-label">联系电话</text><input class="field-input" value="{{pickupPhone}}" type="number" maxlength="11" bindinput="onPickupPhone" placeholder="选填" /></view></view>
+  <view wx:elif="{{fulfillment === 'courier'}}" class="card"><view class="where" bindtap="chooseShipLocation"><view class="flex1"><view class="where-t">跑腿送到家</view><view class="small">{{ship.detail || '点击地图选择收货位置'}}</view><view class="small muted">按门店配送范围和阶梯费报价，备好后叫骑手</view></view><image class="where-ico" src="/images/mail.png" mode="aspectFit" /></view><view class="field"><text class="field-label">收件人</text><input class="field-input" value="{{ship.name}}" data-k="name" bindinput="onShipInput" /></view><view class="field"><text class="field-label">手机号</text><input class="field-input" value="{{ship.phone}}" type="number" maxlength="11" data-k="phone" bindinput="onShipInput" /></view><view class="field"><text class="field-label">详细门牌</text><input class="field-input" value="{{ship.detail}}" data-k="detail" bindinput="onShipInput" placeholder="补充楼栋、单元、房间号" /></view></view>
+  <view wx:elif="{{fulfillment === 'express'}}" class="card" bindtap="chooseAddress"><view class="where-t">团购快递邮寄</view><view wx:if="{{address}}"><view>{{address.name}} {{address.phone}}</view><view class="small">{{address.province}}{{address.city}}{{address.district}} {{address.detail}}</view></view><view wx:else class="muted">点击选择完整收货地址</view><view class="muted small">按团发货时间交寄，运输进度以物流为准 · 更换地址 ›</view></view>
+  <view wx:if="{{quoteError}}" class="card quote-error">{{quoteError}}</view>
+  <view wx:if="{{quote.fulfillmentNote}}" class="tip small muted">{{quote.fulfillmentNote}}</view>
+  <view class="card receipt"><view class="r-title">我的订单</view><view wx:for="{{lines}}" wx:key="skuId" class="line"><image class="thumb" src="{{f.img(item.image)}}" mode="aspectFill" /><view class="flex1 line-info"><view>{{item.name}}</view><view class="small muted">{{item.skuName === '默认' ? '' : item.skuName}} ×{{item.qty}}</view></view><text>¥{{f.money(item.price * item.qty)}}</text></view><view class="dash"></view><view class="between sum-row"><text>商品</text><text>¥{{f.money(quote ? quote.goodsAmount : goods)}}</text></view><view wx:if="{{quote.discountAmount}}" class="between sum-row"><text>优惠</text><text>-¥{{f.money(quote.discountAmount)}}</text></view><view wx:if="{{mode === 'takeout' && fulfillment !== 'pickup'}}" class="between sum-row"><text>{{fulfillment === 'courier' ? '配送费' : '邮费'}}</text><text>¥{{f.money(quote.shippingFee)}}</text></view><view class="between"><text>合计</text><price value="{{quote ? quote.total : goods}}" size="md" /></view></view>
+  <view class="card"><view class="field"><text class="field-label">备注</text><input class="field-input" value="{{remark}}" maxlength="100" bindinput="onRemark" placeholder="有需要告诉店铺的事" /></view></view>
+  <view class="card"><view class="between"><text>支付方式</text><text class="small muted">余额 ¥{{f.money(wallet.availableBalance)}}</text></view><view wx:if="{{wallet.mock}}" class="small muted">当前是测试付款，测试余额仅供测试使用。</view><view class="pay-method {{method === 'wechat' ? 'selected' : ''}}" data-method="wechat" bindtap="chooseMethod">微信全额支付</view><view class="pay-method {{method === 'balance' ? 'selected' : ''}}" data-method="balance" bindtap="chooseMethod">余额支付整单<text wx:if="{{quote && wallet.availableBalance < quote.total}}" class="muted small"> · 余额不足</text></view><view class="link-op" bindtap="goRecharge">查看余额 / 先充值 →</view></view>
+  <view class="tip small muted">付款后不能自行修改订单，需要修改请联系店铺。</view><view style="height: 180rpx"></view><view class="bottom-bar"><view class="flex1 small muted">{{quoting ? '正在核对费用…' : quoteReady ? '费用已确认' : '请完善取货信息'}}</view><button class="btn" disabled="{{submitting || !quoteReady}}" loading="{{submitting}}" bindtap="submit">确认并付款</button></view>
+</view><home-btn />

@@ -4,10 +4,11 @@ const api = require('./utils/api');
 App({
   globalData: {
     isAdmin: false,
+    isOwner: false,
     settings: null,
     mockPay: false,
     tmplIds: {},        // 微信通知的模板 ID（云端配置了才有）：ready 出餐/可取货、shipped 已发货
-    menuMode: 'dinein', // 点单页当前模式：dinein 堂食 / pickup 到店自取 / mail 邮寄
+    menuMode: 'dinein', // 一级点单模式：dinein 堂食 / takeout 外卖
     tableId: '',        // 扫桌码带来的桌号
     tableName: '',
   },
@@ -36,7 +37,7 @@ App({
   async login() {
     try {
       const r = await api.call('login', {}, { silent: true });
-      Object.assign(this.globalData, { isAdmin: r.isAdmin, settings: r.settings, mockPay: r.mockPay, tmplIds: r.tmplIds || {} });
+      Object.assign(this.globalData, { isAdmin: r.isAdmin, isOwner: !!r.isOwner, settings: r.settings, mockPay: r.mockPay, tmplIds: r.tmplIds || {} });
       return r;
     } catch (e) {
       return null;

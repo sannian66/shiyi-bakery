@@ -3,6 +3,10 @@ const api = require('../../utils/api');
 const cart = require('../../utils/cart');
 const { parseScene } = require('../../utils/util');
 
+const MODES = ['dinein', 'takeout'];
+/** 老链接里的 mode=mail 已经改成外卖；未知值回退堂食 */
+const normalMode = (m) => (['pickup', 'delivery', 'mail', 'takeout'].includes(m) ? 'takeout' : 'dinein');
+
 Page({
   data: {
     mode: 'dinein',
@@ -24,13 +28,14 @@ Page({
 
   onLoad(options) {
     if (options.scene) app.applyScene({ scene: options.scene });
-    if (options.mode) app.globalData.menuMode = options.mode;
+    if (options.mode) app.globalData.menuMode = normalMode(options.mode);
   },
 
   async onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 1 });
     await app.ready;
     const g = app.globalData;
+    g.menuMode = normalMode(g.menuMode);
     const modeChanged = g.menuMode !== this.data.mode || !this.loaded;
     this.setData({ mode: g.menuMode, tableId: g.tableId, settings: g.settings });
     if (g.tableId && !g.tableName) this.loadTable(g.tableId);
@@ -59,19 +64,21 @@ Page({
   },
 
   async loadMenu() {
+    const mode = this.data.mode, seq = this.menuSeq = (this.menuSeq || 0) + 1;
     this.loaded = true;
     this.setData({ loading: true });
     try {
-      const { categories, products } = await api.call('menu', { mode: this.data.mode });
+      const { categories, products } = await api.call('menu', { mode });
+      if (seq !== this.menuSeq || mode !== this.data.mode) return;
       const sections = categories.map((c) => ({ cat: c, products: products.filter((p) => (p.categoryId || '') === c._id || (!c._id && !categories.find((x) => x._id && x._id === p.categoryId))) }))
         .filter((s) => s.products.length);
       this.products = products;
-      cart.sync(this.data.mode, products);
+      cart.sync(mode, products);
       this.setData({ categories: sections.map((s) => s.cat), sections, activeCat: 0, loading: false });
       this.refreshCart();
       wx.nextTick(() => this.measure());
     } catch (e) {
-      this.setData({ loading: false });
+      if (seq === this.menuSeq) this.setData({ loading: false });
     }
   },
 
@@ -216,20 +223,17 @@ Page({
   },
 
   checkout() {
-    const { mode, sum, tableId, settings } = this.data;
+    const { mode, sum, tableId } = this.data;
     if (!sum.count) return;
-    if (mode === 'dinein' && settings && !settings.dineinOpen) return wx.showToast({ title: '堂食暂停接单', icon: 'none' });
-    if (mode === 'pickup' && settings && settings.pickupOpen === false) return wx.showToast({ title: '自取暂停接单', icon: 'none' });
-    if (mode === 'mail' && settings && !settings.mailOpen) return wx.showToast({ title: '邮寄暂停接单', icon: 'none' });
     if (mode === 'dinein' && !tableId) {
-      wx.showModal({ title: '先扫一下桌码', content: '每张桌子上都有二维码，扫码后我们才知道把面包送到哪', confirmText: '去扫码', success: (r) => r.confirm && this.scanTable() });
+      wx.showModal({ title: '先扫一下桌码', content: '扫码后我们才知道把餐点送到哪张桌子', confirmText: '去扫码', success: (r) => r.confirm && this.scanTable() });
       return;
     }
     this.setData({ cartOpen: false });
-    wx.navigateTo({ url: `/pages/checkout/checkout?type=${mode}` });
+    wx.navigateTo({ url: `/pages/checkout/checkout?source=menu&mode=${mode}` });
   },
 
   onShareAppMessage() {
-    return { title: '十一的面包 · 今天烤了这些', path: '/pages/menu/menu?mode=mail' };
+    return { title: '十一的面包 · 今天烤了这些', path: '/pages/menu/menu?mode=takeout' };
   },
 });

@@ -35,3 +35,14 @@
 .free { color: var(--leaf); font-size: 30rpx; }
 .gap { color: var(--crust); text-align: right; }
 .total-k { font-size: 34rpx; }
+
+.mode-row { display: flex; gap: 18rpx; margin-bottom: 20rpx; }
+.mode-chip { flex: 1; text-align: center; padding: 18rpx; border: 2rpx solid var(--line); border-radius: 12rpx; }
+.mode-chip.on { background: var(--sky); border-color: var(--sky-deep); }
+.fulfill-options { display: flex; gap: 12rpx; flex-wrap: wrap; margin-top: 18rpx; }
+.fulfill { flex: 1; min-width: 120rpx; padding: 18rpx 12rpx; border: 2rpx solid var(--line); border-radius: 12rpx; text-align: center; font-size: 26rpx; }
+.selected { border: 2rpx solid var(--sky-deep); background: var(--paper-2); }
+.quote-error { color: var(--stamp); font-size: 26rpx; }
+.pay-method { padding: 20rpx 14rpx; border: 2rpx solid var(--line); border-radius: 10rpx; margin-top: 18rpx; }
+
+.recommended { color: var(--sky-deep); margin-top: 6rpx; }

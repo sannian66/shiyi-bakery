@@ -3,57 +3,28 @@
   <view style="height: {{statusBar}}px"></view>
 
   <!-- 店招 -->
-  <view class="sign">
-    <image class="logo" src="/images/logo.png" mode="aspectFit" />
+  <view class="sign" style="padding-right: {{capsuleInset}}px">
+    <image class="logo" src="/images/hero.png" mode="aspectFit" />
     <view class="sign-text">
       <text class="shop hand">十一的面包</text>
       <text class="en">Eleven's Bakery</text>
     </view>
   </view>
 
-  <!-- 橱窗 -->
-  <view class="window-wrap">
-    <image class="window" src="/images/window.png" mode="widthFix" />
+  <!-- 主视觉：特色商品轮播 -->
+  <view class="hero-wrap">
     <view class="date hand">{{dateText}}</view>
-    <view class="hello">
-      <text class="hand">{{greeting}}</text>
-    </view>
-  </view>
-
-  <!-- 两扇门：堂食 / 邮寄 -->
-  <view class="doors">
-    <view class="door wobble" hover-class="door-hover" data-mode="dinein" bindtap="goMenu">
-      <image class="door-ico" src="/images/dinein.png" mode="aspectFit" />
-      <view>
-        <view class="door-t hand">进店坐坐</view>
-        <view class="door-s">堂食 · 扫桌码点单</view>
-      </view>
-      <view wx:if="{{settings && !settings.dineinOpen}}" class="door-closed"><text class="stamp ink">休息中</text></view>
-    </view>
-    <view class="door wobble-2" hover-class="door-hover" data-mode="mail" bindtap="goMenu">
-      <image class="door-ico" src="/images/mail.png" mode="aspectFit" />
-      <view>
-        <view class="door-t hand">寄到家里</view>
-        <view class="door-s">邮寄 · 全国冷链</view>
-      </view>
-      <view wx:if="{{settings && !settings.mailOpen}}" class="door-closed"><text class="stamp ink">暂停</text></view>
-    </view>
-  </view>
-
-  <!-- 外带窗口：到店自取 -->
-  <view class="takeaway wobble" hover-class="door-hover" data-mode="pickup" bindtap="goMenu">
-    <image class="takeaway-ico" src="/images/pickup.png" mode="aspectFit" />
-    <text class="takeaway-t hand">打包带走</text>
-    <text class="door-s flex1">自取 · 先下单，晚点来店里拿</text>
-    <text class="hand takeaway-go">→</text>
-    <view wx:if="{{settings && settings.pickupOpen === false}}" class="door-closed"><text class="stamp ink">暂停</text></view>
-  </view>
-
-  <!-- 店主小黑板：公告 -->
-  <view wx:if="{{settings.notice}}" class="board">
-    <view class="pin"></view>
-    <text class="board-t hand">店主的话</text>
-    <text class="board-c" user-select>{{settings.notice}}</text>
+    <block wx:if="{{heroProducts.length}}">
+      <view class="feature-head"><text class="feature-title hand">特色商品</text></view>
+      <swiper class="feature-swiper {{heroProducts.length > 1 ? 'multi' : ''}}" current="{{heroIndex}}" circular="{{heroProducts.length > 1}}" autoplay="{{heroProducts.length > 1}}" indicator-dots="{{heroProducts.length > 1}}" indicator-color="#dcc29a" indicator-active-color="#7fa7cc" interval="5000" duration="450" bindchange="onHeroChange">
+        <swiper-item wx:for="{{heroProducts}}" wx:key="_id">
+          <view class="feature-card" data-shelf="hero" data-i="{{index}}" bindtap="goProduct">
+            <image class="feature-image" src="{{f.img(item.heroImage)}}" mode="aspectFill" />
+            <view class="feature-meta"><text class="feature-name ellipsis">{{item.name}}</text><view class="feature-price"><price value="{{item.displayPrice}}" size="md" /><text wx:if="{{item.priceFrom}}" class="small muted"> 起</text></view></view>
+          </view>
+        </swiper-item>
+      </swiper>
+    </block>
   </view>
 
   <!-- 开团接龙 -->
@@ -84,6 +55,32 @@
     </view>
   </view>
 
+
+  <!-- 两扇门：堂食 / 外卖 -->
+  <view class="doors">
+    <view class="door wobble" hover-class="door-hover" data-mode="dinein" bindtap="goMenu">
+      <image class="door-ico" src="/images/dinein.png" mode="aspectFit" />
+      <view>
+        <view class="door-t hand">进店坐坐</view>
+      </view>
+      <view wx:if="{{settings && !settings.dineinOpen}}" class="door-closed"><text class="stamp ink">休息中</text></view>
+    </view>
+    <view class="door wobble-2" hover-class="door-hover" data-mode="takeout" bindtap="goMenu">
+      <image class="door-ico" src="/images/mail.png" mode="aspectFit" />
+      <view>
+        <view class="door-t hand">外卖跑腿</view>
+      </view>
+      <view wx:if="{{settings && !settings.deliveryOpen && !settings.pickupOpen}}" class="door-closed"><text class="stamp ink">暂停</text></view>
+    </view>
+  </view>
+
+  <!-- 店主小黑板：公告 -->
+  <view wx:if="{{settings.notice}}" class="board">
+    <view class="pin"></view>
+    <text class="board-t hand">店主的话</text>
+    <text class="board-c" user-select>{{settings.notice}}</text>
+  </view>
+
   <!-- 今日出炉 -->
   <view wx:if="{{featured.length}}" class="block">
     <view class="block-head"><text class="block-t hand">今日出炉</text></view>
@@ -105,5 +102,8 @@
     <view class="r-slogan hand">{{settings.slogan || '每天只烤一炉，卖完就收工'}}</view>
   </view>
 
+  <view class="r-contact" bindtap="call">联系店家 · 电话 / 企业微信</view>
+  <view class="story-entry wobble" bindtap="goStory"><view>因为给家人，所以选择最好</view><view class="small muted">品牌故事 →</view></view>
+  <contact-sheet settings="{{settings}}" show="{{contactOpen}}" bind:close="closeContact" />
   <view class="tabbar-space"></view>
 </view>

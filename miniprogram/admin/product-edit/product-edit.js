@@ -10,7 +10,7 @@ const qty = (v) => (v === '' || v == null ? null : Math.max(0, parseInt(v, 10) |
 Page({
   data: {
     id: '',
-    p: { name: '', subtitle: '', description: '', images: [], categoryId: '', dinein: true, pickup: true, mail: false, onSale: true, sort: 0 },
+    p: { name: '', subtitle: '', description: '', images: [], categoryId: '', dinein: true, pickup: true, delivery: true, mail: false, onSale: true, sort: 0 },
     skus: [newSku()],
     multi: false,
     categories: [],
@@ -115,7 +115,7 @@ Page({
     const { p, skus, multi, categories, catIndex, id, uploading } = this.data;
     if (uploading) return wx.showToast({ title: '图片还在上传', icon: 'none' });
     if (!p.name.trim()) return wx.showToast({ title: '给面包起个名字吧', icon: 'none' });
-    if (!p.dinein && !p.pickup && !p.mail) return wx.showToast({ title: '堂食、自取、邮寄至少开一个', icon: 'none' });
+    if (!p.dinein && !p.pickup && !p.delivery && !p.mail) return wx.showToast({ title: '堂食、自取、外卖、邮寄至少开一个', icon: 'none' });
     for (const s of skus) {
       if (multi && !s.name.trim()) return wx.showToast({ title: '规格名不能为空', icon: 'none' });
       if (!(parseFloat(s.price) > 0)) return wx.showToast({ title: `请填写${multi ? '「' + s.name + '」的' : ''}价格`, icon: 'none' });
@@ -124,7 +124,7 @@ Page({
       _id: id || undefined,
       name: p.name, subtitle: p.subtitle, description: p.description, images: p.images,
       categoryId: catIndex >= 0 ? categories[catIndex]._id : '',
-      dinein: p.dinein, pickup: p.pickup, mail: p.mail, onSale: p.onSale, sort: Number(p.sort) || 0,
+      dinein: p.dinein, pickup: p.pickup, delivery: p.delivery, mail: p.mail, onSale: p.onSale, sort: Number(p.sort) || 0,
       skus: skus.map((s) => ({ id: s.id, name: multi ? s.name.trim() : '默认', price: fen(s.price), stock: qty(s.stock), dailyStock: qty(s.dailyStock) })),
     };
     this.setData({ saving: true });
@@ -138,7 +138,7 @@ Page({
 
   remove() {
     wx.showModal({
-      title: '删除这个商品？', content: '删除后不能恢复。只是暂时不卖的话，关掉「上架」就好。', confirmText: '删除', confirmColor: '#c9573d',
+      title: '归档这个商品？', content: '商品将从售卖列表移除，历史订单和统计保留。暂时不卖也可以关掉「上架」。', confirmText: '归档', confirmColor: '#c9573d',
       success: async (r) => {
         if (!r.confirm) return;
         try {

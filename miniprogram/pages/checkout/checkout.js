@@ -1,135 +1,94 @@
-// 结算页：堂食 / 自取 / 邮寄 / 团购 共用
 const app = getApp();
 const api = require('../../utils/api');
 const cart = require('../../utils/cart');
 const pay = require('../../utils/pay');
 const notify = require('../../utils/notify');
-const { pad } = require('../../utils/util');
-
-const ADDR_KEY = 'last_address';
-const PHONE_KEY = 'pickup_phone';
-const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-/** 要快递的订单才需要地址和邮费 */
-const needAddress = (type) => type === 'mail' || type === 'group';
-/** 这种订单好了之后发哪种微信通知 */
-const notifyKind = (type) => (needAddress(type) ? 'shipped' : 'ready');
-
+const { pad, time, parseScene } = require('../../utils/util');
+const LABELS = { dinein: '堂食', pickup: '到店自取', courier: '跑腿配送', express: '快递邮寄' };
+const requestId = () => 'order-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+const postalAddress = (a) => a ? { name: a.name || a.userName || '', phone: a.phone || a.telNumber || '', province: a.province || a.provinceName || '', city: a.city || a.cityName || '', district: a.district || a.countyName || '', detail: a.detail || a.detailInfo || '', postalCode: a.postalCode || '' } : null;
 Page({
   data: {
-    type: 'dinein',
-    groupId: '',
-    group: null,
-    lines: [],
-    goods: 0,
-    shippingFee: 0,
-    total: 0,
-    tableName: '',
-    address: null,
-    pickupTime: '',   // 自取：几点来拿，空 = 尽快
-    pickupPhone: '',  // 自取：联系电话（选填）
-    nowTime: '',
-    remark: '',
-    settings: null,
-    submitting: false,
-    mockPay: false,
-    canNotify: false,
+    source: 'menu', mode: 'dinein', fulfillment: 'dinein', groupId: '', group: null, canDinein: true, canTakeout: true,
+    lines: [], goods: 0, quote: null, quoteReady: false, quoteError: '', quoting: false, options: [],
+    tableName: '', address: null, ship: null, pickupTime: '', pickupPhone: '', nowTime: '', remark: '',
+    settings: {}, wallet: null, method: 'wechat', submitting: false, pickupWindow: '',
   },
-
-  onLoad(o) {
-    const type = o.type || 'dinein';
-    const scope = type === 'group' ? 'group:' + o.groupId : type;
-    this.scope = scope;
-    const sum = cart.summary(scope);
-    const g = app.globalData;
-    const d = new Date();
-    this.setData({
-      type, groupId: o.groupId || '', lines: sum.lines, goods: sum.total,
-      tableName: g.tableName, settings: g.settings, mockPay: g.mockPay,
-      address: needAddress(type) ? wx.getStorageSync(ADDR_KEY) || null : null,
-      pickupPhone: type === 'pickup' ? wx.getStorageSync(PHONE_KEY) || '' : '',
-      nowTime: hm(d),
-      canNotify: notify.available(notifyKind(type)),
-    });
-    wx.setNavigationBarTitle({ title: { dinein: '确认堂食订单', pickup: '确认自取订单', mail: '确认邮寄订单', group: '确认接龙' }[type] });
-    if (type === 'group') this.loadGroup(o.groupId);
-    else this.calc();
-  },
-
-  // 每次回到这一页都对一下表：选时间的滚轮从「现在」开始，过去的时间选不了
-  onShow() { this.setData({ nowTime: hm(new Date()) }); },
-
-  async loadGroup(id) {
-    try {
-      const gr = await api.call('group', { id });
-      this.setData({ group: gr });
-      this.calc();
-    } catch (e) {}
-  },
-
-  calc() {
-    const { type, goods, settings, group } = this.data;
-    let fee = 0;
-    if (needAddress(type) && settings) {
-      if (type === 'group' && group && group.freeShipping) fee = 0;
-      else if (settings.freeShippingOver > 0 && goods >= settings.freeShippingOver) fee = 0;
-      else fee = settings.shippingFee;
+  async onLoad(o) {
+    const source = o.source === 'group' || o.type === 'group' ? 'group' : 'menu';
+    const mode = o.mode === 'takeout' || ['group', 'pickup', 'delivery', 'mail'].includes(o.type) ? 'takeout' : 'dinein';
+    const fulfillment = o.fulfillment || (mode === 'dinein' ? 'dinein' : 'pickup');
+    this.scope = source === 'group' ? 'group:' + o.groupId : mode;
+    this.token = requestId();
+    this.setData({ source, mode, fulfillment, groupId: o.groupId || '', address: postalAddress(wx.getStorageSync('last_address')), ship: wx.getStorageSync('last_ship') || null, pickupPhone: wx.getStorageSync('pickup_phone') || '' });
+    await app.ready;
+    this.setData({ settings: app.globalData.settings || {}, tableName: app.globalData.tableName || '' });
+    const sum = cart.summary(this.scope);
+    this.setData({ lines: sum.lines, goods: sum.total });
+    this.updateClock();
+    if (source === 'group') {
+      try { const group = await api.call('group', { id: o.groupId }); const allowed = group.allowedFulfillments || ['express']; const canDinein = allowed.includes('dinein'), canTakeout = allowed.some((f) => f !== 'dinein'); const groupMode = mode === 'dinein' && canDinein ? 'dinein' : canTakeout ? 'takeout' : 'dinein'; let f = fulfillment; if (!allowed.includes(f) || (groupMode === 'dinein' ? f !== 'dinein' : f === 'dinein')) f = groupMode === 'dinein' ? 'dinein' : allowed.find((x) => x !== 'dinein'); this.setData({ group, mode: groupMode, canDinein, canTakeout, fulfillment: f, pickupWindow: group.pickupStartAt ? time(group.pickupStartAt) + ' — ' + time(group.pickupEndAt) : '' }); } catch (e) {}
     }
-    this.setData({ shippingFee: fee, total: goods + fee, freeGap: type === 'mail' && settings && settings.freeShippingOver > goods ? settings.freeShippingOver - goods : 0 });
+    try { this.setData({ wallet: await api.call('wallet', {}, { silent: true }) }); } catch (e) {}
+    this.loaded = true;
+    this.updateOptions();
+    this.refreshQuote();
   },
-
-  chooseAddress() {
-    wx.chooseAddress({
-      success: (a) => {
-        wx.setStorageSync(ADDR_KEY, a);
-        this.setData({ address: a });
-      },
-      fail: (e) => {
-        if (/auth deny|authorize/.test(e.errMsg)) {
-          wx.showModal({ title: '需要地址权限', content: '请在设置里允许使用通讯地址', confirmText: '去设置', success: (r) => r.confirm && wx.openSetting() });
-        }
-      },
-    });
+  onShow() { this.updateClock(); if (this.loaded) { api.call('wallet', {}, { silent: true }).then((wallet) => this.setData({ wallet })).catch(() => {}); this.refreshQuote(); } },
+  onUnload() { clearTimeout(this.quoteTimer); this.quoteSeq = (this.quoteSeq || 0) + 1; },
+  updateClock() { const d = new Date(); this.setData({ nowTime: `${pad(d.getHours())}:${pad(d.getMinutes())}` }); },
+  updateOptions() {
+    const allowed = this.data.source === 'group' && this.data.group ? this.data.group.allowedFulfillments || ['express'] : ['dinein', 'pickup', 'courier'];
+    this.setData({ options: allowed.filter((f) => this.data.mode === 'dinein' ? f === 'dinein' : f !== 'dinein').map((fulfillment) => ({ fulfillment, label: LABELS[fulfillment], available: true, reason: '' })) });
   },
-
-  onRemark(e) { this.setData({ remark: e.detail.value }); },
-  onPickupTime(e) { this.setData({ pickupTime: e.detail.value }); },
-  clearPickupTime() { this.setData({ pickupTime: '' }); },
+  payload() {
+    const d = this.data;
+    return { source: d.source, mode: d.mode, fulfillment: d.fulfillment, groupId: d.groupId, tableId: app.globalData.tableId || '', items: d.lines.map((l) => ({ productId: l.productId, skuId: l.skuId, qty: l.qty })), address: d.fulfillment === 'courier' ? d.ship : d.fulfillment === 'express' ? d.address : null, pickupTime: d.pickupTime, pickupPhone: d.pickupPhone, remark: d.remark };
+  },
+  async refreshQuote() {
+    const seq = this.quoteSeq = (this.quoteSeq || 0) + 1;
+    this.setData({ quoting: true, quoteReady: false, quoteError: '', quote: null });
+    try {
+      const quote = await api.call('checkoutQuote', this.payload(), { silent: true });
+      if (seq !== this.quoteSeq) return;
+      const options = (quote.options || []).filter((x) => this.data.mode === 'dinein' ? x.fulfillment === 'dinein' : x.fulfillment !== 'dinein');
+      const chosen = options.find((x) => x.fulfillment === this.data.fulfillment);
+      this.setData({ quote, options: options.length ? options : this.data.options, quoteReady: !!chosen && chosen.available !== false && quote.fulfillment === this.data.fulfillment, quoteError: chosen && !chosen.available ? chosen.reason || '此方式暂不可用' : quote.fulfillment !== this.data.fulfillment ? '请重新选择可用取货方式' : '', quoting: false });
+    } catch (e) { if (seq === this.quoteSeq) this.setData({ quoteError: e.message, quoteReady: false, quoting: false }); }
+  },
+  scheduleQuote() { this.setData({ quoteReady: false }); clearTimeout(this.quoteTimer); this.quoteTimer = setTimeout(() => this.refreshQuote(), 400); },
+  switchMode(e) {
+    const mode = e.currentTarget.dataset.mode;
+    if (mode === this.data.mode) return;
+    if (this.data.source === 'menu') { wx.showToast({ title: '请回菜单切换堂食或外卖', icon: 'none' }); return; }
+    if (!this.data.group || (mode === 'dinein' ? !this.data.canDinein : !this.data.canTakeout)) return;
+    const allowed = this.data.group.allowedFulfillments || ['express'];
+    const fulfillment = mode === 'dinein' ? 'dinein' : allowed.find((f) => f !== 'dinein') || 'pickup';
+    this.setData({ mode, fulfillment }); this.updateOptions(); this.refreshQuote();
+  },
+  chooseFulfillment(e) { this.setData({ fulfillment: e.currentTarget.dataset.f }); this.refreshQuote(); },
+  chooseAddress() { wx.chooseAddress({ success: (a) => { wx.setStorageSync('last_address', a); this.setData({ address: postalAddress(a) }); this.refreshQuote(); }, fail: (e) => { if (/auth deny|authorize/.test(e.errMsg || '')) wx.showModal({ title: '需要地址权限', content: '请在设置里允许使用收货地址', confirmText: '去设置', success: (r) => r.confirm && wx.openSetting() }); } }); },
+  chooseShipLocation() { wx.chooseLocation({ success: (r) => { const ship = { ...(this.data.ship || {}), lat: r.latitude, lng: r.longitude, poiName: r.name || '', detail: (r.address || '') + (r.name ? ' ' + r.name : '') }; wx.setStorageSync('last_ship', ship); this.setData({ ship }); this.refreshQuote(); } }); },
+  onShipInput(e) { const ship = { ...(this.data.ship || {}), [e.currentTarget.dataset.k]: e.detail.value }; wx.setStorageSync('last_ship', ship); this.setData({ ship }); this.scheduleQuote(); },
+  onPickupTime(e) { this.setData({ pickupTime: e.detail.value }); this.refreshQuote(); },
+  clearPickupTime() { this.setData({ pickupTime: '' }); this.refreshQuote(); },
   onPickupPhone(e) { this.setData({ pickupPhone: e.detail.value }); },
-
+  onRemark(e) { this.setData({ remark: e.detail.value }); },
+  chooseMethod(e) { this.setData({ method: e.currentTarget.dataset.method }); },
+  goRecharge() { wx.navigateTo({ url: '/pages/member/member' }); },
+  openMap() { const s = this.data.settings; if (s.latitude && s.longitude) wx.openLocation({ latitude: s.latitude, longitude: s.longitude, name: s.shopName, address: s.address }); },
+  scanTable() { wx.scanCode({ success: async (r) => { const m = (r.path || r.result || '').match(/scene=([^&]+)/); const scene = m ? parseScene(m[1]) : parseScene(r.result); if (!scene.t) return wx.showToast({ title: '请扫本店桌码', icon: 'none' }); try { const table = await api.call('table', { id: scene.t }); app.globalData.tableId = table._id; app.globalData.tableName = table.name; this.setData({ tableName: table.name }); this.refreshQuote(); } catch (e) {} } }); },
   async submit() {
-    const { type, lines, address, remark, groupId, submitting, pickupTime, pickupPhone } = this.data;
-    if (submitting) return;
-    if (needAddress(type) && !address) { this.chooseAddress(); return; }
-    // 自取时间已经过去了（比如选好以后在这一页停了很久）：请顾客重新选。云端也会再拦一次，刚过 10 分钟以内的不算
-    if (type === 'pickup' && pickupTime && pickupTime < hm(new Date(Date.now() - 10 * 60e3)) && hm(new Date()) >= '00:10') {
-      this.setData({ pickupTime: '', nowTime: hm(new Date()) });
-      wx.showToast({ title: '选的时间已经过了，请重新选', icon: 'none' });
-      return;
-    }
+    if (this.data.submitting || !this.data.quoteReady) return;
+    if (this.data.method === 'balance' && (!this.data.wallet || this.data.wallet.availableBalance < this.data.quote.total)) return wx.showToast({ title: '余额不足，请选微信或先充值', icon: 'none' });
     this.setData({ submitting: true });
-    // 请顾客允许微信通知。微信规定必须紧跟在点击之后问，所以放在下单之前；云端没配模板时不会弹窗
-    await notify.ask(notifyKind(type));
-    if (type === 'pickup') wx.setStorageSync(PHONE_KEY, pickupPhone);
-    let order;
     try {
-      order = await api.call('createOrder', {
-        type,
-        groupId,
-        tableId: app.globalData.tableId,
-        address,
-        remark,
-        pickupTime,
-        pickupPhone,
-        items: lines.map((l) => ({ productId: l.productId, skuId: l.skuId, qty: l.qty })),
-      }, { loading: '下单中' });
-    } catch (e) {
-      this.setData({ submitting: false });
-      return;
-    }
-    cart.clear(this.scope);
-    // 订单已创建：无论支付成功与否都进入订单详情页（未付款可以在详情页继续付）
-    await pay.payOrder(order._id);
-    this.setData({ submitting: false });
-    wx.redirectTo({ url: `/pages/order/order?id=${order._id}&fresh=1` });
+      const kind = ['dinein', 'pickup'].includes(this.data.fulfillment) ? 'ready' : 'shipped';
+      await notify.ask(kind);
+      const order = await api.call('createOrder', { ...this.payload(), requestId: this.token }, { loading: '下单中' });
+      cart.clear(this.scope); wx.setStorageSync('pickup_phone', this.data.pickupPhone);
+      await pay.payOrder(order._id || order.id || order.orderNo, this.data.method);
+      wx.redirectTo({ url: '/pages/order/order?id=' + (order._id || order.id || order.orderNo) + '&fresh=1' });
+    } catch (e) {} finally { this.setData({ submitting: false }); }
   },
 });

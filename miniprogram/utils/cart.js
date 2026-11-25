@@ -1,4 +1,4 @@
-// 购物车：按场景分开存（dinein / mail / group:<团ID>），本地持久化
+// 购物车：按场景分开存（dinein / takeout / group:<团ID>），本地持久化
 const KEY = 'cart_v1';
 let carts = null;
 

@@ -24,33 +24,41 @@ function countdown(ms) {
 const STATUS = {
   unpaid: '待付款', paid: '已付款', shipped: '已发货', completed: '已完成', cancelled: '已取消', refunded: '已退款',
 };
+const FULFILLMENT = { dinein: '堂食', pickup: '到店自取', courier: '跑腿配送', express: '快递邮寄' };
+const PREPARATION = { queued: '待制作', preparing: '制作中', ready: '已备好' };
+function fulfillmentOf(o) { return o.fulfillment === 'mail' ? 'express' : o.fulfillment === 'delivery' ? 'courier' : o.fulfillment || ({ group: 'express', mail: 'express', delivery: 'courier', pickup: 'pickup', dinein: 'dinein' }[o.type]) || 'express'; }
 function statusText(o) {
+  if (o.pendingRefundId) return '退款处理中 · 履约暂停';
+  if (o.pendingChangeId || o.changeLock || o.activeChangeId || (o.pendingChange && !['applied', 'completed', 'cancelled', 'expired', 'rejected'].includes(o.pendingChange.status))) return '改单处理中 · 履约暂停';
   if (o.status === 'paid') {
-    if (o.type === 'dinein') return '制作中';
-    if (o.type === 'pickup') return o.readyAt ? '已备好' : '备货中';
-    return '待发货';
+    if (o.shipmentStatus === 'created' || o.shipmentStatus === 'printed' || o.shipmentStatus === 'waiting_pickup') return '已创建运单 · 待交寄';
+    if (o.shipmentStatus === 'delivering' || o.shipmentStatus === 'picked_up') return '配送中';
+    return PREPARATION[o.preparationStatus] || (o.readyAt ? '已备好' : '待制作');
   }
-  if (o.status === 'completed' && o.type === 'dinein') return '已出餐';
-  if (o.status === 'completed' && o.type === 'pickup') return '已取走';
-  return STATUS[o.status] || o.status;
+  if (o.status === 'completed') { const f = fulfillmentOf(o); return f === 'dinein' ? '已出餐' : f === 'pickup' ? '已取走' : f === 'courier' ? '已送达' : '已完成'; }
+  return STATUS[o.status] || '处理中';
 }
-const TYPE = { dinein: '堂食', pickup: '自取', mail: '邮寄', group: '团购' };
-
+const TYPE = { dinein: '堂食', pickup: '自取', delivery: '外卖', mail: '邮寄', group: '团购' };
 function decorateOrder(o) {
-  const count = o.items.reduce((n, i) => n + i.qty, 0);
+  const items = o.items || [];
+  const fulfillment = fulfillmentOf(o);
+  const count = items.reduce((n, i) => n + Math.max(0, i.qty - (i.refundedQty || 0)), 0);
+  const source = o.source || (o.type === 'group' ? 'group' : 'menu');
+  const pending = o.pendingChange;
   return {
-    ...o,
-    statusText: statusText(o),
-    typeText: TYPE[o.type],
-    inStore: o.type === 'dinein' || o.type === 'pickup', // 在店里交付：有取餐号，没有邮费和快递
-    pickupTimeText: o.type === 'pickup' ? (o.pickupTime ? o.pickupTime + ' 来取' : '尽快来取') : '',
-    count,
-    createdText: time(o.createdAt),
-    paidText: time(o.paidAt),
-    shippedText: time(o.shippedAt),
-    addressText: o.address ? `${o.address.province}${o.address.city}${o.address.district} ${o.address.detail}` : '',
+    ...o, items, fulfillment, source, statusText: statusText(o),
+    typeText: (source === 'group' ? '团购 · ' : '') + (FULFILLMENT[fulfillment] || '订单'),
+    inStore: fulfillment === 'dinein' || fulfillment === 'pickup',
+    preparationText: PREPARATION[o.preparationStatus] || (o.readyAt ? '已备好' : '待制作'),
+    locked: !!(o.financialLock || o.pendingRefundId || o.pendingChangeId || o.changeLock || o.activeChangeId || (pending && !['applied', 'completed', 'cancelled', 'expired', 'rejected'].includes(pending.status))),
+    pickupTimeText: o.pickupStartAt ? time(o.pickupStartAt) + ' — ' + time(o.pickupEndAt) : fulfillment === 'pickup' ? o.pickupTime ? o.pickupTime + ' 来取' : '尽快来取' : '',
+    count, createdText: time(o.createdAt), paidText: time(o.paidAt), shippedText: time(o.shippedAt),
+    addressText: o.address ? `${o.address.province || ''}${o.address.city || ''}${o.address.district || ''} ${o.address.detail || ''}` : '',
   };
 }
+const LEDGER_LABELS = { topup: '充值到账', recharge: '充值到账', topup_payment: '充值到账', order_payment: '订单支付', payment: '订单支付', sale: '订单收款', consume: '余额消费', balance_payment: '余额消费', balance_consume: '余额消费', refund: '订单退款', order_refund: '订单退款', balance_refund: '退款回余额', topup_refund: '充值本金退款', adjustment: '余额调整', adjust: '余额调整', change_payment: '改单补款', change_refund: '改单退款', sale_adjustment: '商品退款' };
+const ledgerLabel = (type) => LEDGER_LABELS[type] || '资金记录';
+const refundLabel = (status) => ({ pending: '待处理', processing: '退款处理中', pending_query: '待核对', succeeded: '退款成功', success: '退款成功', completed: '退款成功', failed: '退款失败', reserved: '已申请', cancelled: '已取消' }[status] || '处理中');
 
 /** 从扫码 scene 中解析参数：scene=t%3DT1AB → { t: 'T1AB' } */
 function parseScene(scene) {
@@ -62,4 +70,4 @@ function parseScene(scene) {
   return out;
 }
 
-module.exports = { money, time, countdown, statusText, decorateOrder, parseScene, TYPE, pad };
+module.exports = { money, time, countdown, statusText, decorateOrder, parseScene, TYPE, pad, fulfillmentOf, ledgerLabel, refundLabel };

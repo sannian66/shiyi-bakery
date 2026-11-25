@@ -22,7 +22,7 @@
         <view class="small muted">共 {{item.count}} 件</view>
       </view>
     </view>
-    <view wx:if="{{item.inStore && item.pickupNo && item.status === 'paid'}}" class="small pk">取餐号 <text class="num">{{item.pickupNo}}</text> · {{item.type === 'pickup' ? item.pickupTimeText : item.tableName}}</view>
+    <view wx:if="{{item.inStore && item.pickupNo && item.status === 'paid'}}" class="small pk">取餐号 <text class="num">{{item.pickupNo}}</text> · {{item.fulfillment === 'pickup' ? item.pickupTimeText : item.tableName}}</view>
   </view>
 
   <empty wx:if="{{!loading && !list.length}}" text="还没有订单">

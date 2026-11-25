@@ -16,3 +16,9 @@
 .it-foot { display: flex; align-items: center; margin-top: auto; }
 .share { margin: 0; padding: 0 10rpx; background: none; line-height: normal; font-size: 30rpx; color: var(--ink); }
 .share::after { border: none; }
+
+.group-cats { box-sizing: border-box; width: 100%; padding: 0 32rpx 20rpx; white-space: nowrap; }
+.group-cat { display: inline-block; padding: 14rpx 24rpx; border-radius: 30rpx; background: var(--card); margin-right: 12rpx; font-size: 26rpx; }
+.group-cat.active { background: var(--sky); }
+.bottom-bar .total { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bottom-bar .action-btn { flex: none; width: 168rpx; min-width: 0; box-sizing: border-box; padding: 16rpx 6rpx; font-size: 28rpx; margin: 0; line-height: 1.4; text-align: center; }

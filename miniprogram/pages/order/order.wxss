@@ -13,3 +13,9 @@
 .info > view { padding: 8rpx 0; }
 .link { padding: 10rpx 0; }
 .bottom-bar .btn + .btn { margin-left: 16rpx; }
+
+.verification-code { font-size: 38rpx; letter-spacing: 4rpx; margin: 24rpx 0; word-break: break-all; }
+.verification-qr { width: 400rpx; height: 400rpx; max-width: 100%; }
+.refund-record { border-top: 2rpx dashed var(--line); padding: 18rpx 0; }
+.method { border: 2rpx solid var(--line); border-radius: 10rpx; padding: 18rpx; margin-top: 14rpx; }
+.method.on { background: var(--sky); border-color: var(--sky-deep); }

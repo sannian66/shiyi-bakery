@@ -50,7 +50,7 @@ Page({
       }));
       const maxQty = Math.max.apply(null, s.top.map((t) => t.qty).concat(1));
       this.setData({
-        s: { income: s.income, count: s.count, avg: s.count ? Math.round(s.income / s.count) : 0 },
+        s: { ...s, avg: s.averageOrder == null ? s.count ? Math.round(s.income / s.count) : 0 : s.averageOrder },
         bars,
         ticks: [max, max / 2, 0],
         sel: n - 1,
