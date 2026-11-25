@@ -10,9 +10,9 @@
     "test": "node tools/test/run-tests.cjs",
     "check:frontend": "node tools/check-frontend.cjs",
     "check:cycles": "node tools/check-cycles.cjs",
-    "lint": "eslint .",
+    "lint": "node tools/check-lint.cjs",
     "format:check": "prettier --check .",
-    "verify": "npm test && npm run check:frontend && npm run lint",
+    "verify": "npm test && npm run check:frontend && npm run lint && npm run check:cycles",
     "deploy": "sh tools/deploy.sh"
   },
   "devDependencies": {

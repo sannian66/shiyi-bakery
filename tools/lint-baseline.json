@@ -1,0 +1,13 @@
+{
+  "说明": "由 node tools/check-lint.cjs --update 生成：各规则 warning 数上限，只许减少。",
+  "total": 91,
+  "rules": {
+    "complexity": 18,
+    "max-len": 53,
+    "no-irregular-whitespace": 1,
+    "no-restricted-syntax": 12,
+    "no-sparse-arrays": 1,
+    "no-unused-vars": 5,
+    "no-useless-catch": 1
+  }
+}
