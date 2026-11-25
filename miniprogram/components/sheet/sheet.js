@@ -3,6 +3,8 @@ Component({
   properties: {
     show: { type: Boolean, value: false },
     title: { type: String, value: '' },
+    // 标题用手写子集字体；动态标题（桌名、昵称）传 false
+    handTitle: { type: Boolean, value: true },
     // 贴着屏幕底部弹出（默认）：要藏起底栏，不然会被底栏压住、遮罩也盖不到底栏
     hideTabBar: { type: Boolean, value: true },
     // 抽屉：从托盘条上方展开，留出底栏和托盘条，不遮住它们

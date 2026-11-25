@@ -21,6 +21,8 @@
   </view>
   <view wx:if="{{item.state === 'ended'}}" class="ended-stamp"><text class="stamp ink round">截团</text></view>
 </view>
-<empty wx:if="{{loaded && !list.length}}" text="最近没有开团，过几天再来看看" />
-<view style="height: 60rpx"></view>
+<block wx:if="{{loading && !list.length}}"><view wx:for="{{[1, 2, 3]}}" wx:key="*this" class="skel skel-card skel-list"></view></block>
+<empty wx:elif="{{loadError && !list.length}}" text="团购没拿到，{{loadError}}"><view class="btn small ghost" bindtap="load">再试一次</view></empty>
+<empty wx:elif="{{loaded && !list.length}}" text="最近没有开团，过几天再来看看" />
+<view class="space-60"></view>
 <home-btn />

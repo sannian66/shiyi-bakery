@@ -1,28 +1,42 @@
 const api = require('../../utils/api');
-const { countdown, time } = require('../../utils/util');
+const { countdown, time, navigate } = require('../../utils/util');
+
+const clock = (g, t) => ({ state: g.state === 'ended' || t >= g.endAt ? 'ended' : t < g.startAt ? 'upcoming' : 'active', cd: t < g.startAt ? countdown(g.startAt - t) : countdown(g.endAt - t) });
 
 Page({
-  data: { list: [], loaded: false },
-  onShow() { this.load(); this.timer = setInterval(() => this.tick(), 1000); },
-  onHide() { clearInterval(this.timer); },
-  onUnload() { clearInterval(this.timer); },
+  data: { list: [], loaded: false, loading: false, loadError: '' },
+  onShow() {
+    this.visible = true;
+    this.load();
+    clearInterval(this.timer);
+    this.timer = setInterval(() => this.tick(), 1000);
+  },
+  onHide() { this.visible = false; clearInterval(this.timer); this.timer = null; },
+  onUnload() { this.onHide(); },
   onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
   async load() {
-    try { this.raw = await api.call('groups'); this.tick(); } catch (e) {}
-    this.setData({ loaded: true });
+    const seq = this.loadSeq = (this.loadSeq || 0) + 1;
+    this.setData({ loading: true, loadError: '' });
+    try {
+      const raw = await api.call('groups', {}, { silent: true });
+      if (seq !== this.loadSeq) return;
+      this.raw = raw;
+      const t = Date.now();
+      this.setData({ list: raw.map((g) => ({ ...g, ...clock(g, t), endText: time(g.endAt) })) });
+    } catch (e) { if (seq === this.loadSeq) this.setData({ loadError: e.message || '网络不太好' }); }
+    if (seq === this.loadSeq) this.setData({ loaded: true, loading: false });
   },
+  // 每秒只提交变化的倒计时字段（C26），不再整体重提 30 个团
   tick() {
     if (!this.raw) return;
-    const t = Date.now();
-    this.setData({
-      list: this.raw.map((g) => ({
-        ...g,
-        state: g.state === 'ended' || t >= g.endAt ? 'ended' : t < g.startAt ? 'upcoming' : 'active',
-        cd: t < g.startAt ? countdown(g.startAt - t) : countdown(g.endAt - t),
-        endText: time(g.endAt),
-      })),
+    const t = Date.now(), patch = {};
+    this.raw.forEach((g, i) => {
+      const next = clock(g, t), cur = this.data.list[i] || {};
+      if (cur.state !== next.state) patch[`list[${i}].state`] = next.state;
+      if (cur.cd !== next.cd) patch[`list[${i}].cd`] = next.cd;
     });
+    if (Object.keys(patch).length) this.setData(patch);
   },
-  open(e) { wx.navigateTo({ url: '/pages/group/group?id=' + e.currentTarget.dataset.id }); },
+  open(e) { navigate('/pages/group/group?id=' + e.currentTarget.dataset.id); },
   onShareAppMessage() { return { title: '十一的面包 · 开团啦', path: '/pages/groups/groups' }; },
 });

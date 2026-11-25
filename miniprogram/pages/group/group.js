@@ -1,22 +1,26 @@
 const api = require('../../utils/api');
 const cart = require('../../utils/cart');
-const { countdown, time } = require('../../utils/util');
+const { countdown, time, navigate } = require('../../utils/util');
 
 Page({
-  data: { g: null, state: '', cd: '', sum: { count: 0, total: 0, bySku: {} }, startText: '', endText: '', categories: [], activeCat: '__all__', visibleItems: [] },
+  data: { g: null, loadError: '', state: '', cd: '', sum: { count: 0, total: 0, bySku: {} }, startText: '', endText: '', categories: [], activeCat: '__all__', visibleItems: [] },
 
   onLoad(q) {
     this.id = q.id || (q.scene && decodeURIComponent(q.scene).replace(/^g=/, ''));
     this.scope = 'group:' + this.id;
   },
-  onShow() { this.load(); },
-  onHide() { clearInterval(this.timer); },
-  onUnload() { clearInterval(this.timer); },
+  onShow() { this.hidden = false; this.load(); },
+  onHide() { this.hidden = true; this.loadSeq = (this.loadSeq || 0) + 1; clearInterval(this.timer); this.timer = null; },
+  onUnload() { this.onHide(); },
   onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
 
   async load() {
+    const seq = this.loadSeq = (this.loadSeq || 0) + 1;
+    if (!this.data.g) this.setData({ loadError: '' });
     try {
-      const g = await api.call('group', { id: this.id });
+      const g = await api.call('group', { id: this.id }, { silent: true });
+      // 请求返回时页面已隐藏/卸载或又发起了新加载：丢弃，避免泄漏定时器（F3）
+      if (seq !== this.loadSeq || this.hidden) return;
       wx.setNavigationBarTitle({ title: g.title });
       const products = new Map();
       g.items.forEach((i) => { if (!products.has(i.productId)) products.set(i.productId, { _id: i.productId, name: i.name, skus: [] }); products.get(i.productId).skus.push({ id: i.skuId, name: i.skuName, price: i.price, stock: i.stock == null ? null : Math.max(0, i.stock - i.sold) }); });
@@ -28,14 +32,20 @@ Page({
       clearInterval(this.timer);
       this.tick();
       this.timer = setInterval(() => this.tick(), 1000);
-    } catch (e) {}
+    } catch (e) {
+      if (seq !== this.loadSeq) return;
+      if (this.data.g) wx.showToast({ title: e.message || '网络不太好', icon: 'none' });
+      else this.setData({ loadError: e.message || '网络不太好' });
+    }
   },
 
   tick() {
     const g = this.data.g;
+    if (!g) return;
     const t = Date.now();
     const state = g.state === 'ended' || t >= g.endAt ? 'ended' : t < g.startAt ? 'upcoming' : 'active';
-    this.setData({ state, cd: state === 'upcoming' ? countdown(g.startAt - t) : state === 'active' ? countdown(g.endAt - t) : '' });
+    const cd = state === 'upcoming' ? countdown(g.startAt - t) : state === 'active' ? countdown(g.endAt - t) : '';
+    if (state !== this.data.state || cd !== this.data.cd) this.setData({ state, cd });
   },
 
   filterItems() { this.setData({ visibleItems: this.data.g.items.map((i, index) => ({ ...i, originalIndex: index })).filter((i) => this.data.activeCat === '__all__' || (i.categoryId || '') === this.data.activeCat) }); },
@@ -62,7 +72,7 @@ Page({
     if (!this.data.sum.count) { wx.showToast({ title: '先选一下要几份', icon: 'none' }); return; }
     const allowed = this.data.g.allowedFulfillments || ['express'];
     const mode = allowed.some((f) => f !== 'dinein') ? 'takeout' : 'dinein';
-    wx.navigateTo({ url: `/pages/checkout/checkout?source=group&mode=${mode}&groupId=${this.id}` });
+    navigate(`/pages/checkout/checkout?source=group&mode=${mode}&groupId=${this.id}`);
   },
 
   onShareAppMessage() {

@@ -1,4 +1,4 @@
-<view class="page">
+<view class="page adm-page">
   <view class="hand title">到店核销</view>
   <view class="muted small">扫码后先核对订单，再确认核销。</view>
   <view class="btn block scan" bindtap="scan">扫顾客核销码</view>

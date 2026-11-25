@@ -1,10 +1,13 @@
 .stepper { display: inline-flex; align-items: center; }
+/* 手绘圆圈保持 52rpx，伪元素把可点区域扩到 88rpx（U2）；数字最小 60rpx，保证两侧热区不重叠 */
 .b {
   width: 52rpx; height: 52rpx; line-height: 46rpx; text-align: center; font-size: 38rpx; box-sizing: border-box;
-  border: 3rpx solid #2f2a26; color: #2f2a26;
+  border: 3rpx solid var(--ink, #2f2a26); color: var(--ink, #2f2a26);
   border-radius: 54% 46% 50% 50% / 48% 52% 46% 54%;
+  position: relative;
 }
-.plus { background: #2f2a26; color: #f6f1e8; border-radius: 46% 54% 52% 48% / 52% 46% 54% 48%; }
+.b::after { content: ''; position: absolute; left: -18rpx; right: -18rpx; top: -18rpx; bottom: -18rpx; }
+.plus { background: var(--ink, #2f2a26); color: var(--paper, #f6f1e8); border-radius: 46% 54% 52% 48% / 52% 46% 54% 48%; }
 .off { opacity: 0.25; }
-.n { min-width: 56rpx; text-align: center; font-size: 30rpx; font-family: "ShiyiHand", "Kaiti SC", serif; }
+.n { min-width: 60rpx; text-align: center; font-size: 30rpx; font-family: "ShiyiHand", "Kaiti SC", serif; }
 .hv { transform: scale(0.9); }

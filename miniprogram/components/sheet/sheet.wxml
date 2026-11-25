@@ -1,9 +1,10 @@
 <view class="mask {{show ? 'on' : ''}}" bindtap="close" catchtouchmove="noop"></view>
 <view class="sheet {{show ? 'on' : ''}} {{drawer ? 'drawer' : ''}}">
   <view class="head" wx:if="{{title}}">
-    <text class="title">{{title}}</text>
+    <text class="title {{handTitle ? '' : 'plain'}}">{{title}}</text>
     <view class="x" bindtap="close">×</view>
   </view>
+  <view wx:if="{{!title && !drawer}}" class="float-x" bindtap="close">×</view>
   <scroll-view scroll-y class="body"><slot></slot></scroll-view>
   <slot name="footer"></slot>
 </view>

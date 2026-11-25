@@ -10,7 +10,7 @@
         <text class="chip {{item.inStore ? 'sky' : 'crust'}}">{{item.typeText}}</text>
         <text class="small muted">{{item.createdText}}</text>
       </view>
-      <text class="st hand st-{{item.status}}">{{item.statusText}}</text>
+      <text class="st st-{{item.status}}">{{item.statusText}}</text>
     </view>
     <view class="pics">
       <image wx:for="{{item.items}}" wx:for-item="it" wx:key="skuId" wx:if="{{index < 4}}" class="thumb" src="{{f.img(it.image)}}" mode="aspectFill" />

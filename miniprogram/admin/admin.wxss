@@ -1,7 +1,8 @@
 /* 管理端公共样式（各页 @import） */
 .adm-section { margin: 30rpx 32rpx 12rpx; font-size: 26rpx; color: var(--muted); }
 .adm-list .item { display: flex; align-items: center; margin: 0 32rpx 18rpx; padding: 24rpx 26rpx; background: var(--card); border-radius: 12rpx; }
-.adm-list .item.off { opacity: 0.5; }
+.adm-list .item.off .thumb { opacity: 0.45; filter: grayscale(0.6); } /* 只淡化图片，文字保持可读（U31） */
+.adm-list .item.off { color: var(--ink-2); }
 .fab {
   position: fixed; right: 40rpx; bottom: calc(env(safe-area-inset-bottom) + 50rpx); z-index: 30;
   width: 116rpx; height: 116rpx; line-height: 106rpx; text-align: center; font-size: 64rpx;
@@ -10,5 +11,10 @@
 }
 .switch-row { display: flex; align-items: center; justify-content: space-between; padding: 22rpx 0; border-bottom: 2rpx dashed var(--line); }
 .switch-row:last-child { border-bottom: none; }
-.op { color: var(--sky-deep); font-size: 26rpx; padding: 6rpx 0 6rpx 24rpx; }
-.op.danger { color: var(--stamp); }
+.op { position: relative; display: inline-flex; align-items: center; min-height: 72rpx; color: var(--sky-ink); font-size: 26rpx; padding: 0 0 0 24rpx; }
+.op::after { content: ''; position: absolute; left: 0; right: 0; top: -8rpx; bottom: -8rpx; }
+.op.danger { color: var(--stamp-ink); }
+/* 后台「整页流式」页面统一外边距，避开左侧首页书签（U1） */
+.adm-page { padding: 24rpx 32rpx calc(48rpx + env(safe-area-inset-bottom)); }
+.adm-page .card { margin-left: 0; margin-right: 0; margin-top: 24rpx; margin-bottom: 24rpx; }
+.adm-page .adm-section { margin-left: 0; margin-right: 0; }

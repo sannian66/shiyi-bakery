@@ -1,8 +1,19 @@
 const app = getApp();
 const api = require('../../utils/api');
-const { countdown } = require('../../utils/util');
+const { countdown, cnParts } = require('../../utils/util');
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
+const groupClock = (g, t) => ({ state: t < g.startAt ? 'upcoming' : t >= g.endAt ? 'ended' : 'active', cd: t < g.startAt ? countdown(g.startAt - t) : countdown(g.endAt - t) });
+/** 只返回有变化的路径，例如 { 'groups[0].cd': '03:12' }；没有变化返回 null */
+function clockPatch(key, raw, shown, t) {
+  const patch = {};
+  raw.forEach((g, i) => {
+    const next = groupClock(g, t), cur = shown[i] || {};
+    if (cur.state !== next.state) patch[`${key}[${i}].state`] = next.state;
+    if (cur.cd !== next.cd) patch[`${key}[${i}].cd`] = next.cd;
+  });
+  return Object.keys(patch).length ? patch : null;
+}
 
 Page({
   data: {
@@ -20,23 +31,29 @@ Page({
   onLoad() {
     const { statusBarHeight, windowWidth } = wx.getWindowInfo();
     const capsule = typeof wx.getMenuButtonBoundingClientRect === 'function' ? wx.getMenuButtonBoundingClientRect() : null;
-    const d = new Date();
+    const d = cnParts();
     this.setData({
       statusBar: statusBarHeight,
       capsuleInset: capsule && capsule.left > 0 && windowWidth ? windowWidth - capsule.left + 12 : 100,
-      dateText: `${d.getMonth() + 1} 月 ${d.getDate()} 日 · 星期${WEEK[d.getDay()]}`,
+      dateText: `${d.m} 月 ${d.d} 日 · 星期${WEEK[d.wd]}`,
     });
   },
 
   async onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 0 });
+    // 代次号：await 期间切走或返回，回来的旧流程不再建定时器（F3/C26）
+    const gen = this.showGen = (this.showGen || 0) + 1;
+    this.visible = true;
     await app.ensureLogin();
+    if (gen !== this.showGen || !this.visible) return;
     this.setData({ settings: app.globalData.settings });
     this.load();
+    this.stopTimer();
     this.timer = setInterval(() => this.tick(), 1000);
   },
-  onHide() { clearInterval(this.timer); },
-  onUnload() { clearInterval(this.timer); },
+  onHide() { this.visible = false; this.showGen = (this.showGen || 0) + 1; this.stopTimer(); },
+  onUnload() { this.onHide(); },
+  stopTimer() { clearInterval(this.timer); this.timer = null; },
 
   async onPullDownRefresh() {
     await Promise.all([this.load(), app.refreshSettings().then((s) => this.setData({ settings: s }))]);
@@ -58,21 +75,16 @@ Page({
         heroProducts.push({ ...p, heroImage: (p.images || [])[0] || '', displayPrice: skus.reduce((price, s) => Math.min(price, Number(s.price)), Infinity), priceFrom: skus.length > 1 });
       });
       const currentId = (this.data.heroProducts[this.data.heroIndex] || {})._id;
-      this.setData({ featured, heroProducts, heroIndex: Math.max(0, heroProducts.findIndex((p) => p._id === currentId)) });
-      this.tick();
+      const t = Date.now();
+      // 团列表只在加载时整体提交一次，之后每秒只改变化的倒计时字段
+      this.setData({ featured, heroProducts, heroIndex: Math.max(0, heroProducts.findIndex((p) => p._id === currentId)), groups: this.groupsRaw.map((g) => ({ ...g, ...groupClock(g, t) })) });
     } catch (e) {}
   },
 
   tick() {
     if (!this.groupsRaw) return;
-    const t = Date.now();
-    this.setData({
-      groups: this.groupsRaw.map((g) => ({
-        ...g,
-        state: t < g.startAt ? 'upcoming' : t >= g.endAt ? 'ended' : 'active',
-        cd: t < g.startAt ? countdown(g.startAt - t) : countdown(g.endAt - t),
-      })),
-    });
+    const patch = clockPatch('groups', this.groupsRaw, this.data.groups, Date.now());
+    if (patch) this.setData(patch);
   },
 
   goMenu(e) {

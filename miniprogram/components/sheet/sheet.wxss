@@ -1,8 +1,8 @@
-.mask { position: fixed; inset: 0; background: rgba(47, 42, 38, 0.35); z-index: 900; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+.mask { position: fixed; inset: 0; background: var(--mask, rgba(47, 42, 38, 0.35)); z-index: 900; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
 .mask.on { opacity: 1; pointer-events: auto; }
 .sheet {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 901; max-height: 86vh; display: flex; flex-direction: column;
-  background: #f6f1e8; border-radius: 36rpx 36rpx 0 0; transform: translateY(105%); transition: transform 0.25s ease-out;
+  background: var(--paper, #f6f1e8); border-radius: 36rpx 36rpx 0 0; transform: translateY(105%); transition: transform 0.25s ease-out;
   padding-bottom: env(safe-area-inset-bottom);
 }
 .sheet.on { transform: translateY(0); }
@@ -10,8 +10,8 @@
 .sheet.drawer {
   left: 24rpx; right: 24rpx; bottom: calc(250rpx + env(safe-area-inset-bottom));
   max-height: 58vh; padding-bottom: 0;
-  border: 3rpx solid #2f2a26; border-radius: 28rpx 22rpx 24rpx 20rpx;
-  box-shadow: 6rpx 8rpx 0 rgba(47, 42, 38, 0.12);
+  border: 3rpx solid var(--ink, #2f2a26); border-radius: 28rpx 22rpx 24rpx 20rpx;
+  box-shadow: var(--shadow-hand, 6rpx 8rpx 0 rgba(47, 42, 38, 0.12));
   /* 收起时要整块滑到屏幕下面（只滑 105% 自己身高的话，会卡在底栏上方露出一截） */
   transform: translateY(calc(100% + 300rpx)); pointer-events: none;
   transition: transform 0.25s ease-out;
@@ -20,5 +20,11 @@
 .sheet.drawer .body { max-height: 46vh; }
 .head { display: flex; align-items: center; justify-content: space-between; padding: 30rpx 36rpx 10rpx; }
 .title { font-size: 36rpx; font-family: "ShiyiHand", "Kaiti SC", serif; }
-.x { font-size: 48rpx; color: #9a8c7c; line-height: 1; padding: 0 0 0 30rpx; }
+/* 动态标题（桌名等）不用手写子集字体，避免缺字混入楷体（U19） */
+.title.plain { font-family: inherit; font-weight: 600; font-size: 34rpx; }
+.x { width: 88rpx; height: 88rpx; margin-right: -24rpx; display: flex; align-items: center; justify-content: center; font-size: 48rpx; color: var(--muted, #776a5b); line-height: 1; }
+/* 没有标题时的拖拽把手与浮动关闭（U39） */
+.grip { width: 72rpx; height: 8rpx; border-radius: 8rpx; background: var(--line, #e3d9c8); margin: 14rpx auto 0; flex-shrink: 0; }
+.float-x { position: absolute; right: 24rpx; top: 24rpx; z-index: 2; width: 64rpx; height: 64rpx; border-radius: 50%; background: rgba(246, 241, 232, 0.9); display: flex; align-items: center; justify-content: center; font-size: 40rpx; color: var(--ink, #2f2a26); }
+.float-x::after { content: ''; position: absolute; left: -12rpx; right: -12rpx; top: -12rpx; bottom: -12rpx; }
 .body { flex: 1; min-height: 0; max-height: 70vh; }

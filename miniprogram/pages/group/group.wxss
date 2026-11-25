@@ -2,7 +2,7 @@
 .head { margin: 24rpx 32rpx; padding: 30rpx; background: var(--card); border-radius: 14rpx; }
 .title { font-size: 40rpx; font-weight: 600; }
 .clock { display: flex; align-items: baseline; gap: 14rpx; margin: 16rpx 0; }
-.cd { font-size: 52rpx; color: var(--stamp); }
+.cd { font-size: 56rpx; color: var(--stamp-ink); }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8rpx 20rpx; padding-top: 14rpx; border-top: 2rpx dashed var(--line); color: var(--ink-2); }
 .desc { margin-top: 18rpx; font-size: 26rpx; color: var(--ink-2); line-height: 1.8; white-space: pre-wrap; }
 .items { margin: 0 32rpx; }
@@ -14,11 +14,11 @@
 .bar { flex: 1; height: 14rpx; background: var(--paper-2); border-radius: 14rpx; overflow: hidden; }
 .bar-in { height: 100%; background: var(--crust); border-radius: 14rpx; }
 .it-foot { display: flex; align-items: center; margin-top: auto; }
-.share { margin: 0; padding: 0 10rpx; background: none; line-height: normal; font-size: 30rpx; color: var(--ink); }
-.share::after { border: none; }
 
 .group-cats { box-sizing: border-box; width: 100%; padding: 0 32rpx 20rpx; white-space: nowrap; }
 .group-cat { display: inline-block; padding: 14rpx 24rpx; border-radius: 30rpx; background: var(--card); margin-right: 12rpx; font-size: 26rpx; }
 .group-cat.active { background: var(--sky); }
 .bottom-bar .total { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .bottom-bar .action-btn { flex: none; width: 168rpx; min-width: 0; box-sizing: border-box; padding: 16rpx 6rpx; font-size: 28rpx; margin: 0; line-height: 1.4; text-align: center; }
+.joined { padding: 20rpx; }
+.skel-cover { height: 360rpx; margin: -32rpx -32rpx 24rpx; border-radius: 0; }

@@ -3,20 +3,54 @@
    手绘感来自：不规则圆角描边（.wobble）、牛皮纸价签、小票锯齿边、手写字 */
 @import "/styles/font.wxss";
 
+/* 设计令牌：色相与手绘风不变，只把「用作文字」的颜色压到 WCAG AA（≥4.5:1），原浅色留给线条与水彩装饰。
+   尺寸类令牌（rpx）先只用于新代码的少数位置；颜色、圆角、阴影令牌可放心替换硬编码值。 */
 page {
+  /* 纸与墨 */
   --paper: #f6f1e8;
   --paper-2: #efe7d9;
   --card: #fbf8f2;
-  --ink: #2f2a26;
-  --ink-2: #5b524a;
-  --muted: #9a8c7c;
+  --board: #fdf9ee;        /* 店主小黑板 */
+  --ink: #2f2a26;          /* 主文字、钢笔线 12.6:1 */
+  --ink-2: #5b524a;        /* 次文字 6.8:1 */
+  --muted: #776a5b;        /* 说明文字：原 #9a8c7c(2.9:1) → 4.67:1 */
+  --ink-4: #9a8c7c;        /* 原 muted：只用于 placeholder、禁用、坐标轴 */
   --line: #e3d9c8;
+  --line-strong: #cfc3b0;
+  /* 水彩与点缀 */
   --sky: #bcd6ee;
-  --sky-deep: #7fa7cc;
+  --sky-deep: #7fa7cc;     /* 仅描边 / 指示点，不再用于文字 */
+  --sky-ink: #3d6a94;      /* 文字链接、可点操作 5.06:1 */
   --crust: #c98a4f;
+  --crust-deep: #a56c38;
   --kraft: #dcc29a;
-  --stamp: #c9573d;
-  --leaf: #8aa66a;
+  --stamp: #c9573d;        /* 盖章装饰 */
+  --stamp-ink: #a9442e;    /* 错误、倒计时、角标底 5.25:1，白字 5.91:1 */
+  --leaf: #4a6e4a;         /* 成功 / 在线（原 #8aa66a 2.56:1） */
+  --sky-a35: rgba(188, 214, 238, 0.35);
+  --sky-a45: rgba(188, 214, 238, 0.45);
+  --sky-a80: rgba(188, 214, 238, 0.8);
+  --sky-a95: rgba(188, 214, 238, 0.95);
+  --kraft-a55: rgba(220, 194, 154, 0.55);
+  --stamp-a10: rgba(201, 87, 61, 0.1);
+  --paper-a70: rgba(246, 241, 232, 0.7);
+  --mask: rgba(47, 42, 38, 0.35);
+  /* 圆角 */
+  --r-xs: 8rpx;
+  --r-sm: 12rpx;
+  --r-md: 20rpx;
+  --r-wobble: 255rpx 18rpx 225rpx 18rpx / 18rpx 225rpx 18rpx 255rpx;
+  --r-wobble-2: 18rpx 225rpx 18rpx 255rpx / 255rpx 18rpx 225rpx 18rpx;
+  --r-btn: 200rpx 24rpx 180rpx 24rpx / 24rpx 180rpx 24rpx 200rpx;
+  --r-chip-hand: 40rpx 10rpx 40rpx 10rpx;
+  /* 描边与阴影 */
+  --shadow-paper: 0 2rpx 0 var(--line);
+  --shadow-hand: 6rpx 8rpx 0 rgba(47, 42, 38, 0.12);
+  /* 布局常量（底栏 110、托盘条 104、底部操作条 20+88+20） */
+  --hit: 88rpx;
+  --tabbar-h: 110rpx;
+  --tray-h: 104rpx;
+  --bottom-bar-h: 128rpx;
   background: var(--paper);
   color: var(--ink);
   font-size: 28rpx;
@@ -27,20 +61,21 @@ page {
 /* 手写字体（字库是按页面上固定文字裁剪的子集，商品名等动态文字不要用） */
 .hand { font-family: "ShiyiHand", "Kaiti SC", "STKaiti", serif; font-weight: normal; letter-spacing: 2rpx; }
 .num { font-family: "ShiyiHand", "Kaiti SC", serif; }
+/* 动态名字（桌名、昵称、状态）不用手写子集字体（U19） */
+.dyn-name { font-weight: 600; }
 
 /* —— 手绘描边：不规则圆角 —— */
 .wobble {
   border: 3rpx solid var(--ink);
-  border-radius: 255rpx 18rpx 225rpx 18rpx / 18rpx 225rpx 18rpx 255rpx;
+  border-radius: var(--r-wobble);
 }
 .wobble-2 {
   border: 3rpx solid var(--ink);
-  border-radius: 18rpx 225rpx 18rpx 255rpx / 255rpx 18rpx 225rpx 18rpx;
+  border-radius: var(--r-wobble-2);
 }
-.wobble-soft { border-color: var(--line); }
 
 /* —— 水彩晕染底 —— */
-.wash-sky { background: radial-gradient(ellipse at 30% 40%, rgba(188, 214, 238, 0.95), rgba(188, 214, 238, 0.35) 60%, rgba(188, 214, 238, 0) 75%); }
+.wash-sky { background: radial-gradient(ellipse at 30% 40%, var(--sky-a95), var(--sky-a35) 60%, rgba(188, 214, 238, 0) 75%); }
 .wash-crust { background: radial-gradient(ellipse at 50% 50%, rgba(220, 194, 154, 0.9), rgba(220, 194, 154, 0.3) 60%, rgba(220, 194, 154, 0) 75%); }
 
 /* —— 按钮 —— */
@@ -48,19 +83,27 @@ page {
   display: inline-flex; align-items: center; justify-content: center;
   height: 88rpx; padding: 0 48rpx; font-size: 32rpx;
   background: var(--ink); color: var(--paper);
-  border-radius: 200rpx 24rpx 180rpx 24rpx / 24rpx 180rpx 24rpx 200rpx;
-  box-sizing: border-box;
+  border-radius: var(--r-btn);
+  box-sizing: border-box; position: relative;
 }
 .btn.ghost { background: transparent; color: var(--ink); border: 3rpx solid var(--ink); }
-.btn.small { height: 60rpx; padding: 0 28rpx; font-size: 26rpx; }
+/* small 只是视觉更紧凑，伪元素把可点高度补到 ≥88rpx（U8） */
+.btn.small { height: 68rpx; padding: 0 32rpx; font-size: 28rpx; }
+.btn.small::after { content: ''; position: absolute; left: 0; right: 0; top: -10rpx; bottom: -10rpx; }
 .btn.block { display: flex; width: 100%; }
-.btn.disabled, .btn[disabled] { opacity: 0.35; }
+.btn.disabled, .btn[disabled] { opacity: 0.4; }
 .btn-hover { opacity: 0.75; transform: translateY(2rpx); }
 button.btn::after { border: none; }
+button.btn.small::after { top: -10rpx; bottom: -10rpx; transform: none; width: auto; height: auto; border-radius: 0; }
 button.btn { margin: 0; line-height: normal; font-weight: normal; }
+/* 基础库对 button[disabled] 有默认灰底灰字，强制保持墨色手绘按钮（U9，需开发者工具确认） */
+button.btn[disabled], button.btn[disabled]:not([type]) { background: var(--ink); color: var(--paper); opacity: 0.4; }
+button.btn.ghost[disabled], button.btn.ghost[disabled]:not([type]) { background: transparent; color: var(--ink); opacity: 0.4; }
+button.btn:not([size=mini]) { width: auto; }
+button.btn.block { width: 100%; }
 
 /* —— 卡片 —— */
-.card { background: var(--card); margin: 24rpx 32rpx; padding: 28rpx 32rpx; border-radius: 12rpx; box-shadow: 0 2rpx 0 var(--line); }
+.card { background: var(--card); margin: 24rpx 32rpx; padding: 28rpx 32rpx; border-radius: var(--r-sm); box-shadow: var(--shadow-paper); }
 .card-title { font-size: 34rpx; margin-bottom: 16rpx; }
 
 /* —— 分割线：手绘虚线 —— */
@@ -73,13 +116,13 @@ button.btn { margin: 0; line-height: normal; font-weight: normal; }
   font-family: "ShiyiHand", "Kaiti SC", serif; font-size: 32rpx; opacity: 0.85;
 }
 .stamp.round { border-radius: 50%; padding: 18rpx 14rpx; }
-.stamp.blue { color: var(--sky-deep); border-color: var(--sky-deep); }
+.stamp.blue { color: var(--sky-ink); border-color: var(--sky-deep); }
 .stamp.ink { color: var(--ink-2); border-color: var(--ink-2); }
 
 /* —— 小标签 —— */
 .chip { display: inline-block; padding: 2rpx 14rpx; font-size: 22rpx; color: var(--ink-2); background: var(--paper-2); border-radius: 6rpx; margin-right: 10rpx; }
-.chip.sky { background: rgba(188, 214, 238, 0.6); }
-.chip.crust { background: rgba(220, 194, 154, 0.55); }
+.chip.sky { background: var(--sky-a80); }
+.chip.crust { background: var(--kraft-a55); }
 
 /* —— 表单 —— */
 .field { display: flex; align-items: center; padding: 24rpx 0; border-bottom: 2rpx dashed var(--line); }
@@ -87,7 +130,7 @@ button.btn { margin: 0; line-height: normal; font-weight: normal; }
 .field-label { width: 170rpx; flex-shrink: 0; color: var(--ink-2); }
 .field-input { flex: 1; font-size: 28rpx; min-height: 44rpx; }
 .field-tip { font-size: 22rpx; color: var(--muted); }
-.placeholder { color: #c2b7a8; }
+.placeholder { color: var(--ink-4); }
 textarea.field-input { height: 140rpx; width: 100%; }
 
 /* —— 通用 —— */
@@ -98,8 +141,43 @@ textarea.field-input { height: 140rpx; width: 100%; }
 .flex1 { flex: 1; min-width: 0; }
 .ellipsis { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .center { text-align: center; }
-.safe-bottom { padding-bottom: calc(env(safe-area-inset-bottom) + 24rpx); }
 .tabbar-space { height: calc(140rpx + env(safe-area-inset-bottom)); }
+/* 底部操作条占位：128 + 24 + 安全区（U12，替代各页 style="height:180rpx"） */
+.bottom-bar-space { height: calc(152rpx + env(safe-area-inset-bottom)); }
+.space-60 { height: 60rpx; }
+.mt-16 { margin-top: 16rpx; }
+.warn-text { color: var(--stamp-ink); }
+.ok-text { color: var(--leaf); }
+.clamp-2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; word-break: break-all; }
+
+/* —— 文字链接：热区 ≥72rpx，颜色达 AA（U10/U38） —— */
+.link { display: inline-flex; align-items: center; min-height: 72rpx; padding-left: 24rpx; color: var(--sky-ink); font-size: 26rpx; position: relative; }
+.link::after { content: ''; position: absolute; left: 0; right: 0; top: -8rpx; bottom: -8rpx; }
+.link.danger { color: var(--stamp-ink); }
+.link.inline { display: inline; min-height: 0; padding-left: 10rpx; }
+.sep { margin-left: 32rpx; padding-left: 32rpx; border-left: 2rpx dashed var(--line); }
+
+/* —— 选择项：手绘描边 + 勾（U15） —— */
+.choice { position: relative; display: block; padding: 22rpx 72rpx 22rpx 24rpx; min-height: 88rpx; box-sizing: border-box; border: 3rpx solid var(--line); border-radius: var(--r-chip-hand); background: var(--card); }
+.choice.on { border-color: var(--ink); background: var(--sky-a45); }
+.choice.on::after { content: '✓'; position: absolute; right: 22rpx; top: 50%; transform: translateY(-50%) rotate(-6deg); font-family: "ShiyiHand", "Kaiti SC", serif; font-size: 34rpx; color: var(--ink); }
+.choice.off { opacity: 0.55; }
+
+/* —— 可点输入框（U23） —— */
+.picker-box { display: inline-flex; align-items: center; min-height: 72rpx; padding: 0 20rpx; background: var(--paper); border: 2rpx solid var(--line); border-radius: var(--r-xs); }
+.picker-box::after { content: '›'; margin-left: 10rpx; color: var(--muted); }
+.req { color: var(--stamp-ink); margin-left: 4rpx; }
+.field-err { font-size: 22rpx; color: var(--stamp-ink); margin-left: 12rpx; flex-shrink: 0; }
+
+/* —— 加载骨架与页面状态（U5/U20） —— */
+.state-loading { padding: 32rpx; }
+.skel { background: var(--paper-2); border-radius: var(--r-sm); margin-bottom: 24rpx; animation: skel 1.2s ease-in-out infinite alternate; }
+.skel-title { height: 56rpx; width: 50%; margin: 24rpx auto 40rpx; }
+.skel-card { height: 220rpx; }
+.skel-card.short { height: 140rpx; }
+.skel-list { margin: 20rpx 32rpx; }
+.dim { opacity: 0.55; transition: opacity 0.2s; }
+@keyframes skel { from { opacity: 0.55; } to { opacity: 1; } }
 
 /* —— 底部操作条 —— */
 .bottom-bar {
@@ -108,7 +186,7 @@ textarea.field-input { height: 140rpx; width: 100%; }
   padding: 20rpx 32rpx calc(env(safe-area-inset-bottom) + 20rpx);
   background: var(--paper); border-top: 2rpx solid var(--line);
 }
-.bottom-bar .total { flex: 1; }
+.bottom-bar .total { flex: 1; min-width: 0; }
 
 /* —— 横向 Tab —— */
 .tabs { display: flex; padding: 0 16rpx; background: var(--paper); position: sticky; top: 0; z-index: 10; }
@@ -118,7 +196,12 @@ textarea.field-input { height: 140rpx; width: 100%; }
   content: ''; position: absolute; left: 50%; bottom: 10rpx; width: 56rpx; height: 12rpx; margin-left: -28rpx;
   background: var(--sky); border-radius: 40rpx 8rpx 40rpx 8rpx; opacity: 0.9;
 }
-.tab .badge { position: absolute; top: 14rpx; margin-left: 4rpx; min-width: 30rpx; height: 30rpx; line-height: 30rpx; padding: 0 8rpx; border-radius: 30rpx; background: var(--stamp); color: #fff; font-size: 20rpx; }
+.tab .badge { position: absolute; top: 14rpx; margin-left: 4rpx; min-width: 34rpx; height: 34rpx; line-height: 34rpx; padding: 0 8rpx; box-sizing: border-box; border-radius: 34rpx; background: var(--stamp-ink); color: #fff; font-size: 22rpx; }
 
 /* —— 商品缩略图 —— */
-.thumb { width: 120rpx; height: 120rpx; border-radius: 12rpx; background: var(--paper-2); flex-shrink: 0; }
+.thumb { width: 120rpx; height: 120rpx; border-radius: var(--r-sm); background: var(--paper-2); flex-shrink: 0; }
+
+/* —— 宽屏（iPad / PC 微信）内容列限宽（U36） —— */
+@media (min-width: 600px) {
+  .page, .list { max-width: 560px; margin-left: auto; margin-right: auto; }
+}
