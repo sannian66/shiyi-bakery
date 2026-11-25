@@ -1,6 +1,6 @@
 <wxs src="/utils/fmt.wxs" module="f" />
 <view wx:if="{{!g && !loadError}}" class="state-loading"><view class="skel skel-cover"></view><view class="skel skel-title"></view><view class="skel skel-card"></view><view class="skel skel-card short"></view></view>
-<empty wx:elif="{{!g}}" text="{{loadError}}"><view class="btn small ghost" bindtap="load">重新加载</view></empty>
+<empty wx:elif="{{!g}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" bindtap="load">重新加载</view></empty>
 <view wx:else class="page">
   <image wx:if="{{g.cover}}" class="cover" src="{{g.cover}}" mode="aspectFill" />
   <view class="head">

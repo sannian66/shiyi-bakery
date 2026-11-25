@@ -2,7 +2,7 @@
 <view wx:if="{{!o && !loadError}}" class="state-loading">
   <view class="skel skel-title"></view><view class="skel skel-card"></view><view class="skel skel-card short"></view>
 </view>
-<empty wx:elif="{{!o}}" text="{{loadError}}"><view class="btn small ghost" bindtap="load">重新加载</view></empty>
+<empty wx:elif="{{!o}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" bindtap="load">重新加载</view></empty>
 <view wx:else class="page">
   <view class="head">
     <view class="h-t">{{o.statusText}}</view>

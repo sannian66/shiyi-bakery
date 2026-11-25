@@ -10,7 +10,7 @@
   </view>
 
   <view wx:if="{{loading && !sections.length}}" class="loading hand">正在出炉…</view>
-  <empty wx:elif="{{loadError && !sections.length}}" text="菜单没拿到，{{loadError}}"><view class="btn small ghost" bindtap="loadMenu">再试一次</view></empty>
+  <empty wx:elif="{{loadError && !sections.length}}" plain="{{true}}" text="菜单没拿到，{{loadError}}"><view class="btn small ghost" bindtap="loadMenu">再试一次</view></empty>
   <empty wx:elif="{{!sections.length}}" text="{{mode === 'takeout' ? '暂时没有可以外卖的商品' : '今天的商品还没上架'}}" />
 
   <view wx:else class="body">

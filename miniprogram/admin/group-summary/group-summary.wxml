@@ -1,6 +1,6 @@
 <wxs src="/utils/fmt.wxs" module="f" />
 <view wx:if="{{!s && !loadError}}" class="state-loading"><view class="skel skel-title"></view><view class="skel skel-card"></view><view class="skel skel-card short"></view></view>
-<empty wx:elif="{{!s}}" text="{{loadError}}"><view class="btn small ghost" bindtap="load">重新加载</view></empty>
+<empty wx:elif="{{!s}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" bindtap="load">重新加载</view></empty>
 <view wx:else class="page">
   <view class="stats">
     <view><text class="num big">{{s.orderCount}}</text><text class="muted small"> 单</text></view>

@@ -9,6 +9,8 @@ const weekNames = ['周日', '周一', '周二', '周三', '周四', '周五', '
 // 临时暂停截止时间按北京时间显示与保存（F14）
 const dateOf = cnDate;
 const hmOf = cnHM;
+// 会改动设置内容的事件：改动后标记未保存，离开前提醒（U22）
+const EDIT_HANDLERS = ['onInput', 'onMoney', 'onSwitch', 'moveHeroProduct', 'onTier', 'onReduce', 'onLevel', 'onOpeningTime', 'removeOpeningSlot', 'removeHeroProduct', 'deleteTopup', 'deleteLevel', 'delTier', 'delReduce', 'clearRestockTime', 'clearPauseUntil', 'chooseStoryImage', 'chooseQr', 'clearQr', 'chooseLocation', 'addTopup', 'addTier', 'addReduce', 'addOpeningSlot', 'addLevel', 'onTopup', 'onRestockTime', 'onPauseTime', 'onPauseDate', 'onHeroAdd', 'onStoryBlocks'];
 const heroSelection = (ids, products) => {
   const byId = new Map(products.map((p) => [p._id, p]));
   const selectedIds = [...new Set(Array.isArray(ids) ? ids : [])].filter((id) => byId.has(id)).slice(0, MAX_HERO_PRODUCTS);
@@ -20,6 +22,7 @@ Page({
   labelPrinter() { navigate('/admin/label-printer/label-printer'); },
   data: {
     loadError: '',
+    dirty: false,
     s: null, isOwner: false, products: [], heroProducts: [], heroCandidates: [], heroIndex: 0, storyBlocks: [], openingDays: [], levels: [], topups: [], pauseDate: '', pauseTime: '19:00',
     shippingFee: '',
     freeShippingOver: '',
@@ -49,6 +52,7 @@ Page({
         deliveryMaxKm: String((s.deliveryMaxM || 0) / 1000),
         deliveryFreeYuan: s.deliveryFreeOver ? yuan(s.deliveryFreeOver) : '',
       });
+      this.trackEdits();
     } catch (e) { if (!this.data.s) this.setData({ loadError: e.message || '网络不太好' }); }
   },
 
@@ -141,7 +145,28 @@ Page({
   onTopup(e) { this.setData({ [`topups[${e.currentTarget.dataset.i}].yuan`]: e.detail.value }); },
   addTopup() { if (this.data.topups.length >= 20) return; this.setData({ topups: this.data.topups.concat({ yuan: '' }) }); },
   deleteTopup(e) { this.setData({ topups: this.data.topups.filter((l, i) => i !== Number(e.currentTarget.dataset.i)) }); },
+  trackEdits() {
+    if (this.editsTracked) return;
+    this.editsTracked = true;
+    EDIT_HANDLERS.forEach((name) => {
+      const fn = this[name];
+      if (typeof fn !== 'function') return;
+      this[name] = function (...args) { const r = fn.apply(this, args); this.markDirty(); return r; };
+    });
+  },
+  markDirty() {
+    if (this.dirty) return;
+    this.dirty = true;
+    if (wx.enableAlertBeforeUnload) wx.enableAlertBeforeUnload({ message: '设置还没保存，确定离开？' });
+    this.setData({ dirty: true });
+  },
+  clearDirty() {
+    this.dirty = false;
+    if (wx.disableAlertBeforeUnload) wx.disableAlertBeforeUnload();
+    this.setData({ dirty: false });
+  },
   async save() {
+    if (this.saving) return;
     const { s, shippingFee, freeShippingOver, reduces, tiers, deliveryMaxKm, deliveryFreeYuan } = this.data;
     const fen = (v) => Math.round((parseFloat(v) || 0) * 100);
     const hero = heroSelection(s.heroProductIds, this.data.products);
@@ -159,10 +184,12 @@ Page({
     if (this.data.isOwner) { settings.memberLevels = this.data.levels.map((l) => ({ id: l.id, name: l.name, threshold: fen(l.thresholdYuan) })); settings.topupTiers = this.data.topups.map((t) => fen(t.yuan)); }
     else { delete settings.memberLevels; delete settings.topupTiers; delete settings.rechargeOpen; }
     if (settings.temporarilyClosed && settings.pauseUntil && settings.pauseUntil <= Date.now()) return wx.showToast({ title: '恢复时间需晚于现在', icon: 'none' });
+    this.saving = true;
     try {
       const r = await api.call('saveSettings', { settings }, { loading: '保存中' });
       getApp().globalData.settings = r;
+      this.clearDirty();
       wx.showToast({ title: '已保存', icon: 'success' });
-    } catch (e) {}
+    } catch (e) {} finally { this.saving = false; }
   },
 });

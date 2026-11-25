@@ -160,7 +160,7 @@ textarea.field-input { height: 140rpx; width: 100%; }
 /* —— 选择项：手绘描边 + 勾（U15） —— */
 .choice { position: relative; display: block; padding: 22rpx 72rpx 22rpx 24rpx; min-height: 88rpx; box-sizing: border-box; border: 3rpx solid var(--line); border-radius: var(--r-chip-hand); background: var(--card); }
 .choice.on { border-color: var(--ink); background: var(--sky-a45); }
-.choice.on::after { content: '✓'; position: absolute; right: 22rpx; top: 50%; transform: translateY(-50%) rotate(-6deg); font-family: "ShiyiHand", "Kaiti SC", serif; font-size: 34rpx; color: var(--ink); }
+.choice.on::after { content: '✓'; position: absolute; right: 22rpx; top: 50%; transform: translateY(-50%) rotate(-6deg); font-size: 34rpx; font-weight: 600; color: var(--ink); }
 .choice.off { opacity: 0.55; }
 
 /* —— 可点输入框（U23） —— */
