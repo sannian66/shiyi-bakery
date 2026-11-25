@@ -414,17 +414,32 @@ async function expireJob(opts = {}) {
   const { cancelled } = await finance().expireUnpaidOrders(opts);
   return { cancelled, autoCompleted: await autoCompleteJob(opts) };
 }
-/** 发货满 10 天自动确认收货：每单在事务内重读，只在仍是 shipped 且没有任何资金锁时完成。 */
+/**
+ * 发货满 10 天自动确认收货：每单在事务内重读，只在仍是 shipped 且没有任何资金锁时完成。
+ * P3-2：带资金锁/取消后到账的单在同一事务里记 autoCompleteCheckAt 推迟 30 分钟，出错的写入 errors 并推迟，队头不会被卡死。
+ */
+const AUTO_COMPLETE_RETRY_MS = 30 * 60e3;
 async function autoCompleteJob({ deadline } = {}) {
-  const shipped = await C('orders').where({ status: 'shipped', shippedAt: _.lt(now() - AUTO_COMPLETE_MS) }).orderBy('shippedAt', 'asc').orderBy('_id', 'asc').limit(100).get();
+  const t = now();
+  const shipped = await C('orders').where(_.and([{ status: 'shipped', shippedAt: _.lt(t - AUTO_COMPLETE_MS) },
+    _.or([{ autoCompleteCheckAt: _.exists(false) }, { autoCompleteCheckAt: _.lte(t) }])])).orderBy('shippedAt', 'asc').orderBy('_id', 'asc').limit(100).get();
   let autoCompleted = 0;
   for (const o of shipped.data) {
     if (deadline && now() >= deadline) break;
-    const done = await txn(async (tx) => {
-      const cur = await readDoc(tx, 'orders', o._id);
-      if (!cur || cur.status !== 'shipped' || !(cur.shippedAt < now() - AUTO_COMPLETE_MS) || hasFinancialLock(cur) || cur.paidAfterCancel) return false;
-      await tx.collection('orders').doc(o._id).update({ data: { status: 'completed', finishedAt: now(), autoCompleted: true } }); return true;
-    }).catch(() => false);
+    let done = false;
+    try {
+      done = await txn(async (tx) => {
+        const cur = await readDoc(tx, 'orders', o._id);
+        if (!cur || cur.status !== 'shipped' || !(cur.shippedAt < now() - AUTO_COMPLETE_MS)) return false;
+        if (hasFinancialLock(cur) || cur.paidAfterCancel) {
+          await tx.collection('orders').doc(o._id).update({ data: { autoCompleteCheckAt: now() + AUTO_COMPLETE_RETRY_MS } }); return false;
+        }
+        await tx.collection('orders').doc(o._id).update({ data: { status: 'completed', finishedAt: now(), autoCompleted: true } }); return true;
+      });
+    } catch (e) {
+      await common.logError('auto-complete', o._id, e);
+      await C('orders').doc(o._id).update({ data: { autoCompleteCheckAt: now() + AUTO_COMPLETE_RETRY_MS } }).catch(common.logFail('auto-complete-defer', o._id));
+    }
     if (done) autoCompleted++;
   }
   return autoCompleted;

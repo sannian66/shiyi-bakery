@@ -200,8 +200,17 @@ async function maintenance({ deadline } = {}) {
         .catch(logFail('change-cancel-defer', c._id));
     }
   }
-  const ready = await C('order_changes').where({ status: 'paid' }).limit(20).get();
-  for (const c of ready.data) { if (!timeLeft()) break; await commitChange(c._id).catch(logFail('change-commit', c._id)); }
+  // P3-2：已补款待生效的改单按创建先后稳定排序；生效失败（如版本不一致）的推迟重查，不让同一批单一直占住队头。
+  const ready = await C('order_changes').where(_.and([{ status: 'paid' }, _.or([{ nextCheckAt: _.exists(false) }, { nextCheckAt: _.lte(t) }])]))
+    .orderBy('createdAt', 'asc').orderBy('_id', 'asc').limit(20).get();
+  for (const c of ready.data) {
+    if (!timeLeft()) break;
+    try { await commitChange(c._id); } catch (e) {
+      await logError('change-commit', c._id, e);
+      await C('order_changes').doc(c._id).update({ data: { nextCheckAt: now() + CHANGE_RETRY_MS, commitError: String(e && e.message || '').slice(0, 100) } })
+        .catch(logFail('change-commit-defer', c._id));
+    }
+  }
   return { changesCancelled: cancelled, changesDeferred: deferred };
 }
 module.exports = { publicChange, previewOrderChange, createOrderChange, commitChange, payChange, confirmChange, cancelOrderChange, maintenance };

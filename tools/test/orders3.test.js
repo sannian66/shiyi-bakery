@@ -261,3 +261,35 @@ test('P3-9 团购整单退款减参团人数；部分退款不减；超时取消
   const g = await read('groups', 'g');
   assert.equal(g.joined, 0); assert.equal(g.items[0].sold, 0);
 });
+
+// ---------- P3-2 / P3-3 队头卡死与失败写库 ----------
+test('P3-2 自动确认收货：100 张带资金锁的单推迟重查，不再堵住后面的单', async () => {
+  const old = clock - 11 * 86400e3;
+  for (let i = 0; i < 100; i++) await put('orders', 'L' + String(i).padStart(3, '0'), { openid: 'x', status: 'shipped', shippedAt: old, pendingRefundId: 'r' + i, items: [] });
+  await put('orders', 'Z999', { openid: 'x', status: 'shipped', shippedAt: old + 1, items: [] });
+  assert.equal(await orders.expireJob({}).then((r) => r.autoCompleted), 0);
+  assert.ok((await read('orders', 'L000')).autoCompleteCheckAt > clock);
+  assert.equal((await orders.expireJob({})).autoCompleted, 1, '第二轮轮到后面的单');
+  assert.equal((await read('orders', 'Z999')).status, 'completed');
+});
+
+test('P3-2/P3-3 已补款改单生效失败：写入 errors 并推迟重查，不一直占队头', async () => {
+  for (let i = 0; i < 20; i++) await put('order_changes', 'C' + String(i).padStart(2, '0'), { status: 'paid', orderId: 'missing' + i, createdAt: clock - 1000 + i, oldVersion: 0 });
+  await put('orders', 'okorder', { openid: 'x', status: 'paid', items: [], pendingChangeId: 'C99', version: 0 });
+  await put('order_changes', 'C99', { status: 'paid', orderId: 'okorder', createdAt: clock, oldVersion: 0, returnedItems: [], openid: 'x',
+    nextBill: { items: [{ productId: 'p', skuId: 's', qty: 1, price: 1200 }], goodsAmount: 1200, discountAmount: 0, total: 1200 }, oldGoodsNet: 1200 });
+  await changes.maintenance({});
+  const failed = await read('order_changes', 'C00');
+  assert.ok(failed.nextCheckAt > clock); assert.match(failed.commitError, /版本不一致/);
+  assert.ok(Object.values(mock.__store().errors || {}).some((e) => e.scope === 'change-commit' && e.refId === 'C00'));
+  await changes.maintenance({});
+  assert.equal((await read('order_changes', 'C99')).status, 'applied');
+});
+
+test('P3-3 补货单个商品失败写入 errors，店主可查', async () => {
+  const netErr = Object.assign(new Error('request timeout'), { errCode: -501001 });
+  await put('products', 'q', { name: '贝果', onSale: true, pickup: true, skus: [{ id: 'x', name: '原味', price: 900, stock: 1, dailyStock: 6 }] });
+  mock.__state.getHook = (coll, id) => (coll === 'products' && id === 'q' ? netErr : null);
+  try { await catalog.restock(); } finally { mock.__state.getHook = null; }
+  assert.ok(Object.values(mock.__store().errors || {}).some((e) => e.scope === 'restock-product' && e.refId === 'q'));
+});

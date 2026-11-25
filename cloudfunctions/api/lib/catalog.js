@@ -1,6 +1,6 @@
 // 商品、分类、桌台、开团 —— 顾客侧只读 + 管理侧增删改
 const crypto = require('crypto');
-const { C, _, bad, now, txn, cnDate, cnHM, getDoc, txGet, getAll, getSettings, str, int, cleanContentBlocks } = require('./common');
+const { C, _, bad, now, txn, cnDate, cnHM, getDoc, txGet, getAll, getSettings, str, int, cleanContentBlocks, logError } = require('./common');
 const { PAID_STATES, lineReservedAt, isOldBatch, lineBatches, takeBatches, liveBatches } = require('./order-model');
 
 const PRODUCT_FIELDS = ['name', 'subtitle', 'description', 'images', 'categoryId', 'dinein', 'pickup', 'delivery', 'mail', 'onSale', 'sort', 'skus'];
@@ -192,13 +192,14 @@ async function restockProducts(ids, { autoDate, deadline, onBatch } = {}) {
     const batch = ids.slice(i, i + 10), results = await Promise.allSettled(batch.map((id) => restockOne(id, autoDate)));
     const failed = [], times = {};
     results.forEach((r, k) => {
-      if (r.status === 'rejected') { failed.push(batch[k]); out.firstError ||= r.reason; console.error('restock', batch[k], r.reason && r.reason.message); }
+      if (r.status === 'rejected') { failed.push(batch[k]); out.firstError ||= r.reason; }
       else if (r.value) {
         if (!r.value.skipped) { out.products++; out.skus += r.value.skus; }
         out.done.push(batch[k]); out.times.set(batch[k], r.value.at); times[batch[k]] = r.value.at;
       }
     });
     out.failed.push(...failed);
+    for (const id of failed) await logRestockFail('product', id, out.firstError);
     if (onBatch) await onBatch({ processed: batch, failed, times });
   }
   return out;
@@ -296,13 +297,8 @@ async function carryReservations(times, { deadline, cursor } = {}) {
   }
   return { moved, failed, done: true, cursor: null };
 }
-/** P3-3：补货/顺延失败写入 counters/restock-errors（最近 20 条），店主在商品页能看到，不只打日志。 */
-async function logRestockFail(scope, id, e) {
-  console.error('restock ' + scope, id, e && e.message);
-  try {
-    await C('counters').doc('restock-errors').set({ data: { at: now(), scope, id: String(id), error: String(e && e.message || e).slice(0, 120) } });
-  } catch (err) { console.error('restock error log', err && err.message); }
-}
+/** P3-3：补货/顺延失败写入 errors 集合（common.logError），店主能查到，不只打日志。 */
+const logRestockFail = (scope, id, e) => logError('restock-' + scope, id, e);
 
 /**
  * 每天自动补货（定时任务每 2 分钟来问一次）：店铺设置里填了时间、现在已经到点、今天还没补完，就接着补。
