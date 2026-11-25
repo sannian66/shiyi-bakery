@@ -12,9 +12,11 @@ test('CLAUDE.md 记载审计修复后的关键约定', () => {
     'adjustProductStock', 'common.txGet', 'statusAfterUnlock', 'mock-banner', 'tools/indexes.json', 'timeout: 60']) assert.ok(doc.includes(word), 'CLAUDE.md 缺少 ' + word);
   assert.ok(!doc.includes('使用原 `/images/hero.png` 手绘图作小logo'), '小 logo 已改用派生图');
   assert.ok(!doc.includes('四个云函数均已保存为60秒'));
-  const shop = require(path.join(ROOT, 'cloudfunctions/api/shop.config.js'));
-  assert.ok(doc.includes('默认' + shop.STAFF_REFUND_LIMIT), '退款上限默认值与 shop.config.js 一致');
-  assert.deepEqual(shop.MOCK_ENVS, [], '代码默认不允许任何环境模拟支付');
+  // 读源码而不是 require：其他测试会在运行时改 shop.config 的值
+  const shop = read('cloudfunctions/api/shop.config.js');
+  const limit = /STAFF_REFUND_LIMIT:\s*(\d+)/.exec(shop)[1];
+  assert.ok(doc.includes('默认' + limit), '退款上限默认值与 shop.config.js 一致');
+  assert.ok(/MOCK_ENVS:\s*\[\s*\]/.test(shop), '代码默认不允许任何环境模拟支付');
 });
 
 test('上线指南：首位店主用一次性开店码 bootstrapCode，与 admin.joinAdmin 实现一致', () => {

@@ -29,6 +29,21 @@ if (major >= 18 && !forceShim) {
 }
 
 // ---- Node 16 兼容层 ----
+// 与 node --test 一样每个测试文件单独一个进程：各文件会替换 shop.config、mock 状态或包装模块函数，
+// 放在同一进程里会互相污染（例如别的文件给 createOrder 自动补 quoteToken）。
+if (!process.env.SHIYI_TEST_SHIM_CHILD && files.length > 1) {
+  let total = 0, pass = 0, fail = 0, skipped = 0;
+  const started = Date.now();
+  for (const file of files) {
+    const r = cp.spawnSync(process.execPath, [__filename, path.basename(file)], { encoding: 'utf8', env: { ...process.env, SHIYI_TEST_SHIM_CHILD: '1' } });
+    process.stdout.write(r.stdout || ''); process.stderr.write(r.stderr || '');
+    const m = /tests (\d+) pass (\d+) fail (\d+) skipped (\d+)/.exec(r.stdout || '');
+    if (!m || r.status !== 0 && !Number(m[3])) { fail++; console.log(`not ok - ${path.relative(process.cwd(), file)} 进程异常退出（${r.status}）`); if (!m) continue; }
+    total += Number(m[1]); pass += Number(m[2]); fail += Number(m[3]); skipped += Number(m[4]);
+  }
+  console.log(`# node ${process.version}（兼容层，逐文件隔离）files ${files.length} tests ${total} pass ${pass} fail ${fail} skipped ${skipped} duration_ms ${Date.now() - started}`);
+  process.exit(fail ? 1 : 0);
+}
 const Module = require('module');
 const tests = [];
 let beforeEach = [];

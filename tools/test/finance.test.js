@@ -261,3 +261,14 @@ test('O13：改单撤销解锁时，锁期间已交寄的单补成 shipped', asy
   const after = mock.__store().orders[o._id];
   assert.equal(after.pendingChangeId, ''); assert.equal(after.status, 'shipped');
 });
+
+test('C19/O7：定时预算已用完时，超时取消与自动确认收货都不再处理，留给下一轮', async () => {
+  const o = await create(1); await finance.payOrder('alice', { id: o._id });
+  Object.assign(mock.__store().orders[o._id], { status: 'shipped', shippedAt: Date.now() - 11 * 24 * 3600e3 });
+  const u = await create(1); mock.__store().orders[u._id].expireAt = Date.now() - 1;
+  const r = await orders.expireJob({ deadline: Date.now() - 1 });
+  assert.deepEqual(r, { cancelled: 0, autoCompleted: 0 });
+  assert.equal(mock.__store().orders[o._id].status, 'shipped'); assert.equal(mock.__store().orders[u._id].status, 'unpaid');
+  const next = await orders.expireJob();
+  assert.equal(next.cancelled, 1); assert.equal(next.autoCompleted, 1);
+});
