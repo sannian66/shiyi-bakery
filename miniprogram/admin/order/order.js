@@ -100,7 +100,14 @@ Page({
   openStock(e) { const r = this.data.refunds.find((r) => r._id === e.currentTarget.dataset.id); if (!r) return; this.setData({ stockOpen: true, stockRefundId: r._id, stockLines: r.items.map((l) => ({ ...l, maxQty: Math.max(0, l.qty - (l.returnedQty || 0)), selectedQty: Math.max(0, l.qty - (l.returnedQty || 0)), name: (this.data.o.items.find((i) => (i.lineId || i.productId + ':' + i.skuId) === l.lineId) || {}).name || '商品' })) }); },
   closeStock() { this.setData({ stockOpen: false }); },
   stockQty(e) { const i = Number(e.currentTarget.dataset.i); this.setData({ [`stockLines[${i}].selectedQty`]: Math.max(0, Math.min(this.data.stockLines[i].maxQty, Math.floor(Number(e.detail.value) || 0))) }); },
-  async submitStock() { const items = this.data.stockLines.filter((l) => l.selectedQty > 0).map((l) => ({ lineId: l.lineId, qty: l.selectedQty })); if (!items.length) return; const yes = await ask({ title: '确认已验收可继续销售？', content: '只恢复本次确认的可再售数量。' }); if (!yes.confirm) return; try { await api.call('returnRefundStock', { refundId: this.data.stockRefundId, items }, { loading: true }); this.setData({ stockOpen: false }); await this.load(); } catch (e) {} },
+  async submitStock() {
+    if (this.data.busy) return;
+    const items = this.data.stockLines.filter((l) => l.selectedQty > 0).map((l) => ({ lineId: l.lineId, qty: l.selectedQty }));
+    if (!items.length) return wx.showToast({ title: '请选择验收数量', icon: 'none' });
+    const yes = await ask({ title: '确认已验收可继续销售？', content: '只恢复本次确认的可再售数量。' }); if (!yes.confirm) return;
+    this.setData({ busy: true });
+    try { await api.call('returnRefundStock', { refundId: this.data.stockRefundId, items }, { loading: true }); this.setData({ stockOpen: false }); await this.load(); } catch (e) {} finally { this.setData({ busy: false }); }
+  },
   async remove() { const yes = await ask({ title: '归档这个订单？', content: '订单从日常列表隐藏，付款、退款、流水和统计保留，可在归档列表恢复。' }); if (!yes.confirm) return; try { await api.call('deleteOrder', { id: this.id }, { loading: true }); wx.navigateBack(); } catch (e) {} },
   async restore() { try { await api.call('restoreOrder', { id: this.id }, { loading: true }); await this.load(); } catch (e) {} },
 });
