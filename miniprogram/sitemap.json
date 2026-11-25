@@ -1,1 +1,11 @@
-{ "rules": [{ "action": "allow", "page": "*" }] }
+{
+  "desc": "只允许收录公开浏览页面；结算、订单、会员及后台页面不收录",
+  "rules": [
+    { "action": "allow", "page": "pages/index/index" },
+    { "action": "allow", "page": "pages/menu/menu" },
+    { "action": "allow", "page": "pages/groups/groups" },
+    { "action": "allow", "page": "pages/group/group" },
+    { "action": "allow", "page": "pages/story/story" },
+    { "action": "disallow", "page": "*" }
+  ]
+}

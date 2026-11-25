@@ -1,10 +1,10 @@
 const api = require('../../utils/api');
-const { decorateOrder, money } = require('../../utils/util');
+const { decorateOrder, money, navigate } = require('../../utils/util');
 
 Page({
   data: { s: null, onlyUnshipped: true, mergingBusy: false, shippingBatch: null },
   onLoad(q) { this.id = q.id; this.shippingBatchId = wx.getStorageSync('shipping-refund:' + this.id) || ''; },
-  onShow() { this.load(); if (this.shippingBatchId) { this.pollShippingBatch(); this.shippingTimer = setInterval(() => this.pollShippingBatch(), 10000); } },
+  onShow() { this.load(); clearInterval(this.shippingTimer); if (this.shippingBatchId) { this.pollShippingBatch(); this.shippingTimer = setInterval(() => this.pollShippingBatch(), 10000); } },
   onHide() { clearInterval(this.shippingTimer); }, onUnload() { clearInterval(this.shippingTimer); },
   onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
   async load() {
@@ -17,9 +17,9 @@ Page({
     } catch (e) {}
   },
   toggle() { this.setData({ onlyUnshipped: !this.data.onlyUnshipped }); },
-  open(e) { wx.navigateTo({ url: '/admin/order/order?id=' + e.currentTarget.dataset.id }); },
+  open(e) { navigate('/admin/order/order?id=' + e.currentTarget.dataset.id); },
 
-  goFulfillment() { wx.navigateTo({ url: '/admin/fulfillment/fulfillment?groupId=' + this.id }); },
+  goFulfillment() { navigate('/admin/fulfillment/fulfillment?groupId=' + this.id); },
   expectedShipping(e) { this.mergeRequest = null; this.setData({ [`s.mergeGroups[${e.currentTarget.dataset.i}].expectedShippingYuan`]: e.detail.value }); },
   async refundMerged(e) {
     if (this.data.mergingBusy) return;

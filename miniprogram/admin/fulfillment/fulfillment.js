@@ -1,6 +1,6 @@
 const app = getApp();
 const api = require('../../utils/api');
-const { decorateOrder, money, time } = require('../../utils/util');
+const { decorateOrder, money, time, navigate } = require('../../utils/util');
 
 const DEFAULT_CONFIG = {
   kuaidi100: { enabled: false, key: '', secret: '', trackingKey: '', printerId: '', callbackUrl: '', defaultWeightKg: '', trackingEnabled: true, sender: { name: '', phone: '', address: '' }, carriers: [] },
@@ -43,7 +43,7 @@ Page({
   toggle(e) { const id = e.currentTarget.dataset.id, g = this.data.groups.find((g) => g.id === id); if (g?.blockedReason) { wx.showToast({ title: '模拟订单不能用于正式配送', icon: 'none' }); return; } if (this.selected.has(id)) this.selected.delete(id); else this.selected.add(id); this.applyGroups(); },
   selectAll() { const eligible = this.data.groups.filter((g) => !g.blockedReason); if (this.selected.size === eligible.length) this.selected.clear(); else eligible.forEach((g) => this.selected.add(g.id)); this.applyGroups(); },
   selectCarrier(e) { this.setData({ carrierIndex: Number(e.detail.value) }); },
-  openOrder(e) { wx.navigateTo({ url: '/admin/order/order?id=' + e.currentTarget.dataset.id }); },
+  openOrder(e) { navigate('/admin/order/order?id=' + e.currentTarget.dataset.id); },
   async startBatch() {
     if (this.data.busy || !this.selected.size) return;
     const groups = this.data.groups.filter((g) => this.selected.has(g.id));

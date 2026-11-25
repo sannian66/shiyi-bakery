@@ -1,6 +1,6 @@
 const app = getApp();
 const api = require('../../utils/api');
-const { decorateOrder, time } = require('../../utils/util');
+const { decorateOrder, time, navigate } = require('../../utils/util');
 
 function decoded(value) {
   let text = String(value || '').trim();
@@ -70,7 +70,7 @@ Page({
     }
     this.setData({ code }); await this.preview();
   },
-  openOrder(e) { wx.navigateTo({ url: '/admin/order/order?id=' + e.currentTarget.dataset.id }); },
+  openOrder(e) { navigate('/admin/order/order?id=' + e.currentTarget.dataset.id); },
   confirm() {
     if (this.data.busy || !this.data.preview?.canVerify) return;
     const { preview } = this.data;

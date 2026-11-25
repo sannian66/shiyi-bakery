@@ -1,11 +1,13 @@
 const api = require('../../utils/api');
-const { decorateOrder, money, time, refundLabel } = require('../../utils/util');
+const { decorateOrder, money, time, refundLabel, navigate } = require('../../utils/util');
+const NEED_OWNER = 'NEED_OWNER';
 const EXPRESS = ['顺丰速运', '京东快递', '中通快递', '圆通速递', '韵达快递', 'EMS', '其他'];
 const token = (prefix) => prefix + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 const ask = (options) => new Promise((resolve) => wx.showModal({ ...options, success: resolve, fail: () => resolve({ confirm: false }) }));
 Page({
   data: { o: null, isOwner: false, express: EXPRESS, expIndex: 0, expressNo: '', shipOpen: false, busy: false, refunds: [], refundOpen: false, refundLines: [], shippingAmount: '', refundReason: '', refundEstimate: 0, changeOpen: false, changeLines: [], changeAddress: null, changeRemark: '', changePreview: null, candidates: [], pickOpen: false, stockOpen: false, stockLines: [], stockRefundId: '', },
-  onLoad(q) { this.id = q.id; this.includeArchived = q.includeArchived === '1'; this.load(); },
+  // 首次打开只在 onShow 加载一次（原 onLoad + onShow 会请求两次，C28）
+  onLoad(q) { this.id = q.id; this.includeArchived = q.includeArchived === '1'; },
   onShow() { if (this.id) this.load(); },
   async load() {
     try {
@@ -23,10 +25,11 @@ Page({
   start() { this.act('startPreparation', '已开始制作'); },
   serve() { this.act('serveOrder', '已出餐'); }, ready() { this.act('readyOrder', '已备好'); }, complete() { this.act('completeOrder', '已完成'); },
   async act(action, message) { if (this.data.busy) return; this.setData({ busy: true }); try { await api.call(action, { id: this.id }, { loading: true }); wx.showToast({ title: message, icon: 'none' }); await this.load(); } catch (e) {} finally { this.setData({ busy: false }); } },
-  viewFunds() { if (this.data.o.openid) wx.navigateTo({ url: '/admin/finance/finance?openid=' + encodeURIComponent(this.data.o.openid) }); },
-  fulfillment() { wx.navigateTo({ url: '/admin/fulfillment/fulfillment?orderId=' + this.id }); },
-  printLabels() { wx.navigateTo({ url: '/admin/label-printer/label-printer?orderId=' + encodeURIComponent(this.id) }); },
-  verify() { const code = this.data.o.verificationCode; wx.navigateTo({ url: '/admin/verification/verification' + (code ? '?code=' + encodeURIComponent(code) : '') }); },
+  viewFunds() { if (this.data.o.openid) navigate('/admin/finance/finance?openid=' + encodeURIComponent(this.data.o.openid)); },
+  // 订单页 ↔ 履约页可能互相跳转：页面栈快满时 navigate 改用 redirectTo（F15）
+  fulfillment() { navigate('/admin/fulfillment/fulfillment?orderId=' + this.id); },
+  printLabels() { navigate('/admin/label-printer/label-printer?orderId=' + encodeURIComponent(this.id)); },
+  verify() { const code = this.data.o.verificationCode; navigate('/admin/verification/verification' + (code ? '?code=' + encodeURIComponent(code) : '')); },
   openShip() { const o = this.data.o; if (o.fulfillment !== 'express' || o.shipmentId || o.locked || !['paid', 'shipped'].includes(o.status)) return; this.setData({ shipOpen: true }); }, closeShip() { this.setData({ shipOpen: false }); },
   onExp(e) { this.setData({ expIndex: Number(e.detail.value) }); }, onNo(e) { this.setData({ expressNo: e.detail.value.trim() }); },
   scanNo() { wx.scanCode({ scanType: ['barCode'], success: (r) => this.setData({ expressNo: r.result }) }); },
@@ -60,8 +63,11 @@ Page({
     if (!items.length && !(shippingAmount > 0)) return wx.showToast({ title: '请选择退款商品或运费', icon: 'none' });
     const yes = await ask({ title: `确认退款约 ¥${money(this.data.refundEstimate)}？`, content: '将按实付金额原路退款。已制作或交付的商品，需要退回验收后再恢复库存。', confirmText: '确认退款' }); if (!yes.confirm) return;
     this.refundToken = this.refundToken || token('refund'); this.setData({ busy: true });
-    try { const r = await api.call('refundOrder', { id: this.id, items, shippingAmount, reason: this.data.refundReason, requestId: this.refundToken }, { loading: '退款中' }); this.setData({ refundOpen: false }); wx.showToast({ title: r.status === 'success' ? '退款成功' : '退款处理中，请稍后刷新', icon: 'none' }); await this.load(); }
-    catch (e) {} finally { this.setData({ busy: false }); }
+    try { const r = await api.call('refundOrder', { id: this.id, items, shippingAmount, reason: this.data.refundReason, requestId: this.refundToken }, { loading: '退款中', quietCodes: [NEED_OWNER] }); this.setData({ refundOpen: false }); wx.showToast({ title: r.status === 'success' ? '退款成功' : '退款处理中，请稍后刷新', icon: 'none' }); await this.load(); }
+    catch (e) {
+      // 店员退款超过阈值：后端返回 NEED_OWNER，本次请求未执行，换新请求号以便店主重新发起（契约 C3）
+      if (api.isCode(e, NEED_OWNER)) { this.refundToken = null; wx.showModal({ title: '金额较大，需店主操作', content: e.message && e.message !== '出错了' ? e.message : '这笔退款超过店员可直接操作的金额，请联系店主在后台处理。', showCancel: false, confirmText: '知道了' }); }
+    } finally { this.setData({ busy: false }); }
   },
   async openChange() {
     const o = this.data.o; if (!o.editable) return;

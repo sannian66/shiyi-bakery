@@ -49,6 +49,9 @@ Page({
       await api.call('transferOwner', { id: u._id }, { loading: true });
       wx.showToast({ title: `「${u.nickname}」现在是店主`, icon: 'none' });
       this.setData({ code: '' });
+      // 店主已转交：刷新本机身份缓存，订单页等不再显示店主专属按钮（F15）
+      getApp().globalData.isOwner = false;
+      getApp().login();
       this.load();
     } catch (err) {}
   },

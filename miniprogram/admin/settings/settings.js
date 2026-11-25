@@ -1,12 +1,14 @@
 const api = require('../../utils/api');
-const { chooseImages, uploadImages } = require('../../utils/upload');
+const { chooseImages, uploadImages, uploadFailed } = require('../../utils/upload');
+const { cnDate, cnHM, cnTs, navigate } = require('../../utils/util');
 
 const MAX_TIERS = 10;
 const MAX_HERO_PRODUCTS = 10;
 const yuan = (fen) => String((Number(fen) || 0) / 100);
 const weekNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-const dateOf = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const hmOf = (ts) => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+// 临时暂停截止时间按北京时间显示与保存（F14）
+const dateOf = cnDate;
+const hmOf = cnHM;
 const heroSelection = (ids, products) => {
   const byId = new Map(products.map((p) => [p._id, p]));
   const selectedIds = [...new Set(Array.isArray(ids) ? ids : [])].filter((id) => byId.has(id)).slice(0, MAX_HERO_PRODUCTS);
@@ -15,7 +17,7 @@ const heroSelection = (ids, products) => {
 };
 
 Page({
-  labelPrinter() { wx.navigateTo({ url: '/admin/label-printer/label-printer' }); },
+  labelPrinter() { navigate('/admin/label-printer/label-printer'); },
   data: {
     s: null, isOwner: false, products: [], heroProducts: [], heroCandidates: [], heroIndex: 0, storyBlocks: [], openingDays: [], levels: [], topups: [], pauseDate: '', pauseTime: '19:00',
     shippingFee: '',
@@ -91,6 +93,7 @@ Page({
       this.setData({ 's.contactQrcode': fileID });
     } catch (e) {
       wx.hideLoading();
+      uploadFailed(e);
     }
   },
   clearQr() { this.setData({ 's.contactQrcode': '' }); },
@@ -124,7 +127,7 @@ Page({
     this.updateHeroProducts(this.data.s.heroProductIds.filter((id, i) => i !== index));
   },
   onStoryBlocks(e) { this.setData({ storyBlocks: e.detail.value }); },
-  async chooseStoryImage() { try { const [p] = await chooseImages(1); wx.showLoading({ title: '上传中' }); const [image] = await uploadImages([p], 'shop'); this.setData({ 's.brandStoryImage': image }); } catch (e) {} finally { wx.hideLoading(); } },
+  async chooseStoryImage() { try { const [p] = await chooseImages(1); wx.showLoading({ title: '上传中' }); const [image] = await uploadImages([p], 'shop'); this.setData({ 's.brandStoryImage': image }); } catch (e) { wx.hideLoading(); uploadFailed(e); } finally { wx.hideLoading(); } },
   addOpeningSlot(e) { const day = Number(e.currentTarget.dataset.day); const slots = this.data.openingDays[day].slots; if (slots.length >= 4) return; this.setData({ [`openingDays[${day}].slots`]: slots.concat({ start: '10:00', end: '19:00' }) }); },
   removeOpeningSlot(e) { const day = Number(e.currentTarget.dataset.day), i = Number(e.currentTarget.dataset.i); this.setData({ [`openingDays[${day}].slots`]: this.data.openingDays[day].slots.filter((s, j) => j !== i) }); },
   onOpeningTime(e) { const { day, i, k } = e.currentTarget.dataset; this.setData({ [`openingDays[${day}].slots[${i}].${k}`]: e.detail.value }); },
@@ -142,7 +145,7 @@ Page({
     const settings = {
       ...s, brandStoryBlocks: this.data.storyBlocks, openingHours: this.data.openingDays.map(({ day, slots }) => ({ day, slots })),
       heroProductIds: hero.ids, heroProductId: hero.ids[0] || '',
-      pauseUntil: this.data.pauseDate ? new Date(this.data.pauseDate + 'T' + this.data.pauseTime + ':00').getTime() : 0,
+      pauseUntil: this.data.pauseDate ? cnTs(this.data.pauseDate, this.data.pauseTime) : 0,
       shippingFee: fen(shippingFee),
       freeShippingOver: fen(freeShippingOver),
       fullReduceTiers: reduces.map((r) => ({ over: fen(r.over), off: fen(r.off) })).filter((t) => t.over > 0 && t.off > 0),
