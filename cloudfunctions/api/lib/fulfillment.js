@@ -1,26 +1,24 @@
 const crypto = require('crypto');
-const { cloud, C, _, bad, txn, now, getDoc, txGet, getAll, str, int } = require('./common');
+const { cloud, C, _, bad, txn, now, getDoc, txGet, str, int } = require('./common');
 const notify = require('./notify');
 const kuaidi = require('./integrations/kuaidi100');
 const dada = require('./integrations/dada');
 const http = require('./integrations/http');
 const shop = require('../shop.config');
+const { fulfillmentOf, sourceOf, remaining, hasFinancialLock, isMockOrder, isInStore, isDelivery, withTxRetry } = require('./order-model');
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const hash = (x) => crypto.createHash('sha256').update(String(x)).digest('hex');
 const idOf = (prefix, value) => prefix + hash(value).slice(0, 28);
 const text = (x) => str(x, 500).normalize('NFKC').replace(/\s+/g, '');
-const fulfillmentOf = (o) => ({ mail: 'express', delivery: 'courier' }[o.fulfillment || o.type] || (o.type === 'group' && !o.fulfillment ? 'express' : o.fulfillment || o.type));
-const sourceOf = (o) => o.source || (o.type === 'group' ? 'group' : 'menu');
-const remaining = (o) => (o.items || []).map((i) => ({ ...i, qty: Math.max(0, int(i.qty) - int(i.refundedQty)) })).filter((i) => i.qty > 0);
-const hasFinancialLock = (o) => !!(o.financialLock || o.pendingChangeId || o.pendingRefundId || o.changeLock || o.refundLock);
-const isMockOrder = (o) => !!(o.mock || o.transactionId === 'MOCK');
+// 来源/履约方式、剩余行、资金锁、模拟单判断统一在 order-model（RC5）；此前这里的资金锁少了两个兼容字段。
 // 运单租约须长于单个运单最坏耗时（快递100取号＋打印＋订阅三次请求）；worker 单轮在 60 秒云函数时限内留余量。
 const WORST_SHIPMENT_MS = 3 * http.TIMEOUT_MS + 6000;
 const LEASE_MS = 60000;
 const WORKER_BUDGET_MS = 45000;
 const COURIER_POLL_MS = 2 * 60e3, COURIER_POLL_MAX_MS = 30 * 60e3;
 const DADA_NOT_FOUND_MS = 10 * 60e3;
+const CALLBACK_QUERY_GAP_MS = 30e3;
 const WORK_STATES = ['queued', 'processing', 'reconcile', 'waybill_created'];
 const STATUS_TEXT = { queued: '待处理', processing: '处理中', reconcile: '待查单', waybill_created: '已取号', printing: '正在打印', print_failed: '打印失败', awaiting_pickup: '待揽收', courier_waiting: '等待骑手', in_transit: '配送中', completed: '已完成', cancelled: '已取消', exception: '异常', failed: '失败', cancellation_check: '取消待确认' };
 
@@ -202,7 +200,8 @@ async function verifyOrder(openid, { code }) {
   await requireAdmin(openid);
   code = str(code, 28);
   const old = await orderForCode(code);
-  return txn(async (tx) => {
+  // 并发冲突（如店员同时点核销）按同一核销码重试；第二次会看到已核销并拒绝，不会重复。
+  return withTxRetry(() => txn(async (tx) => {
     const o = await txDoc(tx, 'orders', old._id || old.orderNo); assertPaid(o);
     if (o.verificationCode !== code || o.verificationAt) bad('这单已经核销过或核销码已失效');
     const check = await verificationCheck(o, o.groupId ? await txDoc(tx, 'groups', o.groupId) : null);
@@ -214,7 +213,7 @@ async function verifyOrder(openid, { code }) {
     await tx.collection('verifications').doc(o._id || o.orderNo).set({ data: v });
     await tx.collection('orders').doc(o._id || o.orderNo).update({ data });
     return { ok: true, order: { ...o, ...data }, verification: v };
-  });
+  }), { message: '核销的人有点多，请稍后再点一次确认（不会重复核销）' });
 }
 async function verificationQrcode(openid, { id }) {
   const old = await getDoc('orders', id); if (!old) bad('订单不存在');
@@ -250,38 +249,111 @@ function publicShipment(s) {
   const { callbackSalt, integrationVersion, leaseToken, ...out } = s;
   return { ...out, stateText: STATUS_TEXT[s.state] || s.state };
 }
-// 合包分组里只带列表状态需要的订单字段，完整订单只在 orders 里返回一次。
+// 合包分组里只带列表状态需要的订单字段，完整订单走 adminOrder 详情。
 const ORDER_REF_FIELDS = ['_id', 'orderNo', 'status', 'source', 'type', 'fulfillment', 'groupId', 'preparationStatus', 'readyAt', 'paidAt', 'total',
   'logisticsStatus', 'pendingRefundId', 'pendingChangeId', 'financialLock', 'mock'];
-const orderRef = (o) => Object.fromEntries(ORDER_REF_FIELDS.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
-const PENDING_MAX = 2000;
+const pick = (o, fields) => Object.fromEntries(fields.filter((k) => o[k] !== undefined && o[k] !== '').map((k) => [k, o[k]]));
+const orderRef = (o) => pick(o, ORDER_REF_FIELDS);
+// RO1：列表行只带发货/核销页需要的字段（不含 openid、价格快照、配送报价、付款流水等），详情走 adminOrder。
+const LIST_FIELDS = [...ORDER_REF_FIELDS, 'mode', 'groupTitle', 'tableName', 'pickupNo', 'pickupTime', 'pickupPhone', 'pickupStartAt', 'pickupEndAt',
+  'pickupExtendedUntil', 'preparingAt', 'verificationAt', 'verificationCode', 'shipmentId', 'shippedAt', 'createdAt', 'remark', 'transactionId'];
+const LIST_ITEM_FIELDS = ['lineId', 'productId', 'skuId', 'name', 'skuName', 'qty', 'refundedQty'];
+const LIST_ADDRESS_FIELDS = ['name', 'phone', 'province', 'city', 'district', 'detail'];
+function listOrder(o) {
+  const row = pick(o, LIST_FIELDS);
+  row._id = o._id || o.orderNo; row.source = sourceOf(o); row.fulfillment = fulfillmentOf(o);
+  row.mock = isMockOrder(o); delete row.transactionId;
+  row.items = (o.items || []).map((i) => pick(i, LIST_ITEM_FIELDS));
+  if (o.address) row.address = pick(o.address, LIST_ADDRESS_FIELDS);
+  return row;
+}
+const SHIPMENT_LIST_FIELDS = ['_id', 'batchId', 'groupId', 'fulfillment', 'carrier', 'carrierName', 'orderIds', 'state', 'waybill', 'taskId', 'riderName', 'riderPhone',
+  'actualFee', 'quotedFee', 'totalShipping', 'feeDifference', 'error', 'monitoringError', 'printedAt', 'printRequestedAt', 'submittedAt', 'handedOverAt',
+  'createdAt', 'updatedAt', 'leaseUntil', 'cancellationFee', 'cancellationFeeKnown'];
+const PRINT_CALLBACK_WAIT_MS = 30 * 60e3, PICKUP_WAIT_MS = 24 * 3600e3;
+/** RO22：打印/揽收回调迟迟不到（常见于未开通HTTP回调）时，在列表上提示店员核对并手动确认交寄。 */
+function attentionOf(s, t = now()) {
+  if (s.fulfillment !== 'express' || !s.waybill) return '';
+  if (s.state === 'printing' && s.printRequestedAt && t - s.printRequestedAt > PRINT_CALLBACK_WAIT_MS) return '超过30分钟未收到打印结果：请看打印机是否出纸，出纸后交给快递并点“已交给快递”，未出纸请复打';
+  if (s.state === 'awaiting_pickup' && t - (s.printedAt || s.printRequestedAt || s.updatedAt || t) > PICKUP_WAIT_MS) return '面单打印超过24小时仍未收到揽收：交给快递后请点“已交给快递”，顾客才会看到已发货';
+  return '';
+}
+const listShipment = (s) => ({ ...pick(s, SHIPMENT_LIST_FIELDS), receiver: pick(s.receiver || {}, ['name', 'phone']), stateText: STATUS_TEXT[s.state] || s.state, attention: attentionOf(s) });
+const listBatch = (b) => ({ _id: b._id, state: b.state, createdAt: b.createdAt,
+  orderCount: (b.orderIds || []).length, shipmentCount: (b.shipmentIds || []).length });
+
+const PENDING_MAX = 2000, READ_PAGE = 500;
+const PAGE = { orders: [50, 100], groups: [100, 200] }; // [默认, 上限]
+const PAYLOAD_BUDGET = 800 * 1024; // 云函数回包上限 1MB，留余量
+const pageSize = (v, [def, max]) => Math.min(max, Math.max(1, int(v, def) || def));
+/** 待处理订单（已付款未交付），按付款先后+_id 稳定排序；每次读 500 条，减少往返。 */
+async function pendingOrders(where) {
+  const out = [];
+  for (let skip = 0; skip <= PENDING_MAX; skip += READ_PAGE) {
+    const r = await C('orders').where(where).orderBy('paidAt', 'asc').orderBy('_id', 'asc').skip(skip).limit(READ_PAGE).get();
+    out.push(...r.data); if (r.data.length < READ_PAGE) break;
+  }
+  return out;
+}
+const cursorOf = (o) => `${int(o.paidAt)}:${o._id || o.orderNo}`;
+function afterCursor(list, cursor) {
+  const m = /^(\d+):(.+)$/.exec(str(cursor, 120)); if (!m) return list;
+  const t = Number(m[1]), id = m[2];
+  return list.filter((o) => int(o.paidAt) > t || int(o.paidAt) === t && String(o._id || o.orderNo) > id);
+}
+/** 回包超过预算时减半页数（游标保证翻页不丢不重）。 */
+function fitPayload(build, sizes) {
+  let out = build(sizes);
+  while (Buffer.byteLength(JSON.stringify(out)) > PAYLOAD_BUDGET && (sizes.orders > 1 || sizes.groups > 1)) {
+    sizes = { orders: Math.max(1, Math.floor(sizes.orders / 2)), groups: Math.max(1, Math.floor(sizes.groups / 2)) };
+    out = build(sizes);
+  }
+  return out;
+}
+/** RO21：履约 worker 心跳与积压，发货页提示“自动发货没在跑”。 */
+async function workerHealth() {
+  const beat = await getDoc('counters', 'fulfillment-worker').catch((e) => { console.error('worker heartbeat read', e && e.message); return null; });
+  const stale = await C('shipments').where({ state: _.in(['queued', 'reconcile']), updatedAt: _.lt(now() - 10 * 60e3) }).count()
+    .then((r) => r.total).catch((e) => { console.error('stale shipments count', e && e.message); return 0; });
+  const ok = !!beat && beat.at > now() - 10 * 60e3;
+  return { ok, lastAt: beat && beat.at || 0, staleQueued: stale,
+    warning: ok && !stale ? '' : !ok ? '自动发货任务超过10分钟没有运行，请检查 fulfillmentWorker 定时触发器' : `有${stale}个运单排队超过10分钟，请检查接口配置或手动处理` };
+}
 /**
- * 发货/核销页：只查待处理（已付款未交付）的订单，按付款先后稳定排序，旧的待发货单不会被已完成单挤掉。
- * scope=delivery 只返回跑腿和快递，scope=instore 只返回堂食和自取；默认全部待处理。
+ * 发货/核销页（RO1）：只查待处理（已付款未交付）订单，按付款先后稳定排序，旧的待发货单不会被已完成单挤掉。
+ * scope=delivery 只返回跑腿和快递，scope=instore 只返回堂食和自取；awaiting=verification 只要未核销的到店单。
+ * 订单列表按 cursor（上页 nextCursor）分页、只带精简字段；合包分组按 groupCursor 分页；整体回包控制在 800KB 内。
  */
-async function fulfillmentOrders(openid, { status, groupId, scope } = {}) {
+async function fulfillmentOrders(openid, { status, groupId, scope, awaiting, cursor, limit, groupCursor, groupLimit } = {}) {
   await requireAdmin(openid);
   const query = { status: 'paid', archived: _.neq(true) };
   if (groupId) query.groupId = String(groupId);
-  const pending = await getAll(C('orders').where(query).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), PENDING_MAX + 1);
+  const pending = await pendingOrders(query);
   const truncated = pending.length > PENDING_MAX; if (truncated) pending.length = PENDING_MAX;
-  const delivery = (o) => ['courier', 'express'].includes(fulfillmentOf(o));
   const shipmentWhere = { ...(groupId ? { groupId: String(groupId) } : {}), ...(status ? { state: String(status) } : {}) };
-  const [shipments, batchRows, c] = await Promise.all([
-    getAll(C('shipments').where(shipmentWhere).orderBy('createdAt', 'desc').orderBy('_id', 'desc'), 200),
-    getAll(C('shipment_batches').orderBy('createdAt', 'desc').orderBy('_id', 'desc'), 50),
-    rawSettings(),
+  const [shipments, batchRows, c, worker] = await Promise.all([
+    C('shipments').where(shipmentWhere).orderBy('createdAt', 'desc').orderBy('_id', 'desc').limit(100).get().then((r) => r.data),
+    C('shipment_batches').orderBy('createdAt', 'desc').orderBy('_id', 'desc').limit(30).get().then((r) => r.data),
+    rawSettings(), workerHealth(),
   ]);
   const batchIds = new Set(shipments.map((s) => s.batchId));
-  const batches = batchRows.filter((b) => !groupId || batchIds.has(b._id));
+  const batches = batchRows.filter((b) => !groupId || batchIds.has(b._id)).map(listBatch);
   const a = { courier: { ...configReady('courier', c), ...mockDeliveryInfo('courier', c.dada || {}) }, express: { ...configReady('express', c), ...mockDeliveryInfo('express', c.kuaidi100 || {}) } };
-  const groups = buildMergeGroups(pending.filter((o) => delivery(o) && !o.shipmentId && !hasFinancialLock(o))).map(({ key, orders: list, ...g }) => ({ ...g,
-    orders: list.map(orderRef),
+  const allGroups = scope === 'instore' ? [] : buildMergeGroups(pending.filter((o) => isDelivery(o) && !o.shipmentId && !hasFinancialLock(o))).map(({ key, orders: list, receiver, ...g }) => ({ ...g,
+    receiver: pick(receiver || {}, LIST_ADDRESS_FIELDS), orders: list.map(orderRef),
     blockedReason: list.some(isMockOrder) && !a[g.fulfillment]?.mockOrderReady ? a[g.fulfillment]?.mockReason || '模拟订单不能用于正式配送' : '' }));
-  const strip = require('./orders').stripOrder;
-  const visible = pending.filter((o) => (scope === 'delivery' ? delivery(o) : scope === 'instore' ? ['dinein', 'pickup'].includes(fulfillmentOf(o)) : true));
-  return { orders: visible.map(strip), groups, shipments: shipments.map(publicShipment), batches, availability: a, truncated,
-    carriers: (c.kuaidi100 && c.kuaidi100.carriers || []).filter((x) => x.code && x.partnerId && x.tempId).map((x) => ({ code: x.code, name: x.name || x.code })) };
+  const visible = afterCursor(pending.filter((o) => (scope === 'delivery' ? isDelivery(o) : scope === 'instore' ? isInStore(o) : true)
+    && (awaiting !== 'verification' || isInStore(o) && !o.verificationAt)), cursor);
+  const groupStart = Math.max(0, int(groupCursor));
+  const carriers = (c.kuaidi100 && c.kuaidi100.carriers || []).filter((x) => x.code && x.partnerId && x.tempId)
+    .map((x) => ({ code: x.code, name: x.name || x.code }));
+  const listedShipments = shipments.map(listShipment);
+  return fitPayload((sizes) => {
+    const rows = visible.slice(0, sizes.orders), groups = allGroups.slice(groupStart, groupStart + sizes.groups);
+    return { orders: rows.map(listOrder), nextCursor: visible.length > rows.length ? cursorOf(rows[rows.length - 1]) : '',
+      groups, groupTotal: allGroups.length, nextGroupCursor: groupStart + groups.length < allGroups.length ? String(groupStart + groups.length) : '',
+      shipments: listedShipments, batches, availability: a, truncated, worker, carriers };
+  }, { orders: pageSize(limit, PAGE.orders), groups: pageSize(groupLimit, PAGE.groups) });
 }
 function revision(o) {
   return hash(JSON.stringify({ items: o.items, address: o.address, status: o.status, total: o.total, fulfillment: fulfillmentOf(o), groupId: o.groupId, readyAt: o.readyAt || 0, preparingAt: o.preparingAt || 0, shipmentId: o.shipmentId || '', lock: hasFinancialLock(o) }));
@@ -347,6 +419,8 @@ async function patchShipment(id, patch, lease) {
   return txn(async (tx) => {
     const s = await txDoc(tx, 'shipments', id); if (!s || lease && s.leaseToken !== lease) return null;
     const data = { ...patch, updatedAt: now() };
+    // RO9：持租约的每次写入顺带续租（外部调用前都会先写一次），慢响应期间不被他人接手。
+    if (lease && !('leaseUntil' in patch)) data.leaseUntil = now() + LEASE_MS;
     if (['in_transit', 'completed', 'cancelled'].includes(s.state) && data.state && !['in_transit', 'completed', 'cancelled', 'exception'].includes(data.state)) delete data.state;
     if (s.printedAt && data.state === 'printing') data.state = 'awaiting_pickup';
     await tx.collection('shipments').doc(id).update({ data }); return { ...s, ...data };
@@ -361,62 +435,101 @@ async function claimShipment(id) {
     return { ...s, leaseToken, leaseUntil: now() + LEASE_MS };
   });
 }
+const RELEASE = { leaseUntil: 0, leaseToken: '' };
+/** 快递：取号（结果不确定不重下，RO4）→ 打印 → 订阅。 */
+async function expressStep(id, s, c, lease) {
+  if (!s.waybill) {
+    if (s.submittedAt && now() - s.submittedAt >= 48 * 3600e3) throw Object.assign(new Error('超过平台48小时去重窗口，须先向平台核对原单，不能自动重新取号'), { manual: true });
+    // RO4：上一次取号结果不确定（超时/平台未返回单号）时不再用同一业务号自动重下，转人工到快递100后台核对。
+    if (s.phase === 'taking_number' && s.submittedAt) throw Object.assign(new Error(KD_UNCERTAIN_MESSAGE), { manual: true });
+    s = await patchShipment(id, { submittedAt: s.submittedAt || now(), attempts: s.attempts + 1, phase: 'taking_number' }, lease);
+    if (!s) return; // 租约已被接手
+    s = await saveWaybill(id, await kuaidi.create(c, s), lease);
+    const express = { expressNo: s.waybill, expressCompany: s.carrierName || s.carrier, expressCarrier: s.carrier, logisticsStatus: 'waybill_created' };
+    for (const orderId of s.orderIds) await C('orders').doc(orderId).update({ data: express });
+  }
+  if (!s.printRequestedAt) {
+    s = await patchShipment(id, { state: 'printing', printRequestedAt: now(), printAttempts: s.printAttempts + 1, phase: 'printing' }, lease);
+    await kuaidi.print(c, s);
+    s = await patchShipment(id, { phase: '', error: '', ...RELEASE }, lease);
+  } else s = await patchShipment(id, { state: s.printedAt ? 'awaiting_pickup' : 'printing', ...RELEASE }, lease);
+  if (s && c.trackingEnabled && !s.subscribedAt) {
+    try { await kuaidi.subscribe(c, s); await patchShipment(id, { subscribedAt: now(), monitoringError: '' }); }
+    catch (e) { await patchShipment(id, { monitoringError: e.message }); }
+  }
+}
+/** 跑腿：已发过单只认证查单；未发单则询价→发单。 */
+async function courierStep(id, s, c, lease) {
+  if (s.submittedAt) {
+    const result = await dada.query(c, s);
+    if (!result.exists) {
+      // 平台持续查无此单：确认未建单，转为可由店员重新询价发单（沿用原 origin_id，平台按业务号去重）。
+      if (now() - s.submittedAt >= DADA_NOT_FOUND_MS) {
+        await patchShipment(id, { state: 'failed', submittedAt: 0, quoteId: '', quoteExpiresAt: 0, phase: '', error: '平台持续查无此单，确认未发出；可重试重新发单或取消配送', nextCheckAt: 0, ...RELEASE }, lease); return;
+      }
+      await patchShipment(id, { state: 'reconcile', error: '前次发单结果未确认，查单暂未找到；继续查证，不重复创建', nextCheckAt: now() + 60000, ...RELEASE }, lease); return;
+    }
+    await applyDadaResult(s, result, now());
+    await patchShipment(id, { ...RELEASE, error: '' }, lease); return;
+  }
+  if (!s.quoteId || s.quoteExpiresAt <= now()) {
+    const q = await dada.quote(c, s);
+    s = await patchShipment(id, { quoteId: q.quoteId, quotedFee: q.fee, quoteExpiresAt: q.expiresAt }, lease);
+  }
+  s = await patchShipment(id, { submittedAt: now(), attempts: s.attempts + 1, phase: 'courier_submit' }, lease);
+  await dada.create(c, s);
+  const fees = { actualFee: s.quotedFee, feeDifference: s.quotedFee - s.totalShipping };
+  await patchShipment(id, { state: 'courier_waiting', phase: '', courierSubmittedAt: now(), ...fees, error: '', ...RELEASE }, lease);
+  for (const orderId of s.orderIds) await C('orders').doc(orderId).update({ data: { logisticsStatus: 'courier_waiting', deliveryCostIncurred: true, deliveryFeeIncurred: true } });
+}
+/** 处理出错：按阶段区分“平台明确拒绝（可重试）”“结果不确定（查单或转人工）”“打印未确认”。 */
+async function shipmentFailure(id, e, lease) {
+  const current = await getDoc('shipments', id), duringPrint = current && current.phase === 'printing';
+  const sure = !e.uncertain && !e.manual;
+  if (current && current.fulfillment === 'express' && current.phase === 'taking_number' && !current.waybill) {
+    // 快递100明确拒绝：平台没有出单，清掉取号记录，可重试；结果不确定：转人工核对，不自动重下（RO4）。
+    const rejected = { state: 'failed', submittedAt: 0, phase: '', error: str('快递100拒绝取号：' + e.message + '；可修正后重试', 200) };
+    await patchShipment(id, { ...(sure ? rejected : { state: 'exception', error: KD_UNCERTAIN_MESSAGE }), nextCheckAt: 0, ...RELEASE }, lease);
+    return;
+  }
+  // 达达明确拒单（非网络/500 未知结果）：平台没有建单，清掉发单记录，运单失败可重发或取消，取消时释放订单锁。
+  if (current && current.fulfillment === 'courier' && current.phase === 'courier_submit' && sure) {
+    const error = str('平台拒绝发单：' + e.message + '；可重试重新发单或取消配送', 200);
+    await patchShipment(id, { state: 'failed', submittedAt: 0, quoteId: '', quoteExpiresAt: 0, phase: '', rejectedAt: now(), error, nextCheckAt: 0, ...RELEASE }, lease); return;
+  }
+  const state = e.manual ? 'exception' : duringPrint ? e.uncertain ? 'printing' : 'print_failed' : current && current.submittedAt ? 'reconcile' : 'failed';
+  await patchShipment(id, { state, error: str(e.message, 200), nextCheckAt: state === 'reconcile' ? now() + 60000 : 0, ...RELEASE }, lease);
+}
 async function processShipment(id) {
-  let s = await claimShipment(id); if (!s) return false;
+  const s = await claimShipment(id); if (!s) return false;
   const lease = s.leaseToken;
   try {
     const all = await configFor(s), c = s.fulfillment === 'express' ? all.kuaidi100 : all.dada;
     const r = configReady(s.fulfillment, all); if (!r.ready) throw new Error(r.reason);
-    for (const orderId of s.orderIds) { const o = await getDoc('orders', orderId); assertPaid(o); assertDeliveryPayment(o, c, s.fulfillment); if (o.shipmentId !== id) throw new Error('订单配送关联已改变，请核对'); }
-    if (s.fulfillment === 'express') {
-      if (!s.waybill) {
-        if (s.submittedAt && now() - s.submittedAt >= 48 * 3600e3) throw Object.assign(new Error('超过平台48小时去重窗口，须先向平台核对原单，不能自动重新取号'), { manual: true });
-        s = await patchShipment(id, { submittedAt: s.submittedAt || now(), attempts: s.attempts + 1, phase: 'taking_number' }, lease);
-        const result = await kuaidi.create(c, s);
-        s = await patchShipment(id, { ...result, state: 'waybill_created', phase: '', error: '' }, lease);
-        for (const orderId of s.orderIds) await C('orders').doc(orderId).update({ data: { expressNo: s.waybill, expressCompany: s.carrierName || s.carrier, expressCarrier: s.carrier, logisticsStatus: 'waybill_created' } });
-      }
-      if (!s.printRequestedAt) {
-        s = await patchShipment(id, { state: 'printing', printRequestedAt: now(), printAttempts: s.printAttempts + 1, phase: 'printing' }, lease);
-        await kuaidi.print(c, s);
-        s = await patchShipment(id, { phase: '', error: '', leaseUntil: 0, leaseToken: '' }, lease);
-      } else s = await patchShipment(id, { state: s.printedAt ? 'awaiting_pickup' : 'printing', leaseUntil: 0, leaseToken: '' }, lease);
-      if (c.trackingEnabled && !s.subscribedAt) {
-        try { await kuaidi.subscribe(c, s); await patchShipment(id, { subscribedAt: now(), monitoringError: '' }); }
-        catch (e) { await patchShipment(id, { monitoringError: e.message }); }
-      }
-    } else {
-      if (s.submittedAt) {
-        const result = await dada.query(c, s);
-        if (!result.exists) {
-          // 平台持续查无此单：确认未建单，转为可由店员重新询价发单（沿用原 origin_id，平台按业务号去重）。
-          if (now() - s.submittedAt >= DADA_NOT_FOUND_MS) {
-            await patchShipment(id, { state: 'failed', submittedAt: 0, quoteId: '', quoteExpiresAt: 0, phase: '', error: '平台持续查无此单，确认未发出；可重试重新发单或取消配送', nextCheckAt: 0, leaseUntil: 0, leaseToken: '' }, lease); return true;
-          }
-          await patchShipment(id, { state: 'reconcile', error: '前次发单结果未确认，查单暂未找到；继续查证，不重复创建', nextCheckAt: now() + 60000, leaseUntil: 0, leaseToken: '' }, lease); return true;
-        }
-        await applyDadaResult(s, result, now());
-        await patchShipment(id, { leaseUntil: 0, leaseToken: '', error: '' }, lease); return true;
-      }
-      if (!s.quoteId || s.quoteExpiresAt <= now()) {
-        const q = await dada.quote(c, s);
-        s = await patchShipment(id, { quoteId: q.quoteId, quotedFee: q.fee, quoteExpiresAt: q.expiresAt }, lease);
-      }
-      s = await patchShipment(id, { submittedAt: now(), attempts: s.attempts + 1, phase: 'courier_submit' }, lease);
-      await dada.create(c, s);
-      await patchShipment(id, { state: 'courier_waiting', phase: '', courierSubmittedAt: now(), actualFee: s.quotedFee, feeDifference: s.quotedFee - s.totalShipping, error: '', leaseUntil: 0, leaseToken: '' }, lease);
-      for (const orderId of s.orderIds) await C('orders').doc(orderId).update({ data: { logisticsStatus: 'courier_waiting', deliveryCostIncurred: true, deliveryFeeIncurred: true } });
+    for (const orderId of s.orderIds) {
+      const o = await getDoc('orders', orderId); assertPaid(o); assertDeliveryPayment(o, c, s.fulfillment);
+      if (o.shipmentId !== id) throw new Error('订单配送关联已改变，请核对');
     }
-    return true;
-  } catch (e) {
-    const current = await getDoc('shipments', id), duringPrint = current && current.phase === 'printing';
-    // 达达明确拒单（非网络/500 未知结果）：平台没有建单，清掉发单记录，运单失败可重发或取消，取消时释放订单锁。
-    if (current && current.fulfillment === 'courier' && current.phase === 'courier_submit' && !e.uncertain && !e.manual) {
-      await patchShipment(id, { state: 'failed', submittedAt: 0, quoteId: '', quoteExpiresAt: 0, phase: '', rejectedAt: now(), error: str('平台拒绝发单：' + e.message + '；可重试重新发单或取消配送', 200), nextCheckAt: 0, leaseUntil: 0, leaseToken: '' }, lease); return true;
+    await (s.fulfillment === 'express' ? expressStep : courierStep)(id, s, c, lease);
+  } catch (e) { await shipmentFailure(id, e, lease); }
+  return true;
+}
+const KD_UNCERTAIN_MESSAGE = '快递100取号结果未确认：请店主在快递100后台按本运单编号核对。未出单或已作废后点“确认已取消”解锁原单再重新发货；不会自动重复取号';
+/** RO9：取号结果先留痕再写运单；租约被接手时，只在运单仍无单号时补写，出现第二个单号转人工。 */
+async function saveWaybill(id, result, lease) {
+  await C('integration_events').doc(idOf('W', id + ':' + result.waybill)).set({ data: { kind: 'kuaidi_waybill', shipmentId: id, waybill: result.waybill, taskId: result.taskId, at: now() } });
+  const done = { ...result, state: 'waybill_created', phase: '', error: '' };
+  const s = await patchShipment(id, done, lease);
+  if (s) return s;
+  return txn(async (tx) => {
+    const cur = await txDoc(tx, 'shipments', id); if (!cur) bad('配送任务不存在');
+    if (cur.waybill && cur.waybill !== result.waybill) {
+      const data = { state: 'exception', error: str(`同一包裹出现两个快递单号（${cur.waybill}、${result.waybill}），请在快递100后台作废多余单号`, 200), updatedAt: now() };
+      await tx.collection('shipments').doc(id).update({ data }); return { ...cur, ...data };
     }
-    const state = e.manual ? 'exception' : duringPrint ? e.uncertain ? 'printing' : 'print_failed' : current && current.submittedAt ? 'reconcile' : 'failed';
-    await patchShipment(id, { state, error: str(e.message, 200), nextCheckAt: state === 'reconcile' ? now() + 60000 : 0, leaseUntil: 0, leaseToken: '' }, lease); return true;
-  }
+    const data = { ...done, leaseUntil: now() + LEASE_MS, leaseToken: lease, updatedAt: now() };
+    await tx.collection('shipments').doc(id).update({ data }); return { ...cur, ...data };
+  });
 }
 async function runShipmentBatch(openid, { id }) {
   await requireAdmin(openid); const b = await getDoc('shipment_batches', id); if (!b) bad('发货批次不存在');
@@ -533,6 +646,10 @@ async function updateTransport(id, next, fields = {}, eventAt = now()) {
     if (s.state === 'completed' && next !== 'completed') return;
     if (s.state === 'cancelled' && next !== 'cancelled') return;
     if (s.lastTransportAt && eventAt < s.lastTransportAt && next !== 'completed') return;
+    // RO5：取消待确认期间，轮询/回调只能把它推进到已取货/完成；仍在等骑手或异常时保持“取消待确认”，只更新平台状态。
+    if (s.state === 'cancellation_check' && !['in_transit', 'completed'].includes(next)) {
+      await tx.collection('shipments').doc(id).update({ data: { ...fields, updatedAt: now(), lastTransportAt: Math.max(eventAt, s.lastTransportAt || 0) } }); return;
+    }
     const data = { ...fields, state: next, updatedAt: now(), lastTransportAt: Math.max(eventAt, s.lastTransportAt || 0) };
     if (['in_transit', 'completed'].includes(next)) data.handedOverAt = s.handedOverAt || now();
     await tx.collection('shipments').doc(id).update({ data });
@@ -591,6 +708,12 @@ async function handleCallback(p) {
     if (!s || s.fulfillment !== 'courier') bad('骑手回调订单不存在');
     const eventId = idOf('E', 'dada:' + JSON.stringify(data));
     if (await getDoc('integration_events', eventId)) return { ok: true, duplicate: true };
+    // RO11：回调签名无密钥，可被伪造放大查单。同一运单30秒内只认证查单一次，其余交给 worker 按 nextCheckAt 尽快复查。
+    if (s.lastCallbackQueryAt && now() - s.lastCallbackQueryAt < CALLBACK_QUERY_GAP_MS) {
+      await patchShipment(s._id, { nextCheckAt: Math.min(int(s.nextCheckAt) || Infinity, s.lastCallbackQueryAt + CALLBACK_QUERY_GAP_MS) });
+      return { ok: true, throttled: true };
+    }
+    await patchShipment(s._id, { lastCallbackQueryAt: now() });
     // 达达回调签名没有秘钥，仅校验格式不足以证明来源；必须认证查单确认真实状态。
     const c = await configFor(s), r = await dada.query(c.dada, s);
     if (!r.exists) bad('平台暂未查到该订单，请稍后重试');

@@ -100,11 +100,12 @@ test('O5 每日补货后，补货前占用的数量返还不叠加；补货后�
   // 06:55 未付款单占 3（剩 2）
   const early = await buy(3); assert.equal(await stock(), 2);
   clock += 6 * 60e3;
-  await catalog.restock(); assert.equal(await stock(), 10);
-  const late = await buy(4); assert.equal(await stock(), 6);
-  // 07:11 两单都超时取消
+  // RO3：补货时仍未付款的占用顺延到今天这一批（10−3），付款后从今天出货，不会超卖
+  await catalog.restock(); assert.equal(await stock(), 7);
+  const late = await buy(4); assert.equal(await stock(), 3);
+  // 07:11 两单都超时取消：顺延过的占用属于今天，照常返还
   clock += 30 * 60e3;
-  await orders.cancelUnpaid(early._id, 'timeout'); assert.equal(await stock(), 6, '旧批次占用不加回今天');
+  await orders.cancelUnpaid(early._id, 'timeout'); assert.equal(await stock(), 6, '顺延到今天的占用照常返还');
   await orders.cancelUnpaid(late._id, 'timeout'); assert.equal(await stock(), 10, '今天的占用照常返还');
   // 不参与每日补货的规格不受影响
   const box = await orders.createOrder('alice', await (async () => { const p = { source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 'u', qty: 1 }] }; return { ...p, quoteToken: (await orders.checkoutQuote('alice', p)).quoteToken }; })());

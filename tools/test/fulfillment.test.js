@@ -176,15 +176,14 @@ test('打印回调签名每包裹独立，不能变更taskId重放别的包裹�
   assert.equal(Object.keys(mock.__store().integration_events).length, count);
 });
 
-test('快递未知结果保持同业务号复取，超过48小时禁止重新取号', async () => {
+test('RO4 快递未知结果不再同号复取，转人工核对；明确拒绝可重试', async () => {
   await seedOrder('unknown-express'); const b = await batch(['unknown-express']);
   kuaidi.create = async (c, s) => { calls.create.push({ c, s }); throw Object.assign(new Error('响应丢失'), { uncertain: true }); };
-  await fulfillment.runShipmentBatch('owner', { id: b._id }); assert.equal((await read('shipments', b.shipments[0]._id)).state, 'reconcile');
-  await fulfillment.runShipmentBatch('owner', { id: b._id }); assert.equal(calls.create.length, 1, '短时间内不忙轮询');
-  clock += 60001; await fulfillment.runShipmentBatch('owner', { id: b._id });
-  assert.equal(calls.create[0].s.businessId, calls.create[1].s.businessId);
-  clock += 48 * 3600e3; await fulfillment.runShipmentBatch('owner', { id: b._id });
-  assert.equal(calls.create.length, 2); assert.equal((await read('shipments', b.shipments[0]._id)).state, 'exception');
+  await fulfillment.runShipmentBatch('owner', { id: b._id });
+  const s = await read('shipments', b.shipments[0]._id);
+  assert.equal(s.state, 'exception'); assert.match(s.error, /快递100后台/);
+  clock += 60001; await fulfillment.maintenance(); await fulfillment.retryShipmentBatch('owner', { id: b._id });
+  assert.equal(calls.create.length, 1, '不确定后不自动重复取号');
 });
 
 test('平台响应丢失的跑腿任务只认证查单，未找到时不再下单', async () => {
@@ -205,7 +204,7 @@ test('跑腿平台费用与顾客配送费差额由店铺承担，回调状态�
   assert.equal(s.actualFee, 1200); assert.equal(s.feeDifference, 700);
   await fulfillment.handleCallback(dadaCallback(s, 4));
   assert.equal(calls.query.length, 1); assert.equal((await read('orders', 'courier-order')).status, 'paid', '伪造完成字段不能提前完成');
-  clock += 1000; dada.query = async (c, s) => { calls.query.push({ c, s }); return { exists: true, status: 4, riderName: '测试骑手', riderPhone: '13800000001', actualFee: 1200, provider: {} }; };
+  clock += 31e3; dada.query = async (c, s) => { calls.query.push({ c, s }); return { exists: true, status: 4, riderName: '测试骑手', riderPhone: '13800000001', actualFee: 1200, provider: {} }; };
   await fulfillment.handleCallback(dadaCallback(s, 1));
   assert.equal((await read('orders', 'courier-order')).status, 'completed');
   assert.equal((await read('orders', 'courier-order')).deliveryCostIncurred, true);
