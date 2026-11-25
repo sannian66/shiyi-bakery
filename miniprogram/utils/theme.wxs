@@ -1,0 +1,8 @@
+// WXML 属性里需要颜色值的地方（switch/checkbox/swiper 指示点）统一从这里取，禁止在 WXML 写 #hex（RU10）。
+// 用法：<wxs src="/utils/theme.wxs" module="ui" />  →  color="{{ui.ink}}"
+// 值与 app.wxss 的同名令牌保持一致。
+module.exports = {
+  ink: '#2f2a26', // --ink
+  skyInk: '#3d6a94', // --sky-ink
+  lineUi: '#8f816c', // --line-ui：未激活指示点，纸底 3.38:1
+};
