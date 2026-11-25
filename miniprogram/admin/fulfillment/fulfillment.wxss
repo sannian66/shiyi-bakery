@@ -19,3 +19,4 @@
 .config .btn { margin-top: 20rpx; }
 .batch-row { padding: 14rpx 0; border-bottom: 2rpx dashed var(--line); }
 .muted.small { line-height: 1.7; }
+.select-bar { margin: 24rpx 0; }
