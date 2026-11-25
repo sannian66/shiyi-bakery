@@ -2,7 +2,20 @@
 let store = {};
 let idSeq = 1;
 let transactionTail = Promise.resolve();
-const state = { openid: 'user_A', payCalls: [], paidOrders: new Set(), paidAmounts: new Map(), refundStatuses: new Map(), msgCalls: [], msgFail: false, functionCalls: [] };
+const state = { openid: 'user_A', payCalls: [], paidOrders: new Set(), paidAmounts: new Map(), refundStatuses: new Map(), msgCalls: [], msgFail: false, functionCalls: [],
+  // 可选注入：payHooks.unifiedOrder/queryOrder/closeOrder(p) 返回对象即替代默认响应（如 ORDERNOTEXIST）；getHook(coll, id) 返回 Error 即让 doc().get() 抛出。
+  payHooks: {}, closeCalls: [], queryCalls: [], getHook: null, env: TEST_ENV_DEFAULT(), source: undefined };
+function TEST_ENV_DEFAULT() { return 'test-env'; }
+// 内存测试环境 test-env 视同店主在 shop.config.js 的 MOCK_ENVS 中登记的测试环境；
+// 测试用邀请码 / 一次性开店码对应店主在后台或云函数环境变量里配置的值，生产默认均为空。
+const TEST_INVITE_CODE = 'TESTJOIN88';
+try {
+  const shop = require('../../cloudfunctions/api/shop.config');
+  if (!Array.isArray(shop.MOCK_ENVS)) shop.MOCK_ENVS = [];
+  if (!shop.MOCK_ENVS.includes('test-env')) shop.MOCK_ENVS.push('test-env');
+  if (!shop.ADMIN_INVITE_CODE) shop.ADMIN_INVITE_CODE = TEST_INVITE_CODE;
+  if (!process.env.ADMIN_BOOTSTRAP_CODE) process.env.ADMIN_BOOTSTRAP_CODE = shop.ADMIN_INVITE_CODE;
+} catch (_) { /* 非本仓库目录下使用时忽略 */ }
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
 const CMD = Symbol('cmd');
@@ -71,7 +84,10 @@ function query(name, q = null, ord = [], sk = 0, lim = 100) {
 }
 function docRef(name, id) {
   return {
-    async get() { const d = coll(name)[id]; if (!d) throw new Error('document not exists'); return { data: clone(d) }; },
+    async get() {
+      const injected = state.getHook && state.getHook(name, id); if (injected) throw injected;
+      const d = coll(name)[id]; if (!d) throw new Error('document not exists'); return { data: clone(d) };
+    },
     async set({ data }) { coll(name)[id] = { _id: id, ...clone(data) }; return {}; },
     async update({ data }) { const d = coll(name)[id]; if (!d) throw new Error('not exists'); patchDoc(d, data); return { stats: { updated: 1 } }; },
     async remove() { delete coll(name)[id]; return {}; },
@@ -95,17 +111,23 @@ module.exports = {
   DYNAMIC_CURRENT_ENV: 'env',
   init() {},
   database: () => db,
-  getWXContext: () => ({ OPENID: state.openid, ENV: 'test-env', CLIENTIP: '1.2.3.4' }),
+  // SOURCE 默认：有 OPENID 视为小程序端，无 OPENID 视为平台定时触发（与旧测试的 Timer 调用兼容）
+  getWXContext: () => ({ OPENID: state.openid, ENV: state.env, CLIENTIP: '1.2.3.4', SOURCE: state.source !== undefined ? state.source : state.openid ? 'wx_client' : 'wx_trigger' }),
   cloudPay: {
-    async unifiedOrder(p) { state.payCalls.push(p); return { returnCode: 'SUCCESS', result_code: 'SUCCESS', payment: { package: 'prepay_id=x', paySign: 's' } }; },
+    async unifiedOrder(p) {
+      const hooked = state.payHooks.unifiedOrder && state.payHooks.unifiedOrder(p); if (hooked) return hooked;
+      state.payCalls.push(p); return { returnCode: 'SUCCESS', result_code: 'SUCCESS', payment: { package: 'prepay_id=x', paySign: 's' } };
+    },
     async queryOrder(p) {
+      state.queryCalls.push(p.outTradeNo);
+      const hooked = state.payHooks.queryOrder && state.payHooks.queryOrder(p); if (hooked) return hooked;
       const request = state.payCalls.find((x) => x.outTradeNo === p.outTradeNo);
       const record = (store.payments || {})[p.outTradeNo] || (store.orders || {})[p.outTradeNo] || {};
       const amount = state.paidAmounts.has(p.outTradeNo) ? state.paidAmounts.get(p.outTradeNo) : request ? request.totalFee : record.amount || record.total;
       return state.paidOrders.has(p.outTradeNo) ? { returnCode: 'SUCCESS', trade_state: 'SUCCESS', transaction_id: 'TX' + p.outTradeNo, total_fee: amount, out_trade_no: p.outTradeNo }
         : { returnCode: 'SUCCESS', trade_state: 'NOTPAY' };
     },
-    async closeOrder() { return {}; },
+    async closeOrder(p) { state.closeCalls.push(p && p.outTradeNo); const hooked = state.payHooks.closeOrder && state.payHooks.closeOrder(p); return hooked || {}; },
     async refund(p) { state.payCalls.push({ refund: p }); if (!state.refundStatuses.has(p.outRefundNo)) state.refundStatuses.set(p.outRefundNo, 'SUCCESS'); return { returnCode: 'SUCCESS', result_code: 'SUCCESS' }; },
     async queryRefund(p) { return { returnCode: 'SUCCESS', result_code: 'SUCCESS', refund_status_0: state.refundStatuses.get(p.outRefundNo) || 'NOTSURE' }; },
     async refundQuery(p) { return this.queryRefund(p); },
@@ -124,6 +146,7 @@ module.exports = {
   async uploadFile({ cloudPath }) { return { fileID: 'cloud://' + cloudPath }; },
   async callFunction(p) { state.functionCalls.push(p); return state.functionHandler ? state.functionHandler(p) : {}; },
   __state: state,
-  __reset() { store = {}; idSeq = 1; transactionTail = Promise.resolve(); state.payCalls = []; state.paidOrders = new Set(); state.paidAmounts = new Map(); state.refundStatuses = new Map(); state.msgCalls = []; state.msgFail = false; state.functionCalls = []; delete state.functionHandler; },
+  __reset() { store = {}; idSeq = 1; transactionTail = Promise.resolve(); state.payCalls = []; state.paidOrders = new Set(); state.paidAmounts = new Map(); state.refundStatuses = new Map(); state.msgCalls = []; state.msgFail = false; state.functionCalls = []; delete state.functionHandler;
+    state.payHooks = {}; state.closeCalls = []; state.queryCalls = []; state.getHook = null; state.env = TEST_ENV_DEFAULT(); state.source = undefined; },
   __store: () => store,
 };

@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 // 单改作为独立申请：原订单、暂占库存、补退款全部完成后再生效。
-const { C, bad, now, txn, getDoc, getAll, getSettings, str } = require('./common');
+const { C, _, bad, now, txn, getDoc, getSettings, str } = require('./common');
 const finance = require('./finance');
 const orders = require('./orders');
 const pay = require('./pay');
@@ -46,9 +46,11 @@ async function previewIn(tx, params) {
     if (delta < 0) returnedItems.push({ ...old, qty: -delta });
   }
   const paid = o.paidAmount || o.total;
-  const difference = nextBill.total - (paid - (o.refundAmount || 0));
-  const quoteToken = crypto.createHash('sha256').update(JSON.stringify({ version: o.version || 0, nextBill, nextAddress, remark: params.remark === undefined ? o.remark || '' : str(params.remark, 200) })).digest('hex');
-  return { quoteToken, o, selection, nextBill, nextAddress, nextRemark: params.remark === undefined ? o.remark || '' : str(params.remark, 200),
+  // 已退过的运费继续免收：只抵新运费以内的部分，改单后仍记为已退运费，不重复向顾客收取。
+  const shippingWaived = Math.min(o.shippingRefundedAmount || 0, nextBill.shippingFee || 0);
+  const difference = nextBill.total - shippingWaived - (paid - (o.refundAmount || 0));
+  const quoteToken = crypto.createHash('sha256').update(JSON.stringify({ version: o.version || 0, nextBill, shippingWaived, nextAddress, remark: params.remark === undefined ? o.remark || '' : str(params.remark, 200) })).digest('hex');
+  return { quoteToken, o, selection, nextBill, shippingWaived, nextAddress, nextRemark: params.remark === undefined ? o.remark || '' : str(params.remark, 200),
     difference, reservedItems, returnedItems, oldGoodsNet: o.items.reduce((s, l) => s + (l.netAmount === undefined ? l.price * l.qty : l.netAmount) - (l.refundedAmount || 0), 0) };
 }
 async function previewOrderChange(operator, params) {
@@ -56,10 +58,10 @@ async function previewOrderChange(operator, params) {
   const p = await txn((tx) => previewIn(tx, params));
   return { orderId: params.id, nextItems: p.nextBill.items, nextAddress: p.nextAddress, nextRemark: p.nextRemark,
     total: p.nextBill.total, difference: p.difference, goodsAmount: p.nextBill.goodsAmount, discountAmount: p.nextBill.discountAmount,
-    shippingFee: p.nextBill.shippingFee, discountLabel: p.nextBill.discountLabel, version: p.o.version || 0, quoteToken: p.quoteToken };
+    shippingFee: p.nextBill.shippingFee, shippingWaived: p.shippingWaived, discountLabel: p.nextBill.discountLabel, version: p.o.version || 0, quoteToken: p.quoteToken };
 }
 async function createOrderChange(operator, params) {
-  await finance.requireAdmin(operator);
+  await finance.requireAdmin(operator); const ownerOk = await finance.isOwnerOperator(operator);
   const id = finance.operationId('C', operator, params.id, params.requestId);
   const signature = JSON.stringify({ orderId: params.id, items: params.items, address: params.address, remark: params.remark });
   const c = await txn(async (tx) => {
@@ -67,11 +69,12 @@ async function createOrderChange(operator, params) {
     if (old) { if (old.signature !== signature) bad('同一次改单请求内容不一致'); return old; }
     const p = await previewIn(tx, params); const o = p.o;
     if (params.quoteToken && params.quoteToken !== p.quoteToken) bad('报价已变化，请重新预览后确认');
+    if (p.difference < 0) finance.assertRefundAllowed(-p.difference, ownerOk);
     await finance.ensureLegacyPayment(tx, o);
     await orders.adjustStock(tx, o, p.reservedItems, 'reserve');
     const status = p.difference > 0 ? 'awaiting_payment' : p.difference < 0 ? 'refunding' : 'ready';
     const data = { orderId: o._id, openid: o.openid, operator, signature, oldVersion: o.version || 0, oldItems: o.items,
-      oldGoodsNet: p.oldGoodsNet, nextBill: p.nextBill, nextAddress: p.nextAddress, nextRemark: p.nextRemark,
+      oldGoodsNet: p.oldGoodsNet, nextBill: p.nextBill, shippingWaived: p.shippingWaived, nextAddress: p.nextAddress, nextRemark: p.nextRemark,
       reservedItems: p.reservedItems, returnedItems: p.returnedItems, difference: p.difference, status,
       createdAt: now(), expireAt: now() + shop.UNPAID_TIMEOUT_MIN * 60e3 };
     if (p.difference > 0) {
@@ -108,7 +111,7 @@ async function commitChange(id) {
     await finance.ledger(tx, 'change-sales-' + id, { type: 'sale_adjustment', openid: o.openid, orderId: o._id,
       changeId: id, mock: !!o.mock, amount: Math.abs(delta), salesDelta: delta, note: '改单更新商品净消费' });
     const data = { ...c.nextBill, address: c.nextAddress, remark: c.nextRemark, pendingChangeId: '', financialLock: false,
-      version: c.oldVersion + 1, shippingRefundedAmount: 0, lastChangeId: id, changedAt: now() };
+      version: c.oldVersion + 1, shippingRefundedAmount: c.shippingWaived || 0, lastChangeId: id, changedAt: now() };
     if (!c.nextBill.items.length) { data.status = 'refunded'; data.finishedAt = now(); }
     await tx.collection('orders').doc(o._id).update({ data });
     await tx.collection('order_changes').doc(id).update({ data: { status: 'applied', appliedAt: now() } });
@@ -124,7 +127,10 @@ async function payChange(openid, { id, method = 'wechat' }, ctx) {
 }
 async function confirmChange(openid, { id }) {
   const c = await getDoc('order_changes', id); if (!c || c.openid !== openid) bad('补款单不存在');
-  if (c.status === 'awaiting_payment' && !pay.isMock()) await finance.verifyPayment(c.paymentId);
+  if (c.status === 'awaiting_payment') {
+    const p = await getDoc('payments', c.paymentId);
+    if (finance.paymentMayExist(p)) await finance.verifyPayment(c.paymentId);
+  }
   if (c.status === 'paid' || c.status === 'ready') await commitChange(id);
   return publicChange(await getDoc('order_changes', id));
 }
@@ -135,11 +141,8 @@ async function cancelOrderChange(operator, { id }, system = false) {
   if (c.status !== 'awaiting_payment') bad('补款已完成或退款处理中，不能撤销');
   const p = await getDoc('payments', c.paymentId);
   if (p && p.status === 'balance_reserved') { await finance.markPaymentPaid(p._id, 'BALANCE'); bad('补款已经成功，不能撤销'); }
-  if (p && p.method === 'wechat' && p.initiatedAt && !pay.isMock()) {
-    const q = await pay.query(p.paymentNo);
-    if (q.paid) { await finance.verifyPayment(p._id); bad('补款已经成功，不能撤销'); }
-    await pay.close(p.paymentNo);
-  }
+  // 按付款记录自身环境查单关单；微信侧不存在（统一下单失败）视为未付款，可以撤销。
+  if (p && (await finance.closeWechatPayment(p)).paid) bad('补款已经成功，不能撤销');
   await txn(async (tx) => {
     const current = await finance.read(tx, 'order_changes', id);
     if (current && current.paymentId !== c.paymentId) bad('付款方式已变化，请重新核对后操作');
@@ -155,13 +158,23 @@ async function cancelOrderChange(operator, { id }, system = false) {
   });
   return { ok: true };
 }
-async function maintenance() {
-  const list = await getAll(C('order_changes').where({ status: 'awaiting_payment' }).limit(20)); let cancelled = 0;
-  for (const c of list) if (c.expireAt <= now()) {
-    try { await cancelOrderChange('system', { id: c._id }, true); cancelled++; } catch (e) { /* 已付款或平台关闭待核对，保留库存与履约锁。 */ }
+const CHANGE_RETRY_MS = 5 * 60e3;
+async function maintenance({ deadline } = {}) {
+  const t = now(); let cancelled = 0, deferred = 0;
+  const timeLeft = () => !deadline || now() < deadline;
+  // 只取已到期的补款单，按到期先后；撤销失败的推迟5分钟，不让同一批单一直占住名额。
+  const list = await C('order_changes').where(_.and([{ status: 'awaiting_payment' }, { expireAt: _.lte(t) },
+    _.or([{ nextCheckAt: _.exists(false) }, { nextCheckAt: _.lte(t) }])])).orderBy('expireAt', 'asc').limit(20).get();
+  for (const c of list.data) {
+    if (!timeLeft()) break;
+    try { await cancelOrderChange('system', { id: c._id }, true); cancelled++; } catch (e) {
+      // 已付款或平台暂不可查：保留库存与履约锁，稍后再核对。
+      deferred++; console.error('change cancel deferred', c._id, e && e.message);
+      await C('order_changes').doc(c._id).update({ data: { nextCheckAt: now() + CHANGE_RETRY_MS, cancelError: String(e && e.message || '').slice(0, 100) } }).catch(() => {});
+    }
   }
   const ready = await C('order_changes').where({ status: 'paid' }).limit(20).get();
-  for (const c of ready.data) await commitChange(c._id).catch(() => {});
-  return { changesCancelled: cancelled };
+  for (const c of ready.data) { if (!timeLeft()) break; await commitChange(c._id).catch((e) => console.error('change commit', c._id, e && e.message)); }
+  return { changesCancelled: cancelled, changesDeferred: deferred };
 }
 module.exports = { publicChange, previewOrderChange, createOrderChange, commitChange, payChange, confirmChange, cancelOrderChange, maintenance };

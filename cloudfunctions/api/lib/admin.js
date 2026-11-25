@@ -68,16 +68,26 @@ const JOIN_LOCK_MIN = 60;
 
 async function joinAdmin(openid, { code, nickname }) {
   const t = now();
-  const real = await inviteCode();
-  // 店里还一个店员都没有：第一个进来的人就是店主
+  // 店里还一个店员都没有：只能用一次性开店码（settings/secret.bootstrapCode，或云函数环境变量 ADMIN_BOOTSTRAP_CODE）成为店主，
+  // 普通邀请码在首位店主出现前不生效；开店码在下面的事务里核销，并发也只有一个人成功。
   const first = !(await C('users').where({ role: 'admin' }).count()).total;
+  const real = first ? '' : await inviteCode();
   // 「查次数 → 比对 → 记一笔」放在同一个事务里：同时发很多次请求也只能一次一次地算，绕不过次数限制。
   // 注意事务里不能直接抛错（会把刚记的失败次数一起回滚），所以先把结果带出来再报错。
   const r = await txn(async (tx) => {
     const ref = tx.collection('users').doc(openid);
     const u = (await ref.get().catch(() => ({}))).data;
     if (u && u.joinLockedUntil > t) return { lockedMin: Math.ceil((u.joinLockedUntil - t) / 60e3) };
-    if (real && str(code, 40) === real) {
+    let bootstrap = '';
+    if (first) {
+      const secret = (await tx.collection('settings').doc('secret').get().catch(() => ({}))).data || null;
+      bootstrap = String(secret && secret.bootstrapCode || (!(secret && secret.bootstrapUsedAt) && process.env.ADMIN_BOOTSTRAP_CODE) || '');
+      if (bootstrap && str(code, 40) === bootstrap) {
+        const { _id, ...rest } = secret || {};
+        await tx.collection('settings').doc('secret').set({ data: { ...rest, bootstrapCode: '', bootstrapUsedAt: t, bootstrapUsedBy: openid } });
+      } else bootstrap = '';
+    }
+    if (bootstrap || real && str(code, 40) === real) {
       // 已经是店员的人再输一次：只更新称呼，不动加入时间和店主身份
       const already = !!u && u.role === 'admin';
       const data = { role: 'admin', nickname: str(nickname, 20) || (already && u.nickname) || '店员', joinFails: 0, joinLockedUntil: 0 };
