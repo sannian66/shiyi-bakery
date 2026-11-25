@@ -1,3 +1,4 @@
+<wxs src="/utils/theme.wxs" module="ui" />
 <view class="editor">
   <view class="toolbar"><text bindtap="togglePreview">{{previewing ? '继续编辑' : '预览排版'}}</text></view>
   <rich-blocks wx:if="{{previewing}}" blocks="{{value}}" />
@@ -17,7 +18,7 @@
       </view>
       <block wx:else>
         <textarea class="block-text" value="{{item.text}}" data-i="{{index}}" bindinput="input" auto-height maxlength="5000" placeholder="支持换行" />
-        <view class="bold"><text>加粗</text><switch checked="{{item.bold}}" color="#2f2a26" data-i="{{index}}" bindchange="bold" /></view>
+        <view class="bold"><text>加粗</text><switch checked="{{item.bold}}" color="{{ui.ink}}" data-i="{{index}}" bindchange="bold" /></view>
       </block>
     </view>
     <view class="add">

@@ -1,3 +1,4 @@
+<wxs src="/utils/theme.wxs" module="ui" />
 <wxs src="/utils/fmt.wxs" module="f" />
 <mock-banner />
 <view class="page">
@@ -14,7 +15,7 @@
       <picker mode="date" value="{{toDate}}" data-k="toDate" bindchange="onDate"><view class="picker-box">{{toDate || '结束日期'}}</view></picker>
       <text class="op" bindtap="clearDates">全部</text>
     </view>
-    <view class="switch-row"><text>包含模拟测试流水</text><switch color="#2f2a26" checked="{{includeMock}}" bindchange="toggleMock" /></view>
+    <view class="switch-row"><text>包含模拟测试流水</text><switch color="{{ui.ink}}" checked="{{includeMock}}" bindchange="toggleMock" /></view>
   </view>
   <view wx:if="{{error}}" class="card">{{error}}</view>
   <view class="card summary">

@@ -1,3 +1,4 @@
+<wxs src="/utils/theme.wxs" module="ui" />
 <mock-banner />
 <view wx:if="{{!s && !loadError}}" class="state-loading">
   <view class="skel skel-title"></view>
@@ -57,7 +58,7 @@
   <view class="card">
     <view class="switch-row">
       <text>按每周时段自动接单</text>
-      <switch color="#2f2a26" checked="{{s.scheduleEnabled}}" data-k="scheduleEnabled" bindchange="onSwitch" />
+      <switch color="{{ui.ink}}" checked="{{s.scheduleEnabled}}" data-k="scheduleEnabled" bindchange="onSwitch" />
     </view>
     <view wx:for="{{openingDays}}" wx:for-item="day" wx:key="day" class="opening-day">
       <view class="between"><text>{{day.name}}</text><text class="op" data-day="{{day.day}}" bindtap="addOpeningSlot">+ 时段</text></view>
@@ -76,7 +77,7 @@
     <view class="small muted">仅控制普通点单；团购预售按开团时间，已付款订单继续处理。</view>
     <view class="switch-row">
       <text>临时暂停全部普通接单</text>
-      <switch color="#2f2a26" checked="{{s.temporarilyClosed}}" data-k="temporarilyClosed" bindchange="onSwitch" />
+      <switch color="{{ui.ink}}" checked="{{s.temporarilyClosed}}" data-k="temporarilyClosed" bindchange="onSwitch" />
     </view>
     <view class="field">
       <text class="field-label">暂停原因</text>
@@ -126,7 +127,7 @@
 
   <view class="adm-section">外卖配送（按距离）</view>
   <view class="card">
-    <view class="switch-row"><text>外卖接单</text><switch color="#2f2a26" checked="{{s.deliveryOpen}}" data-k="deliveryOpen" bindchange="onSwitch" /></view>
+    <view class="switch-row"><text>外卖接单</text><switch color="{{ui.ink}}" checked="{{s.deliveryOpen}}" data-k="deliveryOpen" bindchange="onSwitch" /></view>
     <view wx:for="{{tiers}}" wx:key="index" class="field">
       <text class="field-label">最远</text>
       <input class="field-input" type="digit" value="{{item.maxKm}}" data-i="{{index}}" data-k="maxKm" bindinput="onTier" placeholder="公里" placeholder-class="placeholder" />
@@ -175,7 +176,7 @@
   <block wx:if="{{isOwner}}">
     <view class="adm-section">会员与等额充值（店主）</view>
     <view class="card">
-      <view class="switch-row"><text>开放余额充值</text><switch color="#2f2a26" checked="{{s.rechargeOpen}}" data-k="rechargeOpen" bindchange="onSwitch" /></view>
+      <view class="switch-row"><text>开放余额充值</text><switch color="{{ui.ink}}" checked="{{s.rechargeOpen}}" data-k="rechargeOpen" bindchange="onSwitch" /></view>
       <view wx:for="{{topups}}" wx:key="index" class="field">
         <text class="field-label">充值（元）</text>
         <input class="field-input" type="digit" value="{{item.yuan}}" data-i="{{index}}" bindinput="onTopup" />

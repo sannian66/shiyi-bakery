@@ -1,3 +1,4 @@
+<wxs src="/utils/theme.wxs" module="ui" />
 <mock-banner />
 <view class="page adm-page">
   <view class="between" style="margin-bottom:24rpx">
@@ -18,7 +19,7 @@
       <view class="hand">快递100与云打印</view>
       <view class="switch-row">
         <text>启用自动面单</text>
-        <switch color="#2f2a26" checked="{{config.kuaidi100.enabled}}" data-path="kuaidi100.enabled" bindchange="configSwitch" />
+        <switch color="{{ui.ink}}" checked="{{config.kuaidi100.enabled}}" data-path="kuaidi100.enabled" bindchange="configSwitch" />
       </view>
       <view class="field">
         <text class="field-label">接口授权码（key）</text>
@@ -54,7 +55,7 @@
       </view>
       <view class="switch-row">
         <text>订阅物流状态</text>
-        <switch color="#2f2a26" checked="{{config.kuaidi100.trackingEnabled}}" data-path="kuaidi100.trackingEnabled" bindchange="configSwitch" />
+        <switch color="{{ui.ink}}" checked="{{config.kuaidi100.trackingEnabled}}" data-path="kuaidi100.trackingEnabled" bindchange="configSwitch" />
       </view>
       <view class="field">
         <text class="field-label">物流订阅授权码（可与面单授权码相同）</text>
@@ -101,7 +102,7 @@
       <view class="hand">达达／京东秒送</view>
       <view class="switch-row">
         <text>启用跑腿发单</text>
-        <switch color="#2f2a26" checked="{{config.dada.enabled}}" data-path="dada.enabled" bindchange="configSwitch" />
+        <switch color="{{ui.ink}}" checked="{{config.dada.enabled}}" data-path="dada.enabled" bindchange="configSwitch" />
       </view>
       <view class="field">
         <text class="field-label">应用Key</text>
