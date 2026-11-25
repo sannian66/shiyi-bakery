@@ -54,7 +54,7 @@ test('文档：测试命令写法统一，不写死测试数量', () => {
   for (const f of DOCS) {
     const doc = read(f);
     // 只写目录的写法在 Node 22 上报 Cannot find module
-    assert.ok(!/node --test tools\/test\/?(?=[\s`'\"，。）)]|$)/m.test(doc), `${f} 里有只写目录的 node --test 命令`);
+    assert.ok(!/node --test tools\/test\/?(?=[\s`'"，。）)]|$)/m.test(doc), `${f} 里有只写目录的 node --test 命令`);
   }
   for (const f of ['CLAUDE.md', 'README.md']) {
     const doc = read(f);
