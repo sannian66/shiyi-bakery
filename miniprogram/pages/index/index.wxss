@@ -44,7 +44,7 @@
 .block-t::after { content: ''; position: absolute; left: -8rpx; right: -8rpx; bottom: 4rpx; height: 18rpx; background: var(--sky-a80); border-radius: 30rpx 6rpx 30rpx 6rpx; z-index: -1; }
 
 /* 团购票根 */
-.ticket { display: flex; margin: 0 var(--sp-4) var(--sp-3); background: var(--card); border-radius: 14rpx; overflow: hidden; position: relative; }
+.ticket { display: flex; margin: 0 var(--sp-4) var(--sp-3); background: var(--card); border-radius: var(--r-sm); overflow: hidden; position: relative; }
 .ticket::before, .ticket::after { content: ''; position: absolute; left: 206rpx; width: 28rpx; height: 28rpx; border-radius: 50%; background: var(--paper); }
 .ticket::before { top: -14rpx; } .ticket::after { bottom: -14rpx; }
 .ticket-l { width: 220rpx; flex-shrink: 0; border-right: 3rpx dashed var(--line); }

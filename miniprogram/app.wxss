@@ -148,7 +148,7 @@ button.btn.block { width: 100%; }
 .stamp.ink { color: var(--ink-2); border-color: var(--ink-2); }
 
 /* —— 小标签 —— */
-.chip { display: inline-block; padding: 2rpx var(--sp-2); font-size: var(--fs-cap); color: var(--ink-2); background: var(--paper-2); border-radius: 6rpx; margin-right: var(--sp-1); }
+.chip { display: inline-block; padding: 2rpx var(--sp-2); font-size: var(--fs-cap); color: var(--ink-2); background: var(--paper-2); border-radius: var(--r-xs); margin-right: var(--sp-1); }
 .chip.sky { background: var(--sky-a80); }
 .chip.crust { background: var(--kraft-a55); }
 
@@ -158,7 +158,8 @@ button.btn.block { width: 100%; }
 .field-label { width: 170rpx; flex-shrink: 0; color: var(--ink-2); }
 .field-input { flex: 1; font-size: var(--fs-body); min-height: 44rpx; }
 .field-tip { font-size: var(--fs-cap); color: var(--muted); }
-.placeholder { color: var(--ink-4); }
+/* 占位常带语义（选填、不限、不补），用 muted 达 AA（卡片 4.96:1），与输入值的墨色仍有明显区分（RU5） */
+.placeholder { color: var(--muted); }
 textarea.field-input { height: 140rpx; width: 100%; }
 
 /* —— 通用 —— */

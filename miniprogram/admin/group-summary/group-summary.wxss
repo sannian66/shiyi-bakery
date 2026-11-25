@@ -4,8 +4,8 @@
 .bake { display: flex; align-items: center; padding: var(--sp-1h) 0; border-bottom: 2rpx dashed var(--line); font-size: var(--fs-lead); }
 .qty { font-size: var(--fs-h2); }
 .bar { padding: var(--sp-1) var(--sp-4); }
-.check { width: 34rpx; height: 34rpx; line-height: 30rpx; text-align: center; margin-right: var(--sp-1); border: 3rpx solid var(--ink); border-radius: 8rpx; font-size: var(--fs-cap); }
-.o { margin: var(--sp-2) var(--sp-4); padding: var(--sp-3) var(--sp-3); background: var(--card); border-radius: 12rpx; }
+.check { width: 34rpx; height: 34rpx; line-height: 30rpx; text-align: center; margin-right: var(--sp-1); border: 3rpx solid var(--ink); border-radius: var(--r-xs); font-size: var(--fs-cap); }
+.o { margin: var(--sp-2) var(--sp-4); padding: var(--sp-3) var(--sp-3); background: var(--card); border-radius: var(--r-sm); }
 .nm { font-size: var(--fs-lead); }
 .hot { color: var(--stamp-ink); }
 

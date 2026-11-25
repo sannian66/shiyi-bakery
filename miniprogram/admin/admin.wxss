@@ -1,6 +1,6 @@
 /* 管理端公共样式（各页 @import） */
 .adm-section { margin: var(--sp-4) var(--sp-4) var(--sp-1h); font-size: var(--fs-body); color: var(--muted); }
-.adm-list .item { display: flex; align-items: center; margin: 0 var(--sp-4) var(--sp-2); padding: var(--sp-3) var(--sp-3); background: var(--card); border-radius: 12rpx; }
+.adm-list .item { display: flex; align-items: center; margin: 0 var(--sp-4) var(--sp-2); padding: var(--sp-3) var(--sp-3); background: var(--card); border-radius: var(--r-sm); }
 .adm-list .item.off .thumb { opacity: 0.45; filter: grayscale(0.6); } /* 只淡化图片，文字保持可读（U31） */
 .adm-list .item.off { color: var(--ink-2); }
 .fab {

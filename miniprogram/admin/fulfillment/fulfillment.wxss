@@ -2,7 +2,7 @@
 .tabs { display: flex; gap: var(--sp-2h); margin-bottom: var(--sp-3); }
 .tabs .btn { flex: 1; text-align: center; }
 .group { margin-bottom: var(--sp-3); }
-.check { width: 40rpx; height: 40rpx; border: 2rpx solid var(--ink); text-align: center; margin-right: var(--sp-2h); border-radius: 8rpx; }
+.check { width: 40rpx; height: 40rpx; border: 2rpx solid var(--ink); text-align: center; margin-right: var(--sp-2h); border-radius: var(--r-xs); }
 .group.selected .check { background: var(--ink); color: var(--paper); }
 .group-title { font-weight: 600; }
 .item-row { padding: var(--sp-1) 0; }
@@ -14,7 +14,7 @@
 .config { padding: var(--sp-3) 0; }
 .field { margin: var(--sp-2) 0; }
 .field-label { display: block; font-size: var(--fs-body); margin-bottom: var(--sp-1); }
-.field-input { background: var(--paper); padding: var(--sp-2); min-height: 44rpx; border-radius: 10rpx; }
+.field-input { background: var(--paper); padding: var(--sp-2); min-height: 44rpx; border-radius: var(--r-sm); }
 .config .card { margin-top: var(--sp-3); }
 .config .btn { margin-top: var(--sp-2h); }
 .batch-row { padding: var(--sp-2) 0; border-bottom: 2rpx dashed var(--line); }

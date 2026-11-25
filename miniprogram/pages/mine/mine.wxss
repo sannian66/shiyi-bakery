@@ -5,7 +5,7 @@
 .admin-hover { opacity: 0.7; }
 .admin-t { font-size: var(--fs-h2); }
 .ico { width: 90rpx; height: 90rpx; margin-right: var(--sp-2); }
-.grid { display: grid; grid-template-columns: repeat(4, 1fr); margin: var(--sp-2h) var(--sp-4); padding: var(--sp-4) 0; background: var(--card); border-radius: 14rpx; }
+.grid { display: grid; grid-template-columns: repeat(4, 1fr); margin: var(--sp-2h) var(--sp-4); padding: var(--sp-4) 0; background: var(--card); border-radius: var(--r-sm); }
 .cell { display: flex; flex-direction: column; align-items: center; font-size: var(--fs-body); }
 .cell image { width: 96rpx; height: 96rpx; margin-bottom: var(--sp-1); }
 .shop-ico { width: 80rpx; height: 80rpx; margin-right: var(--sp-2); }

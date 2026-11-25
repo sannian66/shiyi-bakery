@@ -10,7 +10,7 @@
 .hero-order { width: 40rpx; flex-shrink: 0; color: var(--muted); }
 .hero-product-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hero-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-1h); }
-.hero-action { margin: 0; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-body); line-height: 1.6; font-weight: normal; background: transparent; color: var(--sky-ink); border-radius: 8rpx; }
+.hero-action { margin: 0; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-body); line-height: 1.6; font-weight: normal; background: transparent; color: var(--sky-ink); border-radius: var(--r-xs); }
 .hero-action::after { border: 2rpx solid var(--line); }
 .hero-action[disabled] { color: var(--muted); opacity: 0.4; background: transparent; }
 .hero-action.remove { color: var(--stamp-ink); }
