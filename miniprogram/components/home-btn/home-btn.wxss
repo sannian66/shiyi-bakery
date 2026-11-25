@@ -11,5 +11,5 @@
 /* 按钮本身比较窄，上下各多给一点可点区域，手指更容易点中（不往右扩，免得抢了旁边内容的点击） */
 .home::after { content: ''; position: absolute; left: 0; right: -4rpx; top: -18rpx; bottom: -18rpx; }
 .ico { width: 38rpx; height: 38rpx; }
-.t { margin-top: 2rpx; font-size: 22rpx; line-height: 1.2; color: var(--ink-2, #5b524a); white-space: nowrap; }
+.t { margin-top: 2rpx; font-size: var(--fs-cap, 22rpx); line-height: 1.2; color: var(--ink-2, #5b524a); white-space: nowrap; }
 .hv { background: var(--paper-2, #efe7d9); }

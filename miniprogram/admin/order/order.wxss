@@ -1,16 +1,16 @@
 @import "../admin.wxss";
-.head { padding: 40rpx 0 20rpx; text-align: center; }
-.st { font-size: 46rpx; }
-.pk { font-size: 90rpx; line-height: 1.1; }
-.it { display: flex; align-items: center; padding: 12rpx 0; font-size: 30rpx; }
+.head { padding: var(--sp-4h) 0 var(--sp-2h); text-align: center; }
+.st { font-size: var(--fs-h1); }
+.pk { font-size: var(--fs-jumbo); line-height: 1.1; }
+.it { display: flex; align-items: center; padding: var(--sp-1h) 0; font-size: var(--fs-lead); }
 .amt { width: 140rpx; text-align: right; }
 .remark { color: var(--stamp-ink); }
-.info > view { padding: 8rpx 0; }
+.info > view { padding: var(--sp-1) 0; }
 
-.actions .btn { margin-bottom: 18rpx; }
-.refund-row { border-top: 2rpx dashed var(--line); padding: 18rpx 0; font-size: 26rpx; }
-.editor-body { padding: 0 32rpx 40rpx; }
-.qty-input { flex: none; width: 110rpx; padding: 12rpx; text-align: center; background: var(--paper); border-radius: 10rpx; }
-.small-field { width: 120rpx; margin-right: 12rpx; background: var(--paper); padding: 12rpx; }
-.preview { padding: 24rpx 0; line-height: 1.8; }
-.editor-body .btn { margin-top: 24rpx; }
+.actions .btn { margin-bottom: var(--sp-2); }
+.refund-row { border-top: 2rpx dashed var(--line); padding: var(--sp-2) 0; font-size: var(--fs-body); }
+.editor-body { padding: 0 var(--sp-4) var(--sp-4h); }
+.qty-input { flex: none; width: 110rpx; padding: var(--sp-1h); text-align: center; background: var(--paper); border-radius: 10rpx; }
+.small-field { width: 120rpx; margin-right: var(--sp-1h); background: var(--paper); padding: var(--sp-1h); }
+.preview { padding: var(--sp-3) 0; line-height: 1.8; }
+.editor-body .btn { margin-top: var(--sp-3); }

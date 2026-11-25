@@ -1,19 +1,19 @@
-.head { padding: 50rpx 40rpx 30rpx; text-align: center; }
-.h-t { font-size: 48rpx; margin-bottom: 10rpx; }
-.h-s { margin-top: 20rpx; color: var(--ink-2); }
+.head { padding: var(--sp-5) var(--sp-4h) var(--sp-4); text-align: center; }
+.h-t { font-size: var(--fs-h1); margin-bottom: var(--sp-1); }
+.h-s { margin-top: var(--sp-2h); color: var(--ink-2); }
 .pickup { display: flex; flex-direction: column; align-items: center; position: relative; z-index: 0; }
-.pk-label { font-size: 24rpx; letter-spacing: 6rpx; margin-top: 8rpx; }
-.pk-no { font-size: 120rpx; line-height: 1.1; color: var(--ink); position: relative; }
+.pk-label { font-size: var(--fs-sm); letter-spacing: 6rpx; margin-top: var(--sp-1); }
+.pk-no { font-size: var(--fs-hero); line-height: 1.1; color: var(--ink); position: relative; }
 .pk-no::after { content: ''; position: absolute; left: -20rpx; right: -20rpx; bottom: 24rpx; height: 36rpx; background: var(--sky-a80); border-radius: 40rpx 10rpx 40rpx 10rpx; z-index: -1; }
-.line { display: flex; align-items: center; padding: 16rpx 0; }
+.line { display: flex; align-items: center; padding: var(--sp-2) 0; }
 .line .thumb { width: 90rpx; height: 90rpx; }
-.info > view { padding: 8rpx 0; }
-.line-info { margin: 0 20rpx; }
+.info > view { padding: var(--sp-1) 0; }
+.line-info { margin: 0 var(--sp-2h); }
 .contact-link { padding-left: 0; }
-.bottom-bar .btn { padding: 0 36rpx; }
-.bottom-bar .btn + .btn { margin-left: 16rpx; }
+.bottom-bar .btn { padding: 0 var(--sp-4); }
+.bottom-bar .btn + .btn { margin-left: var(--sp-2); }
 
-.verification-code { font-size: 38rpx; letter-spacing: 4rpx; margin: 24rpx 0; word-break: break-all; }
+.verification-code { font-size: var(--fs-h2); letter-spacing: 4rpx; margin: var(--sp-3) 0; word-break: break-all; }
 .verification-qr { width: 400rpx; height: 400rpx; max-width: 100%; }
-.refund-record { border-top: 2rpx dashed var(--line); padding: 18rpx 0; }
-.choice { margin-top: 14rpx; }
+.refund-record { border-top: 2rpx dashed var(--line); padding: var(--sp-2) 0; }
+.choice { margin-top: var(--sp-2); }

@@ -47,7 +47,7 @@ page {
   /* 描边与阴影 */
   --shadow-paper: 0 2rpx 0 var(--line);
   --shadow-hand: 6rpx 8rpx 0 rgba(47, 42, 38, 0.12);
-  /* 字号档位（RU11）：说明 22 / 小字 24 / 正文 28 / 引导 32 / 小标题 36 / 标题 40 / 页标题 48 / 大数字 64 */
+  /* 字号档位（RU11）：说明 22 / 小字 24 / 正文 28 / 引导 32 / 小标题 36 / 标题 40 / 页标题 48 / 大数字 64，取餐号 96/120 */
   --fs-cap: 22rpx;
   --fs-sm: 24rpx;
   --fs-body: 28rpx;
@@ -56,11 +56,17 @@ page {
   --fs-h2: 40rpx;
   --fs-h1: 48rpx;
   --fs-display: 64rpx;
-  /* 间距档位（8 的倍数） */
+  --fs-jumbo: 96rpx;       /* 后台订单详情取餐号 */
+  --fs-hero: 120rpx;       /* 顾客订单详情取餐号 */
+  /* 间距档位：8 的倍数为主，另留 4/12/20/40 四个半档给紧凑排版（共 10 档，取代原 28 种散值） */
+  --sp-xs: 4rpx;
   --sp-1: 8rpx;
+  --sp-1h: 12rpx;
   --sp-2: 16rpx;
+  --sp-2h: 20rpx;
   --sp-3: 24rpx;
   --sp-4: 32rpx;
+  --sp-4h: 40rpx;
   --sp-5: 48rpx;
   --sp-6: 64rpx;
   --gutter: 32rpx;         /* 页面左右边距 */
@@ -103,14 +109,14 @@ page {
 /* —— 按钮 —— */
 .btn {
   display: inline-flex; align-items: center; justify-content: center;
-  height: 88rpx; padding: 0 48rpx; font-size: 32rpx;
+  height: 88rpx; padding: 0 var(--sp-5); font-size: var(--fs-lead);
   background: var(--ink); color: var(--paper);
   border-radius: var(--r-btn);
   box-sizing: border-box; position: relative;
 }
 .btn.ghost { background: transparent; color: var(--ink); border: 3rpx solid var(--ink); }
 /* small 只是视觉更紧凑，伪元素把可点高度补到 ≥88rpx（U8） */
-.btn.small { height: 68rpx; padding: 0 32rpx; font-size: 28rpx; }
+.btn.small { height: 68rpx; padding: 0 var(--sp-4); font-size: var(--fs-body); }
 .btn.small::after { content: ''; position: absolute; left: 0; right: 0; top: -10rpx; bottom: -10rpx; }
 .btn.block { display: flex; width: 100%; }
 .btn.disabled, .btn[disabled] { opacity: 0.4; }
@@ -125,33 +131,33 @@ button.btn:not([size=mini]) { width: auto; }
 button.btn.block { width: 100%; }
 
 /* —— 卡片 —— */
-.card { background: var(--card); margin: var(--sp-3) var(--gutter); padding: 28rpx var(--sp-4); border-radius: var(--r-sm); box-shadow: var(--shadow-paper); }
+.card { background: var(--card); margin: var(--sp-3) var(--gutter); padding: var(--sp-4) var(--sp-4); border-radius: var(--r-sm); box-shadow: var(--shadow-paper); }
 .card-title { font-size: var(--fs-h3); margin-bottom: var(--sp-2); }
 
 /* —— 分割线：手绘虚线 —— */
-.dash { height: 0; border-top: 3rpx dashed var(--line); margin: 20rpx 0; }
+.dash { height: 0; border-top: 3rpx dashed var(--line); margin: var(--sp-2h) 0; }
 
 /* —— 盖章 —— */
 .stamp {
-  display: inline-block; padding: 4rpx 18rpx; color: var(--stamp-ink);
+  display: inline-block; padding: var(--sp-xs) var(--sp-2); color: var(--stamp-ink);
   border: 4rpx solid var(--stamp); border-radius: var(--r-sm); transform: rotate(-8deg);
   font-family: "ShiyiHand", "Kaiti SC", serif; font-size: var(--fs-lead);
 }
 /* 盖章不再整体降透明度（RU5）：字用 *-ink（卡片 5.58、纸底 5.06），边框保留水彩/印泥色 */
-.stamp.round { border-radius: 50%; padding: 18rpx 14rpx; }
+.stamp.round { border-radius: 50%; padding: var(--sp-2) var(--sp-2); }
 .stamp.blue { color: var(--sky-ink); border-color: var(--sky-deep); }
 .stamp.ink { color: var(--ink-2); border-color: var(--ink-2); }
 
 /* —— 小标签 —— */
-.chip { display: inline-block; padding: 2rpx 14rpx; font-size: var(--fs-cap); color: var(--ink-2); background: var(--paper-2); border-radius: 6rpx; margin-right: 10rpx; }
+.chip { display: inline-block; padding: 2rpx var(--sp-2); font-size: var(--fs-cap); color: var(--ink-2); background: var(--paper-2); border-radius: 6rpx; margin-right: var(--sp-1); }
 .chip.sky { background: var(--sky-a80); }
 .chip.crust { background: var(--kraft-a55); }
 
 /* —— 表单 —— */
-.field { display: flex; align-items: center; padding: 24rpx 0; border-bottom: 2rpx dashed var(--line); }
+.field { display: flex; align-items: center; padding: var(--sp-3) 0; border-bottom: 2rpx dashed var(--line); }
 .field:last-child { border-bottom: none; }
 .field-label { width: 170rpx; flex-shrink: 0; color: var(--ink-2); }
-.field-input { flex: 1; font-size: 28rpx; min-height: 44rpx; }
+.field-input { flex: 1; font-size: var(--fs-body); min-height: 44rpx; }
 .field-tip { font-size: var(--fs-cap); color: var(--muted); }
 .placeholder { color: var(--ink-4); }
 textarea.field-input { height: 140rpx; width: 100%; }
@@ -168,47 +174,47 @@ textarea.field-input { height: 140rpx; width: 100%; }
 /* 底部操作条占位：128 + 24 + 安全区（U12，替代各页 style="height:180rpx"） */
 .bottom-bar-space { height: calc(var(--bottom-bar-h) + var(--sp-3) + env(safe-area-inset-bottom)); }
 .space-60 { height: 60rpx; }
-.mt-16 { margin-top: 16rpx; }
+.mt-16 { margin-top: var(--sp-2); }
 .warn-text { color: var(--stamp-ink); }
 .ok-text { color: var(--leaf); }
 .clamp-2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; word-break: break-all; }
 
 /* —— 文字链接：热区 ≥72rpx，颜色达 AA（U10/U38） —— */
-.link { display: inline-flex; align-items: center; min-height: 72rpx; padding-left: var(--sp-3); color: var(--sky-ink); font-size: var(--fs-sm); position: relative; }
+.link { display: inline-flex; align-items: center; min-height: 72rpx; padding-left: var(--sp-3); color: var(--sky-ink); font-size: var(--fs-body); position: relative; }
 .link::after { content: ''; position: absolute; left: 0; right: 0; top: -8rpx; bottom: -8rpx; }
 .link.danger { color: var(--stamp-ink); }
-.link.inline { display: inline; min-height: 0; padding-left: 10rpx; }
-.sep { margin-left: 32rpx; padding-left: 32rpx; border-left: 2rpx dashed var(--line); }
+.link.inline { display: inline; min-height: 0; font-size: inherit; padding-left: var(--sp-1); }
+.sep { margin-left: var(--sp-4); padding-left: var(--sp-4); border-left: 2rpx dashed var(--line); }
 
 /* —— 选择项：手绘描边 + 勾（U15） —— */
-.choice { position: relative; display: block; padding: 22rpx 72rpx 22rpx var(--sp-3); min-height: var(--hit); box-sizing: border-box; border: 3rpx solid var(--line-ui); border-radius: var(--r-chip-hand); background: var(--card); }
+.choice { position: relative; display: block; padding: var(--sp-3) 72rpx var(--sp-3) var(--sp-3); min-height: var(--hit); box-sizing: border-box; border: 3rpx solid var(--line-ui); border-radius: var(--r-chip-hand); background: var(--card); }
 .choice.on { border-color: var(--ink); background: var(--sky-a45); }
-.choice.on::after { content: '✓'; position: absolute; right: 22rpx; top: 50%; transform: translateY(-50%) rotate(-6deg); font-size: 34rpx; font-weight: 600; color: var(--ink); }
+.choice.on::after { content: '✓'; position: absolute; right: 22rpx; top: 50%; transform: translateY(-50%) rotate(-6deg); font-size: var(--fs-h3); font-weight: 600; color: var(--ink); }
 /* 不可选：不降透明度（原 2.17:1），用虚线边框表达“不可选”，文字仍 ≥3:1；内嵌的“去充值”等链接保持链接色（RU5） */
 .choice.off { border-style: dashed; color: var(--muted); background: var(--paper); }
 .choice.off .muted, .choice.off .link-text { color: var(--sky-ink); }
 
 /* —— 可点输入框（U23） —— */
-.picker-box { display: inline-flex; align-items: center; min-height: 72rpx; padding: 0 20rpx; background: var(--paper); border: 2rpx solid var(--line-ui); border-radius: var(--r-xs); }
-.picker-box::after { content: '›'; margin-left: 10rpx; color: var(--muted); }
-.req { color: var(--stamp-ink); margin-left: 4rpx; }
-.field-err { font-size: var(--fs-cap); color: var(--stamp-ink); margin-left: 12rpx; flex-shrink: 0; }
+.picker-box { display: inline-flex; align-items: center; min-height: 72rpx; padding: 0 var(--sp-2h); background: var(--paper); border: 2rpx solid var(--line-ui); border-radius: var(--r-xs); }
+.picker-box::after { content: '›'; margin-left: var(--sp-1); color: var(--muted); }
+.req { color: var(--stamp-ink); margin-left: var(--sp-xs); }
+.field-err { font-size: var(--fs-cap); color: var(--stamp-ink); margin-left: var(--sp-1h); flex-shrink: 0; }
 
 /* —— 加载骨架与页面状态（U5/U20） —— */
-.state-loading { padding: 32rpx; }
-.skel { background: var(--paper-2); border-radius: var(--r-sm); margin-bottom: 24rpx; animation: skel 1.2s ease-in-out infinite alternate; }
-.skel-title { height: 56rpx; width: 50%; margin: 24rpx auto 40rpx; }
+.state-loading { padding: var(--sp-4); }
+.skel { background: var(--paper-2); border-radius: var(--r-sm); margin-bottom: var(--sp-3); animation: skel 1.2s ease-in-out infinite alternate; }
+.skel-title { height: 56rpx; width: 50%; margin: var(--sp-3) auto var(--sp-4h); }
 .skel-card { height: 220rpx; }
 .skel-card.short { height: 140rpx; }
-.skel-list { margin: 20rpx 32rpx; }
+.skel-list { margin: var(--sp-2h) var(--sp-4); }
 .dim { opacity: 0.55; transition: opacity 0.2s; }
 @keyframes skel { from { opacity: 0.55; } to { opacity: 1; } }
 
 /* —— 底部操作条 —— */
 .bottom-bar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
-  display: flex; align-items: center; gap: 20rpx;
-  padding: 20rpx 32rpx calc(env(safe-area-inset-bottom) + 20rpx);
+  display: flex; align-items: center; gap: var(--sp-2h);
+  padding: var(--sp-2h) var(--sp-4) calc(env(safe-area-inset-bottom) + var(--sp-2h));
   background: var(--paper); border-top: 2rpx solid var(--line);
 }
 .bottom-bar .total { flex: 1; min-width: 0; }
@@ -218,14 +224,14 @@ textarea.field-input { height: 140rpx; width: 100%; }
 .btn.pending { opacity: 0.55; }
 
 /* —— 横向 Tab —— */
-.tabs { display: flex; padding: 0 16rpx; background: var(--paper); position: sticky; top: 0; z-index: 10; }
-.tab { flex: 1; text-align: center; padding: var(--sp-3) 0 20rpx; min-height: var(--hit); box-sizing: border-box; color: var(--muted); font-size: var(--fs-lead); position: relative; }
+.tabs { display: flex; padding: 0 var(--sp-2); background: var(--paper); position: sticky; top: 0; z-index: 10; }
+.tab { flex: 1; text-align: center; padding: var(--sp-3) 0 var(--sp-2h); min-height: var(--hit); box-sizing: border-box; color: var(--muted); font-size: var(--fs-lead); position: relative; }
 .tab.on { color: var(--ink); }
 .tab.on::after {
   content: ''; position: absolute; left: 50%; bottom: 10rpx; width: 56rpx; height: 12rpx; margin-left: -28rpx;
   background: var(--sky); border-radius: 40rpx 8rpx 40rpx 8rpx; opacity: 0.9;
 }
-.tab .badge { position: absolute; top: 14rpx; margin-left: 4rpx; min-width: 34rpx; height: 34rpx; line-height: 34rpx; padding: 0 8rpx; box-sizing: border-box; border-radius: 34rpx; background: var(--stamp-ink); color: #fff; font-size: var(--fs-cap); }
+.tab .badge { position: absolute; top: 14rpx; margin-left: var(--sp-xs); min-width: 34rpx; height: 34rpx; line-height: 34rpx; padding: 0 var(--sp-1); box-sizing: border-box; border-radius: 34rpx; background: var(--stamp-ink); color: #fff; font-size: var(--fs-cap); }
 
 /* —— 商品缩略图 —— */
 .thumb { width: 120rpx; height: 120rpx; border-radius: var(--r-sm); background: var(--paper-2); flex-shrink: 0; }
@@ -245,7 +251,7 @@ textarea.field-input { height: 140rpx; width: 100%; }
 
 /* —— 订单小票锯齿边（RU20）：首页小票、结算“我的订单”、订单详情金额卡共用 —— */
 .receipt-edge {
-  padding-bottom: 44rpx;
+  padding-bottom: var(--sp-5);
   -webkit-mask: radial-gradient(circle at 12rpx 100%, transparent 11rpx, #000 12rpx) -12rpx 0 / 24rpx 100% repeat-x;
   mask: radial-gradient(circle at 12rpx 100%, transparent 11rpx, #000 12rpx) -12rpx 0 / 24rpx 100% repeat-x;
 }

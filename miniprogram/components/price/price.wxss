@@ -1,9 +1,9 @@
 .price { display: inline-flex; align-items: baseline; color: var(--ink, #2f2a26); font-family: "ShiyiHand", "Kaiti SC", serif; white-space: nowrap; }
 .yen { font-size: 0.7em; margin-right: 2rpx; }
-.sm { font-size: 28rpx; } .md { font-size: 36rpx; } .lg { font-size: 52rpx; }
-.origin { margin-left: 10rpx; font-size: 0.62em; color: var(--muted, #776a5b); text-decoration: line-through; font-family: -apple-system, sans-serif; }
+.sm { font-size: var(--fs-body, 28rpx); } .md { font-size: var(--fs-h3, 36rpx); } .lg { font-size: var(--fs-h1, 48rpx); }
+.origin { margin-left: var(--sp-1, 8rpx); font-size: 0.62em; color: var(--muted, #776a5b); text-decoration: line-through; font-family: -apple-system, sans-serif; }
 .is-tag {
-  position: relative; padding: 2rpx 18rpx 2rpx 34rpx; background: var(--kraft, #dcc29a);
+  position: relative; padding: 2rpx var(--sp-2, 16rpx) 2rpx var(--sp-4, 32rpx); background: var(--kraft, #dcc29a);
   clip-path: polygon(16rpx 0, 100% 0, 100% 100%, 16rpx 100%, 0 50%);
   transform: rotate(-3deg); box-shadow: inset 0 -3rpx 0 rgba(0,0,0,0.06);
 }

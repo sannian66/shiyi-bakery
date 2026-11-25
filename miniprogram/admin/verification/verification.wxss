@@ -1,19 +1,19 @@
 @import "../admin.wxss";
-.title { margin-bottom: 14rpx; }
-.scan { margin: 28rpx 0; }
-.code-row { display: flex; align-items: center; gap: 18rpx; }
-.code-input { flex: 1; min-width: 0; padding: 20rpx; background: var(--paper-2); border-radius: 12rpx; font-size: 26rpx; }
-.error { color: var(--stamp-ink); line-height: 1.8; padding-top: 18rpx; }
-.preview { margin-top: 28rpx; }
-.order-no { font-size: 26rpx; }
-.status { font-size: 26rpx; }
-.window { padding: 20rpx 0; border-bottom: 2rpx dashed var(--line); }
-.goods { display: flex; justify-content: space-between; padding: 20rpx 0; border-bottom: 2rpx dashed var(--line); }
-.confirm { margin-top: 24rpx; }
-.detail { text-align: center; padding: 24rpx 0 0; }
-.section { margin: 40rpx 0 24rpx; }
-.order { margin-bottom: 20rpx; line-height: 1.9; }
-.date-row { display: flex; gap: 20rpx; margin: 20rpx 0; }
+.title { margin-bottom: var(--sp-2); }
+.scan { margin: var(--sp-4) 0; }
+.code-row { display: flex; align-items: center; gap: var(--sp-2); }
+.code-input { flex: 1; min-width: 0; padding: var(--sp-2h); background: var(--paper-2); border-radius: 12rpx; font-size: var(--fs-body); }
+.error { color: var(--stamp-ink); line-height: 1.8; padding-top: var(--sp-2); }
+.preview { margin-top: var(--sp-4); }
+.order-no { font-size: var(--fs-body); }
+.status { font-size: var(--fs-body); }
+.window { padding: var(--sp-2h) 0; border-bottom: 2rpx dashed var(--line); }
+.goods { display: flex; justify-content: space-between; padding: var(--sp-2h) 0; border-bottom: 2rpx dashed var(--line); }
+.confirm { margin-top: var(--sp-3); }
+.detail { text-align: center; padding: var(--sp-3) 0 0; }
+.section { margin: var(--sp-4h) 0 var(--sp-3); }
+.order { margin-bottom: var(--sp-2h); line-height: 1.9; }
+.date-row { display: flex; gap: var(--sp-2h); margin: var(--sp-2h) 0; }
 .date-row picker { flex: 1; }
-.picker { background: var(--paper); padding: 20rpx; border-radius: 10rpx; }
-.extend-panel { padding: 24rpx 0 0; }
+.picker { background: var(--paper); padding: var(--sp-2h); border-radius: 10rpx; }
+.extend-panel { padding: var(--sp-3) 0 0; }
