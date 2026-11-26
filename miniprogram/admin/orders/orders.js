@@ -2,6 +2,7 @@ const api = require('../../utils/api');
 const { decorateOrder, navigate } = require('../../utils/util');
 const alert = require('../../utils/order-alert');
 
+const POLL_PAGES = 5; // 轮询最多重读前 5 页（100 单），更后面的保留不动
 const TABS = [
   { key: 'dinein', name: '待出餐' },
   { key: 'delivery', name: '待配送' },
@@ -41,6 +42,8 @@ Page({
       this.page = page + 1;
       this.listKey = tab + '|' + includeArchived;
       const rows = r.map(decorateOrder);
+      if (reset) this.seenPaidAt = 0;
+      this.notePaidAt(r);
       if (reset) this.setData({ list: rows, noMore: r.length < 20, stale: false, loading: false, loadError: '' });
       else { const n = this.data.list.length, patch = { noMore: r.length < 20, loading: false }; rows.forEach((o, i) => { patch[`list[${n + i}]`] = o; }); this.setData(patch); }
     } catch (e) {
@@ -58,6 +61,7 @@ Page({
       const all = await Promise.all(Array.from({ length: pages }, (_, page) => api.call('adminOrders', { tab, page, includeArchived }, { silent: true })));
       if (seq !== this.fetchSeq || tab !== this.data.tab || includeArchived !== this.data.includeArchived) return;
       const last = all[all.length - 1] || [];
+      this.notePaidAt([].concat(...all));
       this.setData({ list: [].concat(...all).map(decorateOrder), noMore: last.length < 20, loadError: '' });
     } catch (e) {
       if (seq === this.fetchSeq) this.setData({ loadError: (e && e.message) || '网络不太好' }); // 保留旧列表，显示失败条
@@ -65,22 +69,37 @@ Page({
   },
   retry() { if (!this.data.loading) this.reload(); },
 
+  // 评审4-UI P3-13：轮询不再把列表截回第 1 页。按已加载页数（最多 POLL_PAGES 页）重读，合并别的店员改过的状态；
+  // 再用 since（付款时间晚于已见最新一单）查有没有排在后面页的新单。只提交变化的行，结构变了才整表替换。
   async checkNew() {
-    if (this.data.loading) return;
+    if (this.data.loading || this.polling) return;
     const seq = this.fetchSeq, tab = this.data.tab, includeArchived = this.data.includeArchived, key = tab + '|' + includeArchived;
     // 当前列表不是按这组条件加载的（条件刚切换、新列表尚未采纳）：不用轮询结果覆盖（F5）
     if (key !== this.listKey) return;
+    this.polling = true;
     try {
-      const r = await api.call('adminOrders', { tab, page: 0, includeArchived }, { silent: true });
+      const pages = Math.max(1, Math.min(this.page || 1, POLL_PAGES)), since = this.seenPaidAt || 0;
+      const all = await Promise.all(Array.from({ length: pages }, (_, page) => api.call('adminOrders', { tab, page, includeArchived }, { silent: true })));
+      const later = !this.data.noMore && since ? await api.call('adminOrders', { tab, page: 0, includeArchived, since }, { silent: true }) : [];
       if (seq !== this.fetchSeq || key !== this.data.tab + '|' + this.data.includeArchived || key !== this.listKey) return;
-      const known = new Set(this.data.list.map((o) => o._id));
-      if (r.some((o) => !known.has(o._id))) {
-        alert.ring('有新订单'); // 震动 + 可选提示音（评审2-UI #14）
-        this.setData({ list: r.map(decorateOrder), noMore: r.length < 20 });
-        this.page = 1;
-      }
-    } catch (e) { console.error('checkNew', e); }
+      const known = new Set(this.data.list.map((o) => o._id)), fresh = [].concat(...all);
+      const hasNew = fresh.concat(later).some((o) => !known.has(o._id));
+      this.notePaidAt(fresh.concat(later));
+      const tail = this.page > POLL_PAGES ? this.data.list.slice(POLL_PAGES * 20).filter((o) => !fresh.some((x) => x._id === o._id)) : [];
+      const last = all[all.length - 1] || [];
+      this.mergeList(fresh.map(decorateOrder).concat(tail), this.page > POLL_PAGES ? this.data.noMore : last.length < 20);
+      if (hasNew) alert.ring('有新订单'); // 震动 + 可选提示音（评审2-UI #14）
+    } catch (e) { console.error('checkNew', e); } finally { this.polling = false; }
   },
+  /** 只提交变化的行（list[i]）；行数或顺序变了才整表替换 */
+  mergeList(rows, noMore) {
+    const cur = this.data.list, patch = {};
+    if (noMore !== this.data.noMore) patch.noMore = noMore;
+    if (rows.length !== cur.length || rows.some((o, i) => o._id !== cur[i]._id)) patch.list = rows;
+    else rows.forEach((o, i) => { if (JSON.stringify(o) !== JSON.stringify(cur[i])) patch['list[' + i + ']'] = o; });
+    if (Object.keys(patch).length) this.setData(patch);
+  },
+  notePaidAt(rows) { rows.forEach((o) => { if (o.paidAt > (this.seenPaidAt || 0)) this.seenPaidAt = o.paidAt; }); },
 
   // 列表上的“去发货”带上这一单，发货页自动切到对应方式并预先勾选（第三轮 UI P3）
   goFulfillment(e) { const id = e && e.currentTarget && e.currentTarget.dataset.id; navigate('/admin/fulfillment/fulfillment' + (id ? '?orderId=' + encodeURIComponent(id) : '')); },
@@ -127,7 +146,9 @@ Page({
     }).catch((err) => console.error('readyOrder', err));
   },
 
+  // 只提交这一行（评审4-UI P3-13），不整表重提
   patch(id, change) {
-    this.setData({ list: this.data.list.map((o) => (o._id === id ? decorateOrder({ ...o, ...change }) : o)) });
+    const i = this.data.list.findIndex((o) => o._id === id);
+    if (i >= 0) this.setData({ ['list[' + i + ']']: decorateOrder({ ...this.data.list[i], ...change }) });
   },
 });
