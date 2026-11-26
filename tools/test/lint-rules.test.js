@@ -31,7 +31,9 @@ test('云函数里 catch 一律 return null 会被拦，异常变量叫什么都
     );
   }
   const ok = await rulesHit(
-    'const { isNotFound } = require("./common");\nasync function f(x) { try { return await x(); } catch (e) { if (isNotFound(e)) return null; throw e; } }\nmodule.exports = f;\n',
+    'const { isNotFound } = require("./common");\n' +
+      'async function f(x) { try { return await x(); } catch (e) { if (isNotFound(e)) return null; throw e; } }\n' +
+      'module.exports = f;\n',
   );
   assert.ok(!ok.some((h) => h.includes('不要把所有异常都当成')), JSON.stringify(ok));
 });

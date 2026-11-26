@@ -88,6 +88,7 @@ if (!fs.existsSync(fontSrc)) {
       `// 原字体没有的字（回退楷体）：${lacks}\n` +
       `// 由 utils/font.js 在启动时用 wx.loadFontFace 全局加载一次，不再内联进 app.wxss（评审2-UI #10）\n` +
       // 按 Prettier 的换行写出（超长字符串单独一行），生成后不必再格式化即可过 format:check
+      `/* eslint-disable max-len -- 生成的字体数据，单行 base64 */\n` +
       `module.exports =\n  'data:font/woff2;base64,${b64}';\n`,
   );
   console.log(`字体子集：${chars.size} 字，${(woff2.length / 1024).toFixed(1)} KB`);
