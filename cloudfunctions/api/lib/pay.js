@@ -1,6 +1,6 @@
 // 云支付只负责微信协议；订单、充值、补款的独立付款记录由 finance 管理。
 const crypto = require('crypto');
-const { cloud, bad, BizError, withTimeout, getDoc } = require('./common');
+const { cloud, bad, BizError, withTimeout, getServerDoc } = require('./common');
 const shop = require('../shop.config');
 const nonce = () => crypto.randomBytes(16).toString('hex');
 // 模拟支付只在 shop.config.js 的 MOCK_ENVS 白名单环境生效；其他环境没有商户号就是「未开通收款」。
@@ -20,7 +20,7 @@ const TEST_ENV_NAME = /test|dev|staging|sandbox/i;
 const mockEnvLooksTest = () => TEST_ENV_NAME.test(currentEnv());
 async function mockConfirmed() {
   if (mockEnvLooksTest()) return true;
-  const secret = await getDoc('settings', 'secret');
+  const secret = await getServerDoc('settings', 'secret'); // 评审5 P2-1：客户端写入的 secret 不可信
   return !!secret && !!secret.mockPayEnv && secret.mockPayEnv === currentEnv();
 }
 async function assertMockConfirmed() {
