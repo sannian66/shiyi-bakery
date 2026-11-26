@@ -1179,6 +1179,12 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   for(const fn of ['delReduce','delTier','deleteTopup','deleteLevel'])assert.ok(new RegExp('bindtap="'+fn+'"[^>]*aria-label="删除').test(wxml),fn);
   const js=fs.readFileSync(path.join(ROOT,'admin/settings/settings.js'),'utf8');assert.ok(/this\.setData\(\{ saving: true \}\)/.test(js)&&/this\.setData\(\{ saving: false \}\)/.test(js));
  });
+ await test('第三轮UI P3 商品编辑：归档后先清掉未保存提醒再返回并提示；新建空分类名给提示',async()=>{
+  const h=harness(),p=h.page('admin/product-edit/product-edit');let disabled=0;h.wx.disableAlertBeforeUnload=()=>disabled++;h.wx.enableAlertBeforeUnload=()=>{};
+  p.setData({id:'P1'});p.markDirty();h.api(async()=>({}));p.remove();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+  assert.ok(disabled>0,'归档后关闭离开提醒');assert.equal(p.data.dirty,false);assert.ok(h.events.some(x=>x[0]==='toast'&&x[1].title==='已归档'));eq(h.events.at(-1),['back']);
+  h.wx.showModal=r=>r.success({confirm:true,content:' '});await p.newCategory();assert.ok(!h.calls.some(c=>c.action==='saveCategory'));assert.ok(h.events.some(x=>x[0]==='toast'&&/分类名不能为空/.test(x[1].title)));
+ });
  /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
