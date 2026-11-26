@@ -52,7 +52,7 @@
       <text wx:else>账户余额 ¥{{f.money(item.balance)}} / 流水余额 ¥{{f.money(item.ledgerBalance)}}</text>
     </view>
     <view wx:if="{{reconcile.legacyText}}" class="small warn-text">{{reconcile.legacyText}}</view>
-    <view class="op" bindtap="adjust" hover-class="tap-dim" aria-role="button">调整所选顾客余额并记流水</view>
+    <view class="op{{busy ? ' is-busy' : ''}}" bindtap="adjust" hover-class="tap-dim" aria-role="button" aria-disabled="{{busy}}">调整所选顾客余额并记流水</view>
   </view>
   <view class="card">
     <view class="between"><text class="card-title">逐笔资金核对</text><text class="op" bindtap="checkFunds" hover-class="tap-dim" aria-role="button">核对昨天</text></view>

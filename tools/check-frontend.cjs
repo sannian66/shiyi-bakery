@@ -1353,6 +1353,23 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.equal(c3.data.lines[0].qty, 3); assert.equal(c3.data.goods, 3600);
   assert.equal(h3.calls.filter((x) => x.action === 'checkoutQuote').at(-1).params.items[0].qty, 3);
  });
+ await test('UI5 P2-3 店主调整余额：提交前最终确认“给谁、增加/扣减多少、原因”（警示色），取消不提交；处理中防连点', async () => {
+  const h = harness(), p = h.page('admin/finance/finance'); const modals = []; let answers = [];
+  h.wx.showModal = (r) => { modals.push(r); const a = answers.shift() || { confirm: false }; r.success(a); };
+  p.load = async () => {}; p.setData({ users: [{ _id: '', label: '全部顾客' }, { _id: 'U1', name: '小王', label: '小王 · 余额¥80.00' }], userIndex: 1 });
+  let resolve; h.api((a) => (a === 'adjustBalance' ? new Promise((r) => { resolve = r; }) : {}));
+  answers = [{ confirm: true, content: '-50' }, { confirm: true, content: '多充了' }, { confirm: false }];
+  await p.adjust(); assert.equal(modals.length, 3, '金额、原因之后还有一步最终确认');
+  const last = modals[2]; assert.match(last.title, /扣减/); assert.match(last.title + last.content, /小王/); assert.match(last.title, /¥50(?!\d)/); assert.match(last.content, /多充了/);
+  assert.equal(last.confirmColor, '#c9573d'); assert.ok(!h.calls.some((c) => c.action === 'adjustBalance'), '最终确认取消不提交');
+  answers = [{ confirm: true, content: '20' }, { confirm: true, content: '补偿' }, { confirm: true }];
+  const run = p.adjust(); await flush(); assert.match(modals[5].title, /增加/); assert.equal(p.data.busy, true, '提交中 busy');
+  const n = modals.length; await p.adjust(); assert.equal(modals.length, n, '处理中再点不弹输入框');
+  resolve({}); await run; assert.equal(p.data.busy, false); assert.equal(h.calls.filter((c) => c.action === 'adjustBalance').length, 1);
+  assert.equal(h.calls.find((c) => c.action === 'adjustBalance').params.delta, 2000);
+  const wxml = fs.readFileSync(path.join(ROOT, 'admin/finance/finance.wxml'), 'utf8');
+  assert.ok(/class="op\{\{busy \? ' is-busy' : ''\}\}" bindtap="adjust"/.test(wxml), '调整余额入口处理中置灰');
+ });
  /* UI5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
