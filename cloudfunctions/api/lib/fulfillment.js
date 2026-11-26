@@ -510,7 +510,22 @@ async function courierStep(id, s, c, lease) {
   await dada.create(c, s);
   const fees = { actualFee: s.quotedFee, feeDifference: s.quotedFee - s.totalShipping };
   await patchShipment(id, { state: 'courier_waiting', phase: '', courierSubmittedAt: now(), ...fees, error: '', ...RELEASE }, lease);
-  for (const orderId of s.orderIds) await C('orders').doc(orderId).update({ data: { logisticsStatus: 'courier_waiting', deliveryCostIncurred: true, deliveryFeeIncurred: true } });
+  await markOrdersSubmitted(id, s.orderIds);
+}
+/**
+ * O4-P3：发单成功后把订单标为“等待骑手”。事务内重读：只更新仍关联本运单、还没被回调/查单推进到配送中或已完成的订单，
+ * 不把先到的“已取货”回调覆盖回等待骑手。
+ */
+async function markOrdersSubmitted(id, orderIds) {
+  await txn(async (tx) => {
+    for (const oid of orderIds) {
+      const o = await txDoc(tx, 'orders', oid);
+      if (!o || o.shipmentId !== id) continue;
+      const data = { deliveryCostIncurred: true, deliveryFeeIncurred: true };
+      if (!['in_transit', 'completed', 'cancelled'].includes(o.logisticsStatus)) data.logisticsStatus = 'courier_waiting';
+      await tx.collection('orders').doc(oid).update({ data });
+    }
+  });
 }
 /** 处理出错：按阶段区分“平台明确拒绝（可重试）”“结果不确定（查单或转人工）”“打印未确认”。 */
 async function shipmentFailure(id, e, lease) {

@@ -104,3 +104,20 @@ test('O4-P2 平台取消时订单正在退款（资金锁）：暂不释放但�
   assert.equal((await read('orders', 'o3')).courierCancelledAt, clock);
   assert.equal((await admin.dashboard()).courierCancelled, 1, '只算一次（运单已释放，订单待重发）');
 });
+
+// ---------- O4-P3 运单状态并发 ----------
+test('O4-P3 发单后骑手立即取货的回调先到：发单收尾不把订单从“配送中”改回“等待骑手”', async () => {
+  await order('o4');
+  dada.verifyCallback = () => true;
+  dada.create = async (c, s) => {
+    platform.status = 3; // 平台秒接单并取货，回调先于发单收尾到达
+    await fulfillment.handleCallback({ order_id: s._id, signature: 'sig', update_time: Math.floor(clock / 1000) });
+    return { accepted: true };
+  };
+  const sid = await dispatch('o4', 'r1');
+  const o = await read('orders', 'o4'), s = await read('shipments', sid);
+  assert.equal(s.state, 'in_transit');
+  assert.equal(o.logisticsStatus, 'in_transit');
+  assert.equal(o.status, 'shipped');
+  assert.equal(o.deliveryCostIncurred, true);
+});
