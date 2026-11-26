@@ -69,7 +69,7 @@
         <view class="clamp-2">{{item.name}}</view>
         <view class="small muted">{{item.skuName === '默认' ? '' : item.skuName}} ×{{item.qty}}<text wx:if="{{item.refundedQty}}"> · 已退{{item.refundedQty}}份</text></view>
       </view>
-      <text>¥{{f.money(item.netAmount == null ? item.price * item.qty : item.netAmount)}}</text>
+      <text>¥{{f.money(item.lineAmount)}}</text>
     </view>
     <view class="dash"></view>
     <view wx:if="{{!o.inStore}}" class="between small">

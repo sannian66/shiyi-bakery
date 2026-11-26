@@ -157,8 +157,13 @@ const timesChangedText = (o) =>
   o.groupTimesChangedAt && ['unpaid', 'paid'].includes(o.status)
     ? '店铺在 ' + time(o.groupTimesChangedAt) + ' 调整了领取/发货时间，请以上面的新时间为准'
     : '';
+/**
+ * 小票商品行金额（评审5-UI P2-1）：统一显示原价小计（单价×数量），满减等优惠在下方单列“优惠”一行，
+ * 逐行相加 = 当前订单金额；顾客端和后台订单详情同一口径。分摊后的实付（netAmount）只在退款时用。
+ */
+const lineAmountOf = (i) => (i.goodsAmount != null ? i.goodsAmount : (i.price || 0) * (i.qty || 0));
 function decorateOrder(o) {
-  const items = o.items || [];
+  const items = (o.items || []).map((i) => ({ ...i, lineAmount: lineAmountOf(i) }));
   const fulfillment = fulfillmentOf(o);
   const count = items.reduce((n, i) => n + Math.max(0, i.qty - (i.refundedQty || 0)), 0);
   const source = o.source || (o.type === 'group' ? 'group' : 'menu');
