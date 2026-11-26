@@ -515,6 +515,21 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   }
   assert.ok(hovered / taps >= 0.95, '点按反馈覆盖率 ' + hovered + '/' + taps);
  });
+ await test('R2 P3-10 满减与运费规则只有店主能改：店员保存不提交这些字段、输入框禁用', async () => {
+  const S = { notice: '', shippingFee: 1000, freeShippingOver: 0, fullReduceTiers: [{ over: 10000, off: 1000 }], deliveryTiers: [{ maxM: 3000, fee: 500 }], deliveryMaxM: 5000, deliveryFreeOver: 0, openingHours: [], memberLevels: [], topupTiers: [], heroProductIds: [] };
+  for (const owner of [false, true]) {
+   const h = harness(); h.app.globalData.isOwner = owner;
+   h.api((action) => action === 'settings' ? JSON.parse(JSON.stringify(S)) : action === 'products' ? { products: [] } : S);
+   const p = h.page('admin/settings/settings'); p.trackEdits = () => {}; p.clearDirty = () => {};
+   await p.onLoad(); await p.save();
+   const sent = h.calls.find((c) => c.action === 'saveSettings').params.settings;
+   for (const k of ['shippingFee', 'freeShippingOver', 'fullReduceTiers', 'deliveryTiers', 'deliveryFreeOver']) assert.equal(k in sent, owner, k);
+   assert.equal('deliveryMaxM' in sent, true);
+  }
+  const tpl = fs.readFileSync(path.join(ROOT, 'admin/settings/settings.wxml'), 'utf8');
+  for (const k of ['shippingFee', 'freeShippingOver', 'item.over', 'item.off', 'item.maxKm', 'item.fee', 'deliveryFreeYuan']) assert.ok(tpl.includes('disabled="{{!isOwner}}" value="{{' + k + '}}"'), k);
+  assert.ok(tpl.includes('wx:if="{{isOwner}}" class="op" style="margin-top: 16rpx" bindtap="addReduce"') && tpl.includes('wx:if="{{isOwner}}" class="op" style="margin-top: 16rpx" bindtap="addTier"'));
+ });
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
 })().catch(e=>{console.error(e);process.exitCode=1});

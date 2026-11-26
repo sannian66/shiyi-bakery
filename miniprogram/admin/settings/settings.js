@@ -1,4 +1,6 @@
 const api = require('../../utils/api');
+// 满减与运费规则直接决定顾客实付，只有店主能改（后端 saveSettings 同样校验）
+const OWNER_PRICING_KEYS = ['shippingFee', 'freeShippingOver', 'fullReduceTiers', 'deliveryTiers', 'deliveryFreeOver'];
 const { chooseImages, uploadImages, uploadFailed } = require('../../utils/upload');
 const { cnDate, cnHM, cnTs, navigate } = require('../../utils/util');
 
@@ -182,7 +184,10 @@ Page({
       deliveryFreeOver: fen(deliveryFreeYuan),
     };
     if (this.data.isOwner) { settings.memberLevels = this.data.levels.map((l) => ({ id: l.id, name: l.name, threshold: fen(l.thresholdYuan) })); settings.topupTiers = this.data.topups.map((t) => fen(t.yuan)); }
-    else { delete settings.memberLevels; delete settings.topupTiers; delete settings.rechargeOpen; }
+    else {
+      // 会员充值与满减/运费规则只有店主能改（R2 P3-10）：店员保存时不提交这些字段，后端保留原值
+      ['memberLevels', 'topupTiers', 'rechargeOpen', ...OWNER_PRICING_KEYS].forEach((k) => delete settings[k]);
+    }
     if (settings.temporarilyClosed && settings.pauseUntil && settings.pauseUntil <= Date.now()) return wx.showToast({ title: '恢复时间需晚于现在', icon: 'none' });
     this.saving = true;
     try {

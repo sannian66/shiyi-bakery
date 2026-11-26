@@ -19,6 +19,7 @@ const { C } = common;
 const orders = require(path.join(API_DIR, 'lib/orders.js'));
 const finance = require(path.join(API_DIR, 'lib/finance.js'));
 const changes = require(path.join(API_DIR, 'lib/changes.js'));
+const admin = require(path.join(API_DIR, 'lib/admin.js'));
 const pricing = require(path.join(API_DIR, 'lib/pricing.js'));
 
 const wxPay = mock.cloudPay;
@@ -230,4 +231,18 @@ test('P3-6 超时取消：会调用微信的单剩余时间不足两次微信调
   const m = await create();
   await C('orders').doc(m._id).update({ data: { expireAt: Date.now() - 1000 } });
   assert.equal((await finance.expireUnpaidOrders({ deadline: Date.now() + 10e3 })).cancelled, 1);
+});
+
+// ---------- P3-10：满减与运费规则仅店主可改 ----------
+test('P3-10 店员不能改满减/邮费/配送费规则（403），原值照传可以保存其他设置；店主可以改', async () => {
+  await assert.rejects(admin.saveSettings({ settings: { fullReduceTiers: [{ over: 10000, off: 9999 }] } }, 'staff'), (e) => e.code === 403);
+  for (const patch of [{ shippingFee: 1 }, { freeShippingOver: 100 }, { deliveryTiers: [{ maxM: 5000, fee: 1 }] }, { deliveryFreeOver: 100 }]) {
+    await assert.rejects(admin.saveSettings({ settings: patch }, 'staff'), (e) => e.code === 403, JSON.stringify(patch));
+  }
+  const cur = await common.getSettings();
+  const s = await admin.saveSettings({ settings: { notice: '本周四店休', deliveryTiers: cur.deliveryTiers, fullReduceTiers: cur.fullReduceTiers, shippingFee: cur.shippingFee } }, 'staff');
+  assert.equal(s.notice, '本周四店休');
+  const o = await admin.saveSettings({ settings: { fullReduceTiers: [{ over: 10000, off: 1000 }], shippingFee: 800 } }, 'boss');
+  assert.deepEqual(o.fullReduceTiers.map((t) => [t.over, t.off]), [[10000, 1000]]);
+  assert.equal(o.shippingFee, 800);
 });

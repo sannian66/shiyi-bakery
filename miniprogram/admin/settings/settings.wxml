@@ -99,11 +99,11 @@
   <view class="card">
     <view class="field">
       <text class="field-label">邮费（元）</text>
-      <input class="field-input" type="digit" value="{{shippingFee}}" data-k="shippingFee" bindinput="onMoney" />
+      <input class="field-input" type="digit" disabled="{{!isOwner}}" value="{{shippingFee}}" data-k="shippingFee" bindinput="onMoney" />
     </view>
     <view class="field">
       <text class="field-label">满额包邮</text>
-      <input class="field-input" type="digit" value="{{freeShippingOver}}" data-k="freeShippingOver" bindinput="onMoney" placeholder="满多少元包邮，留空=不包邮" placeholder-class="placeholder" />
+      <input class="field-input" type="digit" disabled="{{!isOwner}}" value="{{freeShippingOver}}" data-k="freeShippingOver" bindinput="onMoney" placeholder="满多少元包邮，留空=不包邮" placeholder-class="placeholder" />
     </view>
     <view class="field">
       <text class="field-label">邮寄说明</text>
@@ -113,15 +113,16 @@
 
   <view class="adm-section">满减（每单独立，只取最高一档）</view>
   <view class="card">
+    <view wx:if="{{!isOwner}}" class="field-tip">满减、邮费和配送费只有店主能改，店员只能查看。</view>
     <view wx:for="{{reduces}}" wx:key="index" class="field">
       <text class="field-label">满</text>
-      <input class="field-input" type="digit" value="{{item.over}}" data-i="{{index}}" data-k="over" bindinput="onReduce" placeholder="元" placeholder-class="placeholder" />
+      <input class="field-input" type="digit" disabled="{{!isOwner}}" value="{{item.over}}" data-i="{{index}}" data-k="over" bindinput="onReduce" placeholder="元" placeholder-class="placeholder" />
       <text class="field-label" style="width: auto; margin: 0 12rpx">减</text>
-      <input class="field-input" type="digit" value="{{item.off}}" data-i="{{index}}" data-k="off" bindinput="onReduce" placeholder="元" placeholder-class="placeholder" />
-      <text class="op" data-i="{{index}}" bindtap="delReduce" hover-class="tap-dim">删</text>
+      <input class="field-input" type="digit" disabled="{{!isOwner}}" value="{{item.off}}" data-i="{{index}}" data-k="off" bindinput="onReduce" placeholder="元" placeholder-class="placeholder" />
+      <text wx:if="{{isOwner}}" class="op" data-i="{{index}}" bindtap="delReduce" hover-class="tap-dim">删</text>
     </view>
     <view wx:if="{{!reduces.length}}" class="muted small">还没有满减，点下面加一档</view>
-    <view class="op" style="margin-top: 16rpx" bindtap="addReduce" hover-class="tap-dim">+ 加一档</view>
+    <view wx:if="{{isOwner}}" class="op" style="margin-top: 16rpx" bindtap="addReduce" hover-class="tap-dim">+ 加一档</view>
     <view class="field-tip" style="margin-top: 14rpx; line-height: 1.7">只按商品金额算，运费不参与；堂食、自取、外卖、接龙各按自己的订单算，不凑单、不叠加。</view>
   </view>
 
@@ -130,20 +131,20 @@
     <view class="switch-row"><text>外卖接单</text><switch color="{{ui.ink}}" checked="{{s.deliveryOpen}}" data-k="deliveryOpen" bindchange="onSwitch" /></view>
     <view wx:for="{{tiers}}" wx:key="index" class="field">
       <text class="field-label">最远</text>
-      <input class="field-input" type="digit" value="{{item.maxKm}}" data-i="{{index}}" data-k="maxKm" bindinput="onTier" placeholder="公里" placeholder-class="placeholder" />
+      <input class="field-input" type="digit" disabled="{{!isOwner}}" value="{{item.maxKm}}" data-i="{{index}}" data-k="maxKm" bindinput="onTier" placeholder="公里" placeholder-class="placeholder" />
       <text class="field-label" style="width: auto; margin: 0 12rpx">收</text>
-      <input class="field-input" type="digit" value="{{item.fee}}" data-i="{{index}}" data-k="fee" bindinput="onTier" placeholder="元" placeholder-class="placeholder" />
-      <text class="op" data-i="{{index}}" bindtap="delTier" hover-class="tap-dim">删</text>
+      <input class="field-input" type="digit" disabled="{{!isOwner}}" value="{{item.fee}}" data-i="{{index}}" data-k="fee" bindinput="onTier" placeholder="元" placeholder-class="placeholder" />
+      <text wx:if="{{isOwner}}" class="op" data-i="{{index}}" bindtap="delTier" hover-class="tap-dim">删</text>
     </view>
     <view wx:if="{{!tiers.length}}" class="muted small">还没有配送范围，点下面加一档</view>
-    <view class="op" style="margin-top: 16rpx" bindtap="addTier" hover-class="tap-dim">+ 加一档</view>
+    <view wx:if="{{isOwner}}" class="op" style="margin-top: 16rpx" bindtap="addTier" hover-class="tap-dim">+ 加一档</view>
     <view class="field">
       <text class="field-label">最远接单</text>
       <input class="field-input" type="digit" value="{{deliveryMaxKm}}" data-k="deliveryMaxKm" bindinput="onMoney" placeholder="公里，超范围普通点单只能自取" placeholder-class="placeholder" />
     </view>
     <view class="field">
       <text class="field-label">满额免配送</text>
-      <input class="field-input" type="digit" value="{{deliveryFreeYuan}}" data-k="deliveryFreeYuan" bindinput="onMoney" placeholder="满多少元免配送费，留空=不免" placeholder-class="placeholder" />
+      <input class="field-input" type="digit" disabled="{{!isOwner}}" value="{{deliveryFreeYuan}}" data-k="deliveryFreeYuan" bindinput="onMoney" placeholder="满多少元免配送费，留空=不免" placeholder-class="placeholder" />
     </view>
   </view>
 

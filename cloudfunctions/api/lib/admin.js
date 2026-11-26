@@ -432,10 +432,14 @@ async function tableQrcode({ id }) {
 }
 
 // ---------- 设置 ----------
+const PRICING_KEYS = ['fullReduceTiers', 'shippingFee', 'freeShippingOver', 'deliveryTiers', 'deliveryFreeOver'];
 async function saveSettings({ settings }, openid) {
   const data = cleanSettings(settings || {});
   if (['rechargeOpen', 'topupTiers', 'memberLevels'].some((k) => k in data)) await requireOwner(openid);
   const old = await getSettings();
+  // R2 P3-10：满减与运费规则直接决定顾客实付，店员改等于绕过退款限额让利，只有店主能改；店员保存其他设置时原值照传不受影响。
+  const changedPricing = PRICING_KEYS.filter((k) => k in data && JSON.stringify(data[k]) !== JSON.stringify(old[k]));
+  if (changedPricing.length) await requireOwner(openid);
   const next = { ...old, ...data };
   if (next.rechargeOpen && !next.topupTiers.length) bad('开启充值前请先设置充值档位');
   if (next.scheduleEnabled && !next.openingHours.some((d) => d.slots.length)) bad('开启自动营业接单前请先设置营业时段');
