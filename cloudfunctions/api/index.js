@@ -130,12 +130,13 @@ const TIMER_BUDGET_MS = 50e3;
 const TASK_MIN_MS = 5e3;     // 剩余不足 5 秒就不再开新的子任务
 const LAZY_BUDGET_MS = 15e3; // 管理页兜底只占用很短时间，不拖慢店员操作
 // 先释放超时单和超时改单的库存，再按每日数量补货（与原顺序一致），资金维护与对账最后。
-const MAINTENANCE_TASKS = ['changes', 'expire', 'restock', 'finance'];
+const MAINTENANCE_TASKS = ['changes', 'expire', 'restock', 'finance', 'labels'];
 const runTask = {
   restock: () => catalog.autoRestock(),
   changes: (deadline) => changes().maintenance({ deadline }),
   expire: (deadline) => orders.expireJob({ deadline }),
   finance: (deadline) => finance().maintenance({ deadline }),
+  labels: () => labelPrinting().expireLeases(), // 打印租约超时改待核对（P3-15：不在读接口里写）
 };
 async function runMaintenance(budgetMs) {
   const start = now(); const deadline = start + budgetMs;

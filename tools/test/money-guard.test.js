@@ -200,8 +200,8 @@ test('C19/O11：定时任务50秒预算，超时的子任务跳过并在下一�
   try {
     const r1 = await api.main({ Type: 'timer' });
     assert.deepEqual(calls, ['changes']);
-    assert.deepEqual(Object.keys(r1.tasks).filter((k) => r1.tasks[k].skipped).sort(), ['expire', 'finance', 'restock']);
-    assert.deepEqual(store().counters['maintenance-state'].skipped, ['expire', 'restock', 'finance']);
+    assert.deepEqual(Object.keys(r1.tasks).filter((k) => r1.tasks[k].skipped).sort(), ['expire', 'finance', 'labels', 'restock']);
+    assert.deepEqual(store().counters['maintenance-state'].skipped, ['expire', 'restock', 'finance', 'labels']);
     calls.length = 0; changes.maintenance = async () => { calls.push('changes'); return {}; };
     const r2 = await api.main({ Type: 'timer' });
     assert.deepEqual(calls, ['expire', 'restock', 'finance', 'changes'], '上一轮没轮到的先做，补货仍在超时取消之后');

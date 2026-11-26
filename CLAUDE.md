@@ -78,7 +78,7 @@ node tools/build-assets.mjs                # 会重新生成其他插画，需�
 
 ## 商品标签打印
 
-XP-246B USB、Windows、40×30mm，店员在订单详情手动打印。`lib/label-printing.js`＋`printBridge`为受限配对／任务桥接；`admin/label-printer/`管理配对及任务；`tools/label-printer/`为PowerShell/WinForms及.NET4.8 Windows客户端。每件剩余商品一张、模拟单加测试标记，不改资金库存履约；不确定出纸不自动重试。云数据库事务仅使用doc接口、队列存counters固定文档，勿使用事务内where查询或回写只读_id。printBridge 的 `config.json` 已固定60秒；服务端出错返回503（客户端按暂时不可用重试），业务拒绝保持400/403。
+XP-246B USB、Windows、40×30mm，店员在订单详情手动打印。`lib/label-printing.js`＋`printBridge`为受限配对／任务桥接（配对失败按IP散列到64个固定计数桶，1小时内5次锁15分钟，店主新生成配对码后旧失败作废；打印中租约超时由维护任务 `labels` 落库为待核对，读接口只推算显示不写库）；`admin/label-printer/`管理配对及任务；`tools/label-printer/`为PowerShell/WinForms及.NET4.8 Windows客户端。每件剩余商品一张、模拟单加测试标记，不改资金库存履约；不确定出纸不自动重试。云数据库事务仅使用doc接口、队列存counters固定文档，勿使用事务内where查询或回写只读_id。printBridge 的 `config.json` 已固定60秒；服务端出错返回503（客户端按暂时不可用重试），业务拒绝保持400/403。
 
 ## 文档
 
