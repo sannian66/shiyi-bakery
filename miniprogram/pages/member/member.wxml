@@ -47,10 +47,14 @@
   </view>
   <view wx:if="{{topups.length}}" class="card">
     <view class="card-title">充值记录</view>
+    <view wx:if="{{confirming}}" class="small muted">支付确认中，请勿重复付款；确认后自动到账。</view>
+    <view wx:elif="{{confirmTimeout}}" class="small warn-text">还没确认到账。如已扣款请勿重复支付，可稍后点“刷新到账”，仍未到账请联系店家。</view>
     <view wx:for="{{topups}}" wx:key="_id" class="record">
       <view class="between">
         <text>充值 ¥{{f.money(item.amount)}}<text wx:if="{{item.mock}}" class="small muted"> · 测试</text></text>
-        <text wx:if="{{item.pending}}" class="link {{busy ? 'tap-dim' : ''}}" aria-disabled="{{busy}}" hover-class="tap-dim" data-id="{{item._id}}" bindtap="continueTopup" aria-role="button">继续付款</text>
+        <text wx:if="{{item.confirm === 'polling'}}" class="small muted" aria-disabled="{{true}}">确认中…</text>
+        <text wx:elif="{{item.confirm === 'timeout'}}" class="link {{busy ? 'tap-dim' : ''}}" aria-disabled="{{busy}}" hover-class="tap-dim" bindtap="checkTopup" aria-role="button">刷新到账</text>
+        <text wx:elif="{{item.pending}}" class="link {{busy ? 'tap-dim' : ''}}" aria-disabled="{{busy}}" hover-class="tap-dim" data-id="{{item._id}}" bindtap="continueTopup" aria-role="button">继续付款</text>
         <text wx:else class="small muted">{{item.status === 'paid' ? '已到账' : item.status === 'refunded' ? '已退款' : item.closed ? '已关闭' : item.mock && item.status === 'unpaid' ? '测试未付款' : '处理中'}}</text>
       </view>
       <view class="small muted">{{item.timeText}}<text wx:if="{{item.refundedAmount}}"> · 已退 ¥{{f.money(item.refundedAmount)}}</text></view>
