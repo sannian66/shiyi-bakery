@@ -229,7 +229,9 @@ const INTERNAL = {
   __payNotify: async (event) => {
     const orderNo = String(event.orderNo || '').slice(0, 64);
     if (!orderNo) return { ok: false, msg: 'missing orderNo' };
-    try { return await orders.verifyAndMarkPaid(orderNo); } catch (e) {
+    // 评审3 P2-1：回调带的微信付款时间 time_end 作为查单缺字段时的补充（以查单结果为准）。
+    const timeEnd = String(event.timeEnd || '').slice(0, 40);
+    try { return await finance().verifyPayment(orderNo, { timeEnd }); } catch (e) {
       console.error('payNotify verify', e && e.message);
       return internalError('查单失败，等待微信重试')(e);
     }

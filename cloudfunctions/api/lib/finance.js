@@ -221,6 +221,8 @@ async function markPaymentPaid(paymentNo, transactionId, verified) {
     if (p.status === 'paid') return { changed: false, payment: p };
     if (verified && (verified.amount !== p.amount || verified.openid !== p.openid)) bad('付款金额或付款人不一致，请核对'); // R2 P3-7：正式付款必须有付款人
     const data = { status: 'paid', paidAt: now(), transactionId, method: p.method || 'wechat', mock: p.environment === 'mock' || transactionId === 'MOCK' };
+    // 评审3 P2-1：微信付款时间（查单 time_end，或回调带来的 time_end）落库，微信对账单按它归日，跨零点入账不再误报。
+    if (verified && verified.wxPaidAt > 0) data.wxPaidAt = verified.wxPaidAt;
     await tx.collection('payments').doc(paymentNo).update({ data }); Object.assign(p, data);
     if (p.purpose === 'order') {
       const o = await read(tx, 'orders', p.orderId);
@@ -272,13 +274,20 @@ async function markPaymentPaid(paymentNo, transactionId, verified) {
   else if (result.payment.purpose === 'change') await require('./changes').commitChange(result.payment.targetId);
   return result.changed;
 }
-async function verifyPayment(paymentNo) {
+/** 已入账但缺微信付款时间的记录，用回调带来的 time_end 补上（只补不改）。 */
+async function backfillWxPaidAt(p, hint) {
+  const t = hint && pay.wxTimeMs(hint.timeEnd);
+  if (!t || p.wxPaidAt || !isLivePayment(p)) return;
+  await C('payments').doc(p._id).update({ data: { wxPaidAt: t } }).catch(logFail('wx-paid-at', p._id));
+}
+async function verifyPayment(paymentNo, hint) {
   let p = await getDoc('payments', paymentNo);
   if (!p) {
     const o = await getDoc('orders', paymentNo); if (!o) return { ok: false };
     p = await txn((tx) => ensureLegacyPayment(tx, o));
   }
   if (p.status === 'paid') {
+    await backfillWxPaidAt(p, hint);
     if (p.automaticRefundRequired) await refundLatePayment(p);
     if (p.purpose === 'change') await require('./changes').commitChange(p.targetId);
     return { ok: true };
@@ -294,7 +303,8 @@ async function verifyPayment(paymentNo) {
       .catch(logFail('verify-mismatch', p._id));
     bad('微信付款金额或归属不一致，请核对');
   }
-  await markPaymentPaid(paymentNo, q.transactionId, q); return { ok: true };
+  const wxPaidAt = q.wxPaidAt || pay.wxTimeMs(hint && hint.timeEnd);
+  await markPaymentPaid(paymentNo, q.transactionId, { ...q, wxPaidAt }); return { ok: true };
 }
 /** 微信侧可能已有此付款单时先查单再关单；已付款则入账并返回 paid，调用方不得取消。 */
 async function closeWechatPayment(p) {

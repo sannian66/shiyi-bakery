@@ -1,0 +1,124 @@
+// fix/money4 回归：评审3（资金，docs/审计/评审3-资金.md）P2-1～P2-4、P3-1/P3-2/P3-3/P3-5。
+// 评审复现脚本 midnight.test.js（跨零点误报）已改写为下面 P2-1 的正式用例。
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Module = require('module');
+const path = require('path');
+const mock = require('./mock-sdk');
+const resolve = Module._resolveFilename;
+Module._resolveFilename = function (req, ...rest) { return req === 'wx-server-sdk' ? require.resolve('./mock-sdk') : resolve.call(this, req, ...rest); };
+const load = Module._load;
+Module._load = function (req, parent, ...rest) {
+  if (req === './fulfillment' && parent && /lib\/orders\.js$/.test(parent.filename)) return { providerReady: async () => ({ ready: true }) };
+  return load.call(this, req, parent, ...rest);
+};
+const API_DIR = path.resolve(__dirname, '../../cloudfunctions/api');
+const shop = require(path.join(API_DIR, 'shop.config.js'));
+const common = require(path.join(API_DIR, 'lib/common.js'));
+const { C, cnDayStart, cnDate } = common;
+const orders = require(path.join(API_DIR, 'lib/orders.js'));
+const finance = require(path.join(API_DIR, 'lib/finance.js'));
+const wxbill = require(path.join(API_DIR, 'lib/wxbill.js'));
+const api = require(API_DIR);
+
+const wxPay = mock.cloudPay;
+const original = { ...wxPay };
+const store = () => mock.__store();
+async function put(coll, id, data) { await C(coll).doc(id).set({ data }); }
+const realNow = Date.now;
+const DAY = 86400e3;
+async function setup() {
+  Date.now = realNow;
+  mock.__reset(); common.resetSecretCache();
+  Object.assign(wxPay, original); delete wxPay.downloadBill;
+  shop.MCH_ID = ''; shop.MOCK_PAY = true;
+  process.env.INTERNAL_KEY = 'test-internal-key';
+  await put('users', 'boss', { role: 'admin', owner: true, createdAt: 1 });
+  await put('users', 'staff', { role: 'admin', createdAt: 2 });
+  await put('users', 'alice', { role: 'customer' });
+  await put('products', 'p', { name: '卷', onSale: true, dinein: true, pickup: true, delivery: true, skus: [{ id: 's', name: '单个', price: 1200, stock: 30 }] });
+  await put('settings', 'shop', { rechargeOpen: true, topupTiers: [10000], memberLevels: [], latitude: 30, longitude: 120, deliveryTiers: [{ maxM: 5000, fee: 500 }], deliveryMaxM: 5000 });
+}
+test.beforeEach(setup);
+test.afterEach(() => { Date.now = realNow; delete process.env.INTERNAL_KEY; });
+
+const live = () => { shop.MCH_ID = 'merchant'; shop.MOCK_PAY = false; };
+async function createOrder(openid, p) {
+  const q = await orders.checkoutQuote(openid, p);
+  return orders.createOrder(openid, { ...p, quoteToken: q.quoteToken });
+}
+const create = (qty = 1) => createOrder('alice', { source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty }] });
+// 微信 V2 交易对账单（字段以 ` 开头）
+const yuanOf = (f) => '`' + (f / 100).toFixed(2);
+const HEAD = '交易时间,公众账号ID,商户号,特约商户号,设备号,微信订单号,商户订单号,用户标识,交易类型,交易状态,付款银行,货币种类,应结订单金额,代金券金额,商品名称,商户数据包,手续费,费率,订单金额,费率备注';
+const bill = (rows) => HEAD + '\n' + rows.map((r) => ['`x', '`a', '`1', '`m', '`', '`TX' + r.no, '`' + r.no, '`o', '`JSAPI', '`SUCCESS', '`CFT', '`CNY',
+  yuanOf(r.amount), '`0.00', '`b', '`', '`0.00', '`0.60%', yuanOf(r.amount), '`'].join(',')).join('\n') + '\n';
+const wxTimeOf = (ts) => new Date(ts + 8 * 3600e3).toISOString().replace(/\D/g, '').slice(0, 14);
+
+// ---------- P2-1：微信付款时间落库，对账单按微信时间归日 ----------
+async function midnightPayment({ queryHasTimeEnd }) {
+  live(); mock.__state.openid = 'alice';
+  const dayX = cnDayStart() - 3 * DAY;
+  Date.now = () => dayX + DAY - 5 * 60e3; // X 日 23:55 下单并发起微信支付
+  const o = await create();
+  await finance.payOrder('alice', { id: o._id });
+  const wxPaidAt = dayX + DAY - 10e3; // 顾客 X 日 23:59:50 付款成功（微信 time_end）
+  mock.__state.paidOrders.add(o._id);
+  if (queryHasTimeEnd) mock.__state.paidTimes.set(o._id, wxTimeOf(wxPaidAt));
+  Date.now = () => dayX + DAY + 5 * 60e3; // 次日 00:05 才核实入账
+  return { o, dayX, wxPaidAt };
+}
+async function reconcileThreeDays(o, dayX) {
+  wxPay.downloadBill = async (q) => ({ returnCode: 'SUCCESS',
+    data: q.billType === 'SUCCESS' && q.billDate === cnDate(dayX) ? bill([{ no: o._id, amount: 1200 }]) : HEAD + '\n' });
+  Date.now = () => dayX + 4 * DAY;
+  const out = [];
+  for (let d = 0; d < 3; d++) out.push(await wxbill.wechatBillReconcile({ day: dayX + d * DAY + 3600e3, scheduled: true }));
+  return out;
+}
+test('P2-1 跨零点付款、回调丢失、次日查单入账：wxPaidAt 落库为微信 time_end，X/X+1/X+2 三天对账单都没有差异', async () => {
+  const { o, dayX, wxPaidAt } = await midnightPayment({ queryHasTimeEnd: true });
+  await finance.verifyPayment(o._id);
+  const p = store().payments[o._id];
+  assert.equal(p.status, 'paid');
+  assert.equal(p.wxPaidAt, wxPaidAt, '微信付款时间落库');
+  assert.ok(p.paidAt > dayX + DAY, '本地入账时间在次日');
+  const [x, x1, x2] = await reconcileThreeDays(o, dayX);
+  assert.deepEqual([x.anomalyCount, x1.anomalyCount, x2.anomalyCount], [0, 0, 0], JSON.stringify([x.anomalies, x1.anomalies, x2.anomalies]));
+  assert.equal(x.totals.localPaid, 1200, '按微信时间归到 X 日');
+  assert.equal(x1.totals.localPaid, 0);
+  assert.deepEqual(x1.carry, []);
+});
+
+test('P2-1 查单不带 time_end 时，回调转发的 time_end 写入 wxPaidAt（api 内部入口与 payNotify 都转发）', async () => {
+  const { o, dayX, wxPaidAt } = await midnightPayment({ queryHasTimeEnd: false });
+  // payNotify 把微信回调里的 time_end 一并转给 api
+  const payNotify = require('../../cloudfunctions/payNotify');
+  mock.__state.openid = '';
+  mock.__state.functionHandler = (p) => api.main(p.data, {}).then((result) => ({ result }));
+  const r = await payNotify.main({ outTradeNo: o._id, time_end: wxTimeOf(wxPaidAt) });
+  assert.equal(r.errcode, 0);
+  assert.equal(mock.__state.functionCalls[0].data.timeEnd, wxTimeOf(wxPaidAt));
+  assert.equal(store().payments[o._id].wxPaidAt, wxPaidAt);
+  const [x, x1, x2] = await reconcileThreeDays(o, dayX);
+  assert.deepEqual([x.anomalyCount, x1.anomalyCount, x2.anomalyCount], [0, 0, 0]);
+});
+
+test('P2-1 已入账但缺微信时间的付款，后到的回调补写 wxPaidAt；已有的不覆盖', async () => {
+  const { o, wxPaidAt } = await midnightPayment({ queryHasTimeEnd: false });
+  await finance.verifyPayment(o._id);
+  assert.equal(store().payments[o._id].wxPaidAt, undefined, '查单和回调都没有时间就不写');
+  await finance.verifyPayment(o._id, { timeEnd: wxTimeOf(wxPaidAt) });
+  assert.equal(store().payments[o._id].wxPaidAt, wxPaidAt);
+  await finance.verifyPayment(o._id, { timeEnd: wxTimeOf(wxPaidAt + 3600e3) });
+  assert.equal(store().payments[o._id].wxPaidAt, wxPaidAt, '不覆盖');
+});
+
+test('P2-1 对照：没有微信时间时仍按本地时间归日（跨零点只在 X+2 报一次，等同修复前行为）', async () => {
+  const { o, dayX } = await midnightPayment({ queryHasTimeEnd: false });
+  await finance.verifyPayment(o._id);
+  const [x, x1, x2] = await reconcileThreeDays(o, dayX);
+  assert.deepEqual([x.anomalyCount, x1.anomalyCount, x2.anomalyCount], [0, 0, 1]);
+  assert.equal(x2.anomalies[0].kind, 'local_payment_missing_in_wx');
+});
+

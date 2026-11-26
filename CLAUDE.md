@@ -10,7 +10,7 @@
 - 店主为首位加入的店员；旧数据无标记时 `ownerOf` 补最早店员。店里还没有店员时，只能用一次性开店码 `settings/secret.bootstrapCode`（或云函数环境变量 `ADMIN_BOOTSTRAP_CODE`）成为店主，事务内核销、用后作废；普通邀请码在首位店主出现前不生效。`ADMIN_INVITE_CODE` 默认留空，邀请码由店主在店员页设置并存 `settings/secret`。邀请码失败5次锁1小时，手机更新存 `settings/secret`，不在公共设置返回。
 - 店员退款（含改单退差价、合并退邮费）在预留退款的同一事务里检查三道限额：单笔及同一订单店员累计不超过 `shop.config.js` 的 `STAFF_REFUND_LIMIT`（分，默认20000，0为不限），该店员当日（北京时间）累计不超过 `STAFF_DAILY_REFUND_LIMIT`（默认60000，0为不限；两项各自独立生效）；超过返回字符串 code `NEED_OWNER`，由店主操作；前端提示“需店主操作”并换新请求号。撤销退款扣回累计。
 - 微信退款被确定性拒绝或异常（CHANGE）进入 `failed` 终态并记录原因，订单保持资金锁；店主用 `resolveRefund`（参数 `resolution`=retry/offline/cancel，线下已退和撤销须填说明）结案，结案前先查微信、期间占用退款租约。维护队列按 `nextCheckAt` 指数退避，连续5次失败标记需要关注。每天自动逐笔核对前一天资金（`fundsReconcile`，含订单累计实收/退款；定时器停过会从上次完成日补跑，最多7天），异常与失败退款由 `fundsAlerts` 在后台首页逐条提醒店主。
-- 资金兜底（评审2）：付款期限过后10分钟仍 unpaid 的付款记录由维护统一查单（已付入账、未付关单，充值单标 `closed`）；已发起微信付款过期30分钟未核对、改单补款已付30分钟未生效（`commitError`）、余额已扣10分钟未落账（`reservedAt`）、超时取消连续失败≥3次都进首页告警。`lib/wxbill.js` 正式收款时每天10点后下载前一天微信交易/退款对账单逐笔比对（`wechatBillReconcile` 店主可手动），下载不可用或失败降级记录、退避重试并告警。查退款成功但 `refund_fee` 与记录不符进入 failed（`AMOUNT_MISMATCH`），只能线下已退结案；正式付款查单必须带付款人且一致。
+- 资金兜底（评审2）：付款期限过后10分钟仍 unpaid 的付款记录由维护统一查单（已付入账、未付关单，充值单标 `closed`）；已发起微信付款过期30分钟未核对、改单补款已付30分钟未生效（`commitError`）、余额已扣10分钟未落账（`reservedAt`）、超时取消连续失败≥3次都进首页告警。`lib/wxbill.js` 正式收款时每天10点后下载前一天微信交易/退款对账单逐笔比对（`wechatBillReconcile` 店主可手动），下载不可用或失败降级记录、退避重试并告警。付款入账时写 `wxPaidAt`（查单 time_end，查单没有时用 payNotify 转发的回调 time_end），对账单按它归日，跨零点核实入账不误报。查退款成功但 `refund_fee` 与记录不符进入 failed（`AMOUNT_MISMATCH`），只能线下已退结案；正式付款查单必须带付款人且一致。
 - 满减、邮费、包邮门槛、配送阶梯与免配送门槛只有店主能改（店员原值照传不受影响）。
 - `tableList` 只在 `ADMIN` 下（测试选桌）；顾客只能凭扫码桌码 `table` 解析单桌，新桌码用密码学随机数。
 - `lib/catalog.js`：商品、分类、桌台、开团、图文及库存补货；`lib/rules.js`：北京时间营业时段及临时暂停；`lib/pricing.js`：活动分摊与费用。
