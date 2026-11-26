@@ -1,6 +1,6 @@
 // 付款、储值、退款及追加式流水。外部微信调用不放进数据库事务。
 const crypto = require('crypto');
-const { C, _, bad, now, txn, cnDate, cnDayStart, getDoc, txGet, getAllCapped, getSettings, str, logError, logFail } = require('./common');
+const { C, _, bad, BizError, now, txn, cnDate, cnDayStart, getDoc, txGet, getAllCapped, getSettings, str, logError, logFail } = require('./common');
 const pay = require('./pay');
 const wxbill = require('./wxbill');
 const model = require('./order-model'); // 订单形状/锁后补状态只依赖 order-model，不经 orders（减少循环）
@@ -442,24 +442,34 @@ async function payRecord(openid, paymentNo, method, ctx) {
   }
   // 先标记「发起中」并把付款期限补足到微信要求的至少5分钟（每笔最多比原期限多6分钟，不能无限续占库存）；
   // 统一下单成功后才写 initiatedAt，失败不会留下「已发起」的假记录。
+  // 评审4 P3-2：第一次发起前把统一下单的业务参数（含 timeExpire、IP、标题）存进 wxOrderParams；上次超时没拿到结果时
+  // 原样复用（微信要求重入参数一致），不重新计算过期时间。复用的过期时间不足 1 分钟就不再发起。
   const prepared = await txn(async (tx) => {
     const current = await read(tx, 'payments', paymentNo);
     if (!current || current.status !== 'unpaid' || current.expireAt <= now()) bad('付款单已关闭或超时');
     if (current.method && current.method !== 'wechat') bad('请继续使用已选择的付款方式');
     if (current.initiatedAt && current.wxPayment) return { reuse: current.wxPayment };
+    if (current.wxOrderParams) {
+      if (pay.wxTimeMs(current.wxOrderParams.timeExpire) < now() + REENTRY_MIN_MS) bad('付款时间不足，订单即将超时，请重新下单');
+      await tx.collection('payments').doc(paymentNo).update({ data: { method: 'wechat', initiatingAt: now() } });
+      return { payment: { ...current, method: 'wechat' }, reentry: true };
+    }
     const cap = (current.firstCreatedAt || current.createdAt || now()) + shop.UNPAID_TIMEOUT_MIN * 60e3 + pay.MIN_PAY_WINDOW_MS;
     const needed = now() + pay.MIN_PAY_WINDOW_MS;
     if (needed > cap) bad('付款时间不足，订单即将超时，请重新下单');
     const expireAt = Math.max(current.expireAt, needed);
-    await tx.collection('payments').doc(paymentNo).update({ data: { method: 'wechat', initiatingAt: now(), expireAt } });
+    const wxOrderParams = pay.unifiedParams({ ...current, expireAt }, openid, ctx);
+    await tx.collection('payments').doc(paymentNo).update({ data: { method: 'wechat', initiatingAt: now(), expireAt, wxOrderParams } });
     if (expireAt > current.expireAt) await extendTargetExpire(tx, current, expireAt);
-    return { payment: { ...current, method: 'wechat', expireAt } };
+    return { payment: { ...current, method: 'wechat', expireAt, wxOrderParams } };
   });
   if (prepared.reuse) return { payment: prepared.reuse };
   let payment;
   try { payment = await pay.unifiedPayment(prepared.payment, openid, ctx); } catch (e) {
     await C('payments').doc(paymentNo).update({ data: { initiateFailedAt: now(), initiateError: String(e && e.message || '').slice(0, 100) } })
       .catch(logFail('pay-initiate', paymentNo));
+    // 复用的参数被微信明确拒绝（不是超时）：查单确认微信侧没有这笔单，才清掉存的参数，下次按新期限重新发起。
+    if (prepared.reentry && e instanceof BizError) await forgetOrderParams(paymentNo).catch(logFail('pay-reentry', paymentNo));
     throw e;
   }
   const still = await txn(async (tx) => {
@@ -470,6 +480,17 @@ async function payRecord(openid, paymentNo, method, ctx) {
   });
   if (!still) { await pay.close(prepared.payment.paymentNo).catch(logFail('pay-close', paymentNo)); bad('付款单已关闭或超时'); }
   return { payment };
+}
+const REENTRY_MIN_MS = 60e3;
+/** 评审4 P3-2：复用参数仍被拒时，确认微信侧没有这笔单（ORDERNOTEXIST）才清掉 wxOrderParams；查单失败或单已存在就保留（参数必须一致）。 */
+async function forgetOrderParams(paymentNo) {
+  const q = await pay.query(paymentNo);
+  if (q.state !== 'NOTEXIST') return false;
+  await txn(async (tx) => {
+    const current = await read(tx, 'payments', paymentNo);
+    if (current && current.status === 'unpaid' && !current.initiatedAt) await tx.collection('payments').doc(paymentNo).update({ data: { wxOrderParams: null } });
+  });
+  return true;
 }
 async function extendTargetExpire(tx, p, expireAt) {
   const target = p.purpose === 'order' ? ['orders', p.orderId || p.targetId] : p.purpose === 'change' ? ['order_changes', p.targetId] : ['topups', p.targetId];

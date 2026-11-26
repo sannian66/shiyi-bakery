@@ -64,14 +64,20 @@ const errCodeOf = (r) => String(field(r, 'errCode') || '').toUpperCase();
 const errMsgOf = (r) => String(field(r, 'errCodeDes') || field(r, 'returnMsg') || field(r, 'errMsg') || '');
 const returnFail = (r) => field(r, 'returnCode') === 'FAIL';
 
+/**
+ * 评审4 P3-2：统一下单的业务参数（不含随机串）。微信要求「订单重入时参数值与原请求一致」，
+ * 第一次发起前由 finance 把它存进付款记录（wxOrderParams），超时重试时原样复用，不重新计算 timeExpire / IP。
+ */
+function unifiedParams(p, openid, ctx) {
+  return { body: String(p.title || '十一的面包订单').slice(0, 40), outTradeNo: p.paymentNo || p._id,
+    spbillCreateIp: ctx && ctx.CLIENTIP || '127.0.0.1', subMchId: shop.MCH_ID, totalFee: p.amount,
+    envId: cloud.getWXContext().ENV, functionName: 'payNotify', tradeType: 'JSAPI',
+    openid, timeExpire: wxTime(Math.max(p.expireAt, Date.now() + MIN_PAY_WINDOW_MS)) };
+}
 async function unifiedPayment(p, openid, ctx) {
   if (unavailable()) bad('小店暂未开通在线收款');
-  const r = await call('unifiedOrder', {
-    body: String(p.title || '十一的面包订单').slice(0, 40), outTradeNo: p.paymentNo || p._id,
-    spbillCreateIp: ctx && ctx.CLIENTIP || '127.0.0.1', subMchId: shop.MCH_ID, totalFee: p.amount,
-    envId: cloud.getWXContext().ENV, functionName: 'payNotify', nonceStr: nonce(), tradeType: 'JSAPI',
-    openid, timeExpire: wxTime(Math.max(p.expireAt, Date.now() + MIN_PAY_WINDOW_MS)),
-  });
+  const params = p.wxOrderParams && typeof p.wxOrderParams === 'object' ? p.wxOrderParams : unifiedParams(p, openid, ctx);
+  const r = await call('unifiedOrder', { ...params, nonceStr: nonce() });
   if (!success(r) || !r.payment) bad('发起支付失败：' + (errMsgOf(r) || '请稍后再试'));
   return r.payment;
 }
@@ -262,5 +268,5 @@ async function downloadBill({ billDate, billType }) {
   throw Object.assign(new BizError('微信对账单返回格式无法识别（返回键：' + (summary.keys || summary.kind || '无') + '）'), { data: { summary, unrecognized: true } });
 }
 module.exports = { downloadBill, isMock, unavailable, currentEnv, mockEnvAllowed, mockEnvLooksTest, mockConfirmed, assertMockConfirmed,
-  MIN_PAY_WINDOW_MS, PAY_TIMEOUT_MS, wxTime, unifiedOrder, unifiedPayment,
+  MIN_PAY_WINDOW_MS, PAY_TIMEOUT_MS, wxTime, unifiedOrder, unifiedPayment, unifiedParams,
   query, close, refund, queryRefund, refundDesc, wxTimeMs, payerOf, isTransientRefund, retryAfterMs, summarize, field };

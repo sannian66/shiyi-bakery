@@ -120,3 +120,61 @@ test('P3-1 对账：返回 SUCCESS 却认不出账单 → status=error、退避�
   assert.equal(ok.status, 'done');
   assert.deepEqual(ok.billKeys, { trade: 'payload', refund: 'payload' });
 });
+
+// ---------- P3-2：统一下单超时后重试，参数（含 timeExpire）与第一次完全一致 ----------
+const strip = (c) => { const { nonceStr, ...rest } = c; return rest; };
+test('P3-2 统一下单本地超时、微信侧已建单：重试时复用第一次的 timeExpire / IP / 标题，期限不再顺延', async () => {
+  live(); mock.__state.openid = 'alice';
+  const o = await create();
+  const t0 = Date.now();
+  let n = 0; let firstExpire = 0;
+  mock.__state.payHooks.unifiedOrder = (p) => { n++; if (n === 1) { mock.__state.payCalls.push(p); return new Promise(() => {}); } return null; };
+  const saved = pay.PAY_TIMEOUT_MS; pay.PAY_TIMEOUT_MS = 20;
+  try {
+    await assert.rejects(finance.payOrder('alice', { id: o._id }, { CLIENTIP: '10.0.0.1' }), /超时/);
+    const p1 = store().payments[o._id];
+    assert.ok(p1.wxOrderParams && p1.wxOrderParams.timeExpire, '第一次发起前存下参数');
+    assert.ok(!p1.initiatedAt);
+    firstExpire = p1.expireAt;
+    Date.now = () => t0 + 3 * 60e3; // 3 分钟后顾客重试，换了网络（IP 不同）
+    const r = await finance.payOrder('alice', { id: o._id }, { CLIENTIP: '10.9.9.9' });
+    assert.ok(r.payment);
+  } finally { pay.PAY_TIMEOUT_MS = saved; }
+  const calls = mock.__state.payCalls.filter((c) => c.outTradeNo === o._id && !c.refund);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(strip(calls[1]), strip(calls[0]), '重入参数与第一次一致（随机串除外）');
+  assert.equal(calls[1].spbillCreateIp, '10.0.0.1');
+  assert.equal(store().payments[o._id].expireAt, firstExpire, '付款期限没有因重试顺延');
+  assert.ok(store().payments[o._id].initiatedAt);
+});
+
+test('P3-2 复用参数被微信明确拒绝且查单 ORDERNOTEXIST：清掉存的参数，下次按新期限重新发起；剩余不足 1 分钟不再发起', async () => {
+  live(); mock.__state.openid = 'alice';
+  const o = await create();
+  const t0 = Date.now();
+  let n = 0;
+  mock.__state.payHooks.unifiedOrder = (p) => {
+    n++;
+    if (n === 1) return Promise.reject(Object.assign(new Error('微信支付unifiedOrder超时'), { code: 'TIMEOUT' }));
+    if (n === 2) { mock.__state.payCalls.push(p); return { returnCode: 'SUCCESS', resultCode: 'FAIL', errCode: 'INVALID_REQUEST', errCodeDes: '参数错误' }; }
+    return null;
+  };
+  mock.__state.payHooks.queryOrder = () => ({ returnCode: 'SUCCESS', resultCode: 'FAIL', errCode: 'ORDERNOTEXIST' });
+  await assert.rejects(finance.payOrder('alice', { id: o._id }), /超时/);
+  const first = store().payments[o._id].wxOrderParams;
+  await assert.rejects(finance.payOrder('alice', { id: o._id }), /发起支付失败/);
+  assert.equal(store().payments[o._id].wxOrderParams, null, '微信侧没有这笔单：清掉旧参数');
+  Date.now = () => t0 + 60e3;
+  const r = await finance.payOrder('alice', { id: o._id });
+  assert.ok(r.payment);
+  const fresh = store().payments[o._id].wxOrderParams;
+  assert.ok(fresh && fresh.timeExpire >= first.timeExpire);
+  // 另一单：存的参数只剩不到 1 分钟 → 不再发起
+  const o2 = await create();
+  mock.__state.payHooks.unifiedOrder = () => Promise.reject(Object.assign(new Error('超时'), { code: 'TIMEOUT' }));
+  await assert.rejects(finance.payOrder('alice', { id: o2._id }), /超时/);
+  const exp = pay.wxTimeMs(store().payments[o2._id].wxOrderParams.timeExpire);
+  Date.now = () => exp - 30e3;
+  await put('payments', o2._id, { ...store().payments[o2._id], expireAt: exp + 60e3 });
+  await assert.rejects(finance.payOrder('alice', { id: o2._id }), /付款时间不足/);
+});
