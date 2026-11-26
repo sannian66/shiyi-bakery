@@ -67,6 +67,36 @@ function keepOriginalPricing(o, nextBill, selection, nextAddress, sameAddress) {
   }
   nextBill.total = nextBill.goodsAmount - nextBill.discountAmount + nextBill.shippingFee;
 }
+const yuan = (cents) => (cents / 100).toFixed(2).replace(/\.00$/, '');
+/**
+ * O5-P2-2 满减口径 A（店主未最终确认，单独提交便于回退）：订单退过商品后再改商品时，
+ * 仍保留的那几件沿用原行已分摊的优惠（按件数比例取剩余优惠），新增/加量部分按原活动规则：
+ * 整单优惠 = max(按规则重算的满减, 保留件的已分摊优惠)，后者不超过原订单优惠。
+ * 这样不会因为退款后剩余商品不够门槛而向顾客追补款；减掉的商品按分摊后的净额退，与退款口径一致。
+ * 没退过款的订单不受影响（仍按原活动规则重算，CLAUDE.md 约定）。返回给店员的提示，没调整时返回空串。
+ */
+function retainRefundedDiscount(o, nextBill) {
+  if (!o.items.some((l) => (l.refundedQty || 0) > 0)) return '';
+  const original = new Map(o.items.map((l) => [lineKey(l), l]));
+  const kept = nextBill.items.map((l) => {
+    const prev = original.get(lineKey(l)), left = prev ? remainingQty(prev) : 0;
+    if (!prev || left <= 0) return 0;
+    const lineNet = prev.netAmount === undefined ? prev.price * prev.qty - (prev.discountAmount || 0) : prev.netAmount;
+    const leftDiscount = Math.max(0, prev.price * left - Math.max(0, lineNet - (prev.refundedAmount || 0)));
+    return Math.floor(leftDiscount * Math.min(l.qty, left) / left);
+  });
+  const keptDiscount = Math.min(kept.reduce((s, n) => s + n, 0), o.discountAmount || 0);
+  const rule = nextBill.discountAmount;
+  if (keptDiscount <= rule) return '';
+  nextBill.items = nextBill.items.map((l, i) => {
+    const goods = l.price * l.qty, d = Math.min(goods, kept[i]);
+    return { ...l, goodsAmount: goods, discountAmount: d, netAmount: goods - d };
+  });
+  nextBill.discountAmount = nextBill.items.reduce((s, l) => s + l.discountAmount, 0);
+  if (!nextBill.promotion && o.promotion) Object.assign(nextBill, { promotion: o.promotion, discountLabel: o.discountLabel || '' });
+  nextBill.total = nextBill.goodsAmount - nextBill.discountAmount + nextBill.shippingFee;
+  return `本单退过商品：保留商品沿用原满减分摊优惠 ¥${yuan(nextBill.discountAmount)}（按剩余商品重算为 ¥${yuan(rule)}），不向顾客追补`;
+}
 async function previewIn(tx, params) {
   const o = await finance.read(tx, 'orders', params.id); assertEditable(o);
   const selection = orders.orderShape(o);
@@ -92,6 +122,7 @@ async function previewIn(tx, params) {
   const nextBill = orders.bill(lines, o.pricingPolicy, selection, nextAddress);
   if (!lines.length) { nextBill.shippingFee = 0; nextBill.total = 0; }
   else if (goodsUnchanged(o, lines)) keepOriginalPricing(o, nextBill, selection, nextAddress, params.address === undefined);
+  const promotionNote = lines.length ? retainRefundedDiscount(o, nextBill) : '';
   const before = new Map(o.items.map((l) => [l.productId + '|' + l.skuId, { ...l, qty: l.qty - (l.refundedQty || 0) }]));
   const after = new Map(lines.map((l) => [l.productId + '|' + l.skuId, l]));
   const reservedItems = [], returnedItems = [];
@@ -110,7 +141,7 @@ async function previewIn(tx, params) {
   const untimed = ({ reservedAt, reservations, ...l }) => ({ ...l, batches: (reservations || []).map((b) => b.qty) });
   const priced = { ...nextBill, items: (nextBill.items || []).map(untimed) };
   const quoteToken = crypto.createHash('sha256').update(JSON.stringify({ version: o.version || 0, nextBill: priced, shippingWaived, nextAddress, remark: params.remark === undefined ? o.remark || '' : str(params.remark, 200) })).digest('hex');
-  return { quoteToken, o, selection, nextBill, shippingWaived, nextAddress, nextRemark: params.remark === undefined ? o.remark || '' : str(params.remark, 200),
+  return { quoteToken, promotionNote, o, selection, nextBill, shippingWaived, nextAddress, nextRemark: params.remark === undefined ? o.remark || '' : str(params.remark, 200),
     difference, reservedItems, returnedItems, oldGoodsNet: o.items.reduce((s, l) => s + (l.netAmount === undefined ? l.price * l.qty : l.netAmount) - (l.refundedAmount || 0), 0) };
 }
 async function previewOrderChange(operator, params) {
@@ -118,7 +149,8 @@ async function previewOrderChange(operator, params) {
   const p = await txn((tx) => previewIn(tx, params));
   return { orderId: params.id, nextItems: p.nextBill.items, nextAddress: p.nextAddress, nextRemark: p.nextRemark,
     total: p.nextBill.total, difference: p.difference, goodsAmount: p.nextBill.goodsAmount, discountAmount: p.nextBill.discountAmount,
-    shippingFee: p.nextBill.shippingFee, shippingWaived: p.shippingWaived, discountLabel: p.nextBill.discountLabel, version: p.o.version || 0, quoteToken: p.quoteToken };
+    shippingFee: p.nextBill.shippingFee, shippingWaived: p.shippingWaived, discountLabel: p.nextBill.discountLabel, version: p.o.version || 0, quoteToken: p.quoteToken,
+    promotionNote: p.promotionNote };
 }
 async function createOrderChange(operator, params) {
   await requireAdmin(operator); const ownerOk = await isOwner(operator);

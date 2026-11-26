@@ -1258,6 +1258,10 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   await p.save(); h.wx.showModal = show;
   assert.ok(modals.some((m) => /没成功/.test(m.content) && /自动补做/.test(m.content)));
  });
+ await test('O5-P2-2A 改单预览显示满减口径提示（退过款的订单保留原分摊优惠）', async () => {
+  const wxml = fs.readFileSync(path.join(ROOT, 'admin/order/order.wxml'), 'utf8');
+  assert.ok(/wx:if="\{\{changePreview\.promotionNote\}\}"[^>]*>\{\{changePreview\.promotionNote\}\}/.test(wxml));
+ });
  /* ORDERS5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

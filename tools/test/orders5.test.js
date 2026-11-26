@@ -226,3 +226,51 @@ test('O5-P3-4 超时补款单撤销：剩余时间不够查单+关单（2×8 秒
     assert.equal(store().order_changes[c._id].status, 'cancelled');
   } finally { shop.MCH_ID = ''; shop.MOCK_PAY = true; }
 });
+
+// ---------- P2-2 满减口径 A：部分退款后改商品，保留原行已分摊优惠，不因退款后不够门槛向顾客追补 ----------
+test('O5-P2-2A 退 1 件后加一件便宜的（不够满减门槛）：剩余商品保留原分摊优惠，只按新增商品原价补差，并提示店员', async () => {
+  store().settings.shop.fullReduceTiers = [{ over: 2400, off: 300 }];
+  await put('products', 'q', { name: '小面包', onSale: true, dinein: true, pickup: true, skus: [{ id: 's', name: '单个', price: 500, stock: 30 }] });
+  let o = await paidOrder({ source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty: 2 }] });
+  o = await refundOne(o);
+  const items = [{ productId: 'p', skuId: 's', qty: 1 }, { productId: 'q', skuId: 's', qty: 1 }];
+  const preview = await changes.previewOrderChange('boss', { id: o._id, items });
+  assert.equal(preview.difference, 500, '按规则重算会是 +6.5 元（丢掉剩余那件的 1.5 元优惠）');
+  assert.equal(preview.discountAmount, 150);
+  assert.equal(preview.total, 1550);
+  assert.match(preview.promotionNote, /保留/);
+  const c = await previewAndCreate('boss', { id: o._id, items, requestId: 'a1' });
+  assert.equal(c.difference, 500);
+});
+
+test('O5-P2-2A 退 1 件后再去掉一件小商品：不会因为跌破门槛反而要顾客补钱，按该商品分摊后的净额退差价', async () => {
+  store().settings.shop.fullReduceTiers = [{ over: 3600, off: 600 }];
+  await put('products', 'r', { name: '小饼干', onSale: true, dinein: true, pickup: true, skus: [{ id: 's', name: '单个', price: 100, stock: 30 }] });
+  let o = await paidOrder({ source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty: 3 }, { productId: 'r', skuId: 's', qty: 1 }] });
+  assert.equal(o.total, 3100);
+  o = await refundOne(o);
+  const r = o.items.find((l) => l.productId === 'r');
+  const rNet = r.netAmount - (r.refundedAmount || 0);
+  const preview = await changes.previewOrderChange('boss', { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 2 }] });
+  assert.ok(preview.difference <= 0, '按规则重算会要顾客补款：' + preview.difference);
+  assert.equal(preview.difference, -rNet);
+  assert.match(preview.promotionNote, /保留/);
+});
+
+test('O5-P2-2A 退 1 件后加到更高的满减档：新增部分按规则享受更大优惠', async () => {
+  store().settings.shop.fullReduceTiers = [{ over: 2400, off: 300 }, { over: 3600, off: 600 }];
+  let o = await paidOrder({ source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty: 2 }] });
+  o = await refundOne(o); // 剩 1 件，净 10.5
+  const preview = await changes.previewOrderChange('boss', { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 3 }] });
+  assert.equal(preview.discountAmount, 600);
+  assert.equal(preview.total, 3000);
+  assert.equal(preview.difference, 3000 - 1050);
+});
+
+test('O5-P2-2A 没退过款的订单减量改单：仍按原活动规则重算（不受口径 A 影响）', async () => {
+  store().settings.shop.fullReduceTiers = [{ over: 2000, off: 500 }];
+  const o = await paidOrder({ source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty: 2 }] });
+  const preview = await changes.previewOrderChange('boss', { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 1 }] });
+  assert.equal(preview.difference, -700);
+  assert.ok(!preview.promotionNote);
+});
