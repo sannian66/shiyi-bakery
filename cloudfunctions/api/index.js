@@ -219,30 +219,11 @@ async function timerJob({ source = '', eventType = '' } = {}) {
   return runMaintenance(TIMER_BUDGET_MS);
 }
 
-/** 平台来源为 wx_trigger，或事件带 Type/type 且含 timer（含大小写变体与异常值，便于排查触发器配置）。 */
-function looksLikeTimer(event, source) {
-  if (source.split(',')[0] === 'wx_trigger') return true;
-  if (event === null || typeof event !== 'object') return false;
-  return [event.Type, event.type].some((t) => typeof t === 'string' && /timer/i.test(t));
-}
-async function recordTimerDiagnostic(event, ctx) {
-  const source = typeof ctx.SOURCE === 'string' ? ctx.SOURCE.slice(0, 128) : '';
-  // SOURCE 来自平台上下文；不能仅凭顾客传入 Type=Timer 就写诊断记录。
-  if (ctx.OPENID && source.split(',')[0] !== 'wx_trigger') return;
-  // 评审2 P3-6：只给“像定时事件”的调用写诊断（平台来源 wx_trigger，或事件 Type/type 含 timer）；
-  // 支付回调、物流回调、打印桥等普通无 OPENID 调用不再每次多写一次数据库。
-  if (!looksLikeTimer(event, source)) return;
-  try {
-    const objectEvent = event !== null && typeof event === 'object';
-    const type = objectEvent ? event.Type : undefined;
-    const eventType = typeof type === 'string' ? type.slice(0, 64) : type === undefined ? '' : typeof type;
-    const eventKeys = objectEvent ? ['Type', 'type', 'TriggerName', 'Time', 'Message', 'action', 'data', 'body', 'event', 'payload'].filter((key) => Object.prototype.hasOwnProperty.call(event, key)) : [];
-    await C('counters').doc('timer-diagnostic-api').set({ data: {
-      at: now(), source, eventType, eventKind: event === null ? 'null' : Array.isArray(event) ? 'array' : typeof event,
-      hasOpenid: !!ctx.OPENID, eventKeys,
-    } });
-  } catch (_) { console.error('timer diagnostic api write failed'); }
-}
+// 定时诊断与 fulfillmentWorker 同一份实现（shared/runtime.js，由 tools/cloud-shared 生成，评审4-code P3-2）。
+// 只给“像定时事件”的调用写诊断；支付回调、物流回调、打印桥等普通无 OPENID 调用不多写数据库（评审2 P3-6）。
+const recordTimerDiagnostic = require('./shared/runtime').timerDiagnosticRecorder({
+  label: 'api', docId: 'timer-diagnostic-api', write: (id, data) => C('counters').doc(id).set({ data }),
+});
 
 // ---------- 内部入口（P2-1：共享密钥） ----------
 // 只接受 payNotify / logisticsNotify / printBridge / fulfillmentWorker 带 INTERNAL_KEY 的调用；带 OPENID 或密钥不对一律 403。
