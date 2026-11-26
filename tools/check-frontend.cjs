@@ -1120,6 +1120,16 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const first=p.remove(ev({i:1}));await new Promise(r=>setImmediate(r));assert.equal(p.data.busy,true);await p.remove(ev({i:1}));await p.transfer(ev({i:1}));
   d.resolve({});await first;assert.equal(h.calls.filter(c=>c.action==='removeStaff').length,1);assert.ok(!h.calls.some(c=>c.action==='transferOwner'));assert.equal(p.data.busy,false);
  });
+ await test('第三轮UI P3 桌台页：新增/删除处理中防连点、桌名不能为空、加载失败不重复弹提示、按钮有无障碍说明',async()=>{
+  const h=harness(),p=h.page('admin/tables/tables');h.api(async()=>[{_id:'t1',name:'1 号桌',sort:0}]);await p.load();
+  assert.equal(h.calls[0].opts.silent,true,'加载失败只显示页内失败态');
+  h.wx.showModal=r=>r.success({confirm:true,content:'  '});await p.add();assert.ok(!h.calls.some(c=>c.action==='saveTable'));assert.ok(h.events.some(x=>x[0]==='toast'&&/不能为空/.test(x[1].title)));
+  const d=defer();h.api(async(a)=>a==='saveTable'?d.promise:[]);h.wx.showModal=r=>r.success({confirm:true,content:'窗边'});
+  const first=p.add();await new Promise(r=>setImmediate(r));await p.add();await p.del(ev({i:0}));d.resolve({});await first;
+  assert.equal(h.calls.filter(c=>c.action==='saveTable').length,1,'连点只建一张');assert.ok(!h.calls.some(c=>c.action==='deleteTable'));
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/tables/tables.wxml'),'utf8');
+  assert.ok(/aria-label="\{\{item\.name\}\}，点按改名"/.test(wxml)&&/aria-label="删除\{\{item\.name\}\}"/.test(wxml)&&/aria-label="\{\{qrName\}\}的点单二维码/.test(wxml));
+ });
  /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
