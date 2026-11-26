@@ -8,6 +8,20 @@ const newSku = (name = '默认') => ({ id: '', name, price: '', stock: '', daily
 /** 输入框里的数量：留空 = null（不限 / 不补货） */
 const qty = (v) => (v === '' || v == null ? null : Math.max(0, parseInt(v, 10) || 0));
 
+/** 保存前的表单检查，返回要提示的文字；空串表示可以保存（从 save 拆出，降低复杂度） */
+function formProblem({ p, skus, multi, uploading, loaded, loadError }) {
+  if (!loaded || loadError) return '资料还没加载好，请先重新加载';
+  if (uploading) return '图片还在上传';
+  if (!p.name.trim()) return '给面包起个名字吧';
+  if (!p.dinein && !p.pickup && !p.delivery && !p.mail) return '堂食、自取、外卖、邮寄至少开一个';
+  for (const s of skus) {
+    const who = multi ? '「' + s.name + '」的' : '';
+    if (multi && !s.name.trim()) return '规格名不能为空';
+    if (!(parseYuan(s.price) > 0)) return String(s.price || '').trim() ? `${who}价格格式不对，最多两位小数` : `请填写${who}价格`;
+  }
+  return '';
+}
+
 Page({
   data: {
     id: '',
@@ -147,15 +161,9 @@ Page({
   // ---- 保存 ----
   async save() {
     if (this.data.saving || this.data.saved) return; // 防连点；保存成功后直到离开页面都不能再点（评审2-UI #1）
-    const { p, skus, multi, categories, catIndex, id, uploading, loaded, loadError } = this.data;
-    if (!loaded || loadError) return wx.showToast({ title: '资料还没加载好，请先重新加载', icon: 'none' });
-    if (uploading) return wx.showToast({ title: '图片还在上传', icon: 'none' });
-    if (!p.name.trim()) return wx.showToast({ title: '给面包起个名字吧', icon: 'none' });
-    if (!p.dinein && !p.pickup && !p.delivery && !p.mail) return wx.showToast({ title: '堂食、自取、外卖、邮寄至少开一个', icon: 'none' });
-    for (const s of skus) {
-      if (multi && !s.name.trim()) return wx.showToast({ title: '规格名不能为空', icon: 'none' });
-      if (!(parseYuan(s.price) > 0)) return wx.showToast({ title: String(s.price || '').trim() ? `${multi ? '「' + s.name + '」的' : ''}价格格式不对，最多两位小数` : `请填写${multi ? '「' + s.name + '」的' : ''}价格`, icon: 'none' });
-    }
+    const { p, skus, multi, categories, catIndex, id } = this.data;
+    const problem = formProblem(this.data);
+    if (problem) return wx.showToast({ title: problem, icon: 'none' });
     const product = {
       _id: id || undefined,
       name: p.name, subtitle: p.subtitle, description: p.description, images: p.images,

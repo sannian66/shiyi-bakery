@@ -131,7 +131,8 @@ test('O5 补货后发起的改单暂占在撤销时照常返还', async () => {
   const o = await buy(2); await finance.payOrder('alice', { id: o._id });
   clock += 60e3; await catalog.restock();
   clock += 60e3;
-  const c = await changes.createOrderChange('boss', { id: o._id, requestId: 'more', items: [{ productId: 'p', skuId: 's', qty: 3 }] });
+  const { quoteToken } = await changes.previewOrderChange('boss', { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 3 }] });
+  const c = await changes.createOrderChange('boss', { id: o._id, requestId: 'more', quoteToken, items: [{ productId: 'p', skuId: 's', qty: 3 }] });
   assert.equal(await stock(), 9);
   await changes.cancelOrderChange('boss', { id: c._id });
   assert.equal(await stock(), 10);

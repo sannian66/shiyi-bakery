@@ -937,6 +937,25 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   // 与后端 rules.pickupPlan 的逐个核对在 tools/test/pickup-options.test.js（需要模拟云 SDK）
  });
  /* UI3_TESTS_END */
+ await test('P3-7 编辑已有团不带 closed（截团只走列表开关），新开团仍带 closed:false',async()=>{
+  const h=harness(),p=h.page('admin/group-edit/group-edit');h.api(()=>({}));
+  const base={g:{title:'周末团',description:'',cover:'',shipNote:'',freeShipping:false,allowedFulfillments:['express'],defaultCarrier:''},items:[{productId:'p',skuId:'s',name:'可颂',price:'10',stock:''}],startDate:'2026-11-26',startTime:'08:00',endDate:'2026-11-27',endTime:'08:00',closed:false,blocks:[],pickupDate:'',pickupStartTime:'',pickupEndTime:'',shipDate:'',shipTime:''};
+  p.setData({...base,id:'G1'});await p.save();
+  const edit=h.calls.find(c=>c.action==='saveGroup').params;assert.equal(edit.group._id,'G1');assert.ok(!('closed' in edit.group),'编辑不带 closed');
+  const n=harness(),q=n.page('admin/group-edit/group-edit');n.api(()=>({}));q.setData({...base,id:''});await q.save();
+  assert.equal(n.calls.find(c=>c.action==='saveGroup').params.group.closed,false);
+ });
+ await test('P3-8 自取时间：不选即“尽快”，提交空串；选了的时间原样提交给后端校验',async()=>{
+  const wxml=fs.readFileSync(path.join(ROOT,'pages/checkout/checkout.wxml'),'utf8');assert.ok(wxml.includes("pickupLabel || '尽快（点这里选时间）'"),'未选时间显示“尽快”');
+  const h=harness(),p=h.page('pages/checkout/checkout');p.refreshQuote=()=>{};p.setData({pickupOptions:[{hm:'15:30',label:'今天 15:30'}]});p.onPickupTime(ev({}, {value:0}));assert.equal(p.data.pickupTime,'15:30');/* 选择器改为按营业时段列出的时刻（O16 反馈），提交仍是 HH:MM */p.clearPickupTime();assert.equal(p.data.pickupTime,'');
+ });
+ await test('O19 挑选团购商品时保留团里已被归档、不在候选里的原条目',async()=>{
+  const h=harness(),p=h.page('admin/group-edit/group-edit');h.api(()=>({}));
+  p.setData({candidates:[{key:'p|s',productId:'p',skuId:'s',name:'可颂',originPrice:1000,on:true},{key:'q|s',productId:'q',skuId:'s',name:'吐司',originPrice:800,on:true}],
+   items:[{key:'old|x',productId:'old',skuId:'x',name:'老面包',price:'7',stock:'',sold:3},{key:'p|s',productId:'p',skuId:'s',name:'可颂',price:'9',stock:'',sold:0}]});
+  p.confirmPick();const keys=p.data.items.map(i=>i.key);
+  assert.deepEqual(keys,['old|x','p|s','q|s']);assert.equal(p.data.items[1].price,'9','已选条目保留原团购价');
+ });
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
 })().catch(e=>{console.error(e);process.exitCode=1});
