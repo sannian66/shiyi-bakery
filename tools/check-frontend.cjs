@@ -1275,9 +1275,48 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
    await q.paySupplement(); assert.equal(h2.calls.filter((c) => c.action === 'payChange').length, 0);
   });
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/order/order.wxml'), 'utf8');
-  assert.ok(/disabled="\{\{busy \|\| expired\}\}"[^>]*bindtap="pay"/.test(wxml), '去付款超时置灰');
+  assert.ok(/disabled="\{\{busy \|\| confirming \|\| expired\}\}"[^>]*bindtap="pay"/.test(wxml), '去付款超时置灰');
   assert.ok(wxml.includes('已超时，等待关单'));
-  assert.ok(/disabled="\{\{busy \|\| changeExpired\}\}"[^>]*bindtap="paySupplement"/.test(wxml));
+  assert.ok(/disabled="\{\{busy \|\| confirming \|\| changeExpired\}\}"[^>]*bindtap="paySupplement"/.test(wxml));
+ });
+ await test('UI5 P2-1 付款后“确认中”：带 paying=1 进详情显示确认中、禁用去付款，每 5 秒查单直到状态变化，最多约 1 分钟', async () => {
+  // pay.js：微信已付但 confirmPay 没确认到时回调 onConfirming
+  const hp = harness(); const pay = hp.load(path.join(ROOT, 'utils/pay.js')); let hooked = 0;
+  hp.api(async (a) => (a === 'payOrder' ? { payment: { timeStamp: '1' } } : { status: 'unpaid' }));
+  assert.equal(await pay.payOrder('o1', 'wechat', { onConfirming: () => hooked++ }), false); assert.equal(hooked, 1);
+  hp.api(async (a) => { if (a === 'payOrder') return { payment: {} }; throw new Error('超时'); });
+  await pay.payOrder('o1', 'wechat', { onConfirming: () => hooked++ }); assert.equal(hooked, 2);
+  hp.wx.requestPayment = (r) => r.fail({ errMsg: 'requestPayment:fail cancel' }); await pay.payOrder('o1', 'wechat', { onConfirming: () => hooked++ }); assert.equal(hooked, 2, '取消付款不算确认中');
+  // 结算页：确认中跳详情带 paying=1
+  const hc = harness(), c = hc.page('pages/checkout/checkout'); c.scope = 'takeout';
+  hc.api(async (a) => (a === 'payOrder' ? { payment: {} } : { status: 'unpaid' })); c.setData({ method: 'wechat', quote: null, pickupPhone: '' });
+  await c.payAndOpen({ _id: 'o9' }); assert.ok(hc.events.some((x) => x[0] === 'redirect' && x[1] === '/pages/order/order?id=o9&paying=1'));
+  await withClock(1e12, async (advance, now) => {
+   const h = harness(), p = h.page('pages/order/order'); let status = 'unpaid'; const expireAt = now() + 600000;
+   h.api(async (a) => (a === 'order' ? { _id: 'o1', status, expireAt, items: [], total: 100 } : { availableBalance: 500 }));
+   await p.onLoad({ id: 'o1', paying: '1' }); p.onShow(); await flush();
+   const orders = () => h.calls.filter((x) => x.action === 'order').length;
+   assert.equal(p.data.confirming, true); assert.equal(h.calls.filter((x) => x.action === 'wallet').length, 0);
+   await p.pay(); assert.equal(h.calls.filter((x) => x.action === 'payOrder').length, 0, '确认中不能再付');
+   lastTimer(h).fn(); await flush(); assert.equal(orders(), 1, '未到 5 秒不查');
+   advance(5001); lastTimer(h).fn(); await flush(); assert.equal(orders(), 2);
+   status = 'paid'; advance(5001); lastTimer(h).fn(); await flush();
+   assert.equal(p.data.o.status, 'paid'); assert.equal(p.data.confirming, false);
+   // 一直确认不到：最多 12 次后恢复去付款并提示勿重复支付
+   const h2 = harness(), q = h2.page('pages/order/order');
+   h2.api(async (a) => (a === 'order' ? { _id: 'o2', status: 'unpaid', expireAt, items: [], total: 100 } : { availableBalance: 500 }));
+   await q.onLoad({ id: 'o2', paying: '1' }); q.onShow(); await flush();
+   for (let i = 0; i < 30 && q.data.confirming; i++) { advance(5001); lastTimer(h2).fn(); await flush(); }
+   assert.equal(h2.calls.filter((x) => x.action === 'order').length, 1 + 12 + 1, '12 次查单后再读一次订单恢复付款');
+   assert.equal(q.data.confirming, false); assert.equal(q.data.confirmTimeout, true); assert.equal(q.data.wallet.availableBalance, 500);
+   for (let i = 0; i < 5; i++) { advance(5001); lastTimer(h2).fn(); await flush(); }
+   assert.equal(h2.calls.filter((x) => x.action === 'order').length, 14, '超时后不再确认轮询');
+   // 详情页付款后没确认到：进入确认中
+   h2.api(async (a) => (a === 'payOrder' ? { payment: {} } : a === 'confirmPay' ? { status: 'unpaid' } : a === 'order' ? { _id: 'o2', status: 'unpaid', expireAt, items: [], total: 100 } : { availableBalance: 500 }));
+   await q.pay(); assert.equal(q.data.confirming, true); assert.equal(q.data.confirmTimeout, false);
+  });
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/order/order.wxml'), 'utf8');
+  assert.ok(wxml.includes('支付确认中，请勿重复付款') && wxml.includes('如已扣款请勿重复支付'));
  });
  /* UI5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
