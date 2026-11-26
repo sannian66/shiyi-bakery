@@ -765,7 +765,7 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   pending = 3; await idx.poll(); assert.equal(rang, 1); assert.equal(played, 1, '默认开提示音');
   idx.toggleSound(ev({}, { value: false })); pending = 4; await idx.poll(); assert.equal(rang, 2); assert.equal(played, 1, '关掉提示音只震动');
   idx.onHide(); assert.equal([...a.timers.values()].filter((t) => t.ms === 30e3).length, 0, '离开页面停止轮询');
-  assert.ok(fs.existsSync(path.join(ROOT, 'sounds/new-order.wav')) && /alert\.ring/.test(fs.readFileSync(path.join(ROOT, 'admin/orders/orders.js'), 'utf8')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'admin/sounds/new-order.wav')) && /alert\.ring/.test(fs.readFileSync(path.join(ROOT, 'admin/orders/orders.js'), 'utf8')));
  });
  await test('评审2-UI #15/#16/#27 团汇总轮询离开即停；编辑开团找不到团有错误态；后台订单详情撤销/归档/恢复走 busy 守卫', async () => {
   const h = harness(); h.storage.set('shipping-refund:g1', 'b1');
@@ -795,7 +795,7 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const css = (rel) => strip(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
   assert.ok(/\.mode::after, \.table::after/.test(css('pages/menu/menu.wxss')) && /\.group-cat::after/.test(css('pages/group/group.wxss')), '#19 伪元素扩热区');
   assert.ok(/\.mode-chip \{[^}]*min-height: var\(--hit\)/.test(css('pages/checkout/checkout.wxss')) && /\.fulfill \{[^}]*min-height: var\(--hit\)/.test(css('pages/checkout/checkout.wxss')) && /\.r-row \{[^}]*min-height: var\(--hit\)/.test(css('pages/index/index.wxss')));
-  assert.ok(/right: calc\(54rpx - var\(--hit/.test(css('components/home-btn/home-btn.wxss')), '书签热区 88rpx 宽');
+  assert.ok(/right: calc\(54rpx - var\(--gutter, 32rpx\) - var\(--sp-4, 32rpx\)\)/.test(css('components/home-btn/home-btn.wxss')), '书签热区向右扩到卡片内容起点（UI5 P3-8：原 88rpx 会压住卡片内容）');
   // #20 顾客页与组件：可点的 view/text/image 都有 aria-role
   // 后台也纳入（评审2-UI 收尾）；admin/index 的两条资金/邀请码提示与 fix/sec3 改同一行，合并 sec3 后再补，暂列豁免
   for (const f of files(ROOT).filter((x) => x.endsWith('.wxml') && /^(pages|components|admin)/.test(path.relative(ROOT, x)))) {
@@ -1534,6 +1534,29 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
    items: [{ productId: 'p', skuId: 's', name: '可颂', price: '10', stock: '' }], startDate: '2026-11-26', startTime: '08:00', endDate: '2026-11-27', endTime: '08:00',
    closed: false, blocks: [], pickupDate: '', pickupStartTime: '', pickupEndTime: '', shipDate: '', shipTime: '', loaded: true, id: 'G1' });
   await g.save(); assert.ok(off >= 1, '保存成功后关闭离开提醒');
+ });
+ await test('UI5 P3-8/26/27/28/29 杂项：回首页书签可点区域只上下扩、不压卡片；提示音移到后台分包；手写字体补 Android 衬线回退；核销二维码裂图时重新生成；拨号失败（非取消）复制号码兜底', async () => {
+  const hb = fs.readFileSync(path.join(ROOT, 'components/home-btn/home-btn.wxss'), 'utf8');
+  const after = (hb.match(/\.home::after\s*\{([^}]*)\}/) || [])[1] || '';
+  assert.ok(/left:\s*0/.test(after) && !/var\(--hit/.test(after) && /right: calc\(54rpx - var\(--gutter, 32rpx\) - var\(--sp-4, 32rpx\)\)/.test(after), '可点区域向右只到卡片内容起点');
+  assert.ok(!fs.existsSync(path.join(ROOT, 'sounds/new-order.wav')) && fs.existsSync(path.join(ROOT, 'admin/sounds/new-order.wav')), '提示音在后台分包');
+  assert.ok(fs.readFileSync(path.join(ROOT, 'utils/order-alert.js'), 'utf8').includes("'/admin/sounds/new-order.wav'"));
+  for (const file of files(ROOT).filter((f) => f.endsWith('.wxss'))) {
+   for (const m of fs.readFileSync(file, 'utf8').matchAll(/font-family:\s*"ShiyiHand"[^;}]*/g)) assert.ok(/"Noto Serif CJK SC"/.test(m[0]) && /"Source Han Serif SC"/.test(m[0]), path.relative(ROOT, file) + ': 手写字体回退缺 Android 衬线字体');
+  }
+  // 核销二维码裂图
+  const h = harness(), p = h.page('pages/order/order'); p.id = 'o1'; let qrCalls = 0;
+  h.api(async (a) => { if (a === 'verificationQrcode') { qrCalls++; return { fileID: 'cloud://new' }; } return {}; });
+  p.setData({ o: { verificationCode: 'V1' }, qr: 'cloud://old' }); h.storage.set(p.qrKey(p.data.o), 'cloud://old');
+  await p.onQrError(); assert.equal(qrCalls, 1); assert.equal(p.data.qr, 'cloud://new'); assert.equal(h.storage.get(p.qrKey(p.data.o)), 'cloud://new');
+  await p.onQrError(); assert.equal(qrCalls, 1, '同一次进入只重试一次，避免反复请求'); assert.equal(p.data.qr, '');
+  assert.ok(/class="verification-qr"[^>]*binderror="onQrError"|binderror="onQrError"[^>]*class="verification-qr"/.test(fs.readFileSync(path.join(ROOT, 'pages/order/order.wxml'), 'utf8')));
+  // 拨号
+  const hc = harness(), c = hc.page('components/contact-sheet/contact-sheet'); const copied = [];
+  hc.wx.setClipboardData = (r) => { copied.push(r.data); r.success && r.success(); };
+  c.data.settings = { phone: '0571-123' };
+  hc.wx.makePhoneCall = (r) => r.fail({ errMsg: 'makePhoneCall:fail cancel' }); c.call(); eq(copied, [], '取消拨号不打扰');
+  hc.wx.makePhoneCall = (r) => r.fail({ errMsg: 'makePhoneCall:fail' }); c.call(); eq(copied, ['0571-123']);
  });
  /* UI5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}

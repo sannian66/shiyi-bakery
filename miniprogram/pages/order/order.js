@@ -172,6 +172,14 @@ Page({
   contact() { this.setData({ contactOpen: true }); }, closeContact() { this.setData({ contactOpen: false }); },
   goRecharge() { navigate('/pages/member/member'); },
   // 核销二维码按「订单 + 核销码」缓存在本地，同一凭证不再每次重新生成上传（C32 前端部分）
+  /** 缓存的二维码文件被云端清理后裂图（评审3-UI P3-28）：清缓存重新生成一次；再失败就收起，顾客可再点“显示凭证” */
+  async onQrError() {
+    const o = this.data.o; wx.setStorageSync(this.qrKey(o), '');
+    this.setData({ qr: '' });
+    if (this.qrRetried) return;
+    this.qrRetried = true;
+    try { const qr = await api.call('verificationQrcode', { id: this.id }, { silent: true }); const fileID = qr.fileID || ''; if (fileID) wx.setStorageSync(this.qrKey(o), fileID); this.setData({ qr: fileID }); } catch (e) { console.warn('qr retry', e); }
+  },
   qrKey(o) { return 'verify-qr:' + this.id + ':' + ((o && o.verificationCode) || ''); },
   cachedQr(o) { return (o && o.verificationCode && wx.getStorageSync(this.qrKey(o))) || this.data.qr || ''; },
   async showQr() {

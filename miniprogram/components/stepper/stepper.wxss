@@ -9,5 +9,5 @@
 .b::after { content: ''; position: absolute; left: -18rpx; right: -18rpx; top: -18rpx; bottom: -18rpx; }
 .plus { background: var(--ink, #2f2a26); color: var(--paper, #f6f1e8); border-radius: 46% 54% 52% 48% / 52% 46% 54% 48%; }
 .off { opacity: 0.25; }
-.n { min-width: 60rpx; text-align: center; font-size: var(--fs-lead, 32rpx); font-family: "ShiyiHand", "Kaiti SC", serif; }
+.n { min-width: 60rpx; text-align: center; font-size: var(--fs-lead, 32rpx); font-family: "ShiyiHand", "Kaiti SC", "STKaiti", "Noto Serif CJK SC", "Source Han Serif SC", serif; }
 .hv { transform: scale(0.9); }

@@ -13,7 +13,7 @@ function ring(text = '有新订单') {
   if (wx.vibrateLong) wx.vibrateLong();
   if (soundOn() && wx.createInnerAudioContext) {
     try {
-      if (!audio) { audio = wx.createInnerAudioContext({ useWebAudioImplement: false }); audio.src = '/sounds/new-order.wav'; }
+      if (!audio) { audio = wx.createInnerAudioContext({ useWebAudioImplement: false }); audio.src = '/admin/sounds/new-order.wav'; }
       audio.stop();
       audio.play();
     } catch (e) {
