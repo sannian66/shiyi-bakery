@@ -115,3 +115,66 @@ test('O5-P2-3 同步进行中又改了一次且新同步失败：先跑完的旧
   assert.equal(store().orders.o1.shipAt, clock + 9 * H);
   assert.equal(store().groups[id].timesSyncPendingAt, 0);
 });
+
+// ---------- P2-2（备注/地址部分）部分退款后只改备注或地址，不因满减/免配送门槛向顾客要补款 ----------
+const orders = require(path.join(API_DIR, 'lib/orders.js'));
+const finance = require(path.join(API_DIR, 'lib/finance.js'));
+const changes = require(path.join(API_DIR, 'lib/changes.js'));
+const previewAndCreate = async (op, p) => changes.createOrderChange(op, { ...p, quoteToken: (await changes.previewOrderChange(op, p)).quoteToken });
+const courierAddress = (detail = '1号') => ({ name: '顾客', phone: '13900000000', province: '省', city: '市', district: '区', detail, lat: 30.001, lng: 120.001 });
+async function paidOrder(p) {
+  mock.__state.openid = 'alice';
+  const q = await orders.checkoutQuote('alice', p);
+  const o = await orders.createOrder('alice', { ...p, quoteToken: q.quoteToken });
+  await finance.payOrder('alice', { id: o._id });
+  return store().orders[o._id];
+}
+async function refundOne(o) {
+  const r = await finance.refundOrder('boss', { id: o._id, items: [{ lineId: o.items[0].lineId, qty: 1 }] });
+  assert.equal(r.status, 'success');
+  return store().orders[o._id];
+}
+
+test('O5-P2-2 满 24 减 3、两件各 12 元实付 21，退 1 件后只改备注：差价 0，直接生效，不生成补款单', async () => {
+  store().settings.shop.fullReduceTiers = [{ over: 2400, off: 300 }];
+  let o = await paidOrder({ source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty: 2 }] });
+  assert.equal(o.total, 2100);
+  o = await refundOne(o);
+  assert.equal(o.refundAmount, 1050);
+  const preview = await changes.previewOrderChange('boss', { id: o._id, remark: '少放糖' });
+  assert.equal(preview.difference, 0);
+  assert.equal(preview.discountAmount, 150, '剩余一件保留已分摊的 1.5 元优惠');
+  const c = await previewAndCreate('boss', { id: o._id, remark: '少放糖', requestId: 'r1' });
+  assert.equal(c.status, 'applied');
+  assert.ok(!c.paymentId);
+  const after = store().orders[o._id];
+  assert.equal(after.remark, '少放糖');
+  assert.equal(after.total, 1050);
+  assert.equal(after.paidAmount - after.refundAmount, after.total, '净实收与新总额一致');
+  assert.equal(after.financialLock, false);
+});
+
+test('O5-P2-2 免配送门槛 24 元的跑腿单，退 1 件后只改地址（同档距离）：不补配送费', async () => {
+  Object.assign(store().settings.shop, { latitude: 30, longitude: 120, deliveryTiers: [{ maxM: 5000, fee: 500 }], deliveryMaxM: 5000, deliveryFreeOver: 2400 });
+  store().products.p.delivery = true;
+  let o = await paidOrder({ source: 'menu', mode: 'takeout', fulfillment: 'courier', address: courierAddress(), items: [{ productId: 'p', skuId: 's', qty: 2 }] });
+  assert.equal(o.shippingFee, 0);
+  o = await refundOne(o);
+  const preview = await changes.previewOrderChange('boss', { id: o._id, address: courierAddress('2号') });
+  assert.equal(preview.difference, 0);
+  assert.equal(preview.shippingFee, 0);
+  const c = await previewAndCreate('boss', { id: o._id, address: courierAddress('2号'), requestId: 'r2' });
+  assert.equal(c.status, 'applied');
+  assert.equal(store().orders[o._id].address.detail, '2号');
+});
+
+test('O5-P2-2 没退过款时只改地址到更远一档：照常按新地址算配送费差价', async () => {
+  Object.assign(store().settings.shop, { latitude: 30, longitude: 120, deliveryTiers: [{ maxM: 1000, fee: 300 }, { maxM: 5000, fee: 800 }], deliveryMaxM: 5000 });
+  store().products.p.delivery = true;
+  const o = await paidOrder({ source: 'menu', mode: 'takeout', fulfillment: 'courier', address: courierAddress(), items: [{ productId: 'p', skuId: 's', qty: 1 }] });
+  assert.equal(o.shippingFee, 300);
+  const far = { ...courierAddress('远处'), lat: 30.02, lng: 120.02 };
+  const preview = await changes.previewOrderChange('boss', { id: o._id, address: far });
+  assert.equal(preview.shippingFee, 800);
+  assert.equal(preview.difference, 500);
+});

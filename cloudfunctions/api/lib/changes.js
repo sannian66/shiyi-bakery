@@ -35,6 +35,38 @@ function batchOf(line, batches, qty) {
   const { reservations, ...rest } = line;
   return { ...rest, qty, ...(batches ? { batches } : {}) };
 }
+const lineKey = (l) => l.productId + '|' + l.skuId;
+const remainingQty = (l) => l.qty - (l.refundedQty || 0);
+/** 改单后的商品与原订单剩余商品完全一样（只改备注/地址）。 */
+function goodsUnchanged(o, lines) {
+  const remaining = new Map(o.items.filter((l) => remainingQty(l) > 0).map((l) => [lineKey(l), remainingQty(l)]));
+  return lines.length === remaining.size && lines.every((l) => remaining.get(lineKey(l)) === l.qty);
+}
+/**
+ * O5-P2-2（备注/地址部分）：商品没变时沿用原行已分摊的优惠（剩余净额 = 原行净额 − 已退金额），
+ * 运费按原下单商品额判断包邮/免配送门槛；只改备注时运费不动，改地址时按新地址重算配送档位。
+ * 这样部分退款后单纯改备注/地址不会因剩余商品不够满减或免配送门槛而向顾客要补款（与退款按行保留分摊优惠的口径一致）。
+ */
+function keepOriginalPricing(o, nextBill, selection, nextAddress, sameAddress) {
+  const original = new Map(o.items.map((l) => [lineKey(l), l]));
+  nextBill.items = nextBill.items.map((l) => {
+    const prev = original.get(lineKey(l));
+    const lineNet = prev.netAmount === undefined ? prev.price * prev.qty - (prev.discountAmount || 0) : prev.netAmount;
+    const goods = l.price * l.qty, net = Math.min(goods, Math.max(0, lineNet - (prev.refundedAmount || 0)));
+    return { ...l, goodsAmount: goods, discountAmount: goods - net, netAmount: net };
+  });
+  nextBill.goodsAmount = nextBill.items.reduce((s, l) => s + l.goodsAmount, 0);
+  nextBill.discountAmount = nextBill.items.reduce((s, l) => s + l.discountAmount, 0);
+  if (nextBill.discountAmount > 0 && !nextBill.promotion && o.promotion) Object.assign(nextBill, { promotion: o.promotion, discountLabel: o.discountLabel || '' });
+  if (['courier', 'express'].includes(selection.fulfillment)) {
+    if (sameAddress) nextBill.shippingFee = o.shippingFee || 0;
+    else {
+      const basis = orders.bill(o.items, o.pricingPolicy, selection, nextAddress);
+      nextBill.shippingFee = basis.shippingFee; nextBill.delivery = basis.delivery || nextBill.delivery;
+    }
+  }
+  nextBill.total = nextBill.goodsAmount - nextBill.discountAmount + nextBill.shippingFee;
+}
 async function previewIn(tx, params) {
   const o = await finance.read(tx, 'orders', params.id); assertEditable(o);
   const selection = orders.orderShape(o);
@@ -59,6 +91,7 @@ async function previewIn(tx, params) {
   if (['courier', 'express'].includes(selection.fulfillment)) nextAddress = orders.cleanAddress(params.address === undefined ? o.address : params.address, selection.fulfillment);
   const nextBill = orders.bill(lines, o.pricingPolicy, selection, nextAddress);
   if (!lines.length) { nextBill.shippingFee = 0; nextBill.total = 0; }
+  else if (goodsUnchanged(o, lines)) keepOriginalPricing(o, nextBill, selection, nextAddress, params.address === undefined);
   const before = new Map(o.items.map((l) => [l.productId + '|' + l.skuId, { ...l, qty: l.qty - (l.refundedQty || 0) }]));
   const after = new Map(lines.map((l) => [l.productId + '|' + l.skuId, l]));
   const reservedItems = [], returnedItems = [];
