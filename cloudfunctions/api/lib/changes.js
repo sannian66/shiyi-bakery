@@ -126,22 +126,20 @@ function retainRefundedDiscount(o, nextBill) {
   nextBill.total = nextBill.goodsAmount - nextBill.discountAmount + nextBill.shippingFee;
   return `本单退过商品：保留商品沿用原满减分摊优惠 ¥${yuan(nextBill.discountAmount)}（按剩余商品重算为 ¥${yuan(rule)}），不向顾客追补`;
 }
-async function previewIn(tx, params) {
-  const o = await finance.read(tx, 'orders', params.id);
-  assertEditable(o);
-  const selection = orders.orderShape(o);
-  const requested =
-    Array.isArray(params.items) && params.items.length === 0
-      ? []
-      : orders.normalizeItems(
-          params.items || o.items.map((l) => ({ ...l, qty: l.qty - (l.refundedQty || 0) })).filter((l) => l.qty > 0),
-        );
-  const original = new Map(o.items.map((l) => [l.productId + '|' + l.skuId, l]));
-  const originalPrices = new Map(o.items.map((l) => [l.productId + '|' + l.skuId, l.price]));
+/** 改单后的商品请求：没传沿用剩余商品，传空数组表示整单减到零（纯函数）。 */
+function requestedItems(o, params) {
+  if (Array.isArray(params.items) && params.items.length === 0) return [];
+  return orders.normalizeItems(
+    params.items || o.items.map((l) => ({ ...l, qty: l.qty - (l.refundedQty || 0) })).filter((l) => l.qty > 0),
+  );
+}
+/** 改单后的订单行：保留件沿用原行（含分摊优惠与占用批次），加量或新增按原价/当前价重新快照；行 ID 带新版本号。 */
+async function changeLinesIn(tx, o, selection, requested, original) {
+  const originalPrices = new Map(o.items.map((l) => [lineKey(l), l.price]));
   const group = selection.source === 'group' ? await orders.groupIn(tx, o.groupId, false) : null;
   const lines = [];
   for (const l of requested) {
-    const previous = original.get(l.productId + '|' + l.skuId);
+    const previous = original.get(lineKey(l));
     if (
       selection.source === 'group' &&
       !(group.items || []).some((x) => x.productId === l.productId && x.skuId === l.skuId)
@@ -158,27 +156,18 @@ async function previewIn(tx, params) {
   lines.forEach((l) => {
     l.lineId = l.productId + ':' + l.skuId + ':v' + nextVersion;
   });
-  let nextAddress = o.address;
-  if (['courier', 'express'].includes(selection.fulfillment))
-    nextAddress = orders.cleanAddress(params.address === undefined ? o.address : params.address, selection.fulfillment);
-  const nextBill = orders.bill(lines, o.pricingPolicy, selection, nextAddress);
-  if (!lines.length) {
-    nextBill.shippingFee = 0;
-    nextBill.total = 0;
-  } else if (goodsUnchanged(o, lines))
-    keepOriginalPricing(o, nextBill, selection, nextAddress, params.address === undefined);
-  const promotionNote = lines.length ? retainRefundedDiscount(o, nextBill) : '';
-  const before = new Map(
-    o.items.map((l) => [l.productId + '|' + l.skuId, { ...l, qty: l.qty - (l.refundedQty || 0) }]),
-  );
-  const after = new Map(lines.map((l) => [l.productId + '|' + l.skuId, l]));
+  return lines;
+}
+/** 改单要暂占与返还的库存（纯函数）。P2-2：各自带上恰好是哪几份（batches），撤销或生效返库时按批次判断是否属于补货前的旧批次。 */
+function stockDeltaOf(o, lines, original) {
+  const before = new Map(o.items.map((l) => [lineKey(l), { ...l, qty: l.qty - (l.refundedQty || 0) }]));
+  const after = new Map(lines.map((l) => [lineKey(l), l]));
   const reservedItems = [],
     returnedItems = [];
   for (const key of new Set([...before.keys(), ...after.keys()])) {
     const old = before.get(key),
       next = after.get(key);
     const delta = (next ? next.qty : 0) - (old ? old.qty : 0);
-    // P2-2：暂占/返还各自带上恰好是哪几份（batches），撤销改单或改单生效返库时按批次判断是否属于补货前的旧批次。
     if (delta > 0) reservedItems.push(batchOf(next, next.reservations ? next.reservations.slice(-1) : null, delta));
     const gone =
       delta < 0 && old.inventorySource !== 'group'
@@ -186,10 +175,14 @@ async function previewIn(tx, params) {
         : null;
     if (delta < 0) returnedItems.push(batchOf(old, gone, -delta));
   }
-  const paid = o.paidAmount || o.total;
-  // 已退过的运费继续免收：只抵新运费以内的部分，改单后仍记为已退运费，不重复向顾客收取。
-  // 评审4 P3-7：其中“合并发货退多收邮费”的部分是因为与同地址订单拼包才退的；改了收件信息后这单不再与原包裹合并，
-  // 这部分不再抵新运费（按新地址正常收），并提示店员。地址未改时照旧免收。
+  return { reservedItems, returnedItems };
+}
+/**
+ * 已退过的运费继续免收（纯函数）：只抵新运费以内的部分，改单后仍记为已退运费，不重复向顾客收取。
+ * 评审4 P3-7：其中“合并发货退多收邮费”的部分是因为与同地址订单拼包才退的；改了收件信息后这单不再与原包裹合并，
+ * 这部分不再抵新运费（按新地址正常收），并提示店员。地址未改时照旧免收。
+ */
+function shippingWaiverOf(o, params, selection, nextAddress, nextBill) {
   const merged = Math.min(o.mergedShippingRefunded || 0, o.shippingRefundedAmount || 0);
   const addressChanged =
     ['courier', 'express'].includes(selection.fulfillment) &&
@@ -202,24 +195,48 @@ async function previewIn(tx, params) {
     addressChanged && merged > 0 && nextBill.shippingFee > 0
       ? `本单原与同地址订单合并发货并退过邮费 ¥${yuan(merged)}；改地址后不再合包，按新地址收邮费`
       : '';
-  const difference = nextBill.total - shippingWaived - (paid - (o.refundAmount || 0));
-  // O14：指纹只取金额、商品、数量与地址备注；占用时间（reservedAt、批次 at）每次预览都是当时时间，不能进指纹，否则加量改单预览后永远对不上。
+  return { shippingWaived, mergedWaived, shippingNote };
+}
+/** O14：改单报价指纹只取金额、商品、数量与地址备注；占用时间（reservedAt、批次 at）每次预览都不同，不进指纹（纯函数）。 */
+function changeQuoteToken(o, nextBill, shippingWaived, nextAddress, nextRemark) {
   const untimed = ({ reservedAt, reservations, ...l }) => ({ ...l, batches: (reservations || []).map((b) => b.qty) });
   const priced = { ...nextBill, items: (nextBill.items || []).map(untimed) };
-  const quoteToken = crypto
+  return crypto
     .createHash('sha256')
     .update(
-      JSON.stringify({
-        version: o.version || 0,
-        nextBill: priced,
-        shippingWaived,
-        nextAddress,
-        remark: params.remark === undefined ? o.remark || '' : str(params.remark, 200),
-      }),
+      JSON.stringify({ version: o.version || 0, nextBill: priced, shippingWaived, nextAddress, remark: nextRemark }),
     )
     .digest('hex');
+}
+const oldGoodsNetOf = (o) =>
+  o.items.reduce(
+    (s, l) => s + (l.netAmount === undefined ? l.price * l.qty : l.netAmount) - (l.refundedAmount || 0),
+    0,
+  );
+async function previewIn(tx, params) {
+  const o = await finance.read(tx, 'orders', params.id);
+  assertEditable(o);
+  const selection = orders.orderShape(o);
+  const requested = requestedItems(o, params);
+  const original = new Map(o.items.map((l) => [lineKey(l), l]));
+  const lines = await changeLinesIn(tx, o, selection, requested, original);
+  let nextAddress = o.address;
+  if (['courier', 'express'].includes(selection.fulfillment))
+    nextAddress = orders.cleanAddress(params.address === undefined ? o.address : params.address, selection.fulfillment);
+  const nextBill = orders.bill(lines, o.pricingPolicy, selection, nextAddress);
+  if (!lines.length) {
+    nextBill.shippingFee = 0;
+    nextBill.total = 0;
+  } else if (goodsUnchanged(o, lines))
+    keepOriginalPricing(o, nextBill, selection, nextAddress, params.address === undefined);
+  const promotionNote = lines.length ? retainRefundedDiscount(o, nextBill) : '';
+  const { reservedItems, returnedItems } = stockDeltaOf(o, lines, original);
+  const paid = o.paidAmount || o.total;
+  const { shippingWaived, mergedWaived, shippingNote } = shippingWaiverOf(o, params, selection, nextAddress, nextBill);
+  const difference = nextBill.total - shippingWaived - (paid - (o.refundAmount || 0));
+  const nextRemark = params.remark === undefined ? o.remark || '' : str(params.remark, 200);
   return {
-    quoteToken,
+    quoteToken: changeQuoteToken(o, nextBill, shippingWaived, nextAddress, nextRemark),
     promotionNote,
     shippingNote,
     mergedWaived,
@@ -228,14 +245,11 @@ async function previewIn(tx, params) {
     nextBill,
     shippingWaived,
     nextAddress,
-    nextRemark: params.remark === undefined ? o.remark || '' : str(params.remark, 200),
+    nextRemark,
     difference,
     reservedItems,
     returnedItems,
-    oldGoodsNet: o.items.reduce(
-      (s, l) => s + (l.netAmount === undefined ? l.price * l.qty : l.netAmount) - (l.refundedAmount || 0),
-      0,
-    ),
+    oldGoodsNet: oldGoodsNetOf(o),
   };
 }
 async function previewOrderChange(operator, params) {

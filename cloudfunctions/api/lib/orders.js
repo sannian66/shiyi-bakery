@@ -207,6 +207,50 @@ function assertQtyCap(item, name, qty) {
   const cap = qtyCapOf(item);
   if (cap && qty > cap) bad(`「${name}」每单最多买 ${cap} 份`, 'QTY_LIMIT');
 }
+/** 改单沿用的原单价优先，否则用团价/当前价（纯函数）。 */
+const linePrice = (originalPrices, l, price) =>
+  (originalPrices && originalPrices.get(l.productId + '|' + l.skuId)) || price;
+/** 团购行快照（纯函数）：只能选团内商品，校验单笔上限与团剩余数量。 */
+function groupLineOf(group, l, { checkStock, originalPrices }) {
+  const gi = (group.items || []).find((x) => x.productId === l.productId && x.skuId === l.skuId);
+  if (!gi) bad('团里没有这个商品');
+  if (checkStock) assertQtyCap(gi, gi.name, l.qty);
+  if (checkStock && gi.stock != null && gi.stock - (gi.sold || 0) < l.qty)
+    bad(`「${gi.name}」只剩 ${Math.max(0, gi.stock - (gi.sold || 0))} 份了`);
+  return {
+    productId: gi.productId,
+    skuId: gi.skuId,
+    name: gi.name,
+    skuName: gi.skuName,
+    image: gi.image || '',
+    price: linePrice(originalPrices, l, gi.price),
+    qty: l.qty,
+    lineId: gi.productId + ':' + gi.skuId,
+    categoryId: gi.categoryId || '',
+    categoryName: gi.categoryName || '其他',
+    inventorySource: 'group',
+    refundedQty: 0,
+    refundedAmount: 0,
+  };
+}
+/** 商品是否支持所选交付方式（纯函数）。 */
+const supportsChannel = (p, fulfillment) =>
+  !(
+    (fulfillment === 'dinein' && !p.dinein) ||
+    (fulfillment === 'pickup' && !canPickup(p)) ||
+    (fulfillment === 'courier' && !canDeliver(p))
+  );
+/** 普通商品：校验在售、规格、交付方式、单笔上限与库存，返回 { p, sku }（纯函数）。 */
+function checkProductLine(p, l, selection, { checkStock, ignoreChannel }) {
+  if (!p || !p.onSale || p.archived) bad('有商品已下架，请刷新菜单');
+  const sku = (p.skus || []).find((s) => s.id === l.skuId && !s.archived);
+  if (!sku) bad('商品规格已变化，请重新选择');
+  if (!ignoreChannel && !supportsChannel(p, selection.fulfillment)) bad('商品不支持所选交付方式');
+  if (checkStock) assertQtyCap(sku, p.name, l.qty);
+  if (checkStock && sku.stock != null && sku.stock < l.qty)
+    bad(sku.stock ? `「${p.name}」只剩 ${sku.stock} 份了` : `「${p.name}」卖完啦`);
+  return sku;
+}
 async function snapshotLines(
   tx,
   selection,
@@ -218,51 +262,19 @@ async function snapshotLines(
     reservedAt = now();
   const result = [];
   for (const l of requested) {
-    let p, sku;
     if (selection.source === 'group') {
-      const gi = (group.items || []).find((x) => x.productId === l.productId && x.skuId === l.skuId);
-      if (!gi) bad('团里没有这个商品');
-      if (checkStock) assertQtyCap(gi, gi.name, l.qty);
-      if (checkStock && gi.stock != null && gi.stock - (gi.sold || 0) < l.qty)
-        bad(`「${gi.name}」只剩 ${Math.max(0, gi.stock - (gi.sold || 0))} 份了`);
-      result.push({
-        productId: gi.productId,
-        skuId: gi.skuId,
-        name: gi.name,
-        skuName: gi.skuName,
-        image: gi.image || '',
-        price: (originalPrices && originalPrices.get(l.productId + '|' + l.skuId)) || gi.price,
-        qty: l.qty,
-        lineId: gi.productId + ':' + gi.skuId,
-        categoryId: gi.categoryId || '',
-        categoryName: gi.categoryName || '其他',
-        inventorySource: 'group',
-        refundedQty: 0,
-        refundedAmount: 0,
-      });
+      result.push(groupLineOf(group, l, { checkStock, originalPrices }));
       continue;
     }
-    p = await readDoc(tx, 'products', l.productId);
-    if (!p || !p.onSale || p.archived) bad('有商品已下架，请刷新菜单');
-    sku = (p.skus || []).find((s) => s.id === l.skuId && !s.archived);
-    if (!sku) bad('商品规格已变化，请重新选择');
-    if (
-      !ignoreChannel &&
-      ((selection.fulfillment === 'dinein' && !p.dinein) ||
-        (selection.fulfillment === 'pickup' && !canPickup(p)) ||
-        (selection.fulfillment === 'courier' && !canDeliver(p)))
-    )
-      bad('商品不支持所选交付方式');
-    if (checkStock) assertQtyCap(sku, p.name, l.qty);
-    if (checkStock && sku.stock != null && sku.stock < l.qty)
-      bad(sku.stock ? `「${p.name}」只剩 ${sku.stock} 份了` : `「${p.name}」卖完啦`);
+    const p = await readDoc(tx, 'products', l.productId);
+    const sku = checkProductLine(p, l, selection, { checkStock, ignoreChannel });
     result.push({
       productId: p._id,
       skuId: sku.id,
       name: p.name,
       skuName: sku.name,
       image: (p.images || [])[0] || '',
-      price: (originalPrices && originalPrices.get(l.productId + '|' + l.skuId)) || sku.price,
+      price: linePrice(originalPrices, l, sku.price),
       qty: l.qty,
       lineId: p._id + ':' + sku.id,
       categoryId: p.categoryId || '',
@@ -472,6 +484,59 @@ async function claimUnpaidSlot(tx, openid, orderNo, expireAt) {
     .doc(id)
     .set({ data: { kind: 'unpaid-orders', orders: [...live, { id: orderNo, expireAt }], updatedAt: now() } });
 }
+/** 团购下单的团校验：交付方式已开放、邮寄开关以事务内重读为准（评审4 P2-1）、到店领取时间有效。 */
+async function placeGroupIn(tx, groupId, selection) {
+  const group = await groupIn(tx, groupId);
+  if (!(group.allowedFulfillments || ['express']).includes(selection.fulfillment)) bad('该团未开放此交付方式');
+  // 评审4 P2-1：店主关「团购邮寄」与顾客下单并发时，以事务内重读的开关为准（已下的单不受影响）。
+  if (selection.fulfillment === 'express') {
+    const shopDoc = await readDoc(tx, 'settings', 'shop');
+    if (shopDoc && shopDoc.mailOpen === false) bad(rules.MAIL_CLOSED);
+  }
+  if (
+    ['pickup', 'dinein'].includes(selection.fulfillment) &&
+    (!group.pickupStartAt || !group.pickupEndAt || group.pickupEndAt < now())
+  )
+    bad('该团领取时间尚未配置或已过期');
+  return group;
+}
+/** 新订单文档（纯函数）。 */
+function newOrderDoc({ openid, params, selection, group, table, addr, amounts, policy, orderNo, signature, pickupAt }) {
+  return {
+    schemaVersion: 3,
+    version: 0,
+    orderNo,
+    openid,
+    ...selection,
+    channel: selection.source,
+    groupId: group ? group._id : '',
+    groupTitle: group ? group.title : '',
+    shipNote: group ? group.shipNote || '' : '',
+    tableId: table ? table._id : '',
+    tableName: table ? table.name : '',
+    status: 'unpaid',
+    ...amounts,
+    pricingPolicy: policy,
+    address: addr,
+    remark: str(params.remark, 200),
+    pickupNo: '',
+    pickupTime: isHM(params.pickupTime) ? params.pickupTime : '',
+    pickupAt,
+    pickupPhone: str(params.pickupPhone, 20).replace(/[^\d+\- ]/g, ''),
+    pickupStartAt: (group && group.pickupStartAt) || 0,
+    pickupEndAt: (group && group.pickupEndAt) || 0,
+    shipAt: (group && group.shipAt) || 0,
+    preparationStatus: 'queued',
+    paidAmount: 0,
+    refundAmount: 0,
+    shippingRefundedAmount: 0,
+    createdAt: now(),
+    expireAt: now() + shop.UNPAID_TIMEOUT_MIN * 60e3,
+    currentPaymentId: orderNo,
+    paymentIds: [orderNo],
+    requestSignature: signature,
+  };
+}
 async function placeOrder(
   openid,
   params,
@@ -485,60 +550,26 @@ async function placeOrder(
       if (existing.requestSignature !== signature) bad('同一次下单请求内容不一致');
       return customerOrder(existing);
     }
-    const group = selection.source === 'group' ? await groupIn(tx, params.groupId) : null;
-    if (group && !(group.allowedFulfillments || ['express']).includes(selection.fulfillment))
-      bad('该团未开放此交付方式');
-    // 评审4 P2-1：店主关「团购邮寄」与顾客下单并发时，以事务内重读的开关为准（已下的单不受影响）。
-    if (group && selection.fulfillment === 'express') {
-      const shopDoc = await readDoc(tx, 'settings', 'shop');
-      if (shopDoc && shopDoc.mailOpen === false) bad(rules.MAIL_CLOSED);
-    }
-    if (
-      group &&
-      ['pickup', 'dinein'].includes(selection.fulfillment) &&
-      (!group.pickupStartAt || !group.pickupEndAt || group.pickupEndAt < now())
-    )
-      bad('该团领取时间尚未配置或已过期');
+    const group = selection.source === 'group' ? await placeGroupIn(tx, params.groupId, selection) : null;
     const lines = await snapshotLines(tx, selection, requested, group);
     const policy = pricingPolicy(settings, group);
     const amounts = bill(lines, policy, selection, addr);
     // 顾客确认过的金额与重算不一致、过期或缺失时不建单不付款，返回新报价让顾客确认。
     const problem = await quoteTokenProblem(params.quoteToken, selection, group ? group._id : '', amounts, openid);
     if (problem) throw Object.assign(new BizError(QUOTE_MESSAGES[problem], 'QUOTE_CHANGED'), { quoteProblem: problem });
-    const doc = {
-      schemaVersion: 3,
-      version: 0,
-      orderNo,
+    const doc = newOrderDoc({
       openid,
-      ...selection,
-      channel: selection.source,
-      groupId: group ? group._id : '',
-      groupTitle: group ? group.title : '',
-      shipNote: group ? group.shipNote || '' : '',
-      tableId: table ? table._id : '',
-      tableName: table ? table.name : '',
-      status: 'unpaid',
-      ...amounts,
-      pricingPolicy: policy,
-      address: addr,
-      remark: str(params.remark, 200),
-      pickupNo: '',
-      pickupTime: isHM(params.pickupTime) ? params.pickupTime : '',
+      params,
+      selection,
+      group,
+      table,
+      addr,
+      amounts,
+      policy,
+      orderNo,
+      signature,
       pickupAt,
-      pickupPhone: str(params.pickupPhone, 20).replace(/[^\d+\- ]/g, ''),
-      pickupStartAt: (group && group.pickupStartAt) || 0,
-      pickupEndAt: (group && group.pickupEndAt) || 0,
-      shipAt: (group && group.shipAt) || 0,
-      preparationStatus: 'queued',
-      paidAmount: 0,
-      refundAmount: 0,
-      shippingRefundedAmount: 0,
-      createdAt: now(),
-      expireAt: now() + shop.UNPAID_TIMEOUT_MIN * 60e3,
-      currentPaymentId: orderNo,
-      paymentIds: [orderNo],
-      requestSignature: signature,
-    };
+    });
     await claimUnpaidSlot(tx, openid, orderNo, doc.expireAt);
     await adjustStock(tx, doc, lines, 'reserve', { join: !!group });
     await tx.collection('orders').doc(orderNo).set({ data: doc });

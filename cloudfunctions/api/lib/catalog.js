@@ -937,6 +937,112 @@ async function adminGroups({ page = 0 } = {}) {
 }
 
 const groupImages = (old) => (old ? storedImages(old.cover, old.descriptionBlocks) : []);
+const groupKey = (i) => i.productId + '|' + i.skuId;
+/** 读团里涉及的商品；团里原有的条目即使商品后来被归档也照常保留，只拦新加入的归档品（O19）。 */
+async function groupProducts(g, oldItems) {
+  const productIds = [...new Set(g.items.map((i) => str(i.productId, 64)))];
+  const products = new Map();
+  const kept = (i) => oldItems.has(str(i.productId, 64) + '|' + i.skuId);
+  for (const id of productIds) {
+    const p = await getDoc('products', id);
+    if ((!p || p.archived) && !g.items.every((i) => str(i.productId, 64) !== id || kept(i)))
+      bad('有商品已被归档，请重新选择');
+    products.set(id, p && !p.archived ? p : null);
+  }
+  return products;
+}
+/** 一条团购商品的快照（纯函数）：已归档的原条目沿用团内快照（名称、图片、品类、原价），只允许改团购价、限量和单笔上限。 */
+function groupItemOf(i, { oldItems, products, cats }) {
+  const prev = oldItems.get(str(i.productId, 64) + '|' + i.skuId);
+  const live = products.get(str(i.productId, 64));
+  const liveSku = live && (live.skus || []).find((s) => s.id === i.skuId && !s.archived);
+  if (!liveSku && !prev) bad(live ? `「${live.name}」的规格已变动，请重新选择` : '有商品已被归档，请重新选择');
+  const p = liveSku
+    ? live
+    : { _id: prev.productId, name: prev.name, images: prev.image ? [prev.image] : [], categoryId: prev.categoryId };
+  const sku = liveSku || { id: prev.skuId, name: prev.skuName, price: prev.originPrice };
+  const price = int(i.price, -1);
+  if (price < 1) bad(`「${p.name}」团购价要大于 0`);
+  const sold = prev ? prev.sold || 0 : 0;
+  const stock = i.stock === '' || i.stock == null ? null : Math.max(sold, int(i.stock));
+  return {
+    productId: p._id,
+    skuId: sku.id,
+    name: p.name,
+    skuName: sku.name,
+    image: (p.images || [])[0] || '',
+    categoryId: p.categoryId || '',
+    categoryName: cats.get(p.categoryId) || (prev && prev.categoryName) || '',
+    price,
+    originPrice: sku.price,
+    stock,
+    sold,
+    maxPerOrder: i.maxPerOrder === undefined ? (prev && prev.maxPerOrder) || 0 : Math.max(0, int(i.maxPerOrder)),
+  };
+}
+/** 交付方式与到店领取时间（纯函数）：没传沿用原值，堂食/自取必须有有效的领取时间。 */
+function groupFulfillmentOf(g, old) {
+  const allowed =
+    g.allowedFulfillments === undefined
+      ? (old && old.allowedFulfillments) || ['express']
+      : [...new Set(Array.isArray(g.allowedFulfillments) ? g.allowedFulfillments : [])];
+  if (!allowed.length || allowed.some((f) => !['dinein', 'pickup', 'courier', 'express'].includes(f)))
+    bad('请选择有效的团购交付方式');
+  const pickupStartAt = int(g.pickupStartAt == null ? old && old.pickupStartAt : g.pickupStartAt);
+  const pickupEndAt = int(g.pickupEndAt == null ? old && old.pickupEndAt : g.pickupEndAt);
+  if (allowed.some((f) => f === 'dinein' || f === 'pickup') && (!pickupStartAt || pickupEndAt <= pickupStartAt))
+    bad('请填写有效的到店领取时间');
+  return { allowedFulfillments: allowed, pickupStartAt, pickupEndAt };
+}
+/** 团文档要写入的字段（纯函数，P3-7：没传的沿用原值）。 */
+function groupDataOf(g, old, base) {
+  const fulfillment = groupFulfillmentOf(g, old); // 先校验交付方式与领取时间（与拆分前的报错先后一致）
+  const oldImages = groupImages(old); // 评审3 P3-6：已存图片原样提交不拦
+  return {
+    title: base.title,
+    description: str(g.description, 1000),
+    cover: cleanImageUrl(g.cover, 300, oldImages),
+    startAt: base.startAt,
+    endAt: base.endAt,
+    shipNote: str(g.shipNote, 60),
+    freeShipping: !!g.freeShipping,
+    descriptionBlocks:
+      g.descriptionBlocks === undefined
+        ? (old && old.descriptionBlocks) || []
+        : cleanContentBlocks(g.descriptionBlocks, oldImages),
+    ...fulfillment,
+    shipAt: int(g.shipAt == null ? old && old.shipAt : g.shipAt),
+    defaultCarrier: str(g.defaultCarrier == null ? old && old.defaultCarrier : g.defaultCarrier, 40),
+    items: base.items,
+    closed: g.closed === undefined ? !!(old && old.closed) : !!g.closed,
+    updatedAt: now(),
+    schemaVersion: 3,
+  };
+}
+/** 改已有的团：事务内按当前已售重算库存下限、保留并发的截团开关，时间变了记“待同步”（P2-3）。 */
+async function updateGroupIn(tx, g, data, chosenKeys) {
+  const current = await txGet(tx, 'groups', g._id);
+  if (!current) bad('团购不存在或已删除，请刷新');
+  if ((current.items || []).some((i) => i.sold > 0 && !chosenKeys.has(groupKey(i)))) bad('已有订单的团购商品不能移除');
+  const currentItems = new Map((current.items || []).map((i) => [groupKey(i), i]));
+  const next = data.items.map((i) => {
+    const sold = (currentItems.get(groupKey(i)) || {}).sold || 0;
+    return { ...i, sold, stock: i.stock == null ? null : Math.max(i.stock, sold) };
+  });
+  // 截团开关没传时以事务内的当前值为准（与列表上的截团/开团操作并发时不回滚对方）。
+  const closed = g.closed === undefined ? !!current.closed : data.closed;
+  // P2-3：时间变了在同一事务里记“待同步”（与上次没同步完的字段合并），同步成功后才清；失败由再次保存或定时维护补做。
+  const changed = GROUP_TIME_FIELDS.filter((k) => int(current[k]) !== int(data[k]));
+  const pending = current.timesSyncPendingAt > 0 ? current.timesSyncFields || [] : [];
+  const fields = GROUP_TIME_FIELDS.filter((k) => changed.includes(k) || pending.includes(k));
+  const mark = changed.length
+    ? { timesSyncPendingAt: now(), timesSyncFields: fields, timesSyncToken: syncToken() }
+    : {};
+  await tx
+    .collection('groups')
+    .doc(g._id)
+    .update({ data: { ...data, closed, items: next, ...mark } });
+}
 async function saveGroup({ group, requestId }) {
   const g = group || {};
   const title = str(g.title, 40);
@@ -948,111 +1054,19 @@ async function saveGroup({ group, requestId }) {
 
   const old = g._id ? await getDoc('groups', g._id) : null;
   if (g._id && !old) bad('团不存在');
-  const oldImages = groupImages(old); // 评审3 P3-6：已存图片原样提交不拦
-  const oldItems = new Map(((old && old.items) || []).map((i) => [i.productId + '|' + i.skuId, i]));
-  const chosenKeys = new Set(g.items.map((i) => i.productId + '|' + i.skuId));
+  const oldItems = new Map(((old && old.items) || []).map((i) => [groupKey(i), i]));
+  const chosenKeys = new Set(g.items.map(groupKey));
   if (chosenKeys.size !== g.items.length) bad('同一商品规格不能重复加入团购');
-  if (((old && old.items) || []).some((i) => i.sold > 0 && !chosenKeys.has(i.productId + '|' + i.skuId)))
+  if (((old && old.items) || []).some((i) => i.sold > 0 && !chosenKeys.has(groupKey(i))))
     bad('已有订单的团购商品不能移除');
 
-  const productIds = [...new Set(g.items.map((i) => str(i.productId, 64)))];
-  const products = new Map();
-  // O19：团里原有的条目即使商品或规格后来被归档也照常保留（已售的本来就不能移除），只拦新加入的归档品；否则改截团时间、改说明都会被卡住。
-  const kept = (i) => oldItems.has(str(i.productId, 64) + '|' + i.skuId);
-  for (const id of productIds) {
-    const p = await getDoc('products', id);
-    if ((!p || p.archived) && !g.items.every((i) => str(i.productId, 64) !== id || kept(i)))
-      bad('有商品已被归档，请重新选择');
-    products.set(id, p && !p.archived ? p : null);
-  }
+  const products = await groupProducts(g, oldItems);
   // 品类快照：截团后按品类汇总要用
   const cats = new Map((await getAll(C('categories').orderBy('_id', 'asc'))).map((c) => [c._id, c.name]));
-  const items = g.items.map((i) => {
-    const prev = oldItems.get(str(i.productId, 64) + '|' + i.skuId);
-    const live = products.get(str(i.productId, 64));
-    const liveSku = live && (live.skus || []).find((s) => s.id === i.skuId && !s.archived);
-    if (!liveSku && !prev) bad(live ? `「${live.name}」的规格已变动，请重新选择` : '有商品已被归档，请重新选择');
-    // 已归档的原条目沿用团内快照（名称、图片、品类、原价），只允许改团购价、限量和单笔上限。
-    const p = liveSku
-      ? live
-      : { _id: prev.productId, name: prev.name, images: prev.image ? [prev.image] : [], categoryId: prev.categoryId };
-    const sku = liveSku || { id: prev.skuId, name: prev.skuName, price: prev.originPrice };
-    const price = int(i.price, -1);
-    if (price < 1) bad(`「${p.name}」团购价要大于 0`);
-    const sold = prev ? prev.sold || 0 : 0;
-    const stock = i.stock === '' || i.stock == null ? null : Math.max(sold, int(i.stock));
-    return {
-      productId: p._id,
-      skuId: sku.id,
-      name: p.name,
-      skuName: sku.name,
-      image: (p.images || [])[0] || '',
-      categoryId: p.categoryId || '',
-      categoryName: cats.get(p.categoryId) || (prev && prev.categoryName) || '',
-      price,
-      originPrice: sku.price,
-      stock,
-      sold,
-      maxPerOrder: i.maxPerOrder === undefined ? (prev && prev.maxPerOrder) || 0 : Math.max(0, int(i.maxPerOrder)),
-    };
-  });
-  const allowed =
-    g.allowedFulfillments === undefined
-      ? (old && old.allowedFulfillments) || ['express']
-      : [...new Set(Array.isArray(g.allowedFulfillments) ? g.allowedFulfillments : [])];
-  if (!allowed.length || allowed.some((f) => !['dinein', 'pickup', 'courier', 'express'].includes(f)))
-    bad('请选择有效的团购交付方式');
-  const pickupStartAt = int(g.pickupStartAt == null ? old && old.pickupStartAt : g.pickupStartAt);
-  const pickupEndAt = int(g.pickupEndAt == null ? old && old.pickupEndAt : g.pickupEndAt);
-  if (allowed.some((f) => f === 'dinein' || f === 'pickup') && (!pickupStartAt || pickupEndAt <= pickupStartAt))
-    bad('请填写有效的到店领取时间');
-  const data = {
-    title,
-    description: str(g.description, 1000),
-    cover: cleanImageUrl(g.cover, 300, oldImages),
-    startAt,
-    endAt,
-    shipNote: str(g.shipNote, 60),
-    freeShipping: !!g.freeShipping,
-    descriptionBlocks:
-      g.descriptionBlocks === undefined
-        ? (old && old.descriptionBlocks) || []
-        : cleanContentBlocks(g.descriptionBlocks, oldImages),
-    allowedFulfillments: allowed,
-    pickupStartAt,
-    pickupEndAt,
-    shipAt: int(g.shipAt == null ? old && old.shipAt : g.shipAt),
-    defaultCarrier: str(g.defaultCarrier == null ? old && old.defaultCarrier : g.defaultCarrier, 40),
-    items,
-    closed: g.closed === undefined ? !!(old && old.closed) : !!g.closed,
-    updatedAt: now(),
-    schemaVersion: 3, // P3-7：没传沿用原值
-  };
+  const items = g.items.map((i) => groupItemOf(i, { oldItems, products, cats }));
+  const data = groupDataOf(g, old, { title, startAt, endAt, items });
   if (old) {
-    await txn(async (tx) => {
-      const current = await txGet(tx, 'groups', g._id);
-      if (!current) bad('团购不存在或已删除，请刷新');
-      if ((current.items || []).some((i) => i.sold > 0 && !chosenKeys.has(i.productId + '|' + i.skuId)))
-        bad('已有订单的团购商品不能移除');
-      const currentItems = new Map((current.items || []).map((i) => [i.productId + '|' + i.skuId, i]));
-      const next = data.items.map((i) => {
-        const sold = (currentItems.get(i.productId + '|' + i.skuId) || {}).sold || 0;
-        return { ...i, sold, stock: i.stock == null ? null : Math.max(i.stock, sold) };
-      });
-      // 截团开关没传时以事务内的当前值为准（与列表上的截团/开团操作并发时不回滚对方）。
-      const closed = g.closed === undefined ? !!current.closed : data.closed;
-      // P2-3：时间变了在同一事务里记“待同步”（与上次没同步完的字段合并），同步成功后才清；失败由再次保存或定时维护补做。
-      const changed = GROUP_TIME_FIELDS.filter((k) => int(current[k]) !== int(data[k]));
-      const pending = current.timesSyncPendingAt > 0 ? current.timesSyncFields || [] : [];
-      const fields = GROUP_TIME_FIELDS.filter((k) => changed.includes(k) || pending.includes(k));
-      const mark = changed.length
-        ? { timesSyncPendingAt: now(), timesSyncFields: fields, timesSyncToken: syncToken() }
-        : {};
-      await tx
-        .collection('groups')
-        .doc(g._id)
-        .update({ data: { ...data, closed, items: next, ...mark } });
-    });
+    await txn((tx) => updateGroupIn(tx, g, data, chosenKeys));
     return { _id: g._id, ...(await syncGroupOrderTimes(g._id)) };
   }
   if (!str(requestId, 100)) {
