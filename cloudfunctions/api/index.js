@@ -119,7 +119,7 @@ const ADMIN = {
 // 云函数最长 60 秒：总预算 50 秒，每个子任务开始前检查剩余时间；没轮到的子任务记下来，下一轮排在最前面。
 const TIMER_BUDGET_MS = 50e3;
 const TASK_MIN_MS = 5e3;     // 剩余不足 5 秒就不再开新的子任务
-const LAZY_BUDGET_MS = 15e3; // 管理页兜底只占用很短时间，不拖慢店员操作
+const LAZY_BUDGET_MS = 20e3; // 管理页兜底只占用很短时间，不拖慢店员操作；至少容得下一笔查单+关单（2×8 秒，R2 P3-6）
 // 先释放超时单和超时改单的库存，再按每日数量补货（与原顺序一致），资金维护与对账最后。
 const MAINTENANCE_TASKS = ['changes', 'expire', 'restock', 'finance'];
 const runTask = {

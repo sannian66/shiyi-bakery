@@ -195,3 +195,39 @@ test('P3-1 撤销改单补款时补款单在事务外读取后才被发起微信
   assert.ok(mock.__state.closeCalls.includes(c.paymentId));
   assert.equal(store().order_changes[c._id].status, 'cancelled');
 });
+
+// ---------- P3-6：退款租约续租、超时取消按最坏耗时预留 ----------
+test('P3-6 一笔退款分到多笔付款且每次微信调用很慢：每笔分配前续租，处理中租约始终有效', async () => {
+  const o = await livePaid(1);
+  const c = await changes.createOrderChange('boss', { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 2 }], requestId: 'chg2' });
+  await changes.payChange('alice', { id: c._id });
+  mock.__state.paidOrders.add(c.paymentId); await changes.confirmChange('alice', { id: c._id });
+  const ord = store().orders[o._id];
+  assert.equal(ord.paidAmount, 2400);
+  const realRefund = mock.cloudPay.refund; const leaseOk = [];
+  mock.cloudPay.refund = async (p) => {
+    const r = Object.values(store().refunds).find((x) => x.purpose === 'order');
+    leaseOk.push(r.processingUntil > Date.now());
+    const base = Date.now(); Date.now = () => base + 50e3; // 每次微信调用「花掉」50 秒
+    return realRefund.call(mock.cloudPay, p);
+  };
+  const r = await finance.refundOrder('boss', { id: o._id, items: [{ lineId: ord.items[0].lineId, qty: 2 }], requestId: 'slow' });
+  assert.equal(r.allocations.length, 2);
+  assert.equal(r.status, 'success');
+  assert.deepEqual(leaseOk, [true, true], '第二笔提交时租约已续上');
+});
+
+test('P3-6 超时取消：会调用微信的单剩余时间不足两次微信调用就留给下一轮；不调用微信的单照常处理', async () => {
+  live(); mock.__state.openid = 'alice';
+  const o = await create(); await finance.payOrder('alice', { id: o._id }); // 已发起微信支付
+  await C('orders').doc(o._id).update({ data: { expireAt: Date.now() - 1000 } });
+  const r = await finance.expireUnpaidOrders({ deadline: Date.now() + 10e3 });
+  assert.equal(r.cancelled, 0);
+  assert.equal(mock.__state.queryCalls.length, 0, '没有在时间不足时开始查单');
+  const r2 = await finance.expireUnpaidOrders({ deadline: Date.now() + 30e3 });
+  assert.equal(r2.cancelled, 1);
+  shop.MCH_ID = ''; shop.MOCK_PAY = true;
+  const m = await create();
+  await C('orders').doc(m._id).update({ data: { expireAt: Date.now() - 1000 } });
+  assert.equal((await finance.expireUnpaidOrders({ deadline: Date.now() + 10e3 })).cancelled, 1);
+});

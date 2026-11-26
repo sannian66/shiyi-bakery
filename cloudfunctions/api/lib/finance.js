@@ -347,6 +347,11 @@ async function expireUnpaidOrders({ deadline } = {}) {
   for (const o of list.data) {
     if (!timeLeft(deadline)) break;
     try {
+      // R2 P3-6：可能调用微信的单（已发起微信支付或无付款记录的正式单）最坏要查单+关单两次，剩余时间不够就留给下一轮，
+      // 不挤占同一请求里的退款时间；不会调用微信的单只需一次事务，照常处理。
+      const p = await getDoc('payments', o.currentPaymentId || o.orderNo);
+      const wechat = p ? paymentMayExist(p) : !pay.isMock();
+      if (wechat && !hasTime(deadline, 2 * WECHAT_STEP_MS())) break;
       const r = await settleUnpaidOrder(o, 'timeout');
       if (r.paid) paid++; else if (r.cancelled) cancelled++;
     } catch (e) {
@@ -804,12 +809,22 @@ async function recordRefundProgress(refundId, results) {
   const err = failure || transient && transient.transient;
   if (state && err) await logError('refund', refundId, { code: err.code, message: err.msg }, { status: state.status || 'processing' });
 }
+const REFUND_LEASE_MS = 60e3;
+/** 续租退款处理租约：仍是自己的租约才延长，返回是否续上。 */
+async function renewRefundLease(refundId, token) {
+  return txn(async (tx) => {
+    const r = await read(tx, 'refunds', refundId);
+    if (!r || r.processingToken !== token) return false;
+    await tx.collection('refunds').doc(refundId).update({ data: { processingUntil: now() + REFUND_LEASE_MS, leaseRenewedAt: now() } });
+    return true;
+  });
+}
 async function processRefund(refundId) {
   const token = newId('lease');
   const claimed = await txn(async (tx) => {
     const r = await read(tx, 'refunds', refundId);
     if (!r || r.status !== 'processing' || r.processingUntil > now()) return false;
-    await tx.collection('refunds').doc(refundId).update({ data: { processingUntil: now() + 60000, processingToken: token } }); return true;
+    await tx.collection('refunds').doc(refundId).update({ data: { processingUntil: now() + REFUND_LEASE_MS, processingToken: token } }); return true;
   });
   if (!claimed) return;
   try {
@@ -817,6 +832,8 @@ async function processRefund(refundId) {
     const results = [];
     for (let i = 0; i < r.allocations.length; i++) {
       if (allocDone(r.allocations[i])) { results.push({ ok: true }); continue; }
+      // R2 P3-6：每笔分配前续租（最坏 3 次微信调用），租约被别人接管就停下，不并行提交同一笔退款。
+      if (i > 0 && !await renewRefundLease(refundId, token)) return;
       try { results.push(await processAllocation(refundId, r, i)); } catch (e) {
         results.push({ transient: { code: String(e && e.code || 'ERROR'), msg: String(e && e.message || '退款待核对').slice(0, 120) } });
       }
