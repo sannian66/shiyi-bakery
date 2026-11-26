@@ -347,6 +347,8 @@ async function saveCategory({ category }) {
   return { _id: r._id };
 }
 async function deleteCategory({ id }) {
+  // 没有 id 时 where({ categoryId: undefined }) 可能匹配全部商品：先校验（P2-7 权限矩阵逐条调用时发现）
+  id = str(id, 64); if (!id || !(await getDoc('categories', id))) bad('分类不存在');
   await C('categories').doc(id).remove();
   await C('products').where({ categoryId: id }).update({ data: { categoryId: '' } });
   return { ok: true };
@@ -368,6 +370,7 @@ async function saveTable({ table }) {
   return { _id: id };
 }
 async function deleteTable({ id }) {
+  id = str(id, 64); if (!id || !(await getDoc('tables', id))) bad('桌台不存在');
   await C('tables').doc(id).update({ data: { deleted: true } });
   return { ok: true };
 }
@@ -456,6 +459,7 @@ async function saveGroup({ group, requestId }) {
 }
 
 async function closeGroup({ id, closed }) {
+  id = str(id, 64); if (!id || !(await getDoc('groups', id))) bad('团不存在');
   await C('groups').doc(id).update({ data: { closed: closed !== false, updatedAt: now() } });
   return { ok: true };
 }

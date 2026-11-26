@@ -5,6 +5,7 @@
 ## 架构与权限
 
 - 微信云开发，小程序端 `miniprogram/`，云函数 `cloudfunctions/`，业务入口 `api/index.js` 按 action 分发。
+- 每个 action 的角色（顾客/店员/店员*/店主/内部）以 `docs/权限矩阵.md` 为准，`permission-matrix.test.js` 与 `index.js` 路由逐条核对；新增 action 时三处同步。店员/店主判断只在 `lib/auth.js`，店主专属 action 在入口 `OWNER_ONLY` 先查、函数内再查。
 - `PUBLIC` 为顾客入口；`ADMIN` 先检查 `users.role === 'admin'`。资金流水、充值本金退款、余额调整、会员充值规则、接口密钥、邀请码和店主转交还要 `requireOwner`。
 - 店主为首位加入的店员；旧数据无标记时 `ownerOf` 补最早店员。店里还没有店员时，只能用一次性开店码 `settings/secret.bootstrapCode`（或云函数环境变量 `ADMIN_BOOTSTRAP_CODE`）成为店主，事务内核销、用后作废；普通邀请码在首位店主出现前不生效。`ADMIN_INVITE_CODE` 默认留空，邀请码由店主在店员页设置并存 `settings/secret`。邀请码失败5次锁1小时，手机更新存 `settings/secret`，不在公共设置返回。
 - 店员退款（含改单退差价、合并退邮费）在预留退款的同一事务里检查三道限额：单笔及同一订单店员累计不超过 `shop.config.js` 的 `STAFF_REFUND_LIMIT`（分，默认20000，0为不限），该店员当日（北京时间）累计不超过 `STAFF_DAILY_REFUND_LIMIT`（默认60000）；超过返回字符串 code `NEED_OWNER`，由店主操作；前端提示“需店主操作”并换新请求号。撤销退款扣回累计。

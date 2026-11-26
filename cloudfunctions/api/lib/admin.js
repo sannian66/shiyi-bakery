@@ -182,7 +182,7 @@ async function removeStaff(openid, { id }) {
   if (!list.some((u) => u._id === id)) bad('这个人已经不是店员了');
   const owner = await ensureOwnerMark(list);
   if (id === owner._id) bad('店主不能被移除，要先把店主交给别的店员');
-  if (openid !== owner._id && id !== openid) bad('只有店主可以移除别的店员');
+  if (openid !== owner._id && id !== openid) bad('只有店主可以移除别的店员', 403);
   await C('users').doc(id).update({ data: { role: 'customer', owner: false } });
   return { ok: true };
 }
