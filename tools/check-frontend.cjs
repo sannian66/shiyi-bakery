@@ -539,6 +539,17 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const tpl = fs.readFileSync(path.join(ROOT, 'admin/index/index.wxml'), 'utf8');
   assert.ok(tpl.includes('wx:for="{{fundsAlert.items}}"') && tpl.includes('wx:if="{{!fundsAlert.items}}"'), '逐条列出，旧后端只有 text 时兜底');
  });
+ await test('R2 P2-2 资金页核对微信对账单：一致、差异与下载失败分别提示', async () => {
+  const h = harness(), p = h.page('admin/finance/finance');
+  h.api((action) => action === 'wechatBillReconcile' ? { day: '20261125', status: 'done', anomalyCount: 1, anomalies: [{ kind: 'wx_paid_local_unpaid', ref: 'T1', expected: 100 }], totals: { tradeRows: 3, refundRows: 1 } } : {});
+  await p.checkWechatBill();
+  assert.ok(p.data.wxBill.warn && /1 项差异/.test(p.data.wxBill.statusText));
+  assert.equal(p.data.wxBill.anomalies[0].text, '微信已收款、本程序未入账');
+  h.api(() => ({ day: '20261125', status: 'unavailable', error: '云支付没有下载对账单接口' }));
+  await p.checkWechatBill();
+  assert.ok(p.data.wxBill.warn && /商户平台/.test(p.data.wxBill.statusText));
+  assert.ok(fs.readFileSync(path.join(ROOT, 'admin/finance/finance.wxml'), 'utf8').includes('bindtap="checkWechatBill"'));
+ });
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
 })().catch(e=>{console.error(e);process.exitCode=1});

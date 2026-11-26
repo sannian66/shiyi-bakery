@@ -2,6 +2,7 @@
 const crypto = require('crypto');
 const { C, _, bad, now, txn, cnDate, cnDayStart, getDoc, txGet, getAll, getAllCapped, getSettings, str, logError, logFail } = require('./common');
 const pay = require('./pay');
+const wxbill = require('./wxbill');
 const shop = require('../shop.config');
 const newId = (prefix) => prefix + now().toString(36) + crypto.randomBytes(6).toString('hex');
 // 只把「文档不存在」当 null；读失败（网络、限流）让事务整体失败，避免把空档案写回覆盖用户。
@@ -1427,7 +1428,7 @@ function reconcileAlert(recon) {
 }
 async function fundsAlerts() {
   const t = now();
-  const [failed, attention, stuck, late, verify, recon, wallet, unsettled, paidChanges, held, expireStuck] = await Promise.all([
+  const [failed, attention, stuck, late, verify, recon, wallet, unsettled, paidChanges, held, expireStuck, bill] = await Promise.all([
     C('refunds').where({ status: 'failed' }).count(),
     C('refunds').where({ status: 'processing', needsAttention: true }).count(),
     C('refunds').where({ status: 'processing', createdAt: _.lt(t - 6 * 3600e3) }).count(),
@@ -1441,11 +1442,11 @@ async function fundsAlerts() {
     C('order_changes').where({ status: 'paid', createdAt: _.lt(t - 30 * 60e3) }).count(),
     C('payments').where(_.and([{ status: 'balance_reserved' }, _.or([{ reservedAt: _.lt(t - 10 * 60e3) },
       _.and([{ reservedAt: _.exists(false) }, { createdAt: _.lt(t - 10 * 60e3) }])])])).count(),
-    C('orders').where({ status: 'unpaid', expireCheckFails: _.gte(3) }).count()]);
+    C('orders').where({ status: 'unpaid', expireCheckFails: _.gte(3) }).count(), wxbill.alert()]);
   const alerts = { failedRefunds: failed.total, attentionRefunds: attention.total, stuckRefunds: stuck.total, lateRefunds: late.total,
     verifyErrors: verify.total, ...reconcileAlert(recon),
     walletDifferences: wallet && (wallet.differences || []).length || 0, legacyBalances: wallet && (wallet.legacy || []).length || 0,
-    unsettledPayments: unsettled.total, stuckChanges: paidChanges.total, balanceHeld: held.total, expireStuck: expireStuck.total };
+    unsettledPayments: unsettled.total, stuckChanges: paidChanges.total, balanceHeld: held.total, expireStuck: expireStuck.total, ...bill };
   // R2 P3-9：正在模拟收款、且环境 ID 不像测试环境（只靠 settings/secret 确认）时作为资金告警，提醒店主确认不是正式环境。
   alerts.mockPay = pay.isMock(); alerts.mockSuspicious = alerts.mockPay && !pay.mockEnvLooksTest();
   const parts = [];
@@ -1458,6 +1459,8 @@ async function fundsAlerts() {
   if (alerts.attentionRefunds + alerts.stuckRefunds) parts.push(Math.max(alerts.attentionRefunds, alerts.stuckRefunds) + ' 笔退款长时间未完成');
   if (alerts.lateRefunds) parts.push(alerts.lateRefunds + ' 笔晚到付款待退回');
   if (alerts.verifyErrors) parts.push(alerts.verifyErrors + ' 笔付款金额或付款人不一致');
+  if (alerts.wechatBillError) parts.push('微信对账单 ' + alerts.wechatBillDay + ' 未能自动核对（' + alerts.wechatBillError + '），请到微信支付商户平台下载对账单核对');
+  if (alerts.wechatBillAnomalies) parts.push('微信对账单核对 ' + alerts.wechatBillAnomalies + ' 项差异');
   if (alerts.reconcileAnomalies) parts.push(alerts.reconcileDay + ' 对账 ' + alerts.reconcileAnomalies + ' 项差异');
   if (alerts.walletDifferences) parts.push(alerts.walletDifferences + ' 位顾客余额与流水不一致');
   if (alerts.legacyBalances) parts.push(alerts.legacyBalances + ' 位顾客有旧格式余额待核对');
@@ -1570,10 +1573,22 @@ async function maintenance({ deadline } = {}) {
     out.funds = { day: r.day, anomalies: r.anomalyCount };
     next += DAY_MS;
   }
+  // R2 P2-2：与微信对账单逐笔核对（正式收款时每天 10 点后核对前一天，失败退避重试并告警）。
+  const bill = await wxbill.maintain({ hasTime: () => hasTime(deadline, 2 * WECHAT_STEP_MS() + 5e3) })
+    .catch((e) => logError('wechat-bill', 'maintain', e).then(() => null));
+  if (bill) out.wechatBill = bill;
   return out;
 }
-module.exports = { newId, read, money, operationId, requireAdmin, requireOwner, isOwnerOperator, assertRefundAllowed, chargeStaffRefund, releaseStaffCharge,
-  ledger, userIn, saveUser, isLivePayment, paymentMayExist, initiatedSince, closeWechatPayment, settleUnpaidOrder, expireUnpaidOrders, publicLedgerRow, publicRefund,
+/** 店主手动核对微信对账单（默认昨天）。 */
+async function wechatBillReconcile(operator, { day } = {}) {
+  await requireOwner(operator);
+  if (day !== undefined && day !== '' && (!Number.isSafeInteger(Number(day)) || Number(day) <= 0 || Number(day) > now())) bad('核对日期无效');
+  return wxbill.wechatBillReconcile({ day: day ? Number(day) : undefined });
+}
+module.exports = { wechatBillReconcile,
+  newId, read, money, operationId, requireAdmin, requireOwner, isOwnerOperator, assertRefundAllowed, chargeStaffRefund, releaseStaffCharge,
+  ledger, userIn, saveUser, isLivePayment, paymentMayExist, initiatedSince,
+  closeWechatPayment, settleUnpaidOrder, expireUnpaidOrders, publicLedgerRow, publicRefund,
   changeConsumption, ensurePayment, ensureLegacyPayment, markPaymentPaid, verifyPayment, payRecord, payOrder,
   wallet, createTopup, payTopup, confirmTopup, reserveRefund, processRefund, refundOrder, returnRefundStock, resolveRefund, refundIssues,
   refundTopup, financeLedger, adjustBalance, walletReconcile, fundsReconcile, fundsAlerts, orderFinance, maintenance, hasStarted, publicPayment,

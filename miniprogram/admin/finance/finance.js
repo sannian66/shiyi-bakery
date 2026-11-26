@@ -1,11 +1,14 @@
 const api = require('../../utils/api');
 const { money, time, ledgerLabel, refundLabel, cnTs } = require('../../utils/util');
 const refundResolve = require('../../utils/refund-resolve');
-const ANOMALY = { payment_missing_ledger: '付款没有入账流水', payment_amount_mismatch: '付款与流水金额不符', refund_missing_ledger: '退款没有流水', refund_amount_mismatch: '退款与流水金额不符', refund_allocation_mismatch: '退款分配合计不符', ledger_without_payment: '现金流水找不到付款', ledger_without_refund: '退款流水找不到退款', order_paid_mismatch: '订单累计实收与付款记录不符', order_refund_mismatch: '订单累计退款与退款记录不符' };
+const ANOMALY = { payment_missing_ledger: '付款没有入账流水', payment_amount_mismatch: '付款与流水金额不符', refund_missing_ledger: '退款没有流水', refund_amount_mismatch: '退款与流水金额不符', refund_allocation_mismatch: '退款分配合计不符', ledger_without_payment: '现金流水找不到付款', ledger_without_refund: '退款流水找不到退款', order_paid_mismatch: '订单累计实收与付款记录不符', order_refund_mismatch: '订单累计退款与退款记录不符',
+  wx_payment_missing_local: '微信有收款、本程序没有这笔付款', wx_paid_local_unpaid: '微信已收款、本程序未入账', wx_payment_amount_mismatch: '微信收款金额与记录不符',
+  wx_refund_missing_local: '微信有退款、本程序找不到', wx_refund_on_retired_no: '微信用已作废的退款号退了款（可能重复退款）', wx_refund_amount_mismatch: '微信退款金额与记录不符',
+  wx_refund_success_local_pending: '微信退款已成功、本程序未完成', local_payment_missing_in_wx: '本程序记了收款、微信账单没有', local_refund_missing_in_wx: '本程序记了退款、微信账单没有' };
 const requestId = () => 'finance-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 const ask = (options) => new Promise((resolve) => wx.showModal({ ...options, success: resolve, fail: () => resolve({ confirm: false }) }));
 Page({
-  data: { rows: [], users: [{ _id: '', label: '全部顾客' }], userIndex: 0, topups: [], fromDate: '', toDate: '', summary: { cash: 0, wallet: 0, sales: 0 }, busy: false, reconcile: null, includeMock: false, error: '', hasMore: false, loadingMore: false, issues: [], funds: null },
+  data: { rows: [], users: [{ _id: '', label: '全部顾客' }], userIndex: 0, topups: [], fromDate: '', toDate: '', summary: { cash: 0, wallet: 0, sales: 0 }, busy: false, reconcile: null, includeMock: false, error: '', hasMore: false, loadingMore: false, issues: [], funds: null, wxBill: null },
   onLoad(q) { this.target = q.openid || ''; }, onShow() { this.load(); },
   onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
   // 流水按时间段分页（每页 50 条），汇总由后端按整个时间段计算
@@ -80,6 +83,16 @@ Page({
       const r = await api.call('fundsReconcile', {}, { loading: '逐笔核对' });
       const statusText = `${r.day} 核对付款 ${r.checked.payments} 笔、退款 ${r.checked.refunds} 笔、现金流水 ${r.checked.cashLedger} 条：` + (r.anomalyCount ? `${r.anomalyCount} 项异常` : '全部一致') + (r.truncated ? '（数据量过大，只核对了一部分）' : '');
       this.setData({ funds: { ...r, statusText, anomalies: (r.anomalies || []).map((a) => ({ ...a, text: ANOMALY[a.kind] || a.kind })) } });
+    } catch (e) {} finally { this.setData({ busy: false }); }
+  },
+  // R2 P2-2：与微信对账单逐笔核对（默认昨天）；正式收款时每天 10 点后自动核对，下载不了会在首页告警
+  async checkWechatBill() {
+    if (this.data.busy) return; this.setData({ busy: true });
+    try {
+      const r = await api.call('wechatBillReconcile', {}, { loading: '核对微信对账单' });
+      const statusText = r.status === 'skipped' ? r.reason : r.status !== 'done' ? `${r.day} 微信对账单未能核对：${r.error}，请到商户平台下载核对`
+        : `${r.day} 微信账单收款 ${r.totals.tradeRows} 笔、退款 ${r.totals.refundRows} 笔：` + (r.anomalyCount ? `${r.anomalyCount} 项差异` : '与本程序一致');
+      this.setData({ wxBill: { ...r, statusText, warn: r.status === 'error' || r.status === 'unavailable' || !!r.anomalyCount, anomalies: (r.anomalies || []).map((a) => ({ ...a, text: ANOMALY[a.kind] || a.kind })) } });
     } catch (e) {} finally { this.setData({ busy: false }); }
   },
   // 余额对账按会员分批、可跨多次续跑：done=false 时显示「进行中」，再点一次接着核对；pending 为期间余额有变动、待复核的会员

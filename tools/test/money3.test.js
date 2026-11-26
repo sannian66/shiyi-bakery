@@ -396,3 +396,101 @@ test('P3-9 环境 ID 不像测试环境却在 MOCK_ENVS：模拟付款被拒并�
   mock.__state.env = 'test-env';
   assert.equal((await finance.fundsAlerts()).mockSuspicious, false, '测试环境名不告警');
 });
+
+// ---------- P2-2：与微信对账单逐笔核对（下载接口在测试里 mock） ----------
+const wxbill = require(path.join(API_DIR, 'lib/wxbill.js'));
+const yuanOf = (fen) => '`' + (fen / 100).toFixed(2);
+const TRADE_HEAD = '交易时间,公众账号ID,商户号,特约商户号,设备号,微信订单号,商户订单号,用户标识,交易类型,交易状态,付款银行,货币种类,应结订单金额,代金券金额,商品名称,商户数据包,手续费,费率,订单金额,费率备注';
+const REFUND_HEAD = '交易时间,公众账号ID,商户号,特约商户号,设备号,微信订单号,商户订单号,用户标识,交易类型,交易状态,付款银行,货币种类,应结订单金额,代金券金额,退款申请时间,退款成功时间,微信退款单号,商户退款单号,退款金额,充值券退款金额,退款类型,退款状态,商品名称,商户数据包,手续费,费率,订单金额,申请退款金额,费率备注';
+function tradeBill(rows) {
+  const body = rows.map((r) => ['`2026-11-26 10:00:00', '`wxapp', '`1', '`merchant', '`', '`TX' + r.no, '`' + r.no, '`openid', '`JSAPI', '`SUCCESS', '`CFT', '`CNY',
+    yuanOf(r.amount), '`0.00', '`十一的面包', '`', yuanOf(Math.round(r.amount * 0.006)), '`0.60%', yuanOf(r.amount), '`'].join(','));
+  return '\uFEFF' + TRADE_HEAD + '\r\n' + body.join('\r\n') + '\r\n总交易单数,应结订单总金额,退款总金额,充值券退款总金额,手续费总金额,订单总金额,申请退款总金额\r\n`' + rows.length + ',`0,`0,`0,`0,`0,`0\r\n';
+}
+function refundBill(rows) {
+  const body = rows.map((r) => ['`2026-11-26 10:00:00', '`wxapp', '`1', '`merchant', '`', '`TX' + r.payNo, '`' + r.payNo, '`openid', '`JSAPI', '`REFUND', '`CFT', '`CNY',
+    '`0.00', '`0.00', '`2026-11-26 11:00:00', '`2026-11-26 11:00:05', '`WR' + r.no, '`' + r.no, yuanOf(r.amount), '`0.00', '`ORIGINAL', '`SUCCESS', '`十一的面包', '`',
+    '`0.00', '`0.60%', '`0.00', yuanOf(r.amount), '`'].join(','));
+  return REFUND_HEAD + '\n' + body.join('\n') + '\n';
+}
+function installBill(bills) {
+  const calls = [];
+  mock.cloudPay.downloadBill = async (p) => {
+    calls.push(p);
+    const b = typeof bills === 'function' ? bills(p) : bills;
+    if (b instanceof Error) throw b;
+    if (b && b.raw) return b.raw;
+    return { returnCode: 'SUCCESS', data: p.billType === 'SUCCESS' ? tradeBill(b.trade || []) : refundBill(b.refund || []) };
+  };
+  return calls;
+}
+
+test('P2-2 对账单解析：BOM、反引号、元转分、汇总行；没有账单视为空', async () => {
+  assert.equal(wxbill.toFen('`12.34'), 1234); assert.equal(wxbill.toFen('0.1'), 10); assert.equal(wxbill.toFen('`-1.00'), -100); assert.equal(wxbill.toFen('x'), null);
+  const b = wxbill.parseBill(tradeBill([{ no: 'P1', amount: 1200 }]));
+  assert.equal(b.rows.length, 1); assert.equal(b.rows[0]['商户订单号'], 'P1'); assert.equal(wxbill.toFen(b.rows[0]['订单金额']), 1200);
+  assert.equal(b.summary['总交易单数'], '1');
+  live(); installBill(() => ({ raw: { returnCode: 'FAIL', returnMsg: 'No Bill Exist' } }));
+  const r = await finance.wechatBillReconcile('boss', { day: Date.now() });
+  assert.equal(r.status, 'done'); assert.equal(r.anomalyCount, 0);
+});
+
+test('P2-2 微信对账单与本地逐笔一致：无差异；店员不能调用', async () => {
+  const o = await livePaid(2);
+  const r = await finance.refundOrder('boss', { id: o._id, items: [{ lineId: o.items[0].lineId, qty: 1 }], requestId: 'b1' });
+  const calls = installBill({ trade: [{ no: o._id, amount: 2400 }], refund: [{ no: r.allocations[0].refundNo, payNo: o._id, amount: 1200 }] });
+  const out = await finance.wechatBillReconcile('boss', { day: Date.now() });
+  assert.equal(out.status, 'done'); assert.equal(out.anomalyCount, 0, JSON.stringify(out.anomalies));
+  assert.deepEqual(calls.map((c) => c.billType), ['SUCCESS', 'REFUND']);
+  assert.equal(calls[0].billDate, cnDate());
+  assert.equal(out.totals.wxPaid, 2400); assert.equal(out.totals.localRefund, 1200);
+  await assert.rejects(finance.wechatBillReconcile('staff', {}), /店主/);
+});
+
+test('P2-2 逐笔差异：微信有本地没入账（回调丢失）、本地没有的单、金额不符、未知退款号、退款金额不符、本地有微信两天都没有', async () => {
+  const o = await livePaid(1);
+  const t = await finance.createTopup('alice', { amount: 10000, requestId: 'lost' });
+  await finance.payTopup('alice', { id: t._id }, {}); // 微信已收款，本地回调丢失仍 unpaid
+  const ghost = await livePaid(1); // 本地已收，但不在微信账单里
+  const r = await finance.refundOrder('boss', { id: o._id, items: [{ lineId: o.items[0].lineId, qty: 1 }], requestId: 'b2' });
+  installBill({ trade: [{ no: o._id, amount: 1300 }, { no: t._id, amount: 10000 }, { no: 'Pstranger', amount: 500 }],
+    refund: [{ no: r.allocations[0].refundNo, payNo: o._id, amount: 1100 }, { no: 'Runknown', payNo: o._id, amount: 100 }] });
+  const out = await finance.wechatBillReconcile('boss', { day: Date.now() });
+  const kinds = out.anomalies.map((a) => a.kind).sort();
+  assert.deepEqual(kinds, ['wx_paid_local_unpaid', 'wx_payment_amount_mismatch', 'wx_payment_missing_local', 'wx_refund_amount_mismatch', 'wx_refund_missing_local'].sort());
+  assert.ok(out.carry.some((c) => c.no === ghost._id), '本地有、当天账单没有：先留到次日账单复查');
+  const a = await finance.fundsAlerts();
+  assert.equal(a.wechatBillAnomalies, 5); assert.match(a.text, /微信对账单核对 5 项差异/);
+  // 次日账单里仍然没有 → 报出
+  installBill({ trade: [], refund: [] });
+  const base = Date.now(); Date.now = () => base + 86400e3;
+  const next = await finance.wechatBillReconcile('boss', { day: Date.now() });
+  assert.deepEqual(next.anomalies.map((x) => [x.kind, x.ref]), [['local_payment_missing_in_wx', ghost._id]]);
+});
+
+test('P2-2 下载不可用时降级：记录原因、退避重试、首页告警；维护每天 10 点后自动核对昨天、补跑', async () => {
+  live();
+  const noon = cnDayStart() + 12 * 3600e3; Date.now = () => noon;
+  // 1）云支付没有下载接口
+  const m1 = await finance.maintenance({ deadline: Date.now() + 50e3 });
+  assert.equal(m1.wechatBill.status, 'unavailable');
+  let a = await finance.fundsAlerts();
+  assert.match(a.text, /未能自动核对/); assert.match(a.wechatBillError, /没有下载对账单接口/);
+  assert.equal((await finance.maintenance({ deadline: Date.now() + 50e3 })).wechatBill, undefined, '退避期内不重试');
+  // 2）接口报错
+  Date.now = () => noon + 3600e3;
+  installBill(new Error('微信支付downloadBill超时'));
+  const m2 = await finance.maintenance({ deadline: Date.now() + 50e3 });
+  assert.equal(m2.wechatBill.status, 'error');
+  // 3）恢复后核对昨天，告警消失；当天不再重复
+  Date.now = () => noon + 6 * 3600e3;
+  installBill({ trade: [], refund: [] });
+  const m3 = await finance.maintenance({ deadline: Date.now() + 50e3 });
+  assert.deepEqual(m3.wechatBill, { day: cnDate(cnDayStart() - 86400e3), status: 'done', anomalies: 0 });
+  a = await finance.fundsAlerts();
+  assert.ok(!/对账单/.test(a.text), a.text);
+  assert.equal((await finance.maintenance({ deadline: Date.now() + 50e3 })).wechatBill, undefined);
+  // 4）模拟收款环境不核对
+  shop.MCH_ID = ''; shop.MOCK_PAY = true;
+  assert.equal((await finance.wechatBillReconcile('boss', {})).status, 'skipped');
+});

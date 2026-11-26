@@ -677,6 +677,96 @@
       ],
       "for": "桌台列表（数据量小，可选）",
       "source": "orders+code"
+    },
+    {
+      "collection": "payments",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "expireAt",
+          "order": "asc"
+        }
+      ],
+      "for": "过期未付款单兜底查单关单（finance.sweepExpiredPayments，R2 P2-1）",
+      "source": "money3"
+    },
+    {
+      "collection": "payments",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "environment",
+          "order": "asc"
+        },
+        {
+          "name": "expireAt",
+          "order": "asc"
+        }
+      ],
+      "for": "已发起微信付款超时未核对告警（finance.fundsAlerts，R2 P2-1）",
+      "source": "money3"
+    },
+    {
+      "collection": "payments",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "reservedAt",
+          "order": "asc"
+        }
+      ],
+      "for": "余额已扣未落账告警（finance.fundsAlerts，R2 P2-3）",
+      "source": "money3"
+    },
+    {
+      "collection": "order_changes",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "createdAt",
+          "order": "asc"
+        }
+      ],
+      "for": "改单补款已付未生效告警（finance.fundsAlerts，R2 P2-3）",
+      "source": "money3"
+    },
+    {
+      "collection": "orders",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "expireCheckFails",
+          "order": "asc"
+        }
+      ],
+      "for": "超时取消连续失败告警（finance.fundsAlerts，R2 P2-3）",
+      "source": "money3"
+    },
+    {
+      "collection": "refunds",
+      "fields": [
+        {
+          "name": "topupId",
+          "order": "asc"
+        }
+      ],
+      "for": "微信对账单按充值单找退款（wxbill，R2 P2-2）",
+      "source": "money3"
     }
   ]
 }

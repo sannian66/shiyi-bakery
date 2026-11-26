@@ -88,6 +88,7 @@ const ADMIN = {
   resolveRefund: (p, u) => finance().resolveRefund(u, p),
   refundIssues: (p, u) => finance().refundIssues(u, p),
   fundsReconcile: (p, u) => finance().fundsReconcile(u, p),
+  wechatBillReconcile: (p, u) => finance().wechatBillReconcile(u, p), // 微信对账单逐笔核对（店主）
   fundsAlerts: async (p, u) => { await finance().requireOwner(u); return finance().fundsAlerts(); },
   startPreparation: (p, u) => fulfillment().startPreparation(u, p),
   verifyOrder: (p, u) => fulfillment().verifyOrder(u, p),

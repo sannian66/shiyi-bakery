@@ -187,5 +187,28 @@ async function queryRefund(refundNo) {
   }
   return { ...refundStatusOf(r, refundNo), refundNo, summary: summarize(r) };
 }
-module.exports = { isMock, unavailable, currentEnv, mockEnvAllowed, mockEnvLooksTest, mockConfirmed, assertMockConfirmed, MIN_PAY_WINDOW_MS, PAY_TIMEOUT_MS, wxTime, unifiedOrder, unifiedPayment,
+/**
+ * R2 P2-2：下载微信对账单（V2 downloadbill：billType=SUCCESS 交易 / REFUND 退款，billDate=yyyyMMdd 北京时间）。
+ * 返回 { text }（原始 CSV 文本）、{ text: '', noBill: true }（当天没有交易）或 { unsupported: true }（云支付没有该接口）。
+ * 其他失败抛 BizError，调用方降级并告警。
+ */
+async function downloadBill({ billDate, billType }) {
+  if (typeof cloud.cloudPay.downloadBill !== 'function') return { unsupported: true };
+  const r = await call('downloadBill', { subMchId: shop.MCH_ID, billDate, billType, nonceStr: nonce() });
+  if (typeof r === 'string' || Buffer.isBuffer(r)) return { text: String(r) };
+  if (r && typeof r === 'object') {
+    for (const k of Object.keys(r)) {
+      if (['data', 'billdata', 'content', 'filecontent', 'text'].includes(norm(k)) && (typeof r[k] === 'string' || Buffer.isBuffer(r[k]))) {
+        if (String(r[k]).trim()) return { text: String(r[k]) };
+      }
+    }
+  }
+  const msg = errMsgOf(r);
+  if (/no\s*bill\s*exist/i.test(msg) || ['NO_BILL', 'NOBILL'].includes(errCodeOf(r))) return { text: '', noBill: true };
+  if (failed(r)) throw Object.assign(new BizError('下载微信对账单失败：' + (msg || errCodeOf(r) || '未知原因')), { data: { summary: summarize(r) } });
+  if (success(r)) return { text: '', noBill: true };
+  throw Object.assign(new BizError('微信对账单返回格式无法识别'), { data: { summary: summarize(r) } });
+}
+module.exports = { downloadBill, isMock, unavailable, currentEnv, mockEnvAllowed, mockEnvLooksTest, mockConfirmed, assertMockConfirmed,
+  MIN_PAY_WINDOW_MS, PAY_TIMEOUT_MS, wxTime, unifiedOrder, unifiedPayment,
   query, close, refund, queryRefund, refundDesc, wxTimeMs, isTransientRefund, summarize, field };

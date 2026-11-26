@@ -1,0 +1,244 @@
+// R2 P2-2：与微信对账单逐笔核对。每天下载前一天（北京时间）的交易账单（SUCCESS）和退款账单（REFUND），
+// 按商户订单号 / 商户退款单号与本地 payments、refunds 逐笔比对金额和状态，差异写 counters/wechat-bill 并进首页告警。
+// 下载不了（云支付没有该接口、微信报错、超时）就降级：记录原因、按退避重试，同时首页告警提醒店主到商户平台手工核对。
+// 只依赖 common 与 pay，不反向依赖 finance（避免循环）。
+const crypto = require('crypto');
+const { C, _, now, cnDate, cnDayStart, cnHM, getDoc, getAllCapped, logError } = require('./common');
+const pay = require('./pay');
+const shop = require('../shop.config');
+
+const DAY_MS = 24 * 3600e3;
+const COUNTER = 'wechat-bill';
+const MAX_ANOMALIES = 50;
+const LOCAL_CAP = 3000;
+const CATCH_UP_DAYS = 7;
+const READY_HM = '10:00'; // 微信 V2 对账单次日 9~10 点后才能下载
+const RETRY_MS = [30 * 60e3, 60 * 60e3, 3 * 3600e3, 6 * 3600e3];
+
+/** 账单金额（元，可带 ` 前缀和千分位）转分；解析不了返回 null。 */
+function toFen(v) {
+  const m = String(v === undefined || v === null ? '' : v).replace(/[`,\s]/g, '').match(/^(-?)(\d+)(?:\.(\d{1,2})\d*)?$/);
+  if (!m) return null;
+  const fen = Number(m[2]) * 100 + Number(((m[3] || '') + '00').slice(0, 2));
+  return m[1] ? -fen : fen;
+}
+const clean = (v) => String(v === undefined || v === null ? '' : v).replace(/^\uFEFF/, '').replace(/^`/, '').trim();
+/** 简单 CSV 拆分（微信账单字段以 ` 开头、逗号分隔，商品名可能带引号）。 */
+function splitCsv(line) {
+  const out = []; let cur = ''; let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') { if (quoted && line[i + 1] === '"') { cur += '"'; i++; } else quoted = !quoted; }
+    else if (ch === ',' && !quoted) { out.push(cur); cur = ''; }
+    else cur += ch;
+  }
+  out.push(cur);
+  return out.map(clean);
+}
+/**
+ * 解析 V2 对账单文本：第一行表头，随后逐笔数据，直到以「总」开头的汇总表头，再一行汇总值。
+ * 返回 { rows: [{ 表头: 值 }], summary: { 汇总表头: 值 } }。
+ */
+function parseBill(text) {
+  const lines = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) return { rows: [], summary: {} };
+  const header = splitCsv(lines[0]);
+  const rows = []; let summary = {};
+  for (let i = 1; i < lines.length; i++) {
+    const cells = splitCsv(lines[i]);
+    if (/^总/.test(cells[0])) {
+      const values = lines[i + 1] ? splitCsv(lines[i + 1]) : [];
+      summary = Object.fromEntries(cells.map((k, j) => [k, values[j] || '']));
+      break;
+    }
+    rows.push(Object.fromEntries(header.map((k, j) => [k, cells[j] === undefined ? '' : cells[j]])));
+  }
+  return { rows, summary };
+}
+const pick = (row, ...names) => { for (const n of names) if (row[n] !== undefined && row[n] !== '') return row[n]; return ''; };
+const billDate = (start) => cnDate(start);
+const lateRefundId = (paymentId) => 'L' + crypto.createHash('sha256').update(paymentId).digest('hex').slice(0, 28);
+const isLive = (x) => !!x && !x.mock && x.transactionId !== 'MOCK' && x.environment !== 'mock';
+
+async function docsByIds(coll, ids) {
+  const map = new Map();
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    (await C(coll).where({ _id: _.in(chunk) }).limit(chunk.length).get()).data.forEach((d) => map.set(d._id, d));
+  }
+  return map;
+}
+async function whereIn(coll, field, values) {
+  const out = [];
+  for (let i = 0; i < values.length; i += 100) {
+    const chunk = values.slice(i, i + 100);
+    out.push(...(await C(coll).where({ [field]: _.in(chunk) }).limit(1000).get()).data);
+  }
+  return out;
+}
+/** 微信退款单号 → 本地退款分配（含已换下的旧号 previous）。 */
+async function refundIndex(payments) {
+  const list = [...payments.values()];
+  const orderIds = [...new Set(list.map((p) => p.orderId).filter(Boolean))];
+  const topupIds = [...new Set(list.filter((p) => p.purpose === 'topup').map((p) => p.targetId))];
+  const refunds = new Map();
+  for (const r of await whereIn('refunds', 'orderId', orderIds)) refunds.set(r._id, r);
+  for (const r of await whereIn('refunds', 'topupId', topupIds)) refunds.set(r._id, r);
+  for (const [id, r] of await docsByIds('refunds', list.map((p) => lateRefundId(p._id)))) refunds.set(id, r);
+  const index = new Map();
+  for (const r of refunds.values()) {
+    (r.allocations || []).forEach((a, i) => {
+      index.set(a.refundNo, { refund: r, alloc: a, i });
+      (a.previousRefundNos || []).forEach((no) => { if (!index.has(no)) index.set(no, { refund: r, alloc: a, i, previous: true }); });
+    });
+  }
+  return index;
+}
+
+/** 本地这一天应出现在微信账单里的正式微信收款与原路退款（以微信时间为准，缺失时用本地时间）。 */
+async function localRecords(range) {
+  const payWhere = _.and([{ status: 'paid' }, { paidAt: _.gte(range.from) }, { paidAt: _.lt(range.to + 2 * DAY_MS) }]);
+  const pays = await getAllCapped(C('payments').where(payWhere).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), LOCAL_CAP);
+  const payments = pays.rows.filter((p) => isLive(p) && (p.method || 'wechat') === 'wechat' && p.transactionId !== 'BALANCE' && !p.legacy)
+    .filter((p) => { const t = p.wxPaidAt || p.paidAt; return t >= range.from && t < range.to; });
+  const refWhere = _.and([{ status: 'success' }, { finishedAt: _.gte(range.from) }, { finishedAt: _.lt(range.to + 2 * DAY_MS) }, { mock: _.neq(true) }]);
+  const refs = await getAllCapped(C('refunds').where(refWhere).orderBy('finishedAt', 'asc').orderBy('_id', 'asc'), LOCAL_CAP);
+  const payIds = [...new Set(refs.rows.flatMap((r) => (r.allocations || []).map((a) => a.paymentId)))];
+  const refundPayments = await docsByIds('payments', payIds);
+  const allocations = [];
+  for (const r of refs.rows) {
+    (r.allocations || []).forEach((a) => {
+      const p = refundPayments.get(a.paymentId);
+      if (a.status !== 'success' || a.method === 'balance' || !isLive(p)) return;
+      const t = a.wxSuccessAt || a.finishedAt || r.finishedAt;
+      if (t >= range.from && t < range.to) allocations.push({ refundId: r._id, refundNo: a.refundNo, amount: a.amount });
+    });
+  }
+  return { payments, allocations, truncated: pays.truncated || refs.truncated };
+}
+
+/**
+ * 核对一天：交易账单每笔 → 本地付款（不存在 / 未入账 / 金额不符）；退款账单每笔 → 本地退款分配（不存在 / 用了已作废的旧退款号 /
+ * 金额不符 / 微信成功本地未完成）；本地收款与退款 → 是否出现在微信账单（只在本日与次日账单都没有时才报，避免跨零点误报）。
+ */
+async function reconcileDay(start, prevCarry) {
+  const range = { from: start, to: start + DAY_MS };
+  const date = billDate(start);
+  const [trade, refund] = [await pay.downloadBill({ billDate: date, billType: 'SUCCESS' }), await pay.downloadBill({ billDate: date, billType: 'REFUND' })];
+  if (trade.unsupported || refund.unsupported) return { unsupported: true };
+  const anomalies = []; let anomalyCount = 0;
+  const add = (kind, ref, expected, actual) => {
+    anomalyCount++;
+    if (anomalies.length < MAX_ANOMALIES) anomalies.push({ kind, ref, expected, ...(actual === undefined ? {} : { actual }) });
+  };
+  const tradeRows = parseBill(trade.text).rows.filter((r) => pick(r, '商户订单号'));
+  const refundRows = parseBill(refund.text).rows.filter((r) => pick(r, '商户退款单号'));
+  const totals = { wxPaid: 0, wxRefund: 0, wxFee: 0, localPaid: 0, localRefund: 0, tradeRows: tradeRows.length, refundRows: refundRows.length };
+  const payIds = [...new Set([...tradeRows, ...refundRows].map((r) => pick(r, '商户订单号')))];
+  const payments = await docsByIds('payments', payIds);
+  const seenPay = new Set(); const seenRefund = new Set();
+  for (const row of tradeRows) {
+    const no = pick(row, '商户订单号'); const amount = toFen(pick(row, '订单金额', '应结订单金额', '总金额'));
+    totals.wxPaid += amount || 0; totals.wxFee += toFen(pick(row, '手续费')) || 0; seenPay.add(no);
+    const p = payments.get(no);
+    if (!p) add('wx_payment_missing_local', no, amount);
+    else if (p.status !== 'paid') add('wx_paid_local_unpaid', no, amount, p.status);
+    else if (amount !== p.amount) add('wx_payment_amount_mismatch', no, p.amount, amount);
+  }
+  const index = await refundIndex(payments);
+  for (const row of refundRows) {
+    const no = pick(row, '商户退款单号'); const amount = toFen(pick(row, '申请退款金额', '退款金额'));
+    const state = String(pick(row, '退款状态') || 'SUCCESS').toUpperCase();
+    totals.wxRefund += amount || 0; seenRefund.add(no);
+    const hit = index.get(no);
+    if (!hit) add('wx_refund_missing_local', no, amount);
+    else if (hit.previous) add('wx_refund_on_retired_no', no, amount, hit.refund._id);
+    else if (amount !== hit.alloc.amount) add('wx_refund_amount_mismatch', no, hit.alloc.amount, amount);
+    else if (state === 'SUCCESS' && !['success', 'offline'].includes(hit.alloc.status)) add('wx_refund_success_local_pending', no, amount, hit.alloc.status);
+  }
+  const { carry, truncated } = await checkLocal(range, seenPay, seenRefund, totals, date);
+  // 前一天没对上的，今天的账单里也没有：报出
+  for (const c of prevCarry || []) {
+    const found = c.kind === 'local_payment_missing_in_wx' ? seenPay.has(c.no) : seenRefund.has(c.no);
+    if (!found) add(c.kind, c.ref || c.no, c.amount);
+  }
+  return { anomalies, anomalyCount, carry, totals, truncated };
+}
+/** 本地这一天的收款与退款是否出现在当天微信账单；没出现的留到次日账单复查（carry）。 */
+async function checkLocal(range, seenPay, seenRefund, totals, date) {
+  const local = await localRecords(range);
+  const carry = [];
+  for (const p of local.payments) {
+    totals.localPaid += p.amount;
+    if (!seenPay.has(p._id)) carry.push({ kind: 'local_payment_missing_in_wx', no: p._id, amount: p.amount, day: date });
+  }
+  for (const a of local.allocations) {
+    totals.localRefund += a.amount;
+    if (!seenRefund.has(a.refundNo)) carry.push({ kind: 'local_refund_missing_in_wx', no: a.refundNo, ref: a.refundId, amount: a.amount, day: date });
+  }
+  return { carry, truncated: local.truncated };
+}
+
+/** 核对指定一天（day 为当天任意时刻，默认昨天），结果写 counters/wechat-bill。scheduled=true 时推进定时进度。 */
+async function wechatBillReconcile({ day, scheduled = false } = {}) {
+  const start = day ? cnDayStart(Number(day)) : cnDayStart() - DAY_MS;
+  const prev = await getDoc('counters', COUNTER) || {};
+  const base = { day: cnDate(start), from: start, at: now() };
+  if (pay.isMock() || !shop.MCH_ID) {
+    const out = { ...base, status: 'skipped', reason: '未开通正式微信支付（模拟或未填商户号），不需要核对微信对账单' };
+    const { _id, ...rest } = prev;
+    await C('counters').doc(COUNTER).set({ data: { ...rest, ...out } });
+    return out;
+  }
+  let r;
+  try {
+    // 前一天留下的「本地有、账单暂未见」只在核对紧接着的下一天时复查
+    const prevCarry = prev.carryDay === cnDate(start - DAY_MS) ? prev.carry || [] : [];
+    r = await reconcileDay(start, prevCarry);
+  } catch (e) {
+    r = { error: String(e && e.message || '下载或解析失败').slice(0, 120) };
+  }
+  const fails = r.unsupported || r.error ? (prev.fails || 0) + 1 : 0;
+  if (r.unsupported || r.error) {
+    const out = { ...base, status: r.unsupported ? 'unavailable' : 'error',
+      error: r.unsupported ? '云支付没有下载对账单接口' : r.error, fails, nextCheckAt: now() + RETRY_MS[Math.min(fails, RETRY_MS.length) - 1] };
+    const { _id, ...rest } = prev;
+    await C('counters').doc(COUNTER).set({ data: { ...rest, ...out } });
+    await logError('wechat-bill', base.day, { code: out.status.toUpperCase(), message: out.error });
+    return out;
+  }
+  const recent = { ...(prev.recent || {}) };
+  if (r.anomalyCount) recent[base.day] = r.anomalyCount; else delete recent[base.day];
+  const keep = cnDate(cnDayStart() - CATCH_UP_DAYS * DAY_MS);
+  Object.keys(recent).forEach((d) => { if (d < keep) delete recent[d]; });
+  const out = { ...base, status: 'done', error: '', fails: 0, nextCheckAt: 0, anomalyCount: r.anomalyCount, anomalies: r.anomalies,
+    totals: r.totals, truncated: r.truncated, recent, carry: r.carry.slice(0, 200), carryDay: base.day,
+    lastDoneFrom: Math.max(prev.lastDoneFrom || 0, scheduled ? start : 0) };
+  await C('counters').doc(COUNTER).set({ data: out });
+  if (r.anomalyCount) await logError('wechat-bill', base.day, { code: 'ANOMALY', message: r.anomalyCount + ' 项微信对账单差异' });
+  return out;
+}
+
+/** 定时维护：正式收款时，每天 10 点后从上次完成的下一天补跑到昨天（最多 7 天），每轮最多一天；失败按退避重试。 */
+async function maintain({ hasTime } = {}) {
+  if (pay.isMock() || !shop.MCH_ID) return null;
+  const c = await getDoc('counters', COUNTER);
+  if (c && c.nextCheckAt && c.nextCheckAt > now()) return null;
+  const yesterday = cnDayStart() - DAY_MS;
+  let next = c && c.lastDoneFrom ? c.lastDoneFrom + DAY_MS : yesterday;
+  next = Math.max(next, yesterday - (CATCH_UP_DAYS - 1) * DAY_MS);
+  if (next > yesterday || next === yesterday && cnHM() < READY_HM) return null;
+  if (hasTime && !hasTime()) return null;
+  const r = await wechatBillReconcile({ day: next + 3600e3, scheduled: true });
+  return { day: r.day, status: r.status, anomalies: r.anomalyCount || 0 };
+}
+
+/** 首页告警：近 7 天对账单差异合计；正式收款时下载失败或接口不可用。 */
+async function alert() {
+  const c = await getDoc('counters', COUNTER);
+  if (!c || pay.isMock() || !shop.MCH_ID) return { wechatBillAnomalies: 0, wechatBillStatus: c ? c.status : '' };
+  const anomalies = Object.values(c.recent || {}).reduce((s, n) => s + n, 0);
+  return { wechatBillAnomalies: anomalies, wechatBillStatus: c.status, wechatBillDay: c.day, wechatBillError: ['error', 'unavailable'].includes(c.status) ? c.error : '' };
+}
+
+module.exports = { toFen, parseBill, wechatBillReconcile, maintain, alert, COUNTER };
