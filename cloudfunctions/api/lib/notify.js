@@ -1,7 +1,8 @@
 // 微信订阅消息：出餐 / 备好可取 / 发货时通知顾客。
 // 模板 ID 和字段对应关系在 shop.config.js 的 NOTIFY 里；没配置就什么都不发。
 // 顾客没点「允许」、模板填错等情况一律只记日志、返回 false，绝不影响出餐/发货本身。
-const { cloud, getSettings, now } = require('./common');
+const { cloud, getSettings, now, int } = require('./common');
+const { remaining } = require('./order-model');
 const shop = require('../shop.config');
 
 const STATE = { release: 'formal', trial: 'trial', develop: 'developer' };
@@ -47,12 +48,19 @@ function cnTime(ts) {
   return `${d.getUTCFullYear()}年${d.getUTCMonth() + 1}月${d.getUTCDate()}日 ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
 }
 
-/** 「海盐黄油卷等3件」，保证不超过 20 个字 */
+/**
+ * 「海盐黄油卷等3件」，保证不超过 20 个字。评审4 P3-1：只算剩余（未退）的件数，首行取第一件还有剩余的商品；
+ * 全部退完（极少见，一般不会再发通知）时回退原明细。
+ */
 function itemsText(order) {
-  const n = order.items.reduce((s, i) => s + i.qty, 0);
+  const left = remaining(order), list = left.length ? left : order.items || [];
+  if (!list.length) return '-';
+  const n = list.reduce((s, i) => s + i.qty, 0);
   const more = n > 1 ? `等${n}件` : '';
-  return order.items[0].name.slice(0, 20 - more.length) + more;
+  return String(list[0].name || '').slice(0, 20 - more.length) + more;
 }
+/** 评审4 P3-1：通知金额取净实收（累计实付 − 累计退款），旧单无 paidAmount 时用 total。 */
+const netAmount = (order) => Math.max(0, int(order.paidAmount || order.total) - int(order.refundAmount));
 
 function valuesOf(kind, order, settings) {
   const a = order.address || {};
@@ -60,7 +68,7 @@ function valuesOf(kind, order, settings) {
   const common = {
     items: itemsText(order),
     orderNo: order.orderNo,
-    amount: (order.total / 100).toFixed(2) + '元',
+    amount: (netAmount(order) / 100).toFixed(2) + '元',
     shop: settings.shopName,
     type: typeName(shape),
     time: cnTime(now()),
