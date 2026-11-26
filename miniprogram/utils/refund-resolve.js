@@ -50,7 +50,7 @@ const ORPHAN_KINDS = {
 };
 function orphanText(r) {
   const kinds = [...new Set((r.extraRefunds || []).map((x) => ORPHAN_KINDS[x.kind] || '微信多退'))];
-  return kinds.join('、') || '微信多退';
+  return (kinds.join('、') || '微信多退') + (r.walletRecoverPending ? '（顾客余额不够，未扣回）' : '');
 }
 async function resolveOrphan(refund) {
   const r = await ask({

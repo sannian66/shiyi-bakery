@@ -63,6 +63,7 @@ function publicRefund(r) {
     // 评审5 P2-2：结案后微信仍成功的补记（已记流水与订单累计退款）及店主核对结案
     wechatSuccessAfterClose: r.wechatSuccessAfterClose || 0,
     extraRefunds: (r.extraRefunds || []).map((x) => ({ amount: x.amount, kind: x.kind, foundAt: x.foundAt })),
+    walletRecoverPending: !!r.walletRecoverPending,
     orphanResolvedAt: r.orphanResolvedAt || 0,
     orphanResolutionNote: r.orphanResolutionNote || '',
     createdAt: r.createdAt,

@@ -572,3 +572,39 @@ test('评审5 P3-3 模拟订单的合并退邮费退款单带 mock 标记', asyn
   assert.ok(refundIds.length >= 1);
   for (const id of refundIds) assert.equal(store().refunds[id].mock, true);
 });
+
+async function failedTopupRefund(amount, requestId) {
+  live();
+  as('alice');
+  const t = await finance.createTopup('alice', { amount: 10000, requestId: 'tp-' + requestId });
+  await finance.payTopup('alice', { id: t._id });
+  mock.__state.paidOrders.add(t._id);
+  await finance.confirmTopup('alice', { id: t._id });
+  wxPay.queryRefund = refundQueryFrom(new Map());
+  wxPay.refund = rejectRefund;
+  const t0 = Date.now();
+  at(t0);
+  const r = await finance.refundTopup('boss', { id: t._id, amount, requestId });
+  at(t0 + 11 * M);
+  await finance.resolveRefund('boss', { id: r._id, resolution: 'cancel', note: '顾客继续使用' });
+  assert.equal(store().users.alice.balance, 10000);
+  return { t, r };
+}
+test('评审5 P2-2 充值本金退款撤销后微信仍成功：累计已退并扣回余额（写流水），余额对账无差异', async () => {
+  const { t, r } = await failedTopupRefund(4000, 'tr-orphan');
+  await finance.completeAllocation(r._id, 0, null, { amount: 4000, successAt: Date.now() });
+  assert.equal(store().topups[t._id].refundedAmount, 4000);
+  assert.equal(store().users.alice.balance, 6000);
+  assert.equal(store().ledger['topup-wallet-refund-extra-' + r._id].walletDelta, -4000);
+  assert.equal(store().payments[t._id].refundedAmount, 4000);
+  assert.equal((await finance.walletReconcile('boss')).differences.length, 0);
+  assert.equal((await finance.fundsAlerts()).orphanRefunds, 1);
+});
+test('评审5 P2-2 充值本金退款撤销后微信成功但余额已不够扣：不扣余额，标记待店主处理', async () => {
+  const { t, r } = await failedTopupRefund(4000, 'tr-orphan-spent');
+  store().users.alice.walletLots.find((l) => l.topupId === t._id).available = 1000;
+  await finance.completeAllocation(r._id, 0, null, { amount: 4000, successAt: Date.now() });
+  assert.equal(store().refunds[r._id].walletRecoverPending, true);
+  assert.equal(store().users.alice.balance, 10000);
+  assert.equal(store().topups[t._id].refundedAmount, 4000);
+});
