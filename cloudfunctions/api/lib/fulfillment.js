@@ -598,7 +598,8 @@ async function reprintShipment(openid, { id, requestId }) {
   const s = await txn(async (tx) => {
     const old = await txDoc(tx, 'integration_events', eventId); if (old) return null;
     const s = await txDoc(tx, 'shipments', id);
-    if (!s || s.fulfillment !== 'express' || !s.taskId || s.state === 'cancelled') bad('这张面单不能复打');
+    // O4-P3：取消待确认/异常的面单可能已在平台作废，复打不能把它改回“正在打印”从而绕开取消核对（之后可被点交寄）。
+    if (!s || s.fulfillment !== 'express' || !s.taskId || ['cancelled', 'cancellation_check', 'exception'].includes(s.state)) bad('这张面单不能复打');
     if (s.leaseUntil > now()) bad('打印任务正在处理，请稍后再试');
     if (now() - s.submittedAt >= 48 * 3600e3 || s.printAttempts >= 10) bad('已超过平台复打有效期或次数，请联系快递100处理');
     await tx.collection('integration_events').doc(eventId).set({ data: { kind: 'reprint', shipmentId: id, createdBy: openid, createdAt: now(), state: 'processing' } });

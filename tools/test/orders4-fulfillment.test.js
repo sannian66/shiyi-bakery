@@ -121,3 +121,13 @@ test('O4-P3 发单后骑手立即取货的回调先到：发单收尾不把订�
   assert.equal(o.status, 'shipped');
   assert.equal(o.deliveryCostIncurred, true);
 });
+
+test('O4-P3 取消待确认的快递面单不能复打（复打会把状态改回“正在打印”绕开取消核对）', async () => {
+  await order('e1', { source: 'group', groupId: 'g', fulfillment: 'express' });
+  await put('shipments', 'S1', { batchId: 'B', fulfillment: 'express', carrier: 'shunfeng', orderIds: ['e1'], state: 'cancellation_check', taskId: 'T1', waybill: 'W1',
+    submittedAt: clock - 60e3, printAttempts: 1, leaseUntil: 0, integrationVersion: 'iv1' });
+  await assert.rejects(fulfillment.reprintShipment('boss', { id: 'S1', requestId: 'rp1' }), /不能复打/);
+  assert.equal((await read('shipments', 'S1')).state, 'cancellation_check');
+  await C('shipments').doc('S1').update({ data: { state: 'exception' } });
+  await assert.rejects(fulfillment.reprintShipment('boss', { id: 'S1', requestId: 'rp2' }), /不能复打/);
+});
