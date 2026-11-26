@@ -456,3 +456,50 @@ test('P3-1 微信成功回来时退款单已撤销：不在撤销单上记成功
   assert.equal(a.orphanRefunds, 1); assert.match(a.text, /商户平台核对/);
   assert.ok(Object.values(store().errors || {}).some((e) => e.code === 'SUCCESS_AFTER_CLOSE' || (e.error && e.error.code) === 'SUCCESS_AFTER_CLOSE' || JSON.stringify(e).includes('SUCCESS_AFTER_CLOSE')));
 });
+
+// ---------- P3-2：资金类接口强制请求号 ----------
+test('P3-2 资金类接口缺请求号在入口直接拒绝（不动资金）；带请求号正常，重复提交同一请求号只执行一次', async () => {
+  const o = await livePaid(2);
+  const required = api.__routes.REQUEST_ID_REQUIRED;
+  assert.deepEqual([...required].sort(), ['adjustBalance', 'createOrderChange', 'createTopup', 'refundMergedShipping', 'refundOrder', 'refundTopup']);
+  for (const action of required) {
+    for (const requestId of [undefined, '', '  ', null, {}]) {
+      const r = await callAs(action === 'createTopup' ? 'alice' : 'boss', action, { id: o._id, openid: 'alice', delta: 100, reason: '测试', amount: 10000, requestId });
+      assert.equal(r.ok, false, action); assert.equal(r.code, 400); assert.match(r.msg, /缺少请求号/, action);
+    }
+  }
+  assert.equal(store().payments[o._id].refundedAmount, 0);
+  assert.equal(Object.keys(store().refunds || {}).length, 0);
+  assert.equal(Object.values(store().ledger || {}).filter((l) => l.type === 'adjustment').length, 0);
+  const line = o.items[0].lineId;
+  const a = await callAs('boss', 'refundOrder', { id: o._id, items: [{ lineId: line, qty: 1 }], requestId: 'same' });
+  const b = await callAs('boss', 'refundOrder', { id: o._id, items: [{ lineId: line, qty: 1 }], requestId: 'same' });
+  assert.equal(a.ok, true); assert.equal(b.ok, true); assert.equal(a.data._id, b.data._id);
+  assert.equal(store().payments[o._id].refundedAmount, 1200, '同一请求号只退一次（单价 1200 退 1 件）');
+  const adj = await callAs('boss', 'adjustBalance', { openid: 'alice', delta: 100, reason: '补偿', requestId: 7 });
+  assert.equal(adj.ok, true);
+});
+
+test('P3-2 前端调用资金类接口都带 requestId', () => {
+  const fs = require('fs');
+  const ROOT = path.resolve(__dirname, '../../miniprogram');
+  const files = [];
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
+    const f = path.join(d, e.name);
+    if (e.isDirectory() && e.name !== 'miniprogram_npm') walk(f); else if (e.name.endsWith('.js')) files.push(f);
+  });
+  walk(ROOT);
+  let found = 0;
+  for (const f of files) {
+    const src = fs.readFileSync(f, 'utf8');
+    for (const action of api.__routes.REQUEST_ID_REQUIRED) {
+      const re = new RegExp("call\\('" + action + "',", 'g'); let m;
+      while ((m = re.exec(src))) {
+        found++;
+        const args = src.slice(m.index, src.indexOf('\n', m.index));
+        assert.match(args, /requestId/, path.relative(ROOT, f) + ' 调用 ' + action + ' 没带 requestId');
+      }
+    }
+  }
+  assert.ok(found >= 6, '找到资金类接口调用 ' + found + ' 处');
+});

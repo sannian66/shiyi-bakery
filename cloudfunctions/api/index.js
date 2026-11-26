@@ -280,6 +280,13 @@ async function resolveAction(action, openid) {
   try { await lazyMaintenance(); } catch (e) { console.error('lazy maintenance', e && e.message); }
   return ADMIN[action];
 }
+// 评审3 P3-2：资金类接口必须带请求号（幂等键）。后端缺失时直接拒绝，不再每次生成新号——网络重试不会重复退款或重复调余额。
+const REQUEST_ID_REQUIRED = new Set(['createTopup', 'refundOrder', 'refundTopup', 'adjustBalance', 'refundMergedShipping', 'createOrderChange']);
+function assertRequestId(action, params) {
+  if (!REQUEST_ID_REQUIRED.has(action)) return;
+  const id = params && params.requestId;
+  if (!['string', 'number'].includes(typeof id) || !String(id).trim()) throw new BizError('缺少请求号，请刷新页面后重试', 400);
+}
 const CLIENT_CODES = [400, 401, 403, 404];
 async function handleUser(event, ctx) {
   const { action, ...params } = event || {};
@@ -287,6 +294,7 @@ async function handleUser(event, ctx) {
     if (!ctx.OPENID) throw new BizError('请在小程序内访问', 401);
     await ensureCollections();
     const fn = await resolveAction(action, ctx.OPENID);
+    assertRequestId(action, params);
     return { ok: true, data: await fn(params, ctx.OPENID, ctx) };
   } catch (e) {
     if (e instanceof BizError || CLIENT_CODES.includes(e.code)) {
@@ -307,5 +315,5 @@ exports.main = async (event, context) => {
 
 // 只读的路由清单，供权限矩阵测试核对（不改变任何行为）。
 exports.__routes = Object.freeze({
-  PUBLIC: Object.keys(PUBLIC), ADMIN: Object.keys(ADMIN), OWNER_ONLY: [...OWNER_ONLY], INTERNAL: Object.keys(INTERNAL),
+  PUBLIC: Object.keys(PUBLIC), ADMIN: Object.keys(ADMIN), OWNER_ONLY: [...OWNER_ONLY], INTERNAL: Object.keys(INTERNAL), REQUEST_ID_REQUIRED: [...REQUEST_ID_REQUIRED],
 });
