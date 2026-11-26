@@ -68,3 +68,9 @@ test('P3：全店邀请码失败计数可被顾客刷满：4 个微信号各输�
   const r = await api.main({ action: 'joinAdmin', code: 'Ab3xY7kQ9z', nickname: '新店员' }, {});
   assert.equal(r.ok, false); assert.match(r.msg, /暂停/);
 });
+
+test('P3：快递100验签不拒绝空盐，运单缺 callbackSalt 时 md5(param+"undefined") 即可通过', () => {
+  const kuaidi = require(path.join(F, 'lib/integrations/kuaidi100'));
+  const param = JSON.stringify({ lastResult: { nu: 'SF1', state: '3' } });
+  assert.equal(kuaidi.verifyCallback(param, kuaidi.md5(param + 'undefined'), undefined), true);
+});
