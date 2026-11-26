@@ -59,32 +59,33 @@ function allowedRemote(value) {
   if (!host || net.isIP(host) || host.startsWith('[')) return '';
   return CDN_HOST_SUFFIXES.some((s) => host.endsWith(s)) || envStorageHost(host) ? u.href : '';
 }
-/** 内网、回环、链路本地、运营商 NAT、组播等不可作为下载目标的地址。 */
+/**
+ * 内网、回环、链路本地、运营商 NAT、组播等不可作为下载目标的地址（按网段表判断）。
+ * 评审5 P3-8：另加腾讯云内部常用段 9/11/30.0.0.0/8 与 IPv6 NAT64 前缀 64:ff9b::/96。
+ */
+const PRIVATE_V4 = [
+  [0, 0, 255],
+  [9, 0, 255],
+  [10, 0, 255],
+  [11, 0, 255],
+  [30, 0, 255],
+  [100, 64, 127],
+  [127, 0, 255],
+  [169, 254, 254],
+  [172, 16, 31],
+  [192, 168, 168],
+  [198, 18, 19],
+];
+const PRIVATE_V6 = [/^::1?$/, /^f[cd]/, /^fe[89ab]/, /^ff/, /^64:ff9b:/];
 function privateAddress(ip) {
   const v = String(ip || '')
     .toLowerCase()
     .replace(/^::ffff:/, '');
   if (net.isIPv4(v)) {
     const [a, b] = v.split('.').map(Number);
-    return (
-      a === 0 ||
-      a === 9 || // 评审5 P3-8：腾讯云内部常用段（9/11/30）也按内网拒绝
-      a === 10 ||
-      a === 11 ||
-      a === 30 ||
-      a === 127 ||
-      a >= 224 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 198 && (b === 18 || b === 19))
-    );
+    return a >= 224 || PRIVATE_V4.some(([x, lo, hi]) => a === x && b >= lo && b <= hi);
   }
-  if (net.isIPv6(v))
-    return (
-      v === '::' || v === '::1' || /^f[cd]/.test(v) || /^fe[89ab]/.test(v) || /^ff/.test(v) || /^64:ff9b:/.test(v) // 评审5 P3-8：NAT64 前缀可映射到内网 IPv4
-    );
+  if (net.isIPv6(v)) return PRIVATE_V6.some((re) => re.test(v));
   return true;
 }
 /** https.get 的 lookup：解析到内网地址时报错，不发起连接（兼容 Node16 单地址与 Node20+ all:true 两种回调形态）。 */
