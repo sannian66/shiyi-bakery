@@ -49,7 +49,7 @@
     <view wx:else class="small muted hero-tip">{{products.length ? '所有在售商品均已添加。' : '暂无可选的在售商品，请先上架商品。'}}</view>
     <view class="field" bindtap="chooseStoryImage" hover-class="tap-dim" aria-role="button">
       <text class="field-label">故事整图</text>
-      <image src="{{s.brandStoryImage || '/images/story.jpg'}}" class="story-thumb" mode="aspectFit" />
+      <image src="{{s.brandStoryImage || '/images/story.jpg'}}" class="story-thumb" mode="aspectFit" aria-label="品牌故事配图" />
       <text class="op">替换</text>
     </view>
     <view class="small muted">也可编辑图文故事；没有图文块时展示整图。</view>
@@ -157,7 +157,7 @@
     </view>
     <view class="field" bindtap="chooseQr" hover-class="tap-dim" aria-role="button">
       <text class="field-label">企微二维码</text>
-      <image class="qr-thumb" wx:if="{{s.contactQrcode}}" src="{{s.contactQrcode}}" mode="aspectFit" />
+      <image class="qr-thumb" wx:if="{{s.contactQrcode}}" src="{{s.contactQrcode}}" mode="aspectFit" aria-label="企业微信二维码" />
       <text wx:else class="field-input placeholder">点这里上传</text>
       <text wx:if="{{s.contactQrcode}}" class="op" catchtap="clearQr" hover-class="tap-dim" aria-role="button" aria-label="删除企业微信二维码">删除</text>
     </view>

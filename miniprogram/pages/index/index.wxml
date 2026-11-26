@@ -33,7 +33,7 @@
       >
         <swiper-item wx:for="{{heroProducts}}" wx:key="_id">
           <view class="feature-card" hover-class="tap-dim" aria-role="button" data-shelf="hero" data-i="{{index}}" bindtap="goProduct">
-            <image class="feature-image" src="{{f.img(item.heroImage)}}" mode="aspectFill" />
+            <image class="feature-image" src="{{f.img(item.heroImage)}}" mode="aspectFill" aria-hidden="true" />
             <view class="feature-meta">
               <text class="feature-name ellipsis">{{item.name}}</text>
               <view class="feature-price"><price value="{{item.displayPrice}}" size="md" /><text wx:if="{{item.priceFrom}}" class="small muted"> 起</text></view>

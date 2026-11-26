@@ -11,7 +11,7 @@
     <view class="between"><text class="hand card-title">照片</text><text class="small muted">第一张是封面，最多 9 张</text></view>
     <view class="imgs">
       <view wx:for="{{p.images}}" wx:key="*this" class="img-cell" data-i="{{index}}" bindtap="imageAction" hover-class="tap-dim" aria-role="button">
-        <image src="{{item}}" mode="aspectFill" class="img" />
+        <image src="{{item}}" mode="aspectFill" class="img" aria-label="商品图{{index + 1}}" />
         <text wx:if="{{index === 0}}" class="cover-tag">封面</text>
       </view>
       <view wx:if="{{p.images.length < 9}}" class="img-cell add wobble" bindtap="addImages" hover-class="tap-dim" aria-role="button">

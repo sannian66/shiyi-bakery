@@ -65,7 +65,7 @@
   <view class="card">
     <view class="between"><text class="hand card-title">团购商品</text><text class="op" bindtap="openPick" hover-class="tap-dim" aria-role="button">+ 选商品</text></view>
     <view wx:for="{{items}}" wx:key="key" class="gi">
-      <image class="thumb" src="{{f.thumb(item.image)}}" mode="aspectFill" />
+      <image class="thumb" aria-hidden="true" src="{{f.thumb(item.image)}}" mode="aspectFill" />
       <view class="flex1 gi-body">
         <view class="between">
           <text class="ellipsis">{{item.name}}<text wx:if="{{item.skuName !== '默认'}}" class="muted"> · {{item.skuName}}</text></text>
@@ -89,7 +89,7 @@
 
   <view class="card">
     <view class="between"><text class="hand card-title">封面</text><text class="small muted">不传就用第一个商品的图</text></view>
-    <image wx:if="{{g.cover}}" class="cover" src="{{g.cover}}" mode="aspectFill" bindtap="pickCover" aria-role="button" />
+    <image wx:if="{{g.cover}}" class="cover" src="{{g.cover}}" mode="aspectFill" bindtap="pickCover" aria-role="button" aria-label="团购封面，点按更换" />
     <view wx:else class="cover add wobble" bindtap="pickCover" hover-class="tap-dim" aria-role="button"><text class="muted">+ 上传封面</text></view>
     <block-editor value="{{blocks}}" folder="groups" bind:change="onBlocks" />
   </view>

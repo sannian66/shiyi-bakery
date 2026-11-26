@@ -1185,6 +1185,12 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.ok(disabled>0,'归档后关闭离开提醒');assert.equal(p.dirty,false);assert.ok(h.events.some(x=>x[0]==='toast'&&x[1].title==='已归档'));eq(h.events.at(-1),['back']);
   h.wx.showModal=r=>r.success({confirm:true,content:' '});await p.newCategory();assert.ok(!h.calls.some(c=>c.action==='saveCategory'));assert.ok(h.events.some(x=>x[0]==='toast'&&/分类名不能为空/.test(x[1].title)));
  });
+ await test('第三轮UI P3 无障碍：所有 <image> 要么 aria-hidden（装饰/与文字重复），要么有 aria-label（二维码、封面、可点图）',()=>{
+  for(const file of files(ROOT).filter(f=>f.endsWith('.wxml'))){
+   const code=fs.readFileSync(file,'utf8').replace(/<!--[\s\S]*?-->/g,'');
+   for(const m of code.matchAll(/<image\b(?:[^<>"']|"[^"]*"|'[^']*')*>/g))assert.ok(/aria-hidden=|aria-label=/.test(m[0]),path.relative(ROOT,file)+': '+m[0].slice(0,80)+' 缺 aria-hidden 或 aria-label');
+  }
+ });
  /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
