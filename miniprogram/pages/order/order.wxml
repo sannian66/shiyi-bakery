@@ -10,7 +10,9 @@
 <view wx:else class="page">
   <view class="head">
     <view class="h-t">{{o.statusText}}</view>
-    <view wx:if="{{o.status === 'unpaid'}}" class="warn-text">{{left}} 后自动取消</view>
+    <view wx:if="{{o.status === 'unpaid' && expired}}" class="warn-text" aria-role="alert">已超时，等待关单{{waitGaveUp ? '' : '；页面会自动刷新'}}</view>
+    <view wx:elif="{{o.status === 'unpaid'}}" class="warn-text">{{left}} 后自动取消</view>
+    <view wx:if="{{waitGaveUp}}" class="small muted">{{waitGaveUp}}</view>
     <view wx:elif="{{o.inStore && o.pickupNo && o.status === 'paid'}}" class="pickup">
       <text class="pk-label muted">取餐号</text>
       <text class="pk-no num">{{o.pickupNo}}</text>
@@ -28,8 +30,9 @@
     <view wx:if="{{o.pendingChange.nextAddress}}" class="small muted">{{o.pendingChange.nextAddress.name}} {{o.pendingChange.nextAddress.phone}} {{o.pendingChange.nextAddress.detail}}</view>
     <view class="between"><text>修改后金额</text><text>¥{{f.money(o.pendingChange.total)}}</text></view>
     <view wx:if="{{canSupplement}}">
-      <view class="small muted">需补 ¥{{f.money(o.pendingChange.difference)}} · {{changeLeft}} 内确认付款；期间暂停制作或发货。</view>
-      <button class="btn block" loading="{{busy}}" disabled="{{busy}}" bindtap="paySupplement">确认修改并补款</button>
+      <view wx:if="{{changeExpired}}" class="small warn-text" aria-role="alert">补款已超时，等待店家处理改单</view>
+      <view wx:else class="small muted">需补 ¥{{f.money(o.pendingChange.difference)}} · {{changeLeft}} 内确认付款；期间暂停制作或发货。</view>
+      <button class="btn block" loading="{{busy}}" disabled="{{busy || changeExpired}}" bindtap="paySupplement">{{changeExpired ? '已超时' : '确认修改并补款'}}</button>
     </view>
     <view wx:else class="small muted">正在处理改单资金，完成后更新订单。</view>
   </view>
@@ -91,7 +94,7 @@
     <view wx:if="{{o.paidAt}}" class="between"><text class="muted">付款时间</text><text>{{o.paidText}}</text></view>
     <view wx:if="{{o.remark}}">备注：{{o.remark}}</view>
   </view>
-  <view wx:if="{{o.status === 'unpaid' || canSupplement}}" class="card">
+  <view wx:if="{{o.status === 'unpaid' && !expired || canSupplement && !changeExpired}}" class="card">
     <view class="between">
       <text>支付方式</text>
       <text wx:if="{{wallet}}" class="muted small">可用余额 ¥{{f.money(wallet.availableBalance)}}</text>
@@ -116,7 +119,7 @@
     <view class="link contact-link" hover-class="tap-dim" bindtap="contact" aria-role="button">联系店家</view><view class="flex1"></view>
     <block wx:if="{{o.status === 'unpaid'}}">
       <view class="btn ghost" hover-class="btn-hover" aria-role="button" bindtap="cancel">取消</view>
-      <button class="btn" disabled="{{busy}}" loading="{{busy}}" bindtap="pay">去付款</button>
+      <button class="btn" disabled="{{busy || expired}}" loading="{{busy}}" bindtap="pay">{{expired ? '已超时' : '去付款'}}</button>
     </block>
     <button wx:elif="{{o.status === 'shipped'}}" class="btn" disabled="{{busy}}" bindtap="receive">确认收货</button>
     <view wx:else class="btn ghost" hover-class="btn-hover" aria-role="button" bindtap="again">再来一单</view>

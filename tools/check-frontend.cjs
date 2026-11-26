@@ -1240,6 +1240,46 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.ok(/o\.courierCancelledAt/.test(fs.readFileSync(path.join(ROOT, 'admin/fulfillment/fulfillment.wxml'), 'utf8')));
  });
  /* ORDERS4_TESTS_END */
+ /* UI5_TESTS_START */
+ const flush = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };
+ const lastTimer = (h) => [...h.timers.values()].pop();
+ const withClock = async (start, fn) => { const real = Date.now; let t = start; Date.now = () => t; try { await fn((ms) => { t += ms; }, () => t); } finally { Date.now = real; } };
+ await test('UI5 P1 订单倒计时到期：只立即刷新一次，之后 15–30 秒低频查单且有上限，“去付款”置灰显示已超时', async () => {
+  await withClock(1e12, async (advance, now) => {
+   const h = harness(), p = h.page('pages/order/order'); const expireAt = now() + 2000;
+   h.api(async (a) => (a === 'order' ? { _id: 'o1', status: 'unpaid', expireAt, items: [], total: 100 } : { availableBalance: 0 }));
+   await p.onLoad({ id: 'o1' }); p.onShow(); await flush();
+   const orders = () => h.calls.filter((c) => c.action === 'order').length, wallets = () => h.calls.filter((c) => c.action === 'wallet').length;
+   assert.equal(orders(), 1); assert.equal(p.data.expired, false); assert.equal(wallets(), 1);
+   advance(3000); lastTimer(h).fn(); await flush();
+   assert.equal(orders(), 2, '到期只刷新一次'); assert.equal(p.data.expired, true);
+   for (let i = 0; i < 10; i++) { lastTimer(h).fn(); await flush(); }
+   assert.equal(orders(), 2, '服务端仍返回待付款时不再立即重读（原来 3 秒 30 次）'); assert.equal(wallets(), 1, '已超时不再读钱包');
+   advance(15001); lastTimer(h).fn(); await flush(); assert.equal(orders(), 3, '15 秒后低频查一次');
+   lastTimer(h).fn(); await flush(); assert.equal(orders(), 3);
+   advance(20001); lastTimer(h).fn(); await flush(); assert.equal(orders(), 4, '退避到 20 秒');
+   for (let i = 0; i < 40 && h.timers.size; i++) { advance(30001); lastTimer(h).fn(); await flush(); }
+   assert.equal(orders(), 2 + 10, '最多低频查 10 次'); assert.equal(h.timers.size, 0, '用尽后停表'); assert.match(p.data.waitGaveUp, /下拉刷新/);
+   await p.pay(); assert.equal(h.calls.filter((c) => c.action === 'payOrder').length, 0, '已超时不能付款');
+   assert.ok(h.events.some((x) => x[0] === 'toast' && /已超时，等待关单/.test(x[1].title)));
+   p.onPullDownRefresh(); await flush(); assert.equal(p.data.waitGaveUp, '', '下拉刷新重新计数'); assert.equal(h.timers.size, 1);
+   // 服务端关单后恢复正常显示
+   h.api(async (a) => (a === 'order' ? { _id: 'o1', status: 'cancelled', items: [], total: 100 } : {}));
+   advance(15001); lastTimer(h).fn(); await flush(); assert.equal(p.data.o.status, 'cancelled'); assert.equal(p.data.expired, false);
+   // 改单补款到期同样只刷新一次
+   const h2 = harness(), q = h2.page('pages/order/order'); const cAt = now() + 1000;
+   h2.api(async (a) => (a === 'order' ? { _id: 'o2', status: 'paid', items: [], total: 100, pendingChange: { _id: 'c1', status: 'awaiting_payment', difference: 100, expireAt: cAt } } : { availableBalance: 0 }));
+   await q.onLoad({ id: 'o2' }); q.onShow(); await flush(); advance(2000); lastTimer(h2).fn(); await flush();
+   for (let i = 0; i < 5; i++) { lastTimer(h2).fn(); await flush(); }
+   assert.equal(h2.calls.filter((c) => c.action === 'order').length, 2); assert.equal(q.data.changeExpired, true);
+   await q.paySupplement(); assert.equal(h2.calls.filter((c) => c.action === 'payChange').length, 0);
+  });
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/order/order.wxml'), 'utf8');
+  assert.ok(/disabled="\{\{busy \|\| expired\}\}"[^>]*bindtap="pay"/.test(wxml), '去付款超时置灰');
+  assert.ok(wxml.includes('已超时，等待关单'));
+  assert.ok(/disabled="\{\{busy \|\| changeExpired\}\}"[^>]*bindtap="paySupplement"/.test(wxml));
+ });
+ /* UI5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
 })().catch(e=>{console.error(e);process.exitCode=1});
