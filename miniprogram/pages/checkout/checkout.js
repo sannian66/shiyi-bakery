@@ -5,6 +5,7 @@ const pay = require('../../utils/pay');
 const notify = require('../../utils/notify');
 const privacy = require('../../utils/privacy');
 const { time, parseScene, cnHM, money, navigate } = require('../../utils/util');
+const { pickupOptions } = require('../../utils/shop-status');
 const LABELS = { dinein: '堂食', pickup: '到店自取', courier: '跑腿配送', express: '快递邮寄' };
 const requestId = () => 'order-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 const QUOTE_CHANGED = 'QUOTE_CHANGED';
@@ -27,7 +28,7 @@ Page({
   data: {
     source: 'menu', mode: 'dinein', fulfillment: 'dinein', groupId: '', group: null, groupError: '', canDinein: true, canTakeout: true,
     lines: [], goods: 0, quote: null, quoteReady: false, quoteError: '', quoting: false, options: [],
-    tableName: '', address: null, ship: null, pickupTime: '', pickupPhone: '', nowTime: '', remark: '',
+    tableName: '', address: null, ship: null, pickupTime: '', pickupLabel: '', pickupOptions: [], pickupLabels: [], pickupIndex: 0, pickupPhone: '', nowTime: '', remark: '',
     settings: {}, wallet: null, method: 'wechat', submitting: false, pickupWindow: '', missingHint: '', insufficient: false,
   },
   async onLoad(o) {
@@ -86,7 +87,17 @@ Page({
   onShow() { this.updateClock(); if (this.loaded) { api.call('wallet', {}, { silent: true }).then((wallet) => { this.setData({ wallet }); this.updateHint(); }).catch(() => {}); this.refreshQuote(); } },
   onUnload() { clearTimeout(this.quoteTimer); this.quoteSeq = (this.quoteSeq || 0) + 1; if (this.shipSaveTimer) { clearTimeout(this.shipSaveTimer); if (this.data.ship) wx.setStorageSync('last_ship', this.data.ship); } },
   // 自取时间按北京时间（店铺所在地），不随顾客手机时区
-  updateClock() { this.setData({ nowTime: cnHM() }); },
+  // 取货时间选项按营业时段生成（含跨午夜时段的次日凌晨），不再用 mode=time 的 start 卡死在“现在之后的今天”（订单分支 O16 反馈）
+  updateClock() {
+    const options = pickupOptions(this.data.settings);
+    const keep = this.data.pickupTime && options.find((o) => o.hm === this.data.pickupTime);
+    const patch = { nowTime: cnHM(), pickupOptions: options, pickupLabels: options.map((o) => o.label) };
+    if (this.data.pickupTime && !keep) {
+      Object.assign(patch, { pickupTime: '', pickupLabel: '' });
+      wx.showToast({ title: '之前选的取货时间已过，已改为尽快', icon: 'none' });
+    } else if (keep) patch.pickupLabel = keep.label;
+    this.setData(patch);
+  },
   /** 底栏提示还差什么（U16） */
   updateHint() {
     const d = this.data, missing = [], anchors = [];
@@ -157,8 +168,11 @@ Page({
   onShipInput(e) { const ship = { ...(this.data.ship || {}), [e.currentTarget.dataset.k]: e.detail.value }; ship.detail = shipDetail(ship); this.setData({ ship }); clearTimeout(this.shipSaveTimer); this.shipSaveTimer = setTimeout(() => wx.setStorageSync('last_ship', this.data.ship), 500); this.updateHint(); this.scheduleQuote(); },
   /** 用微信收货地址填入收件人和手机号（位置仍以地图选点为准） */
   useWechatAddress() { wx.chooseAddress({ success: (a) => { const ship = { ...(this.data.ship || {}), name: a.userName || '', phone: a.telNumber || '' }; wx.setStorageSync('last_ship', ship); this.setData({ ship }); this.updateHint(); this.scheduleQuote(); }, fail: (err) => privacy.explainFail(err, '读取微信收货地址') }); },
-  onPickupTime(e) { this.setData({ pickupTime: e.detail.value }); this.refreshQuote(); },
-  clearPickupTime() { this.setData({ pickupTime: '' }); this.refreshQuote(); },
+  onPickupTime(e) {
+    const o = this.data.pickupOptions[Number(e.detail.value)]; if (!o) return;
+    this.setData({ pickupTime: o.hm, pickupLabel: o.label, pickupIndex: Number(e.detail.value) }); this.refreshQuote();
+  },
+  clearPickupTime() { this.setData({ pickupTime: '', pickupLabel: '' }); this.refreshQuote(); },
   onPickupPhone(e) { this.setData({ pickupPhone: e.detail.value }); },
   onRemark(e) { this.setData({ remark: e.detail.value }); },
   chooseMethod(e) { this.setData({ method: e.currentTarget.dataset.method }); },

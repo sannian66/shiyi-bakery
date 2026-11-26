@@ -909,6 +909,33 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
    for (const m of code.matchAll(/([^{}]+)\{([^}]*white-space:\s*nowrap[^}]*)\}/g)) assert.ok(/text-overflow:\s*ellipsis/.test(m[2]) || allowed.test(m[1]), path.relative(ROOT, f) + ' ' + m[1].trim() + ' 不换行却没有省略，长文本会撑破小屏');
   }
  });
+ await test('订单分支 O16 反馈：结算取货时间按营业时段列出，跨午夜时段可约次日凌晨，与后端 pickupPlan 同口径', async () => {
+  const h = harness(); const util = h.load(path.join(ROOT, 'utils/util.js')); const st = h.load(path.join(ROOT, 'utils/shop-status.js'));
+  const all = (slots) => ({ scheduleEnabled: true, openingHours: [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, slots })) });
+  const night = all([{ start: '18:00', end: '02:00' }]);
+  let opts = st.pickupOptions(night, util.cnTs('2026-11-26', '23:30'));
+  const hms = clone(opts.map((o) => o.hm));
+  assert.deepEqual(hms.slice(0, 2), ['23:30', '23:45']); assert.ok(hms.includes('01:00') && hms.includes('02:00') && !hms.includes('02:15'), '可约次日凌晨到时段结束');
+  const one = opts.find((o) => o.hm === '01:00'); assert.equal(one.label, '次日 01:00'); assert.equal(one.at, util.cnTs('2026-11-27', '01:00'));
+  // 后端口径：凌晨时刻必须早于“现在−10分钟”，否则算今天
+  opts = st.pickupOptions(night, util.cnTs('2026-11-26', '19:00')); assert.equal(opts[0].label, '今天 19:00'); assert.ok(opts.some((o) => o.label === '次日 00:30'));
+  // 不营业时不列次日；只列今天营业时段内
+  opts = st.pickupOptions(night, util.cnTs('2026-11-26', '15:00')); assert.equal(opts[0].hm, '18:00'); assert.ok(!opts.some((o) => /次日/.test(o.label)), '现在不营业时不接受次日凌晨');
+  // 凌晨 01:00 下单：今天 01:00–02:00 属于昨天的跨午夜时段
+  opts = st.pickupOptions(night, util.cnTs('2026-11-27', '01:05')); assert.deepEqual(clone(opts.slice(0, 2).map((o) => o.label)), ['今天 01:15', '今天 01:30']);
+  // 没开营业时段：只能约今天
+  opts = st.pickupOptions({}, util.cnTs('2026-11-26', '23:20')); assert.deepEqual(clone(opts.map((o) => o.hm)), ['23:30', '23:45']);
+  // 页面：选择器用生成的列表；选项提交 hm；过期的选择自动改为尽快
+  const c = harness(); c.app.globalData.settings = night; c.storage.set('cart_v1', { 'menu:takeout': [{ productId: 'p', skuId: 's', name: '卷', skuName: '默认', price: 100, qty: 1 }] });
+  c.api(async (a) => (a === 'wallet' ? { availableBalance: 0 } : { fulfillment: 'pickup', options: [{ fulfillment: 'pickup', available: true }], total: 100 }));
+  const page = c.page('pages/checkout/checkout'); page.data.settings = night;
+  page.updateClock(); assert.equal(page.data.pickupLabels.length, page.data.pickupOptions.length);
+  if (page.data.pickupOptions.length) { page.onPickupTime(ev({}, { value: 0 })); assert.equal(page.data.pickupTime, page.data.pickupOptions[0].hm); }
+  page.setData({ pickupTime: '99:99', pickupLabel: 'x' }); page.updateClock(); assert.equal(page.data.pickupTime, ''); assert.ok(c.events.some((x) => x[0] === 'toast' && /已改为尽快/.test(x[1].title)));
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/checkout/checkout.wxml'), 'utf8');
+  assert.ok(!/mode="time" start="\{\{nowTime\}\}"/.test(wxml) && /range="\{\{pickupLabels\}\}"/.test(wxml), '不再用 mode=time 的 start 卡住凌晨');
+  // 与后端 rules.pickupPlan 的逐个核对在 tools/test/pickup-options.test.js（需要模拟云 SDK）
+ });
  /* UI3_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

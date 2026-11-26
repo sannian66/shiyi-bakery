@@ -62,7 +62,8 @@
     </view>
     <view wx:if="{{source === 'menu'}}" class="field">
       <text class="field-label">几点来拿</text>
-      <picker class="field-input" mode="time" start="{{nowTime}}" value="{{pickupTime || nowTime}}" bindchange="onPickupTime">{{pickupTime || '尽快（点这里选时间）'}}</picker>
+      <picker wx:if="{{pickupLabels.length}}" class="field-input" range="{{pickupLabels}}" value="{{pickupIndex}}" bindchange="onPickupTime" aria-label="选择取货时间">{{pickupLabel || '尽快（点这里选时间）'}}</picker>
+      <text wx:else class="field-input muted">尽快（今天已没有可预约的时段）</text>
       <text wx:if="{{pickupTime}}" class="link" hover-class="tap-dim" bindtap="clearPickupTime" aria-role="button">尽快</text>
     </view>
     <view class="field">
