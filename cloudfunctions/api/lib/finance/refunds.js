@@ -161,7 +161,8 @@ async function returnRefundStock(operator, { id, refundId, items }) {
       })
       .filter((l) => l.qty > 0);
     if (!back.length) bad('没有需要返还的库存');
-    await stock.adjustStock(tx, o, back, 'return');
+    // 评审5-订单 P3-1：参团人数已在退款落账时按退款前的订单判断，手工返库只还库存
+    await stock.adjustStock(tx, o, back, 'return', { leave: false });
     const next = r.items.map((l) => ({
       ...l,
       returnedQty: (l.returnedQty || 0) + (back.find((x) => x.lineId === l.lineId) || { qty: 0 }).qty,

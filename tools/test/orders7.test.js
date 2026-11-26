@@ -181,3 +181,64 @@ test('P2-1 未知状态码的运单店员取消任务：仍向平台发正式取
   assert.equal(cancelCalls, 1);
   assert.equal((await E.read('orders', 'c1o')).shipmentId, '');
 });
+
+// ---------- P3-1 参团人数按退款前后是否整单退判断 ----------
+test('P3-1 已制作团购单部分退款后手工返库：订单仍有效，参团人数不变', async () => {
+  await seed();
+  const o = await groupOrder('express', 2, 'j1');
+  assert.equal((await E.read('groups', 'g')).joined, 1);
+  await fulfillment.startPreparation('boss', { id: o._id });
+  const line = (await E.read('orders', o._id)).items[0];
+  const r = await finance.refundOrder('boss', {
+    id: o._id,
+    items: [{ lineId: line.lineId, qty: 1 }],
+    reason: '少做一个',
+    requestId: 'rf1',
+  });
+  assert.equal(r.status, 'success');
+  assert.equal(r.requiresReturn, true);
+  assert.equal((await E.read('groups', 'g')).joined, 1, '部分退款不算退团');
+  await finance.returnRefundStock('boss', { refundId: r._id });
+  assert.equal((await E.read('orders', o._id)).status, 'paid');
+  assert.equal((await E.read('groups', 'g')).items[0].sold, 1, '库存照常返还');
+  assert.equal((await E.read('groups', 'g')).joined, 1, '仍有效的订单不算退团');
+});
+
+test('P3-1 已制作团购单整单退款：退款落账即减参团人数，之后手工返库不再重复减', async () => {
+  await seed();
+  await groupOrder('express', 1, 'other', 'bob');
+  const o = await groupOrder('express', 2, 'j2');
+  assert.equal((await E.read('groups', 'g')).joined, 2);
+  await fulfillment.startPreparation('boss', { id: o._id });
+  const r = await finance.refundOrder('boss', { id: o._id, reason: '整单退', requestId: 'rf2' });
+  assert.equal(r.status, 'success');
+  assert.equal((await E.read('orders', o._id)).status, 'refunded');
+  assert.equal((await E.read('groups', 'g')).joined, 1, '整单退完减 1');
+  assert.equal((await E.read('groups', 'g')).items[0].sold, 3, '已制作待验收，库存先不返');
+  await finance.returnRefundStock('boss', { refundId: r._id });
+  assert.equal((await E.read('groups', 'g')).joined, 1, '返库不重复减');
+  assert.equal((await E.read('groups', 'g')).items[0].sold, 1);
+});
+
+test('P3-1 已制作团购单分两次退完：第二次退款（退完剩余）才减参团人数', async () => {
+  await seed();
+  const o = await groupOrder('express', 2, 'j3');
+  await fulfillment.startPreparation('boss', { id: o._id });
+  const line = (await E.read('orders', o._id)).items[0];
+  const r1 = await finance.refundOrder('boss', {
+    id: o._id,
+    items: [{ lineId: line.lineId, qty: 1 }],
+    reason: '一',
+    requestId: 'rf3a',
+  });
+  await finance.returnRefundStock('boss', { refundId: r1._id });
+  assert.equal((await E.read('groups', 'g')).joined, 1);
+  await finance.refundOrder('boss', {
+    id: o._id,
+    items: [{ lineId: line.lineId, qty: 1 }],
+    reason: '二',
+    requestId: 'rf3b',
+  });
+  assert.equal((await E.read('orders', o._id)).status, 'refunded');
+  assert.equal((await E.read('groups', 'g')).joined, 0);
+});
