@@ -19,7 +19,7 @@
 .sheet.drawer.on { transform: translateY(0); pointer-events: auto; }
 .sheet.drawer .body { max-height: 46vh; }
 .head { display: flex; align-items: center; justify-content: space-between; padding: var(--sp-4, 32rpx) var(--sp-4, 32rpx) var(--sp-1, 8rpx); }
-.title { font-size: var(--fs-h3, 36rpx); font-family: "ShiyiHand", "Kaiti SC", serif; }
+.title { font-size: var(--fs-h3, 36rpx); font-family: "ShiyiHand", "Kaiti SC", "STKaiti", "Noto Serif CJK SC", "Source Han Serif SC", serif; }
 /* 动态标题（桌名等）不用手写子集字体，避免缺字混入楷体（U19） */
 .title.plain { font-family: inherit; font-weight: 600; font-size: var(--fs-h3, 36rpx); }
 .x { width: 88rpx; height: 88rpx; margin-right: -24rpx; display: flex; align-items: center; justify-content: center; font-size: var(--fs-h1, 48rpx); color: var(--muted, #726555); line-height: 1; }

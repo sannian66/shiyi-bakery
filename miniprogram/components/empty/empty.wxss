@@ -1,4 +1,4 @@
 .empty { display: flex; flex-direction: column; align-items: center; padding: 100rpx 0 var(--sp-6, 64rpx); }
 .pic { width: 240rpx; height: 240rpx; opacity: 0.9; }
-.t { margin: var(--sp-1h, 12rpx) var(--sp-4h, 40rpx) var(--sp-4, 32rpx); text-align: center; color: var(--muted, #726555); font-family: "ShiyiHand", "Kaiti SC", serif; font-size: var(--fs-lead, 32rpx); }
+.t { margin: var(--sp-1h, 12rpx) var(--sp-4h, 40rpx) var(--sp-4, 32rpx); text-align: center; color: var(--muted, #726555); font-family: "ShiyiHand", "Kaiti SC", "STKaiti", "Noto Serif CJK SC", "Source Han Serif SC", serif; font-size: var(--fs-lead, 32rpx); }
 .t.plain { font-family: inherit; font-size: var(--fs-body, 28rpx); }

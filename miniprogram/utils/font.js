@@ -2,7 +2,7 @@
 // 以前 360KB 的 base64 字体内联在 app.wxss，每个页面 WebView 都要解析一遍；现在启动时只加载一次、全局生效。
 // 来源优先级：config.HAND_FONT_URL（店主把 woff 字体传到云存储/CDN 后填的 https 地址，基础库 2.10+ 都能用）
 //           → 包内 Data URL（styles/hand-font.js，基础库 3.7.9 起支持）。
-// 加载前、加载失败或基础库太旧时，.hand/.num 按样式里的「Kaiti SC / STKaiti」楷体回退，页面照常可用。
+// 加载前、加载失败或基础库太旧时，.hand/.num 按样式里的「Kaiti SC / STKaiti」楷体（iOS）或「Noto Serif CJK SC / Source Han Serif SC」衬线（Android）回退，页面照常可用。
 const FAMILY = 'ShiyiHand';
 const DATA_URL_MIN = '3.7.9';
 

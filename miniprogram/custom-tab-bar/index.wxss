@@ -6,7 +6,7 @@
   background: var(--paper); border-top: 2rpx solid var(--line);
 }
 .item { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; }
-.t { position: relative; font-size: var(--fs-h3, 36rpx); color: var(--muted); font-family: "ShiyiHand", "Kaiti SC", serif; letter-spacing: 6rpx; transition: color 0.2s; }
+.t { position: relative; font-size: var(--fs-h3, 36rpx); color: var(--muted); font-family: "ShiyiHand", "Kaiti SC", "STKaiti", "Noto Serif CJK SC", "Source Han Serif SC", serif; letter-spacing: 6rpx; transition: color 0.2s; }
 .on .t { color: var(--ink); }
 .wash {
   position: absolute; left: 50%; top: 50%; width: 92rpx; height: 34rpx; margin: var(--sp-xs, 4rpx) 0 0 -46rpx;

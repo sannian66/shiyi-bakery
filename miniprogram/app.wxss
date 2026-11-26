@@ -90,8 +90,8 @@ page {
 }
 
 /* 手写字体（字库是按页面上固定文字裁剪的子集，商品名等动态文字不要用） */
-.hand { font-family: "ShiyiHand", "Kaiti SC", "STKaiti", serif; font-weight: normal; letter-spacing: 2rpx; }
-.num { font-family: "ShiyiHand", "Kaiti SC", serif; }
+.hand { font-family: "ShiyiHand", "Kaiti SC", "STKaiti", "Noto Serif CJK SC", "Source Han Serif SC", serif; font-weight: normal; letter-spacing: 2rpx; }
+.num { font-family: "ShiyiHand", "Kaiti SC", "STKaiti", "Noto Serif CJK SC", "Source Han Serif SC", serif; }
 /* 动态名字（桌名、昵称、状态）不用手写子集字体（U19） */
 .dyn-name { font-weight: 600; }
 
@@ -144,7 +144,7 @@ button.btn.block { width: 100%; }
 .stamp {
   display: inline-block; padding: var(--sp-xs) var(--sp-2); color: var(--stamp-ink);
   border: 4rpx solid var(--stamp); border-radius: var(--r-sm); transform: rotate(-8deg);
-  font-family: "ShiyiHand", "Kaiti SC", serif; font-size: var(--fs-lead);
+  font-family: "ShiyiHand", "Kaiti SC", "STKaiti", "Noto Serif CJK SC", "Source Han Serif SC", serif; font-size: var(--fs-lead);
 }
 /* 盖章不再整体降透明度（RU5）：字用 *-ink（卡片 5.58、纸底 5.06），边框保留水彩/印泥色 */
 .stamp.round { border-radius: 50%; padding: var(--sp-2) var(--sp-2); }
