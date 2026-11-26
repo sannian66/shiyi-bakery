@@ -13,6 +13,53 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const BASELINE_FILE = path.join(__dirname, 'lint-baseline.json');
 
+/** 按规则统计 warning 数。 */
+function countWarnings(results) {
+  const counts = {};
+  let warnings = 0;
+  for (const r of results) {
+    for (const m of r.messages) {
+      if (m.severity !== 1) continue;
+      const rule = m.ruleId || '(未知)';
+      counts[rule] = (counts[rule] || 0) + 1;
+      warnings++;
+    }
+  }
+  return { counts, warnings };
+}
+/** 逐条规则与基线比较并打印，返回变多/变少的规则。 */
+function compareBaseline(counts, baseRules) {
+  const rules = [...new Set([...Object.keys(baseRules), ...Object.keys(counts)])].sort();
+  const worse = [];
+  const better = [];
+  for (const rule of rules) {
+    const now = counts[rule] || 0;
+    const was = baseRules[rule] || 0;
+    const mark = now > was ? '✗' : now < was ? '↓' : '·';
+    console.log(`  ${mark} ${rule}: ${now}${now !== was ? `（基线 ${was}）` : ''}`);
+    if (now > was) worse.push(rule);
+    if (now < was) better.push(rule);
+  }
+  return { worse, better };
+}
+/** 只保留 error 与指定规则的 warning（给 formatter 输出用）。 */
+function onlyRules(results, rules) {
+  return results
+    .map((r) => {
+      const messages = r.messages.filter((m) => m.severity === 2 || rules.includes(m.ruleId));
+      const errorCount = messages.filter((m) => m.severity === 2).length;
+      return {
+        ...r,
+        messages,
+        errorCount,
+        warningCount: messages.length - errorCount,
+        fixableErrorCount: 0,
+        fixableWarningCount: 0,
+      };
+    })
+    .filter((r) => r.messages.length);
+}
+
 async function main() {
   let ESLint;
   try {
@@ -30,16 +77,7 @@ async function main() {
   const errorsOnly = ESLint.getErrorResults(results);
   const formatter = await eslint.loadFormatter('stylish');
 
-  const counts = {};
-  let warnings = 0;
-  for (const r of results) {
-    for (const m of r.messages) {
-      if (m.severity !== 1) continue;
-      const rule = m.ruleId || '(未知)';
-      counts[rule] = (counts[rule] || 0) + 1;
-      warnings++;
-    }
-  }
+  const { counts, warnings } = countWarnings(results);
   const errors = results.reduce((n, r) => n + r.errorCount, 0);
 
   if (verbose) process.stdout.write(await formatter.format(results));
@@ -58,19 +96,8 @@ async function main() {
 
   const base = JSON.parse(fs.readFileSync(BASELINE_FILE, 'utf8'));
   const baseRules = base.rules || {};
-  const rules = [...new Set([...Object.keys(baseRules), ...Object.keys(counts)])].sort();
-  const worse = [];
-  const better = [];
   console.log(`ESLint：${errors} error，${warnings} warning（基线 ${base.total}）`);
-  for (const rule of rules) {
-    const now = counts[rule] || 0;
-    const was = baseRules[rule] || 0;
-    const mark = now > was ? '✗' : now < was ? '↓' : '·';
-    console.log(`  ${mark} ${rule}: ${now}${now !== was ? `（基线 ${was}）` : ''}`);
-    if (now > was) worse.push(rule);
-    if (now < was) better.push(rule);
-  }
-
+  const { worse, better } = compareBaseline(counts, baseRules);
   let fail = false;
   if (errors) {
     console.error(`\n✗ 有 ${errors} 个 error，必须修复。`);
@@ -78,22 +105,8 @@ async function main() {
   }
   if (warnings > base.total || worse.length) {
     if (!verbose) {
-      const filtered = results
-        .map((r) => {
-          const messages = r.messages.filter((m) => m.severity === 2 || worse.includes(m.ruleId));
-          const errorCount = messages.filter((m) => m.severity === 2).length;
-          return {
-            ...r,
-            messages,
-            errorCount,
-            warningCount: messages.length - errorCount,
-            fixableErrorCount: 0,
-            fixableWarningCount: 0,
-          };
-        })
-        .filter((r) => r.messages.length);
       console.log('\n以下为超出基线的规则的全部 warning（新增的那几条在其中）：');
-      process.stdout.write(await formatter.format(filtered));
+      process.stdout.write(await formatter.format(onlyRules(results, worse)));
     }
     console.error(`\n✗ warning 比基线多（${worse.join('、') || '总数'}）。请修掉新增的 warning，不要提高基线。`);
     fail = true;

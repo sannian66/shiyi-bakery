@@ -1,7 +1,5 @@
 {
   "说明": "由 node tools/check-lint.cjs --update 生成：各规则 warning 数上限，只许减少。",
-  "total": 4,
-  "rules": {
-    "complexity": 4
-  }
+  "total": 0,
+  "rules": {}
 }

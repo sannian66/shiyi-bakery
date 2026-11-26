@@ -812,6 +812,56 @@ function revision(o) {
     }),
   );
 }
+/** 批量安排配送前逐单校验（纯函数）：已付款未安排、同一配送类型、接口已配置、配送费已付、跑腿已备好、收货信息完整。 */
+function assertBatchable(o, kind, c) {
+  assertPaid(o);
+  if (o.status !== 'paid' || o.shipmentId || o.fulfillmentLocked) bad('请选择尚未安排配送的已付款订单');
+  const f = fulfillmentOf(o);
+  if (!['courier', 'express'].includes(f) || (kind && kind !== f)) bad('请选择同一配送类型的订单');
+  const r = configReady(f, c);
+  if (!r.ready) bad(r.reason);
+  assertDeliveryPayment(o, f === 'express' ? c.kuaidi100 : c.dada, f);
+  if (f === 'courier' && !o.readyAt && o.preparationStatus !== 'ready') bad('跑腿订单请先标记商品已备好');
+  if (!o.address || !o.address.name || !o.address.phone || !o.address.detail) bad('订单收货信息不完整');
+}
+/** 一个合包组对应的运单文档（纯函数，callbackSalt 为随机串）：快递须用已授权的快递公司，跑腿走达达。 */
+function newShipment(g, { c, carrier, groupDocs, batchId, openid }) {
+  const config = g.fulfillment === 'express' ? c.kuaidi100 : c.dada;
+  const selected = str(carrier, 40).toLowerCase() || groupDocs.get(g.groupId)?.defaultCarrier || '';
+  if (
+    g.fulfillment === 'express' &&
+    !(config.carriers || []).some((x) => x.code === selected && x.partnerId && x.tempId)
+  )
+    bad('请为每团或本批次选择已授权的快递公司');
+  const id = idOf('S', batchId + ':' + g.id),
+    t = now();
+  return {
+    _id: id,
+    batchId,
+    businessId: id,
+    source: g.source,
+    groupId: g.groupId,
+    fulfillment: g.fulfillment,
+    carrier: g.fulfillment === 'express' ? selected : 'dada',
+    carrierName:
+      g.fulfillment === 'express' ? config.carriers.find((x) => x.code === selected).name || selected : '京东秒送',
+    orderIds: g.orderIds,
+    items: g.items,
+    receiver: g.receiver,
+    totalShipping: g.totalShipping,
+    goodsAmount: g.orders.reduce((n, o) => n + remaining(o).reduce((s, i) => s + int(i.price) * i.qty, 0), 0),
+    weightKg: Number(config.defaultWeightKg),
+    label: g.label,
+    state: 'queued',
+    attempts: 0,
+    printAttempts: 0,
+    integrationVersion: c.version,
+    callbackSalt: crypto.randomBytes(20).toString('hex'),
+    createdAt: t,
+    createdBy: openid,
+    updatedAt: t,
+  };
+}
 async function createShipmentBatch(openid, { orderIds, carrier, requestId, kind } = {}) {
   await requireAdmin(openid);
   const token = str(requestId, 100);
@@ -827,58 +877,12 @@ async function createShipmentBatch(openid, { orderIds, carrier, requestId, kind 
     await C('settings').doc(c.version).set({ data: c });
   }
   const orders = await Promise.all(ids.map((id) => getDoc('orders', id)));
-  for (const o of orders) {
-    assertPaid(o);
-    if (o.status !== 'paid' || o.shipmentId || o.fulfillmentLocked) bad('请选择尚未安排配送的已付款订单');
-    const f = fulfillmentOf(o);
-    if (!['courier', 'express'].includes(f) || (kind && kind !== f)) bad('请选择同一配送类型的订单');
-    const r = configReady(f, c);
-    if (!r.ready) bad(r.reason);
-    assertDeliveryPayment(o, f === 'express' ? c.kuaidi100 : c.dada, f);
-    if (f === 'courier' && !o.readyAt && o.preparationStatus !== 'ready') bad('跑腿订单请先标记商品已备好');
-    if (!o.address || !o.address.name || !o.address.phone || !o.address.detail) bad('订单收货信息不完整');
-  }
+  for (const o of orders) assertBatchable(o, kind, c);
   const groups = buildMergeGroups(orders),
     groupDocs = new Map();
   for (const g of groups)
     if (g.groupId && !groupDocs.has(g.groupId)) groupDocs.set(g.groupId, await getDoc('groups', g.groupId));
-  const shipments = groups.map((g) => {
-    const config = g.fulfillment === 'express' ? c.kuaidi100 : c.dada;
-    const selected = str(carrier, 40).toLowerCase() || groupDocs.get(g.groupId)?.defaultCarrier || '';
-    if (
-      g.fulfillment === 'express' &&
-      !(config.carriers || []).some((x) => x.code === selected && x.partnerId && x.tempId)
-    )
-      bad('请为每团或本批次选择已授权的快递公司');
-    const id = idOf('S', batchId + ':' + g.id),
-      t = now();
-    return {
-      _id: id,
-      batchId,
-      businessId: id,
-      source: g.source,
-      groupId: g.groupId,
-      fulfillment: g.fulfillment,
-      carrier: g.fulfillment === 'express' ? selected : 'dada',
-      carrierName:
-        g.fulfillment === 'express' ? config.carriers.find((x) => x.code === selected).name || selected : '京东秒送',
-      orderIds: g.orderIds,
-      items: g.items,
-      receiver: g.receiver,
-      totalShipping: g.totalShipping,
-      goodsAmount: g.orders.reduce((n, o) => n + remaining(o).reduce((s, i) => s + int(i.price) * i.qty, 0), 0),
-      weightKg: Number(config.defaultWeightKg),
-      label: g.label,
-      state: 'queued',
-      attempts: 0,
-      printAttempts: 0,
-      integrationVersion: c.version,
-      callbackSalt: crypto.randomBytes(20).toString('hex'),
-      createdAt: t,
-      createdBy: openid,
-      updatedAt: t,
-    };
-  });
+  const shipments = groups.map((g) => newShipment(g, { c, carrier, groupDocs, batchId, openid }));
   await txn(async (tx) => {
     if (await txDoc(tx, 'shipment_batches', batchId)) return;
     for (const oldOrder of orders) {
@@ -1543,6 +1547,26 @@ async function returnShipment(openid, { id, reason }) {
   }
   return { ok: true, shipment: publicShipment(result.shipment), orderIds: result.orders };
 }
+const IN_TRANSIT = ['in_transit', 'completed'];
+/** 运单状态推进时同步到订单的字段（纯函数）：交寄/签收补齐 shippedAt 与订单状态（有资金锁时只写物流状态，解锁时补齐），异常记首页告警。 */
+function transportOrderPatch(s, o, next) {
+  const p = {
+    logisticsStatus: next,
+    ...(s.fulfillment === 'express'
+      ? { expressNo: s.waybill, expressCompany: s.carrierName || s.carrier, expressCarrier: s.carrier }
+      : {}),
+    deliveryCostIncurred: true,
+    deliveryFeeIncurred: true,
+  };
+  if (IN_TRANSIT.includes(next)) {
+    p.shippedAt = o.shippedAt || now();
+    if (!['refunded', 'cancelled', 'completed'].includes(o.status) && !hasFinancialLock(o))
+      p.status = next === 'completed' ? 'completed' : 'shipped';
+    if (next === 'completed') p.finishedAt = o.finishedAt || now();
+    p.logisticsExceptionAt = 0;
+  } else if (next === 'exception') p.logisticsExceptionAt = o.logisticsExceptionAt || now(); // P2-1：退签/退回/返回中等，首页告警、不自动确认收货
+  return p;
+}
 async function updateTransport(id, next, fields = {}, eventAt = now()) {
   const notifications = [];
   await txn(async (tx) => {
@@ -1571,24 +1595,10 @@ async function updateTransport(id, next, fields = {}, eventAt = now()) {
     for (const oid of s.orderIds) {
       const o = await txDoc(tx, 'orders', oid);
       if (!o || o.shipmentId !== id) continue;
-      const p = {
-        logisticsStatus: next,
-        ...(s.fulfillment === 'express'
-          ? { expressNo: s.waybill, expressCompany: s.carrierName || s.carrier, expressCarrier: s.carrier }
-          : {}),
-        deliveryCostIncurred: true,
-        deliveryFeeIncurred: true,
-      };
-      if (['in_transit', 'completed'].includes(next)) {
-        p.shippedAt = o.shippedAt || now();
-        if (!['refunded', 'cancelled', 'completed'].includes(o.status) && !hasFinancialLock(o))
-          p.status = next === 'completed' ? 'completed' : 'shipped';
-        if (next === 'completed') p.finishedAt = o.finishedAt || now();
-        p.logisticsExceptionAt = 0;
-        // P2-4：快递首次交寄/签收、跑腿首次骑手取货（in_transit）各通知一次；跑腿直接跳到送达不再补发“已取货”。
-        if (!o.shippedAt && (s.fulfillment === 'express' || next === 'in_transit')) notifications.push({ ...o, ...p });
-      } else if (next === 'exception') p.logisticsExceptionAt = o.logisticsExceptionAt || now(); // P2-1：退签/退回/返回中等，首页告警、不自动确认收货
-
+      const p = transportOrderPatch(s, o, next);
+      // P2-4：快递首次交寄/签收、跑腿首次骑手取货（in_transit）各通知一次；跑腿直接跳到送达不再补发“已取货”。
+      if (IN_TRANSIT.includes(next) && !o.shippedAt && (s.fulfillment === 'express' || next === 'in_transit'))
+        notifications.push({ ...o, ...p });
       await tx.collection('orders').doc(oid).update({ data: p });
     }
   });

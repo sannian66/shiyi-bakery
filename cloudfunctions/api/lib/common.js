@@ -450,53 +450,41 @@ function cleanDeliveryTiers(list) {
     .slice(0, MAX_TIERS);
 }
 
+/** 有专门清洗规则的设置项：(值, 已存图片) → 清洗后的值。 */
+const SETTING_CLEANERS = {
+  fullReduceTiers: (v) => cleanFullReduce(v),
+  deliveryTiers: (v) => cleanDeliveryTiers(v),
+  openingHours: (v) => cleanOpeningHours(v),
+  brandStoryBlocks: (v, keep) => cleanContentBlocks(v, keep),
+  memberLevels: (v) => cleanMemberLevels(v),
+  heroProductIds: (v) => {
+    if (!Array.isArray(v) || v.length > 10 || v.some((id) => typeof id !== 'string' || !id.trim() || id.length > 100))
+      bad('特色商品最多选择10个有效商品');
+    return [...new Set(v.map((id) => id.trim()))];
+  },
+  topupTiers: (v) => {
+    if (!Array.isArray(v) || v.length > 20 || v.some((n) => !Number.isSafeInteger(Number(n)) || Number(n) <= 0))
+      bad('请填写有效充值档位');
+    return [...new Set(v.map(Number))].sort((a, b) => a - b);
+  },
+};
+/** 普通设置项按默认值的类型清洗（纯函数）。 */
+function cleanPlainSetting(k, def, v) {
+  if (typeof def === 'number')
+    return k === 'latitude' || k === 'longitude' ? Number(v) || 0 : Math.max(0, Math.round(Number(v) || 0));
+  if (typeof def === 'boolean') return !!v;
+  if (k === 'autoRestockTime') return isHM(v) ? String(v) : '';
+  return String(v == null ? '' : v).slice(0, 500);
+}
 function cleanSettings(patch, keep) {
   // keep：已存图片，见 cleanImageUrl
   const out = {};
   for (const [k, def] of Object.entries(DEFAULT_SETTINGS)) {
     if (!(k in patch)) continue;
     const v = patch[k];
-    if (k === 'fullReduceTiers') {
-      out[k] = cleanFullReduce(v);
-      continue;
-    }
-    if (k === 'deliveryTiers') {
-      out[k] = cleanDeliveryTiers(v);
-      continue;
-    }
-    if (k === 'openingHours') {
-      out[k] = cleanOpeningHours(v);
-      continue;
-    }
-    if (k === 'brandStoryBlocks') {
-      out[k] = cleanContentBlocks(v, keep);
-      continue;
-    }
-    if (k === 'memberLevels') {
-      out[k] = cleanMemberLevels(v);
-      continue;
-    }
-    if (IMAGE_SETTINGS.includes(k)) {
-      out[k] = cleanImageUrl(v, 500, keep);
-      continue;
-    }
-    if (k === 'heroProductIds') {
-      if (!Array.isArray(v) || v.length > 10 || v.some((id) => typeof id !== 'string' || !id.trim() || id.length > 100))
-        bad('特色商品最多选择10个有效商品');
-      out[k] = [...new Set(v.map((id) => id.trim()))];
-      continue;
-    }
-    if (k === 'topupTiers') {
-      if (!Array.isArray(v) || v.length > 20 || v.some((n) => !Number.isSafeInteger(Number(n)) || Number(n) <= 0))
-        bad('请填写有效充值档位');
-      out[k] = [...new Set(v.map(Number))].sort((a, b) => a - b);
-      continue;
-    }
-    if (typeof def === 'number')
-      out[k] = k === 'latitude' || k === 'longitude' ? Number(v) || 0 : Math.max(0, Math.round(Number(v) || 0));
-    else if (typeof def === 'boolean') out[k] = !!v;
-    else if (k === 'autoRestockTime') out[k] = isHM(v) ? String(v) : '';
-    else out[k] = String(v == null ? '' : v).slice(0, 500);
+    if (SETTING_CLEANERS[k]) out[k] = SETTING_CLEANERS[k](v, keep);
+    else if (IMAGE_SETTINGS.includes(k)) out[k] = cleanImageUrl(v, 500, keep);
+    else out[k] = cleanPlainSetting(k, def, v);
   }
   if ('heroProductIds' in out) out.heroProductId = out.heroProductIds[0] || '';
   else if ('heroProductId' in out) out.heroProductIds = out.heroProductId ? [out.heroProductId] : [];
