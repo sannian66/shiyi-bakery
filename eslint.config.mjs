@@ -74,6 +74,12 @@ export default [
             "CallExpression[callee.property.name='catch'] > ArrowFunctionExpression:matches([body.type='Literal'], [body.type='Identifier'], [body.type='ObjectExpression'][body.properties.length=0], [body.type='ArrayExpression'][body.elements.length=0])",
           message: '云函数里不要用 .catch(() => 字面量) 静默吞错：先 common.logError / logFail 记录，再返回默认值',
         },
+        {
+          // 评审4-code P3-1：取代 money-guard 里只认 catch (_) 写法的源码正则；不论异常变量叫什么都拦。
+          selector:
+            "CatchClause > BlockStatement[body.length=1] > ReturnStatement[argument.type='Literal'][argument.raw='null']",
+          message: '不要把所有异常都当成“不存在”返回 null：用 common.isNotFound 区分，其余异常抛出或记录',
+        },
       ],
       'no-restricted-globals': [
         'warn',
