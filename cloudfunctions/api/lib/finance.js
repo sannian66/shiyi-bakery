@@ -1385,18 +1385,28 @@ const ORDER_CHECK_CAP = 200;
 async function checkOrderTotals(orderIds, add) {
   const ids = [...new Set(orderIds)].slice(0, ORDER_CHECK_CAP);
   const orders = await docsByIds('orders', ids);
-  let checked = 0;
-  for (const o of orders.values()) {
-    if (o.schemaVersion !== 3 || o.mock || o.transactionId === 'MOCK') continue;
-    const [payments, refunds] = await Promise.all([C('payments').where({ orderId: o._id }).limit(100).get(), C('refunds').where({ orderId: o._id }).limit(100).get()]);
-    const paid = payments.data.filter((p) => p.status === 'paid' && ['order', 'change'].includes(p.purpose) && p.automaticRefundRequired === undefined)
+  const live = [...orders.values()].filter((o) => o.schemaVersion === 3 && !o.mock && o.transactionId !== 'MOCK');
+  // 评审3 P3-5：按每批 100 单用 orderId in [...] 一次取出付款与退款，不再每单查 2 次
+  const [payments, refunds] = await Promise.all([rowsByOrder('payments', live), rowsByOrder('refunds', live)]);
+  for (const o of live) {
+    const paid = (payments.map.get(o._id) || []).filter((p) => p.status === 'paid' && ['order', 'change'].includes(p.purpose) && p.automaticRefundRequired === undefined)
       .reduce((sum, p) => sum + p.amount, 0);
-    const refunded = refunds.data.filter((r) => r.status === 'success' && r.purpose !== 'late').reduce((sum, r) => sum + r.amount, 0);
+    const refunded = (refunds.map.get(o._id) || []).filter((r) => r.status === 'success' && r.purpose !== 'late').reduce((sum, r) => sum + r.amount, 0);
     if ((o.paidAmount || 0) !== paid) add('order_paid_mismatch', o._id, paid, o.paidAmount || 0);
     if ((o.refundAmount || 0) !== refunded) add('order_refund_mismatch', o._id, refunded, o.refundAmount || 0);
-    checked++;
   }
-  return { checked, truncated: new Set(orderIds).size > ORDER_CHECK_CAP };
+  return { checked: live.length, truncated: new Set(orderIds).size > ORDER_CHECK_CAP || payments.truncated || refunds.truncated };
+}
+/** 按订单分组取某集合的记录（每批 100 单，单批最多 1000 条，超出记 truncated）。 */
+async function rowsByOrder(coll, orderList) {
+  const map = new Map(); let truncated = false;
+  const ids = orderList.map((o) => o._id);
+  for (let i = 0; i < ids.length; i += 100) {
+    const r = await getAllCapped(C(coll).where({ orderId: _.in(ids.slice(i, i + 100)) }).orderBy('_id', 'asc'), 1000);
+    truncated = truncated || r.truncated;
+    r.rows.forEach((d) => map.set(d.orderId, [...map.get(d.orderId) || [], d]));
+  }
+  return { map, truncated };
 }
 async function checkCashLedger(range, add) {
   const where = _.and([{ createdAt: _.gte(range.from) }, { createdAt: _.lt(range.to) }, { mock: _.neq(true) }, { cashDelta: _.neq(0) }]);

@@ -557,3 +557,32 @@ test('P3-3 手动核对发现的差异仍计入首页近 7 天告警；手动复
   assert.equal(m2.anomalyCount, 0);
   assert.equal((await finance.fundsAlerts()).wechatBillAnomalies, 0);
 });
+
+// ---------- P3-5：每日资金核对按批取付款/退款，不再每单 2 次查询 ----------
+function countQueries(colls) {
+  const db = mock.database(); const orig = db.collection; const counts = {};
+  const spy = (q, name) => new Proxy(q, { get(t, k) {
+    const v = t[k]; if (typeof v !== 'function' || k === 'doc') return v;
+    return (...a) => {
+      const r = v(...a);
+      if (k === 'get') { counts[name] = (counts[name] || 0) + 1; return r; }
+      return r && typeof r === 'object' && typeof r.get === 'function' ? spy(r, name) : r;
+    };
+  } });
+  db.collection = (n) => (colls.includes(n) ? spy(orig(n), n) : orig(n));
+  return { counts, restore: () => { db.collection = orig; } };
+}
+test('P3-5 逐笔核对订单累计：40 单按批查询付款与退款（查询次数不随单量线性增长），异常照样发现', async () => {
+  const list = [];
+  const prod = store().products.p; prod.skus[0].stock = 100;
+  for (let i = 0; i < 40; i++) list.push(await livePaid());
+  await finance.refundOrder('boss', { id: list[0]._id, items: [{ lineId: list[0].items[0].lineId, qty: 1 }], requestId: 'p35' });
+  await put('orders', list[1]._id, { ...store().orders[list[1]._id], paidAmount: 1 }); // 订单累计被改坏
+  const spy = countQueries(['payments', 'refunds']);
+  let r;
+  try { r = await finance.fundsReconcile('boss', { day: Date.now() }); } finally { spy.restore(); }
+  assert.equal(r.checked.orders, 40);
+  assert.deepEqual(r.anomalies.filter((a) => a.kind.startsWith('order_')).map((a) => [a.kind, a.ref]), [['order_paid_mismatch', list[1]._id]]);
+  const total = (spy.counts.payments || 0) + (spy.counts.refunds || 0);
+  assert.ok(total <= 12, '付款/退款查询 ' + JSON.stringify(spy.counts));
+});
