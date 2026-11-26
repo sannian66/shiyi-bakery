@@ -195,6 +195,22 @@ test('打印回调签名每包裹独立，不能变更taskId重放别的包裹�
   assert.equal(Object.keys(mock.__store().integration_events).length, count);
 });
 
+test('评审3 P3-4：快递100 回调只按签名覆盖的 param 判断类型与去重，改 pushType 不能绕过去重或改变处理分支', async () => {
+  await seedOrder('push-a'); const b = await batch(['push-a']);
+  await fulfillment.runShipmentBatch('owner', { id: b._id }); await fulfillment.runShipmentBatch('owner', { id: b._id });
+  let s = await read('shipments', b.shipments[0]._id);
+  // 打印失败回调被改成 pushType=exception：仍按打印结果处理，不当成监控异常
+  const failed = printCallback(s, 500); failed.body.pushType = 'exception';
+  await fulfillment.handleCallback(failed);
+  s = await read('shipments', s._id);
+  assert.equal(s.state, 'print_failed'); assert.ok(!s.monitoringError, '没有被当成监控异常');
+  // 同一段已签名 param 换个 pushType 重放：按已处理去重，不新增事件
+  const count = Object.keys(mock.__store().integration_events).length;
+  const again = printCallback(s, 500); again.body.pushType = 'printStatus';
+  assert.equal((await fulfillment.handleCallback(again)).message, '已处理');
+  assert.equal(Object.keys(mock.__store().integration_events).length, count);
+});
+
 test('RO4 快递未知结果不再同号复取，转人工核对；明确拒绝可重试', async () => {
   await seedOrder('unknown-express'); const b = await batch(['unknown-express']);
   kuaidi.create = async (c, s) => { calls.create.push({ c, s }); throw Object.assign(new Error('响应丢失'), { uncertain: true }); };

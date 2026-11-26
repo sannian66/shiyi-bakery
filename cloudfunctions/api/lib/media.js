@@ -1,0 +1,105 @@
+// 图片代传（评审3 P2-4）：店员在后台选的图不再由小程序直传云存储，而是交给 api 云函数（入口已校验 users.role==='admin'）
+// 检查后由服务端 cloud.uploadFile 写入。服务端上传的文件不归属任何微信号，配合存储规则 write:false：
+// 顾客不能往云存储传任何东西，被移除的店员也不能用原 cloudPath 覆盖自己当初传的商品图。
+// 只依赖 common，不依赖业务模块。
+const https = require('https');
+const crypto = require('crypto');
+const { cloud, bad, now, logError } = require('./common');
+
+const UPLOAD_DIRS = ['products', 'groups', 'shop'];   // 商品图、团购图文、店铺（店招/二维码/品牌故事）
+const THUMB_DIRS = ['products', 'groups'];            // 列表小图：原图 <名>_t.<ext> ↔ 小图 <名>_t_s.<ext>（前端 fmt.thumb 按文件名推出）
+const COVER_DIRS = ['groups'];                         // 团购整行封面中图（第三轮 UI P2）：原图 <名>_tm.<ext> ↔ 中图 <名>_t_m.<ext>（fmt.cover）
+const MAX_BYTES = 3 * 1024 * 1024;                     // 前端已压到 1280px，正常远小于此
+const FETCH_TIMEOUT_MS = 8000;
+
+/** 按文件头判断图片类型，不信客户端给的扩展名。 */
+function sniff(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return '';
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+  if (buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+  if (buf.slice(0, 4).toString('latin1') === 'RIFF' && buf.slice(8, 12).toString('latin1') === 'WEBP') return 'webp';
+  if (/^GIF8[79]a$/.test(buf.slice(0, 6).toString('latin1'))) return 'gif';
+  return '';
+}
+
+/**
+ * 小程序端用 wx.cloud.CDN 标记临时文件，云函数收到的是临时 CDN 的 https 地址：只取 https、不跟随跳转、
+ * 限时限大小（超限同时销毁请求和响应并立即 reject，不挂到云函数超时）。
+ */
+function fetchRemote(url) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (fn, v) => { if (!done) { done = true; fn(v); } };
+    const req = https.get(url, (res) => {
+      if (res.statusCode !== 200) { res.resume(); return finish(reject, new Error('图片读取失败（' + res.statusCode + '）')); }
+      const chunks = []; let length = 0;
+      res.on('data', (part) => {
+        length += part.length;
+        if (length > MAX_BYTES) { res.destroy(); req.destroy(); finish(reject, new Error('图片太大')); } else chunks.push(part);
+      });
+      res.on('end', () => finish(resolve, Buffer.concat(chunks)));
+      res.on('error', (e) => finish(reject, e));
+    });
+    req.setTimeout(FETCH_TIMEOUT_MS, () => { req.destroy(); finish(reject, new Error('图片读取超时')); });
+    req.on('error', (e) => finish(reject, e));
+  });
+}
+
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+/** 取图片内容：临时 CDN 地址（正式路径）或 base64（基础库不支持 CDN 时的兜底、测试用）。 */
+async function readImage(value) {
+  if (typeof value !== 'string' || !value) bad('请选择要上传的图片');
+  let buf;
+  if (/^https:\/\//i.test(value)) {
+    try { buf = await module.exports.fetchRemote(value); } catch (e) { bad(/太大/.test(e.message) ? '图片太大，请换一张' : '图片读取失败，请重试'); }
+  } else {
+    const raw = value.replace(/^data:image\/\w+;base64,/, '');
+    if (raw.length > Math.ceil(MAX_BYTES / 3) * 4 || !BASE64.test(raw)) bad('图片太大或格式不对，请换一张');
+    buf = Buffer.from(raw, 'base64');
+  }
+  if (buf.length > MAX_BYTES) bad('图片太大，请换一张');
+  const type = sniff(buf);
+  if (!type) bad('只支持 JPG、PNG、WEBP、GIF 图片');
+  return { buf, type };
+}
+
+/**
+ * 店员上传一张图（入口 ADMIN 已校验店员身份）。dir 只认白名单目录；文件名由服务端生成。
+ * 带小图时先传小图，成功且类型与原图一致才给原图加 _t 标记（与原前端直传的约定相同：带标记的原图一定有小图）。
+ * 团购图另带中图 medium：小图成功后再传中图 _t_m，成功且类型一致时原图标记为 _tm；中图失败只标 _t（列表退回小图）。
+ */
+async function uploadImage(operator, { dir, file, thumb, medium } = {}) {
+  if (!UPLOAD_DIRS.includes(dir)) bad('图片目录不对');
+  const main = await readImage(file);
+  const base = dir + '/' + now() + '-' + crypto.randomBytes(4).toString('hex');
+  let marked = false, thumbFileID = '', mediumFileID = '';
+  if (THUMB_DIRS.includes(dir) && thumb) {
+    try {
+      const small = await readImage(thumb);
+      if (small.type === main.type) {
+        thumbFileID = (await cloud.uploadFile({ cloudPath: base + '_t_s.' + main.type, fileContent: small.buf })).fileID;
+        marked = !!thumbFileID;
+      }
+    } catch (e) {
+      await logError('upload', base, e, { action: 'uploadImage:thumb', dir, operator: String(operator || '') }); // 小图失败不影响原图，列表退回原图
+    }
+  }
+  if (marked && COVER_DIRS.includes(dir) && medium) {
+    try {
+      const mid = await readImage(medium);
+      if (mid.type === main.type) mediumFileID = (await cloud.uploadFile({ cloudPath: base + '_t_m.' + main.type, fileContent: mid.buf })).fileID || '';
+    } catch (e) {
+      await logError('upload', base, e, { action: 'uploadImage:medium', dir, operator: String(operator || '') }); // 中图失败：列表封面退回小图
+    }
+  }
+  const mark = mediumFileID ? '_tm' : (marked ? '_t' : '');
+  let up;
+  try { up = await cloud.uploadFile({ cloudPath: base + mark + '.' + main.type, fileContent: main.buf }); } catch (e) {
+    await logError('upload', base, e, { action: 'uploadImage', dir, operator: String(operator || '') });
+    bad('图片上传失败，请重试');
+  }
+  if (!up || !up.fileID) bad('图片上传失败，请重试');
+  return { fileID: up.fileID, thumbFileID, mediumFileID };
+}
+
+module.exports = { UPLOAD_DIRS, THUMB_DIRS, COVER_DIRS, MAX_BYTES, sniff, fetchRemote, readImage, uploadImage };

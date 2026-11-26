@@ -1,6 +1,6 @@
 // 十一的面包 · 业务云函数入口
 // 小程序端统一调用：wx.cloud.callFunction({ name: 'api', data: { action, ...params } })
-const { cloud, C, now, txn, getDoc, txGet, ensureCollections, BizError, getSettings } = require('./lib/common');
+const { cloud, C, now, txn, getDoc, txGet, ensureCollections, BizError, getSettings, logError } = require('./lib/common');
 const catalog = require('./lib/catalog');
 const orders = require('./lib/orders');
 const admin = require('./lib/admin');
@@ -9,9 +9,14 @@ const finance = () => require('./lib/finance');
 const changes = () => require('./lib/changes');
 const fulfillment = () => require('./lib/fulfillment');
 const labelPrinting = () => require('./lib/label-printing');
+const media = () => require('./lib/media');
+
+// 分发表只认自有属性（评审3 P2-1）：无原型对象 + 冻结，constructor / toString / __proto__ 等原型链键一律当未知操作。
+const routeTable = (routes) => Object.freeze(Object.assign(Object.create(null), routes));
+const own = (table, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key);
 
 // 顾客可调用（无需管理员）
-const PUBLIC = {
+const PUBLIC = routeTable({
   login: (p, u) => admin.login(u),
   joinAdmin: (p, u) => admin.joinAdmin(u, p),
   settings: () => getSettings(),
@@ -36,10 +41,10 @@ const PUBLIC = {
   payChange: (p, u, ctx) => changes().payChange(u, p, ctx),
   confirmChange: (p, u) => changes().confirmChange(u, p),
   verificationQrcode: (p, u) => fulfillment().verificationQrcode(u, p),
-};
+});
 
 // 仅管理员
-const ADMIN = {
+const ADMIN = routeTable({
   createLabelPrinterPair: (p, u) => labelPrinting().createLabelPrinterPair(u, p),
   labelPrintJobs: (p, u) => labelPrinting().labelPrintJobs(u, p),
   createLabelPrintJob: (p, u) => labelPrinting().createLabelPrintJob(u, p),
@@ -48,9 +53,10 @@ const ADMIN = {
   dashboard: () => admin.dashboard(),
   stats: (p) => admin.stats(p),
   products: () => catalog.adminProducts(),
-  saveProduct: (p) => catalog.saveProduct(p),
-  adjustProductStock: (p) => catalog.adjustProductStock(p),
-  deleteProduct: (p) => catalog.deleteProduct(p),
+  uploadImage: (p, u) => media().uploadImage(u, p), // 评审3 P2-4：图片经云函数校验店员身份后代传，客户端存储不可写
+  saveProduct: (p, u) => catalog.saveProduct(p, u),
+  adjustProductStock: (p, u) => catalog.adjustProductStock(p, u),
+  deleteProduct: (p, u) => catalog.deleteProduct(p, u),
   restock: () => catalog.restock(),
   saveCategory: (p) => catalog.saveCategory(p),
   deleteCategory: (p) => catalog.deleteCategory(p),
@@ -67,11 +73,11 @@ const ADMIN = {
   adminOrder: (p) => admin.adminOrder(p),
   serveOrder: (p, u) => admin.serveOrder(p, u),
   readyOrder: (p, u) => fulfillment().readyOrder(u, p),
-  shipOrder: (p) => admin.shipOrder(p),
+  shipOrder: (p, u) => admin.shipOrder(p, u),
   completeOrder: (p, u) => admin.completeOrder(p, u),
   refundOrder: (p, u) => finance().refundOrder(u, p),
-  deleteOrder: (p) => admin.deleteOrder(p),
-  restoreOrder: (p) => admin.restoreOrder(p),
+  deleteOrder: (p, u) => admin.deleteOrder(p, u),
+  restoreOrder: (p, u) => admin.restoreOrder(p, u),
   saveSettings: (p, u) => admin.saveSettings(p, u),
   previewOrderChange: (p, u) => changes().previewOrderChange(u, p),
   createOrderChange: (p, u) => changes().createOrderChange(u, p),
@@ -114,7 +120,7 @@ const ADMIN = {
   transferOwner: (p, u) => admin.transferOwner(u, p),
   inviteInfo: (p, u) => admin.inviteInfo(u),
   setInviteCode: (p, u) => admin.setInviteCode(u, p),
-};
+});
 
 // 店主专属（评审2 P2-7）：入口先查店主，函数里面还会再查一次（双保险）。完整的每个 action 角色见 docs/权限矩阵.md，
 // tools/test/permission-matrix.test.js 逐条断言；新增或改动 action 时三处同步。
@@ -129,6 +135,7 @@ const OWNER_ONLY = new Set([
 // 云函数最长 60 秒：总预算 50 秒，每个子任务开始前检查剩余时间；没轮到的子任务记下来，下一轮排在最前面。
 const TIMER_BUDGET_MS = 50e3;
 const TASK_MIN_MS = 5e3;     // 剩余不足 5 秒就不再开新的子任务
+const LAZY_MAINTENANCE_ACTIONS = new Set(['dashboard']); // 评审3 P3-17：兜底维护只在打开后台首页时做
 const LAZY_BUDGET_MS = 20e3; // 管理页兜底只占用很短时间，不拖慢店员操作；至少容得下一笔查单+关单（2×8 秒，R2 P3-6）
 // 先释放超时单和超时改单的库存，再按每日数量补货（与原顺序一致），资金维护与对账最后。
 const MAINTENANCE_TASKS = ['changes', 'expire', 'restock', 'finance', 'labels'];
@@ -154,6 +161,9 @@ async function runMaintenance(budgetMs) {
   // 轮转时补货仍排在超时取消之后，避免先补货再返库叠加超过当天数量。
   if (order.indexOf('restock') < order.indexOf('expire')) order.splice(order.indexOf('expire'), 0, ...order.splice(order.indexOf('restock'), 1));
   const skipped = [];
+  // 评审3 P2-9：每个子任务连续失败次数跨轮累计（成功清零、没轮到保持不变），后台首页连续失败达到阈值就提醒“维护任务异常”。
+  const fails = { ...(state && state.fails && typeof state.fails === 'object' ? state.fails : {}) };
+  const lastError = { ...(state && state.lastError && typeof state.lastError === 'object' ? state.lastError : {}) };
   for (const name of order) {
     if (deadline - now() < TASK_MIN_MS) { skipped.push(name); out.tasks[name] = { skipped: true }; continue; }
     const t0 = now();
@@ -163,12 +173,16 @@ async function runMaintenance(budgetMs) {
       else if (name === 'restock') out.restocked = r;
       else out[name] = r;
       out.tasks[name] = { ok: true, ms: now() - t0 };
+      fails[name] = 0;
     } catch (e) {
-      console.error('maintenance ' + name, e && e.message);
-      out.tasks[name] = { ok: false, ms: now() - t0, error: String(e && e.message || e).slice(0, 120) };
+      const error = String(e && e.message || e).slice(0, 120);
+      out.tasks[name] = { ok: false, ms: now() - t0, error };
+      fails[name] = (Number(fails[name]) || 0) + 1;
+      lastError[name] = { at: now(), msg: error };
+      await logError('maintenance', name, e, { action: 'maintenance:' + name, consecutive: fails[name] }); // 线上日志没开：失败落库
     }
   }
-  try { await C('counters').doc('maintenance-state').set({ data: { at: now(), skipped, tasks: out.tasks } }); } catch (e) { console.error('maintenance state write', e.message); }
+  try { await C('counters').doc('maintenance-state').set({ data: { at: now(), skipped, tasks: out.tasks, fails, lastError } }); } catch (e) { await logError('maintenance', 'state-write', e, { action: 'maintenance:state' }); }
   return out;
 }
 
@@ -268,12 +282,13 @@ function handleTimer(event, ctx) {
 }
 /** 顾客 / 店员 / 店主 action：角色以 docs/权限矩阵.md 为准。 */
 async function resolveAction(action, openid) {
-  if (PUBLIC[action]) return PUBLIC[action];
-  if (!ADMIN[action]) throw new BizError('未知操作：' + action, 404);
+  if (own(PUBLIC, action)) return PUBLIC[action];
+  if (!own(ADMIN, action)) throw new BizError('未知操作：' + String(action).slice(0, 40), 404);
   if (!(await auth.isAdmin(openid))) throw new BizError('没有管理权限', 403);
   if (OWNER_ONLY.has(action)) await auth.requireOwner(openid);
-  // 店员打开管理页时顺带处理（触发器没上传时的兜底）；兜底失败不影响店员本次操作
-  try { await lazyMaintenance(); } catch (e) { console.error('lazy maintenance', e && e.message); }
+  // 店员打开后台首页时顺带处理（触发器没上传时的兜底）；兜底失败不影响店员本次操作。
+  // 评审3 P3-17：只挂在 dashboard 上，改单、退款、核销等操作不再被最多 20 秒的兜底拖慢。
+  if (LAZY_MAINTENANCE_ACTIONS.has(action)) try { await lazyMaintenance(); } catch (e) { await logError('maintenance', 'lazy', e, { action: 'maintenance:lazy' }); }
   return ADMIN[action];
 }
 const CLIENT_CODES = [400, 401, 403, 404];
@@ -288,14 +303,15 @@ async function handleUser(event, ctx) {
     if (e instanceof BizError || CLIENT_CODES.includes(e.code)) {
       return { ok: false, code: e.code || 400, msg: e.message, ...(e.data ? { data: e.data } : {}) }; // QUOTE_CHANGED 附新报价
     }
-    console.error(action, e);
+    // 评审3 P2-9：意外 500 写 errors（scope=api、action、截断后的消息与时间；不含请求参数原文）
+    await logError('api', typeof action === 'string' ? action : '', e, { action: typeof action === 'string' ? action : '' });
     return { ok: false, code: 500, msg: '服务开小差了，请稍后再试' };
   }
 }
 
 exports.main = async (event, context) => {
   const ctx = cloud.getWXContext();
-  if (event && Object.prototype.hasOwnProperty.call(INTERNAL, event.action)) return handleInternal(event, ctx.OPENID); // 内部转发不写诊断
+  if (event && own(INTERNAL, event.action)) return handleInternal(event, ctx.OPENID); // 内部转发不写诊断
   await recordTimerDiagnostic(event, ctx);
   if (isTimerEvent(event)) return handleTimer(event, ctx);
   return handleUser(event, ctx);

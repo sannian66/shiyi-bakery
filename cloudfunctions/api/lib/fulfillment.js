@@ -802,13 +802,15 @@ async function handleKuaidiCallback(data) {
   if (matches.data.length !== 1) bad('快递回调任务不存在或无法唯一识别');
   const s = matches.data[0];
   if (s.fulfillment !== 'express' || !kuaidi.verifyCallback(data.param, data.sign, s.callbackSalt)) bad('快递回调签名不正确', 403);
-  const eventId = idOf('E', 'kuaidi100:' + s._id + ':' + data.param + ':' + (data.pushType || 'tracking'));
+  // 评审3 P3-4：签名只覆盖 param，所以去重和分支只看 param 的内容，不看未签名的 pushType：
+  // 有 lastResult 是物流轨迹；带 status 的是打印结果（只对有打印任务的运单）；其余按异常提醒记录。
+  const eventId = idOf('E', 'kuaidi100:' + s._id + ':' + data.param);
   if (await getDoc('integration_events', eventId)) return { result: true, returnCode: '200', message: '已处理' };
-  if (data.taskId && data.pushType === 'printStatus') {
+  if (!payload.lastResult && s.taskId && payload.status !== undefined) {
     if (String(payload.status) === '200') await patchShipment(s._id, { printedAt: now(), state: 'awaiting_pickup', error: '', phase: '' });
     else if (!s.printedAt && s.state !== 'cancelled') await patchShipment(s._id, { state: 'print_failed', error: str(payload.message || '打印未成功，请检查设备后复打', 200), phase: '' });
   } else if (payload.lastResult) await applyKuaidiTracking(s, payload);
-  else if (data.pushType === 'exception') await patchShipment(s._id, { monitoringError: str(payload.message || payload, 200) });
+  else await patchShipment(s._id, { monitoringError: str(payload.message || payload, 200) });
   await C('integration_events').doc(eventId).set({ data: { kind: 'kuaidi_callback', shipmentId: s._id, at: now() } });
   return { result: true, returnCode: '200', message: '成功' };
 }

@@ -14,7 +14,7 @@ function publicChange(c) {
 }
 function assertEditable(o) {
   if (!o || o.status !== 'paid' || o.paidAfterCancel || o.stockReturned) bad('此单不可修改，请走售后退款');
-  if (o.pendingChangeId || o.pendingRefundId || o.financialLock) bad('订单有进行中的改单或退款');
+  if (model.hasFinancialLock(o)) bad('订单有进行中的改单或退款');
   if (o.shipmentId || o.fulfillmentLocked || o.preparingAt || o.readyAt || o.verifiedAt || o.verificationAt || o.preparationStatus && o.preparationStatus !== 'queued') bad('已经开始制作或安排配送，请走售后处理');
   if ((!!o.mock || o.transactionId === 'MOCK') !== pay.isMock()) bad('模拟订单不能在正式模式改单，请先清理测试订单');
   if (!o.pricingPolicy || o.schemaVersion !== 3) bad('历史订单缺少活动快照，请退款后重新下单');

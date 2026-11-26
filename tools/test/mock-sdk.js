@@ -2,10 +2,17 @@
 let store = {};
 let idSeq = 1;
 let transactionTail = Promise.resolve();
+// 文档版本号：每次写入 +1，乐观事务提交时据此判断读过的文档有没有被别人改过（评审3 P2-10）。
+let versions = new Map();
+const vkey = (n, id) => n + '/' + id;
+const versionOf = (n, id) => versions.get(vkey(n, id)) || 0;
+const bump = (n, id) => versions.set(vkey(n, id), versionOf(n, id) + 1);
 const state = { openid: 'user_A', payCalls: [], paidOrders: new Set(), paidAmounts: new Map(), refundStatuses: new Map(), refundFees: new Map(), msgCalls: [], msgFail: false, functionCalls: [],
   // 可选注入：payerOf(outTradeNo, record) 返回查单里的付款人字段（默认取付款记录 openid）。
   // payHooks.unifiedOrder/queryOrder/closeOrder(p) 返回对象即替代默认响应（如 ORDERNOTEXIST）；getHook(coll, id) 返回 Error 即让 doc().get() 抛出。
-  payHooks: {}, closeCalls: [], queryCalls: [], getHook: null, env: TEST_ENV_DEFAULT(), source: undefined };
+  payHooks: {}, closeCalls: [], queryCalls: [], getHook: null, env: TEST_ENV_DEFAULT(), source: undefined, uploadCalls: [], uploadHook: null,
+  // 事务语义（评审3 P2-10）：txMode 'serial'（默认）| 'optimistic'；txConflicts 为接下来几笔事务注入写冲突；txYield 读后让出以交错并发事务。
+  txMode: 'serial', txConflicts: 0, txYield: false };
 function TEST_ENV_DEFAULT() { return 'test-env'; }
 // 内存测试环境 test-env 视同店主在 shop.config.js 的 MOCK_ENVS 中登记的测试环境；
 // 测试用邀请码 / 一次性开店码对应店主在后台或云函数环境变量里配置的值，生产默认均为空。
@@ -79,10 +86,10 @@ function query(name, q = null, ord = [], sk = 0, lim = 100) {
     },
     async get() { return { data: clone(self._list().slice(sk, sk + lim)) }; },
     async count() { return { total: self._list().length }; },
-    async update({ data }) { const l = self._list(); l.forEach((d) => patchDoc(d, data)); return { stats: { updated: l.length } }; },
-    async remove() { const l = self._list(); l.forEach((d) => delete coll(name)[d._id]); return { stats: { removed: l.length } }; },
+    async update({ data }) { const l = self._list(); l.forEach((d) => { patchDoc(d, data); bump(name, d._id); }); return { stats: { updated: l.length } }; },
+    async remove() { const l = self._list(); l.forEach((d) => { delete coll(name)[d._id]; bump(name, d._id); }); return { stats: { removed: l.length } }; },
     doc: (id) => docRef(name, id),
-    async add({ data }) { const id = 'id' + idSeq++; coll(name)[id] = { _id: id, ...clone(data) }; return { _id: id }; },
+    async add({ data }) { const id = 'id' + idSeq++; coll(name)[id] = { _id: id, ...clone(data) }; bump(name, id); return { _id: id }; },
   };
   return self;
 }
@@ -92,20 +99,84 @@ function docRef(name, id) {
       const injected = state.getHook && state.getHook(name, id); if (injected) throw injected;
       const d = coll(name)[id]; if (!d) throw new Error('document not exists'); return { data: clone(d) };
     },
-    async set({ data }) { coll(name)[id] = { _id: id, ...clone(data) }; return {}; },
-    async update({ data }) { const d = coll(name)[id]; if (!d) throw new Error('not exists'); patchDoc(d, data); return { stats: { updated: 1 } }; },
-    async remove() { delete coll(name)[id]; return {}; },
+    async set({ data }) { coll(name)[id] = { _id: id, ...clone(data) }; bump(name, id); return {}; },
+    async update({ data }) { const d = coll(name)[id]; if (!d) throw new Error('not exists'); patchDoc(d, data); bump(name, id); return { stats: { updated: 1 } }; },
+    async remove() { delete coll(name)[id]; bump(name, id); return {}; },
   };
+}
+
+// ---------- 事务对象 ----------
+const TX_FORBIDDEN = ['where', 'orderBy', 'skip', 'limit', 'get', 'count', 'add', 'update', 'remove', 'field', 'aggregate', 'watch'];
+function txObject(docOf) {
+  return {
+    collection(n) {
+      const c = { doc: (id) => { if (id === undefined || id === null || id === '') throw new Error('事务内 doc() 必须带文档 id'); return docOf(n, String(id)); } };
+      for (const m of TX_FORBIDDEN) c[m] = () => { throw new Error('事务内不支持 collection().' + m + '()：云数据库事务只能按 doc(id) 读写（' + n + '）'); };
+      return c;
+    },
+  };
+}
+const conflictError = () => Object.assign(new Error('DATABASE_TRANSACTION_CONFLICT: transaction write conflict'), { errCode: -502001 });
+const txStats = { started: 0, committed: 0, conflicts: 0 };
+/**
+ * 乐观事务，按快照隔离（与云数据库一致：事务内读到的是开始时的快照，先提交者胜）：
+ * 开始时拍下整库快照与版本号；读从快照取，写先缓冲在事务内；提交时只要写集里任何文档在事务开始后被别人改过，
+ * 就抛写冲突（-502001）、不落任何写入。只读的文档不参与冲突判断，因此“写偏斜”这类并发缺陷在测试里也能暴露出来。
+ */
+async function optimisticTransaction(fn) {
+  txStats.started++;
+  const snap = clone(store); const startVersions = new Map(versions);
+  const local = new Map();  // key -> 事务内当前视图（null 表示已删除/不存在）
+  const writes = new Set();
+  const view = (n, id) => {
+    const k = vkey(n, id);
+    if (!local.has(k)) local.set(k, snap[n] && snap[n][id] ? clone(snap[n][id]) : null);
+    return k;
+  };
+  const docOf = (n, id) => ({
+    async get() {
+      const injected = state.getHook && state.getHook(n, id); if (injected) throw injected;
+      const k = view(n, id);
+      if (state.txYield) await new Promise((r) => setImmediate(r));
+      const d = local.get(k); if (!d) throw new Error('document not exists'); return { data: clone(d) };
+    },
+    async set({ data }) { const k = view(n, id); local.set(k, { _id: id, ...clone(data) }); writes.add(k); return {}; },
+    async update({ data }) { const k = view(n, id); const d = local.get(k); if (!d) throw new Error('not exists'); patchDoc(d, data); writes.add(k); return { stats: { updated: 1 } }; },
+    async remove() { const k = view(n, id); local.set(k, null); writes.add(k); return {}; },
+  });
+  const r = await fn(txObject(docOf));
+  // 提交（同步、原子）。
+  if (state.txConflicts > 0) { state.txConflicts--; txStats.conflicts++; throw conflictError(); }
+  for (const k of writes) {
+    if ((versions.get(k) || 0) !== (startVersions.get(k) || 0)) { txStats.conflicts++; throw conflictError(); }
+  }
+  for (const k of writes) {
+    const i = k.indexOf('/'); const n = k.slice(0, i), id = k.slice(i + 1); const d = local.get(k);
+    if (d) coll(n)[id] = d; else delete coll(n)[id];
+    bump(n, id);
+  }
+  txStats.committed++;
+  return r;
 }
 const db = {
   command,
   collection: (n) => query(n),
   async createCollection(n) { if (state.createCollectionHook) { const e = state.createCollectionHook(n); if (e) throw e; } if (store[n]) throw Object.assign(new Error('createCollection:fail -501001 resource system error. [ResourceUnavailable] Table exist.'), { errCode: -501001 }); store[n] = {}; },
+  // 事务（评审3 P2-10）：事务对象只暴露 collection(n).doc(id) 的 get/set/update/remove，
+  // 调用 where/orderBy/skip/limit/get/count/add/集合级 update/remove 直接抛错（云数据库事务只支持文档接口）。
+  // 默认串行执行、失败整库回滚（与旧行为一致）；state.txMode='optimistic' 时并发执行、写入先缓冲，
+  // 按快照隔离提交：写集里的文档在事务开始后被别人改过就抛写冲突（-502001），并支持 state.txConflicts 注入冲突、state.txYield 在每次读后让出以交错执行。
   runTransaction(fn) {
+    if (state.txMode === 'optimistic') return optimisticTransaction(fn);
+    txStats.started++;
     const run = transactionTail.then(async () => {
-      const snap = clone(store);
-      try { return await fn({ collection: (n) => query(n) }); }
-      catch (e) { store = snap; throw e; }
+      const snap = clone(store); const vsnap = new Map(versions);
+      try {
+        const r = await fn(txObject((n, id) => docRef(n, id)));
+        if (state.txConflicts > 0) { state.txConflicts--; txStats.conflicts++; throw conflictError(); }
+        txStats.committed++;
+        return r;
+      } catch (e) { store = snap; versions = vsnap; throw e; }
     });
     transactionTail = run.catch(() => {});
     return run;
@@ -158,14 +229,20 @@ module.exports = {
       },
     },
   },
-  async uploadFile({ cloudPath }) { return { fileID: 'cloud://' + cloudPath }; },
+  // uploadCalls 记录服务端上传（含内容长度）；uploadHook(cloudPath) 返回 Error 即让这次上传失败。
+  async uploadFile({ cloudPath, fileContent }) {
+    const injected = state.uploadHook && state.uploadHook(cloudPath); if (injected) throw injected;
+    state.uploadCalls.push({ cloudPath, size: fileContent ? fileContent.length : 0 }); return { fileID: 'cloud://' + cloudPath };
+  },
   async callFunction(p) { state.functionCalls.push(p); return state.functionHandler ? state.functionHandler(p) : {}; },
   __state: state,
   __reset() { store = {}; idSeq = 1; transactionTail = Promise.resolve(); state.payCalls = []; state.paidOrders = new Set(); state.paidAmounts = new Map(); state.refundStatuses = new Map();
     state.refundFees = new Map(); state.msgCalls = []; state.msgFail = false; state.functionCalls = []; delete state.functionHandler;
     state.payHooks = {}; state.payerOf = null;
     state.closeCalls = []; state.queryCalls = []; state.getHook = null; state.env = TEST_ENV_DEFAULT(); state.source = undefined;
-    state.createCollectionHook = null;
+    state.createCollectionHook = null; state.uploadCalls = []; state.uploadHook = null;
+    state.txMode = 'serial'; state.txConflicts = 0; state.txYield = false; versions = new Map(); Object.assign(txStats, { started: 0, committed: 0, conflicts: 0 });
     if (shopRef) Object.assign(shopRef, shopLimits); },
   __store: () => store,
+  __txStats: () => ({ ...txStats }),
 };

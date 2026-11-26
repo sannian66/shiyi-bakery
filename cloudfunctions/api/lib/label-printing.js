@@ -189,9 +189,11 @@ async function claimJob({ deviceId, token }) {
     }
     if (!pending) { await tx.collection('counters').doc(queueId(d._id)).set({ data: queue }); return { job: null }; }
     const o = await read(tx, 'orders', pending.orderId);
-    let current; try { current = snapshot(o, settings.shopName); } catch (_) {}
+    // 评审3 P3-13：订单已不能打印时把原因写进任务（原来吞掉异常，只剩笼统的“已变化”）。
+    let current, why = '';
+    try { current = snapshot(o, settings.shopName); } catch (e) { why = String(e && e.message || '').slice(0, 80); }
     if (!current || fingerprint(current) !== pending.snapshotHash) {
-      await tx.collection('label_print_jobs').doc(pending._id).update({ data: { status: 'cancelled', updatedAt: t, error: '订单或店名已变化，请核对后重新打印' } });
+      await tx.collection('label_print_jobs').doc(pending._id).update({ data: { status: 'cancelled', updatedAt: t, error: why ? '订单已不能打印：' + why : '订单或店名已变化，请核对后重新打印' } });
       await tx.collection('counters').doc(queueId(d._id)).set({ data: queue });
       return { job: null };
     }

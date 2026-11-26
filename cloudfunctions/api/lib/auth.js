@@ -1,7 +1,7 @@
 // 身份与内部调用鉴权（评审2 P2-1、P2-8）：店员/店主判断和内部入口共享密钥都只在这里实现一份。
 // 只依赖 common 和 pay（模拟环境判断），不依赖任何业务模块，admin / finance / fulfillment / label-printing 都从这里取。
 const crypto = require('crypto');
-const { C, bad, now, getDoc, getAll } = require('./common');
+const { C, bad, now, getDoc, getAll, txn, txGet, cnHM, logError } = require('./common');
 const pay = require('./pay');
 
 // ---------- 店员 / 店主 ----------
@@ -42,12 +42,27 @@ const internalKey = () => String(process.env[INTERNAL_KEY_ENV] || '');
 const digest = (s) => crypto.createHash('sha256').update(String(s)).digest();
 const sameSecret = (a, b) => crypto.timingSafeEqual(digest(a), digest(b));
 
+// 内部 action → 发起调用的云函数（评审3 P2-2：告警写明是哪个云函数被拒，店主知道该去改哪个的环境变量）。
+const INTERNAL_SOURCE = { __payNotify: 'payNotify', __logisticsNotify: 'logisticsNotify', __fulfillmentWorker: 'fulfillmentWorker', __labelPrinterBridge: 'printBridge' };
+// 原因：unconfigured = api 自己没配 INTERNAL_KEY；missing = 调用方没带密钥（多半是那个云函数没配）；mismatch = 两边的值不一致。
+const INTERNAL_ALERT_REASONS = ['unconfigured', 'missing', 'mismatch'];
+/**
+ * 固定一个文档（counters/internal-auth-alert）：顶层是最近一次，sources.<云函数> 按来源各留最近一次和累计次数，
+ * 不会被刷出大量记录；只记来源、原因和时间，不记任何密钥内容。后台首页 dashboard 读最近 24 小时的逐条提醒。
+ */
 async function recordInternalAlert(action, reason) {
-  // 固定一个文档覆盖写：后台首页据此提醒店主，不会被刷出大量记录。
+  const source = INTERNAL_SOURCE[action] || 'unknown';
+  const entry = { at: now(), action: String(action).slice(0, 40), reason, source };
   try {
-    await C('counters').doc('internal-auth-alert').set({ data: { at: now(), action: String(action).slice(0, 40), reason } });
+    await txn(async (tx) => {
+      const old = await txGet(tx, 'counters', 'internal-auth-alert');
+      const sources = old && old.sources && typeof old.sources === 'object' ? { ...old.sources } : {};
+      const prev = sources[source] || {};
+      sources[source] = { ...entry, count: (Number(prev.count) || 0) + 1, firstAt: prev.firstAt || entry.at };
+      await tx.collection('counters').doc('internal-auth-alert').set({ data: { ...entry, sources } });
+    });
   } catch (e) {
-    console.error('internal auth alert write failed', e && e.message);
+    await logError('internal-auth', action, e, { reason, source }); // 评审3 P3-13：告警写失败也落库，不只打日志
   }
 }
 /**
@@ -59,7 +74,8 @@ async function checkInternalCall(event, openid) {
   if (openid) return { ok: false, reason: 'openid' };
   const key = internalKey();
   if (!key) {
-    if (pay.isMock()) return { ok: true, trusted: false };
+    // 评审3 P3-1：与付款一致，模拟环境还要过第二道确认（环境 ID 像测试环境，或 settings/secret.mockPayEnv 等于当前环境），否则按正式环境拒绝。
+    if (pay.isMock() && await pay.mockConfirmed()) return { ok: true, trusted: false };
     console.error('[内部入口] 云函数环境变量 INTERNAL_KEY 未配置，已拒绝 ' + action +
       '。请按 docs/上线指南.md 给 api、payNotify、logisticsNotify、printBridge、fulfillmentWorker 配置同一个 INTERNAL_KEY。');
     await recordInternalAlert(action, 'unconfigured');
@@ -67,15 +83,35 @@ async function checkInternalCall(event, openid) {
   }
   const given = event && event.internalKey;
   if (typeof given !== 'string' || !given || !sameSecret(given, key)) {
-    console.error('[内部入口] 共享密钥缺失或不匹配，已拒绝 ' + action);
+    const reason = typeof given === 'string' && given ? 'mismatch' : 'missing';
+    console.error('[内部入口] 共享密钥' + (reason === 'missing' ? '缺失' : '不匹配') + '，已拒绝 ' + action + '（来源 ' + (INTERNAL_SOURCE[action] || 'unknown') + '）');
+    await recordInternalAlert(action, reason);
     return { ok: false, reason: 'bad-key' };
   }
   return { ok: true, trusted: true };
 }
-/** 后台首页提醒：正式环境没配内部密钥时，支付回调、物流回调、打印桥都会被拒绝。 */
-const internalKeyMissing = () => !internalKey() && !pay.isMock();
+/** 后台首页提醒：正式环境（含未通过二次确认的模拟环境）没配内部密钥时，支付回调、物流回调、打印桥都会被拒绝。 */
+const internalKeyMissing = async () => !internalKey() && !(pay.isMock() && await pay.mockConfirmed());
+
+const ALERT_WINDOW_MS = 24 * 3600e3;
+const ALERT_TEXT = {
+  unconfigured: (fn) => 'api 没配 INTERNAL_KEY，' + fn + ' 的调用被拒绝',
+  missing: (fn) => fn + ' 调用 api 没带内部密钥（多半是 ' + fn + ' 没配 INTERNAL_KEY），已被拒绝',
+  mismatch: (fn) => fn + ' 的 INTERNAL_KEY 与 api 不一致，调用被拒绝',
+};
+/** 首页逐条提醒：最近 24 小时内被拒的内部调用，按云函数各一条（不含密钥）。 */
+async function internalAuthAlerts(at = now()) {
+  const doc = await getDoc('counters', 'internal-auth-alert');
+  if (!doc) return [];
+  const sources = doc.sources && typeof doc.sources === 'object' ? Object.values(doc.sources)
+    : [{ at: doc.at, action: doc.action, reason: doc.reason, source: INTERNAL_SOURCE[doc.action] || 'unknown', count: 1 }]; // 旧格式只有最近一次
+  return sources.filter((x) => x && Number(x.at) > at - ALERT_WINDOW_MS && INTERNAL_ALERT_REASONS.includes(x.reason))
+    .sort((a, b) => b.at - a.at)
+    .map((x) => ({ source: String(x.source || 'unknown'), reason: x.reason, at: Number(x.at), count: Number(x.count) || 1,
+      text: ALERT_TEXT[x.reason](String(x.source || 'unknown')) + '（最近一次 ' + cnHM(Number(x.at)) + '，累计 ' + (Number(x.count) || 1) + ' 次）' }));
+}
 
 module.exports = {
   admins, ownerIn, ensureOwnerMark, isAdmin, requireAdmin, isOwner, requireOwner,
-  INTERNAL_KEY_ENV, INTERNAL_ACTIONS, checkInternalCall, internalKeyMissing,
+  INTERNAL_KEY_ENV, INTERNAL_ACTIONS, INTERNAL_SOURCE, checkInternalCall, internalKeyMissing, internalAuthAlerts,
 };

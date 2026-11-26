@@ -8,7 +8,7 @@ const C = (name) => db.collection(name);
 
 const COLLECTIONS = ['users', 'categories', 'products', 'tables', 'groups', 'orders', 'settings', 'counters',
   'payments', 'refunds', 'ledger', 'topups', 'order_changes', 'verifications', 'shipments', 'shipment_batches', 'integration_events', 'shipping_refund_batches',
-  'label_printer_pairs', 'label_printers', 'label_print_jobs', 'errors'];
+  'label_printer_pairs', 'label_printers', 'label_print_jobs', 'errors', 'product_logs'];
 // 集合清单版本：新增集合时改这个数，冷启动只读一次 counters/schema 标记，缺失时才建集合。
 const SCHEMA_VERSION = COLLECTIONS.length + ':2026-11-26';
 
@@ -60,7 +60,10 @@ function isNotFound(e) {
   if (NOT_FOUND_CODES.includes(e.errCode) || NOT_FOUND_CODES.includes(e.code)) return true;
   return /cannot find document|does not exist|not exists?\b|document.*not found|collection.*not (exist|found)|不存在/i.test(String(e.errMsg || e.message || ''));
 }
+// 空 id 的文档不可能存在：直接当“不存在”，不把空 id 交给 SDK（真实 SDK 对空 docId 抛参数错误，会变成 500）。
+const blankId = (id) => id === undefined || id === null || String(id) === '';
 async function getDoc(coll, id) {
+  if (blankId(id)) return null;
   try {
     const r = await C(coll).doc(String(id)).get();
     return r.data || null;
@@ -71,6 +74,7 @@ async function getDoc(coll, id) {
 }
 /** 事务内读单个文档：不存在返回 null，其他异常抛出让事务整体失败。 */
 async function txGet(tx, coll, id) {
+  if (blankId(id)) return null;
   try {
     const r = await tx.collection(coll).doc(String(id)).get();
     return r && r.data || null;
@@ -146,6 +150,7 @@ async function logError(scope, refId, e, extra) {
     code: String(e && (e.code || e.errCode) || '').slice(0, 60), msg: String(e && (e.message || e.errMsg) || e || '').slice(0, 300), at: now() };
   const safe = (k, v) => (/openid|secret|token|sign|key/i.test(k) ? undefined : v);
   if (extra && typeof extra === 'object') row.extra = String(JSON.stringify(extra, safe) || '').slice(0, 1000);
+  if (extra && typeof extra.action === 'string') row.action = extra.action.slice(0, 60); // 评审3 P2-9：维护子任务 / 意外 500 带上 action，便于在 errors 里筛
   console.error('[' + row.scope + ']', row.refId, row.code, row.msg);
   try { await C('errors').add({ data: row }); } catch (err) { console.error('logError write failed', err && err.message); }
   return row;
@@ -251,17 +256,31 @@ async function getSettings() {
 
 const MAX_TIERS = 10;
 
-/** 图片地址只允许云存储、https 或小程序包内 /images/（评审2 P2-3）；空串表示不设置。 */
-const IMAGE_PREFIX = /^(cloud:\/\/|https:\/\/|\/images\/)/;
-function cleanImageUrl(v, max = 500) {
+/**
+ * 图片地址（评审2 P2-3、评审3 P3-6）：只允许当前云环境的 cloud:// 文件和小程序包内 /images/；空串表示不设置。
+ * 外站 https、别的云环境文件不能新写入（防追踪外链和不当内容）；keep 是这条记录原来已存的地址，原样提交不拦（兼容旧数据）。
+ */
+const currentEnvId = () => {
+  try { return String(cloud.getWXContext().ENV || ''); } catch (_) { return ''; }
+};
+function imageAllowed(image) {
+  if (/^\/images\/[\w\-./]+$/.test(image)) return !image.includes('..');
+  const m = /^cloud:\/\/([^./]+)\.[^/]+\/\S+$/.exec(image);
+  if (!m) return false;
+  const env = currentEnvId();
+  return !env || env === m[1];
+}
+function cleanImageUrl(v, max = 500, keep = []) {
   const image = str(v, max);
-  if (image && !IMAGE_PREFIX.test(image)) bad('请上传有效图片');
+  if (image && !imageAllowed(image) && !keep.includes(image)) bad('请上传有效图片');
   return image;
 }
+/** 收集一条记录里已存的图片地址（作 keep）。 */
+const storedImages = (...vals) => vals.flat(Infinity).flatMap((v) => typeof v === 'string' ? [v] : v && typeof v === 'object' ? [v.image, v.src] : []).filter((v) => typeof v === 'string' && v);
 const IMAGE_SETTINGS = ['brandStoryImage', 'contactQrcode'];
 
 /** 保存受控图文块，不存任意 HTML；旧纯文本可作为一个段落读取。 */
-function cleanContentBlocks(list) {
+function cleanContentBlocks(list, keep = []) {
   if (!Array.isArray(list)) return [];
   if (list.length > 60) bad('图文内容最多60块');
   const seen = new Set();
@@ -271,7 +290,7 @@ function cleanContentBlocks(list) {
     if (seen.has(id)) bad('图文内容标识重复');
     seen.add(id);
     if (type === 'image') {
-      return { id, type, image: cleanImageUrl(b.image || b.src) };
+      return { id, type, image: cleanImageUrl(b.image || b.src, 500, keep) };
     }
     return { id, type, text: str(b && b.text, 4000), bold: !!(b && b.bold) };
   }).filter((b) => b.type === 'image' ? b.image : b.text);
@@ -327,7 +346,7 @@ function cleanDeliveryTiers(list) {
     .slice(0, MAX_TIERS);
 }
 
-function cleanSettings(patch) {
+function cleanSettings(patch, keep) { // keep：已存图片，见 cleanImageUrl
   const out = {};
   for (const [k, def] of Object.entries(DEFAULT_SETTINGS)) {
     if (!(k in patch)) continue;
@@ -335,9 +354,9 @@ function cleanSettings(patch) {
     if (k === 'fullReduceTiers') { out[k] = cleanFullReduce(v); continue; }
     if (k === 'deliveryTiers') { out[k] = cleanDeliveryTiers(v); continue; }
     if (k === 'openingHours') { out[k] = cleanOpeningHours(v); continue; }
-    if (k === 'brandStoryBlocks') { out[k] = cleanContentBlocks(v); continue; }
+    if (k === 'brandStoryBlocks') { out[k] = cleanContentBlocks(v, keep); continue; }
     if (k === 'memberLevels') { out[k] = cleanMemberLevels(v); continue; }
-    if (IMAGE_SETTINGS.includes(k)) { out[k] = cleanImageUrl(v); continue; }
+    if (IMAGE_SETTINGS.includes(k)) { out[k] = cleanImageUrl(v, 500, keep); continue; }
     if (k === 'heroProductIds') {
       if (!Array.isArray(v) || v.length > 10 || v.some((id) => typeof id !== 'string' || !id.trim() || id.length > 100)) bad('特色商品最多选择10个有效商品');
       out[k] = [...new Set(v.map((id) => id.trim()))]; continue;
@@ -363,5 +382,5 @@ module.exports = {
   cloud, db, _, C, BizError, bad, now, txn, cnDate, cnHM, isHM, cnDayStart, getDoc, txGet, isNotFound, getAll, getAllCapped, READ_CAP,
   ensureCollections, isAlreadyExists, logError, logFail, withTimeout, quoteSecret, quoteSign, quoteVerify, resetSecretCache, COLLECTIONS,
   getSettings, cleanSettings, DEFAULT_SETTINGS, str, int,
-  cleanContentBlocks, cleanOpeningHours, cleanMemberLevels, cleanImageUrl,
+  cleanContentBlocks, cleanOpeningHours, cleanMemberLevels, cleanImageUrl, storedImages,
 };

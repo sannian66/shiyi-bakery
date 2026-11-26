@@ -41,6 +41,16 @@ test('P2-1：配置 INTERNAL_KEY 后，内部入口不带密钥、密钥错误�
   assert.equal(w.ok, true);
 });
 
+test('评审3 P3-13：内部鉴权告警写失败时落 errors，不只打日志', async () => {
+  process.env.INTERNAL_KEY = KEY;
+  mock.__state.getHook = (coll, id) => coll === 'counters' && id === 'internal-auth-alert' ? new Error('db down') : null;
+  as('');
+  assert.equal((await call('__payNotify', { internalKey: KEY + 'x' })).code, 403);
+  mock.__state.getHook = null;
+  const rows = Object.values(mock.__store().errors || {});
+  assert.ok(rows.some((r) => r.scope === 'internal-auth' && /db down/.test(r.msg)), JSON.stringify(rows));
+});
+
 test('P2-1：正式环境（非模拟）没配 INTERNAL_KEY 时拒绝内部调用，写清楚日志并在后台首页提醒', async () => {
   shop.MOCK_PAY = false; shop.MCH_ID = '1900000109';
   as('');
@@ -177,7 +187,7 @@ test('P3-4：转交店主在一个事务里完成，失败时两处标记都不�
 test('P2-3：店员不能改联系电话、二维码、地址、运费满减；原样提交不拦；图片地址做前缀校验', async () => {
   await openShop();
   as('staff'); await call('joinAdmin', { code: shop.ADMIN_INVITE_CODE });
-  const tries = { contactPhone: '13900000000', contactQrcode: 'cloud://evil.png', phone: '1', address: '别处', shippingFee: 0,
+  const tries = { contactPhone: '13900000000', contactQrcode: 'cloud://test-env.7465-test-env-1300000000/shop/evil.png', phone: '1', address: '别处', shippingFee: 0,
     freeShippingOver: 1, fullReduceTiers: [{ over: 100, off: 99 }], deliveryTiers: [{ maxM: 9000, fee: 0 }], deliveryFreeOver: 1, shopName: '假店', latitude: 1 };
   for (const [k, v] of Object.entries(tries)) {
     const r = await call('saveSettings', { settings: { [k]: v } });
@@ -191,7 +201,7 @@ test('P2-3：店员不能改联系电话、二维码、地址、运费满减；�
     assert.match((await call('saveSettings', { settings: { brandStoryImage: bad } })).msg, /有效图片/, bad);
     assert.match((await call('saveSettings', { settings: { contactQrcode: bad } })).msg, /有效图片/, bad);
   }
-  assert.equal((await call('saveSettings', { settings: { brandStoryImage: 'cloud://ok.jpg' } })).ok, true);
+  assert.equal((await call('saveSettings', { settings: { brandStoryImage: 'cloud://test-env.7465-test-env-1300000000/shop/ok.jpg' } })).ok, true);
 });
 
 // ---------- P2-4：顾客侧订单白名单 ----------
@@ -300,4 +310,72 @@ test('P3-9：自动确认收货单张失败不再静默吞掉，写 errors 记�
   assert.equal(mock.__store().orders.S2.status, 'completed');
   const rows = Object.values(mock.__store().errors || {}).filter((e) => e.scope === 'auto-complete');
   assert.equal(rows.length, 1); assert.equal(rows[0].refId, 'S1'); assert.match(rows[0].msg, /network down/);
+});
+
+// ---------- 评审3 P2-2：内部密钥缺失 / 不一致都留痕，后台首页逐条提醒 ----------
+test('评审3 P2-2：api 有密钥、调用方没带或带错，写 internal-auth-alert（带来源云函数、不含密钥），首页逐条提醒', async () => {
+  process.env.INTERNAL_KEY = KEY;
+  as('');
+  assert.equal((await call('__payNotify', { orderNo: 'O1', internalKey: 'wrong-key-value-999' })).code, 403);
+  assert.equal((await call('__fulfillmentWorker', { internalKey: '' })).code, 403);
+  assert.equal((await call('__payNotify', { orderNo: 'O1', internalKey: 'wrong-key-value-999' })).code, 403);
+  const doc = mock.__store().counters['internal-auth-alert'];
+  assert.equal(doc.sources.payNotify.reason, 'mismatch'); assert.equal(doc.sources.payNotify.count, 2);
+  assert.equal(doc.sources.fulfillmentWorker.reason, 'missing'); assert.equal(doc.sources.fulfillmentWorker.count, 1);
+  const raw = JSON.stringify(doc);
+  assert.ok(!raw.includes(KEY) && !raw.includes('wrong-key-value-999'), '告警不含任何密钥内容');
+  // 后台首页：店员、店主都看到逐条提醒（按来源各一条，新的在前）
+  as('boss'); await call('login'); await call('joinAdmin', { code: shop.ADMIN_INVITE_CODE });
+  const d = (await call('dashboard')).data;
+  assert.equal(d.internalKeyMissing, false, 'api 自己配了密钥');
+  assert.deepEqual(d.internalAuthAlerts.map((a) => [a.source, a.reason]).sort(), [['fulfillmentWorker', 'missing'], ['payNotify', 'mismatch']]);
+  const pn = d.internalAuthAlerts.find((a) => a.source === 'payNotify');
+  assert.match(pn.text, /payNotify 的 INTERNAL_KEY 与 api 不一致/); assert.match(pn.text, /累计 2 次/);
+  assert.match(d.internalAuthAlerts.find((a) => a.source === 'fulfillmentWorker').text, /没带内部密钥/);
+  // 正确密钥的调用不写告警；24 小时前的告警不再提醒
+  as('');
+  assert.equal((await call('__fulfillmentWorker', { internalKey: KEY })).ok, true);
+  assert.equal(mock.__store().counters['internal-auth-alert'].sources.fulfillmentWorker.count, 1);
+  const old = mock.__store().counters['internal-auth-alert'];
+  for (const s of Object.values(old.sources)) s.at -= 25 * 3600e3;
+  as('boss');
+  assert.deepEqual((await call('dashboard')).data.internalAuthAlerts, []);
+});
+
+test('评审3 P2-2：正式环境 api 没配密钥也按来源记录（unconfigured），旧格式告警文档兼容', async () => {
+  shop.MOCK_PAY = false; shop.MCH_ID = '1900000109';
+  as('');
+  await call('__labelPrinterBridge', { request: {} });
+  const doc = mock.__store().counters['internal-auth-alert'];
+  assert.equal(doc.sources.printBridge.reason, 'unconfigured'); assert.equal(doc.reason, 'unconfigured');
+  const auth = require('../../cloudfunctions/api/lib/auth');
+  let list = await auth.internalAuthAlerts();
+  assert.equal(list.length, 1); assert.match(list[0].text, /api 没配 INTERNAL_KEY，printBridge/);
+  // 旧格式（只有顶层最近一次）
+  await db().collection('counters').doc('internal-auth-alert').set({ data: { at: Date.now(), action: '__logisticsNotify', reason: 'unconfigured' } });
+  list = await auth.internalAuthAlerts();
+  assert.deepEqual(list.map((a) => a.source), ['logisticsNotify']);
+  // 写告警失败不影响拒绝结果
+  mock.__state.getHook = (coll, id) => (coll === 'counters' && id === 'internal-auth-alert' ? new Error('network') : null);
+  assert.equal((await call('__payNotify', { orderNo: 'X' })).code, 403);
+  assert.ok(errors.some((e) => /\[internal-auth\].*network/.test(e)), '写失败落 errors（logError 同时打日志）');
+});
+
+test('评审3 P3-1：模拟环境没配密钥时，内部入口也要过模拟二次确认；未确认按正式环境拒绝、记告警、首页提醒', async () => {
+  shop.MOCK_ENVS.push('shop-prod-7f3a');
+  try {
+    mock.__state.env = 'shop-prod-7f3a'; // 在 MOCK_ENVS 里，但环境 ID 不像测试环境，也没写 mockPayEnv
+    as('');
+    const r = await call('__fulfillmentWorker');
+    assert.equal(r.code, 403);
+    assert.equal(mock.__store().counters['internal-auth-alert'].sources.fulfillmentWorker.reason, 'unconfigured');
+    as('boss'); await call('login'); await call('joinAdmin', { code: shop.ADMIN_INVITE_CODE });
+    assert.equal((await call('dashboard')).data.internalKeyMissing, true);
+    // 店主在 settings/secret 写 mockPayEnv=当前环境后放行
+    await db().collection('settings').doc('secret').update({ data: { mockPayEnv: 'shop-prod-7f3a' } });
+    as('');
+    assert.equal((await call('__fulfillmentWorker')).ok, true);
+    as('boss');
+    assert.equal((await call('dashboard')).data.internalKeyMissing, false);
+  } finally { shop.MOCK_ENVS.splice(shop.MOCK_ENVS.indexOf('shop-prod-7f3a'), 1); }
 });

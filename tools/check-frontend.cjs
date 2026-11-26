@@ -539,6 +539,27 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const tpl = fs.readFileSync(path.join(ROOT, 'admin/index/index.wxml'), 'utf8');
   assert.ok(tpl.includes('wx:for="{{fundsAlert.items}}"') && tpl.includes('wx:if="{{!fundsAlert.items}}"'), '逐条列出，旧后端只有 text 时兜底');
  });
+ await test('评审3 P2-2 后台首页逐条提醒内部调用被拒（来源云函数 + 原因），店员和店主都能看到', async () => {
+  for (const owner of [true, false]) {
+   const h = harness(), p = h.page('admin/index/index'); h.app.login = async () => ({ isOwner: owner });
+   const alerts = [{ source: 'payNotify', reason: 'mismatch', text: 'payNotify 的 INTERNAL_KEY 与 api 不一致' }, { source: 'fulfillmentWorker', reason: 'missing', text: 'fulfillmentWorker 没带内部密钥' }];
+   h.api((action) => action === 'dashboard' ? { internalAuthAlerts: alerts } : {});
+   await p.load();
+   eq(p.data.d.internalAuthAlerts, alerts);
+  }
+  const tpl = fs.readFileSync(path.join(ROOT, 'admin/index/index.wxml'), 'utf8');
+  assert.ok(tpl.includes('wx:if="{{d.internalAuthAlerts && d.internalAuthAlerts.length}}"') && tpl.includes('wx:for="{{d.internalAuthAlerts}}" wx:key="source"') && tpl.includes('{{item.text}}'), '逐条列出');
+ });
+ await test('评审3 P2-9 后台首页在 timerOk 之外单独提醒“维护任务异常”，逐条列出子任务', async () => {
+  const h = harness(), p = h.page('admin/index/index');
+  const alerts = [{ task: 'finance', fails: 3, text: '退款核对与资金对账连续失败 3 轮：boom' }];
+  h.api((action) => action === 'dashboard' ? { timerOk: true, maintenanceAlerts: alerts } : {});
+  await p.load();
+  eq(p.data.d.maintenanceAlerts, alerts);
+  const tpl = fs.readFileSync(path.join(ROOT, 'admin/index/index.wxml'), 'utf8');
+  assert.ok(tpl.includes('wx:if="{{d.maintenanceAlerts && d.maintenanceAlerts.length}}"') && tpl.includes('维护任务异常') && tpl.includes('wx:for="{{d.maintenanceAlerts}}" wx:key="task"'));
+  assert.ok(tpl.indexOf('d.timerOk === false') < tpl.indexOf('d.maintenanceAlerts'), '与心跳提醒并列、互不替代');
+ });
  await test('R2 P2-2 资金页核对微信对账单：一致、差异与下载失败分别提示', async () => {
   const h = harness(), p = h.page('admin/finance/finance');
   h.api((action) => action === 'wechatBillReconcile' ? { day: '20261125', status: 'done', anomalyCount: 1, anomalies: [{ kind: 'wx_paid_local_unpaid', ref: 'T1', expected: 100 }], totals: { tradeRows: 3, refundRows: 1 } } : {});
@@ -836,16 +857,31 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.equal(f.thumb('cloud://env/products/1-ab_t.jpg'), 'cloud://env/products/1-ab_t_s.jpg');
   assert.equal(f.thumb('cloud://env/products/1-ab.jpg'), 'cloud://env/products/1-ab.jpg', '旧图没有小图，用原图');
   assert.equal(f.thumb(''), '/images/bread.png'); assert.equal(f.thumb(undefined, '/images/hero-logo.png'), '/images/hero-logo.png');
-  const h = harness(); const uploaded = []; let failThumb = false;
+  // 评审3 P2-4：图片经 api 云函数 uploadImage 代传，不再直传云存储；小图标记由服务端决定
+  const h = harness(); const sent = []; let failThumb = false;
   h.wx.compressImage = (r) => r.success({ tempFilePath: r.src + '@' + r.compressedWidth + '.jpg' });
-  h.wx.cloud = { uploadFile: async ({ cloudPath }) => { if (failThumb && /_t_s\./.test(cloudPath)) throw new Error('net'); uploaded.push(cloudPath); return { fileID: 'cloud://env/' + cloudPath }; } };
+  h.wx.cloud = { CDN: (o) => ({ cdn: o.type + ':' + o.filePath }), uploadFile: async () => { throw new Error('不应再直传云存储'); } };
+  h.api((action, params) => {
+   assert.equal(action, 'uploadImage'); sent.push(params);
+   const base = 'cloud://env/' + params.dir + '/x' + sent.length, marked = !!params.thumb && !failThumb;
+   return { fileID: base + (marked ? '_t' : '') + '.jpg', thumbFileID: marked ? base + '_t_s.jpg' : '' };
+  });
   const up = h.load(path.join(ROOT, 'utils/upload.js'));
   const [id] = await up.uploadImages(['a.jpg'], 'products');
-  assert.equal(uploaded.length, 2); assert.match(uploaded[0], /_t_s\.jpg$/, '小图先传'); assert.match(id, /_t\.jpg$/);
-  assert.equal(f.thumb(id), 'cloud://env/' + uploaded[0], '前端推出的小图就是上传的小图');
-  uploaded.length = 0; failThumb = true; const [plain] = await up.uploadImages(['b.jpg'], 'groups');
+  assert.equal(sent.length, 1); eq(sent[0].file, { cdn: 'filePath:a.jpg@1280.jpg' }); eq(sent[0].thumb, { cdn: 'filePath:a.jpg@360.jpg' });
+  assert.match(id, /_t\.jpg$/); assert.equal(f.thumb(id), 'cloud://env/products/x1_t_s.jpg', '前端推出的小图就是服务端传的小图');
+  failThumb = true; const [plain] = await up.uploadImages(['b.jpg'], 'groups');
   assert.ok(!/_t\./.test(plain), '小图失败时原图不带标记，列表不会去取不存在的小图');
-  uploaded.length = 0; await up.uploadImages(['c.jpg'], 'shop'); assert.equal(uploaded.length, 1, '店招/二维码不需要小图');
+  sent.length = 0; await up.uploadImages(['c.jpg'], 'shop'); assert.equal(sent.length, 1); assert.equal(sent[0].thumb, undefined, '店招/二维码不需要小图');
+  assert.ok(!/wx\.cloud\.uploadFile/.test(fs.readFileSync(path.join(ROOT, 'utils/upload.js'), 'utf8')), '小程序端不再直传云存储');
+  // 基础库不支持 CDN 时退回 base64；服务端拒绝时给出服务端原因并带上已传成功的
+  const b = harness(); const got = [];
+  b.wx.compressImage = (r) => r.success({ tempFilePath: r.src });
+  b.wx.cloud = {}; b.wx.getFileSystemManager = () => ({ readFileSync: (fp, enc) => enc + ':' + fp });
+  b.api((action, params) => { got.push(params); if (got.length > 1) throw Object.assign(new Error('只支持 JPG、PNG、WEBP、GIF 图片'), { code: 400 }); return { fileID: 'cloud://env/shop/1.jpg' }; });
+  const upB = b.load(path.join(ROOT, 'utils/upload.js'));
+  await assert.rejects(upB.uploadImages(['x.jpg', 'y.bmp'], 'shop'), (e) => /只支持/.test(e.message) && e.uploaded.length === 1);
+  assert.equal(got[0].file, 'base64:x.jpg');
   // 列表与托盘用小图，详情大图与预览仍用原图
   const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   for (const [rel, cls] of [['pages/menu/menu.wxml', 'pic'], ['pages/menu/menu.wxml', 'cart-thumb'], ['pages/orders/orders.wxml', 'thumb'], ['pages/order/order.wxml', 'thumb'], ['pages/checkout/checkout.wxml', 'thumb'], ['pages/index/index.wxml', 'loaf-img'], ['pages/index/index.wxml', 'ticket-img'], ['admin/products/products.wxml', 'thumb']]) {
@@ -1088,15 +1124,18 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.equal(f.thumb('cloud://e/groups/1-a_tm.jpg'),'cloud://e/groups/1-a_t_s.jpg','带中图的图小图路径不变');
   assert.equal(f.cover('cloud://e/products/1-a_t.jpg'),'cloud://e/products/1-a_t_s.jpg','只有小图时用小图');
   assert.equal(f.cover('cloud://e/groups/old.jpg'),'cloud://e/groups/old.jpg');assert.equal(f.cover(''),'/images/bread.png');
-  const h=harness();const up_=[];let failMid=false;
+  // 合并 fix/sec4 后：图片经 uploadImage 代传，中图以 medium 交给服务端，_tm/_t 标记由服务端按上传结果决定
+  const h=harness();const sent=[];let failMid=false;
   h.wx.compressImage=(r)=>r.success({tempFilePath:r.src+'@'+r.compressedWidth+'.jpg'});
-  h.wx.cloud={uploadFile:async({cloudPath,filePath})=>{if(failMid&&/_t_m\./.test(cloudPath))throw new Error('net');up_.push([cloudPath,filePath]);return {fileID:'cloud://e/'+cloudPath}}};
+  h.wx.cloud={CDN:(o)=>({cdn:o.filePath}),uploadFile:async()=>{throw new Error('不应再直传云存储')}};
+  h.api((action,params)=>{assert.equal(action,'uploadImage');sent.push(params);const base='cloud://e/'+params.dir+'/1-x'+sent.length;
+   const mark=params.thumb?(params.medium&&!failMid?'_tm':'_t'):'';return {fileID:base+mark+'.jpg'}});
   const up=h.load(path.join(ROOT,'utils/upload.js'));
   const [id]=await up.uploadImages(['a.jpg'],'groups');
-  assert.match(id,/_tm\.jpg$/);assert.ok(up_.some(([p,src])=>p==='groups/'+id.split('/').pop().replace('_tm.','_t_m.')&&/@750/.test(src)),'中图 750px');
-  assert.ok(up_.some(([p])=>'cloud://e/'+p===f.thumb(id)),'小图存在');assert.ok(up_.some(([p])=>'cloud://e/'+p===f.cover(id)),'中图存在');
-  up_.length=0;failMid=true;const [b]=await up.uploadImages(['b.jpg'],'groups');assert.match(b,/_t\.jpg$/,'中图失败只标小图');
-  up_.length=0;failMid=false;const [c]=await up.uploadImages(['c.jpg'],'products');assert.match(c,/_t\.jpg$/);assert.equal(up_.length,2,'商品图不传中图');
+  assert.match(id,/_tm\.jpg$/);eq(sent[0].medium,{cdn:'a.jpg@750.jpg'},'中图 750px');eq(sent[0].thumb,{cdn:'a.jpg@360.jpg'});
+  assert.equal(f.cover(id),id.replace('_tm.','_t_m.'));assert.equal(f.thumb(id),id.replace('_tm.','_t_s.'));
+  sent.length=0;failMid=true;const [b]=await up.uploadImages(['b.jpg'],'groups');assert.match(b,/_t\.jpg$/,'中图失败只标小图');
+  sent.length=0;failMid=false;const [c]=await up.uploadImages(['c.jpg'],'products');assert.match(c,/_t\.jpg$/);assert.equal(sent[0].medium,undefined,'商品图不传中图');
   const wxml=fs.readFileSync(path.join(ROOT,'pages/groups/groups.wxml'),'utf8');assert.ok(/class="cover"[^>]*src="\{\{f\.cover\(/.test(wxml),'团购列表封面用中图');
  });
  await test('第三轮UI P2 首页特色商品/今日出炉点进去直接打开该商品详情；菜单里没有时提示原因',async()=>{

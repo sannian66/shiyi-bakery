@@ -567,7 +567,7 @@ async function refundOrder(operator, params) {
     const previous = await read(tx, 'refunds', id); if (previous) { if (previous.signature !== signature) bad('同一次退款内容不一致'); return previous; }
     const o = await read(tx, 'orders', params.id);
     if (!o || !['paid', 'shipped', 'completed', 'refunded'].includes(o.status)) bad('订单状态不支持退款');
-    if (o.pendingChangeId || o.pendingRefundId || o.financialLock) bad('订单有进行中的改单或退款，请先完成');
+    if (model.hasFinancialLock(o)) bad('订单有进行中的改单或退款，请先完成');
     await ensureLegacyPayment(tx, o);
     const items = []; let goodsAmount = 0;
     const selectedItems = params.items === undefined && params.shippingAmount === undefined && params.amount === undefined
