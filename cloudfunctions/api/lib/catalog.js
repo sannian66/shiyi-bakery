@@ -377,6 +377,12 @@ async function logSkuChanges(tx, productId, oldSkus, nextSkus, operator, request
   }
 }
 
+/** 评审3 P3-6：商品图只认当前环境 cloud:// 与包内图；编辑时这件商品原来已存的图原样提交不拦。 */
+async function cleanProductImages(id, images) {
+  const list = (Array.isArray(images) ? images : []).slice(0, 9);
+  const keep = id && list.some((x) => typeof x === 'string' && /^https?:|^cloud:/.test(x)) ? storedImages(((await getDoc('products', String(id))) || {}).images) : [];
+  return list.map((x) => cleanImageUrl(x, 300, keep)).filter(Boolean);
+}
 async function saveProduct({ product, requestId }, operator = '') {
   const p = product || {};
   const data = {};
@@ -384,11 +390,7 @@ async function saveProduct({ product, requestId }, operator = '') {
   if ('name' in data) { data.name = str(data.name, 40); if (!data.name) bad('请填写商品名称'); }
   if ('subtitle' in data) data.subtitle = str(data.subtitle, 60);
   if ('description' in data) data.description = str(data.description, 1000);
-  if ('images' in data) {
-    // 评审3 P3-6：只认当前环境 cloud:// 与包内图；编辑时原来已存的图原样提交不拦。
-    const keep = p._id && (Array.isArray(data.images) ? data.images : []).some((x) => typeof x === 'string' && /^https?:|^cloud:/.test(x)) ? storedImages(((await getDoc('products', String(p._id))) || {}).images) : [];
-    data.images = (Array.isArray(data.images) ? data.images : []).slice(0, 9).map((x) => cleanImageUrl(x, 300, keep)).filter(Boolean);
-  }
+  if ('images' in data) data.images = await cleanProductImages(p._id, data.images);
   if ('categoryId' in data) data.categoryId = str(data.categoryId, 64);
   for (const k of ['dinein', 'pickup', 'delivery', 'mail', 'onSale']) if (k in data) data[k] = !!data[k];
   if ('sort' in data) data.sort = int(data.sort);
@@ -511,6 +513,7 @@ async function adminGroups({ page = 0 } = {}) {
   return r.data.map((g) => ({ ...publicGroup(g), closed: !!g.closed }));
 }
 
+const groupImages = (old) => old ? storedImages(old.cover, old.descriptionBlocks) : [];
 async function saveGroup({ group, requestId }) {
   const g = group || {};
   const title = str(g.title, 40);
@@ -521,7 +524,7 @@ async function saveGroup({ group, requestId }) {
 
   const old = g._id ? await getDoc('groups', g._id) : null;
   if (g._id && !old) bad('团不存在');
-  const oldImages = old ? storedImages(old.cover, old.descriptionBlocks) : []; // 评审3 P3-6：已存图片原样提交不拦
+  const oldImages = groupImages(old); // 评审3 P3-6：已存图片原样提交不拦
   const oldItems = new Map(((old && old.items) || []).map((i) => [i.productId + '|' + i.skuId, i]));
   const chosenKeys = new Set(g.items.map((i) => i.productId + '|' + i.skuId));
   if (chosenKeys.size !== g.items.length) bad('同一商品规格不能重复加入团购');

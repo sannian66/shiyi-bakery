@@ -346,7 +346,7 @@ function cleanDeliveryTiers(list) {
     .slice(0, MAX_TIERS);
 }
 
-function cleanSettings(patch, keep = []) {
+function cleanSettings(patch, keep) { // keep：已存图片，见 cleanImageUrl
   const out = {};
   for (const [k, def] of Object.entries(DEFAULT_SETTINGS)) {
     if (!(k in patch)) continue;
