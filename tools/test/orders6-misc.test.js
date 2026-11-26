@@ -59,3 +59,16 @@ test('P3-7 合并退邮费后改地址：原退的邮费不再抵新运费并提
   const again = await changes.previewOrderChange('boss', { id: target._id, items: [{ productId: 'p', skuId: 's', qty: 1 }] });
   assert.equal(again.difference, 0);
 });
+
+test('P3-8 超时取消在预算内连续取下一页：75 张到期的模拟单一轮全部取消；预算用尽留给下一轮', async () => {
+  const finance = E.lib('finance');
+  const t = E.env.clock;
+  for (let i = 0; i < 75; i++) await E.put('orders', 'U' + String(i).padStart(3, '0'), { openid: 'alice', orderNo: 'U' + i, status: 'unpaid', expireAt: t - 1000 - i, items: [], mock: true });
+  const r = await finance.expireUnpaidOrders({ deadline: Date.now() + 40e3 });
+  assert.equal(r.cancelled, 75);
+  assert.equal(E.all('orders').filter((o) => o.status === 'unpaid').length, 0);
+  // 预算已用尽：一单不处理
+  for (let i = 0; i < 3; i++) await E.put('orders', 'V' + i, { openid: 'alice', orderNo: 'V' + i, status: 'unpaid', expireAt: t - 1000, items: [], mock: true });
+  assert.equal((await finance.expireUnpaidOrders({ deadline: Date.now() - 1 })).cancelled, 0);
+  assert.equal((await finance.expireUnpaidOrders({ deadline: Date.now() + 40e3 })).cancelled, 3);
+});

@@ -350,31 +350,42 @@ async function settleUnpaidOrder(o, reason) {
   // R2 P3-1：把「事务外读到时是否已发起微信支付」交给取消事务；事务里发现期间被并发发起，就拒绝取消，下次重新查单关单。
   return { cancelled: await require('./orders').cancelUnpaid(o._id, reason, paymentId, { initiatedSeen: !!(p && (p.initiatedAt || p.initiatingAt)) }) };
 }
-// 每轮最多 30 单：每单可能查单+关单两次外部请求，配合 deadline 不超出定时任务 60 秒上限。
+// 每页 30 单：每单可能查单+关单两次外部请求，配合 deadline 不超出定时任务 60 秒上限。
+// 评审4 P3-8：开团瞬间几百张未付款单同时到期时，预算内继续取下一页（不调微信的模拟/未发起单只需一次事务），
+// 最多 EXPIRE_MAX_PAGES 页；遇到需调微信而剩余时间不够、或一页里没有新单（都处理不了）就停，留给下一轮。
 const EXPIRE_BATCH = 30;
+const EXPIRE_MAX_PAGES = 10;
 const EXPIRE_RETRY_MS = 5 * 60e3;
 /** 超时未付款订单按到期先后处理；失败的单推迟 5 分钟再查，不会让同一批卡死单堵住后面的订单。 */
 async function expireUnpaidOrders({ deadline } = {}) {
   const t = now();
-  const list = await C('orders').where(_.and([{ status: 'unpaid' }, { expireAt: _.lt(t) },
-    _.or([{ expireCheckAt: _.exists(false) }, { expireCheckAt: _.lte(t) }])])).orderBy('expireAt', 'asc').orderBy('_id', 'asc').limit(EXPIRE_BATCH).get();
   let cancelled = 0, deferred = 0, paid = 0;
-  for (const o of list.data) {
-    if (!timeLeft(deadline)) break;
-    try {
-      // R2 P3-6：可能调用微信的单（已发起微信支付或无付款记录的正式单）最坏要查单+关单两次，剩余时间不够就留给下一轮，
-      // 不挤占同一请求里的退款时间；不会调用微信的单只需一次事务，照常处理。
-      const p = await getDoc('payments', o.currentPaymentId || o.orderNo);
-      const wechat = p ? paymentMayExist(p) : !pay.isMock();
-      if (wechat && !hasTime(deadline, 2 * WECHAT_STEP_MS())) break;
-      const r = await settleUnpaidOrder(o, 'timeout');
-      if (r.paid) paid++; else if (r.cancelled) cancelled++;
-    } catch (e) {
-      deferred++;
-      await logError('expire', o._id, e);
-      await C('orders').doc(o._id).update({ data: { expireCheckAt: now() + EXPIRE_RETRY_MS, expireCheckFails: (o.expireCheckFails || 0) + 1,
-        expireCheckError: String(e && e.message || '查单失败').slice(0, 100) } }).catch(logFail('expire-defer', o._id));
+  const seen = new Set();
+  for (let page = 0; page < EXPIRE_MAX_PAGES && (page === 0 || timeLeft(deadline)); page++) {
+    const list = await C('orders').where(_.and([{ status: 'unpaid' }, { expireAt: _.lt(t) },
+      _.or([{ expireCheckAt: _.exists(false) }, { expireCheckAt: _.lte(t) }])])).orderBy('expireAt', 'asc').orderBy('_id', 'asc').limit(EXPIRE_BATCH).get();
+    const fresh = list.data.filter((o) => !seen.has(o._id));
+    if (!fresh.length) break;
+    let stop = false;
+    for (const o of fresh) {
+      seen.add(o._id);
+      if (!timeLeft(deadline)) { stop = true; break; }
+      try {
+        // R2 P3-6：可能调用微信的单（已发起微信支付或无付款记录的正式单）最坏要查单+关单两次，剩余时间不够就留给下一轮，
+        // 不挤占同一请求里的退款时间；不会调用微信的单只需一次事务，照常处理。
+        const p = await getDoc('payments', o.currentPaymentId || o.orderNo);
+        const wechat = p ? paymentMayExist(p) : !pay.isMock();
+        if (wechat && !hasTime(deadline, 2 * WECHAT_STEP_MS())) { stop = true; break; }
+        const r = await settleUnpaidOrder(o, 'timeout');
+        if (r.paid) paid++; else if (r.cancelled) cancelled++;
+      } catch (e) {
+        deferred++;
+        await logError('expire', o._id, e);
+        await C('orders').doc(o._id).update({ data: { expireCheckAt: now() + EXPIRE_RETRY_MS, expireCheckFails: (o.expireCheckFails || 0) + 1,
+          expireCheckError: String(e && e.message || '查单失败').slice(0, 100) } }).catch(logFail('expire-defer', o._id));
+      }
     }
+    if (stop || list.data.length < EXPIRE_BATCH) break;
   }
   return { cancelled, deferred, paid };
 }
