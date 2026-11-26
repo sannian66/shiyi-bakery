@@ -118,3 +118,26 @@ test('P3-2 订阅通知失败（非 43101）写 errors 并在订单记 notifyIss
     assert.ok(E.all('errors').some((e) => e.refId === 'NO-ID'));
   } finally { api.send = realSend; }
 });
+
+test('P3-3 补款入账后改单生效失败：不抛给顾客/回调，记 commitError 退避，维护重试后生效', async () => {
+  const o = await paidOrder();
+  const c = await addOne(o, 'chg-p33');
+  assert.equal(c.status, 'awaiting_payment');
+  E.mock.__state.getHook = (coll) => (coll === 'users' ? new Error('db busy') : null);
+  await changes.payChange('alice', { id: c._id }); // 修复前这里抛 db busy
+  E.mock.__state.getHook = null;
+  const doc = await E.read('order_changes', c._id);
+  assert.equal(doc.status, 'paid', '钱已入账');
+  assert.match(doc.commitError, /db busy/); assert.equal(doc.commitFails, 1);
+  assert.equal((await E.read('orders', o._id)).pendingChangeId, c._id, '仍锁单待生效');
+  // 顾客再次确认（verifyPayment 已付分支）同样不抛
+  E.mock.__state.getHook = (coll) => (coll === 'users' ? new Error('db busy') : null);
+  await finance.verifyPayment(c.paymentId);
+  E.mock.__state.getHook = null;
+  assert.equal((await E.read('order_changes', c._id)).commitFails, 2);
+  E.env.clock += 3 * 3600e3;
+  await changes.maintenance({ deadline: Date.now() + 30e3 });
+  assert.equal((await E.read('order_changes', c._id)).status, 'applied');
+  const after = await E.read('orders', o._id);
+  assert.equal(after.pendingChangeId, ''); assert.equal(after.items[0].qty, 3);
+});

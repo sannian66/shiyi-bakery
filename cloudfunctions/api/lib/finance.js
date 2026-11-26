@@ -272,7 +272,7 @@ async function markPaymentPaid(paymentNo, transactionId, verified) {
     return { changed: true, payment: p };
   });
   if (result.late) await refundLatePayment(result.payment);
-  else if (result.payment.purpose === 'change') await require('./changes').commitChange(result.payment.targetId);
+  else if (result.payment.purpose === 'change') await require('./changes').commitOrDefer(result.payment.targetId); // 评审4 P3-3：钱已入账，生效失败记 commitError 退避重试，不抛给回调/顾客
   return result.changed;
 }
 /**
@@ -299,7 +299,7 @@ async function verifyPayment(paymentNo, hint) {
   if (p.status === 'paid') {
     await backfillWxPaidAt(p, hint);
     if (p.automaticRefundRequired) await refundLatePayment(p);
-    if (p.purpose === 'change') await require('./changes').commitChange(p.targetId);
+    if (p.purpose === 'change') await require('./changes').commitOrDefer(p.targetId); // 评审4 P3-3
     return { ok: true };
   }
   // 模拟付款记录从不向微信查单；正式付款记录无论当前是否切到模拟模式都必须查单，不能吞掉真实付款。
