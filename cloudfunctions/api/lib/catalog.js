@@ -159,39 +159,90 @@ async function adminProducts() {
  */
 async function restock(onlyIds, { deadline } = {}) {
   const ids = onlyIds || (await dailyProductIds());
-  const r = await restockProducts(ids, {});
-  if (r.failed.length && !r.done.length) throw r.firstError; // 全部失败（如数据库不可用）：整体报错，库存未改
-  const carry = r.done.length ? await carryReservations(r.times, { deadline }) : { moved: 0, done: true };
-  return { products: r.products, skus: r.skus, ...(r.failed.length ? { failed: r.failed } : {}), ...(carry.moved ? { carried: carry.moved } : {}),
-    ...(carry.done ? {} : { carryPending: true }) };
+  // O4-P2：手动补货也受时间预算约束（云函数 60 秒）；没补完的商品和没顺延完的占用记在 counters/manual-restock，由维护续跑。
+  const end = deadline || now() + MANUAL_RESTOCK_BUDGET_MS;
+  const plan = await claimManualRestock(ids);
+  const r = await runManualRestock(plan, end);
+  if (r.allFailed) throw r.firstError; // 全部失败（如数据库不可用）：整体报错，库存未改
+  return r.result;
+}
+const MANUAL_RESTOCK_BUDGET_MS = 40e3;
+const MANUAL_RESTOCK_DOC = 'manual-restock';
+/** 开始一次手动补货：上一轮仍持有租约时拒绝；上一轮没顺延完的补货时间保留（同一商品以本轮为准），顺延游标从头开始（逐单幂等）。 */
+function claimManualRestock(ids) {
+  return txn(async (tx) => {
+    const c = await txGet(tx, 'counters', MANUAL_RESTOCK_DOC);
+    if (c && c.done === false && c.leaseUntil > now()) bad('上一次补货还在处理中，请稍后再点', 'RESTOCK_BUSY');
+    const plan = { kind: 'manual-restock', runId: 'm' + now() + crypto.randomBytes(4).toString('hex'), pending: ids, failed: [],
+      times: c && c.done === false ? c.times || {} : {}, carryCursor: null, done: false, leaseUntil: now() + RESTOCK_LEASE_MS, startedAt: now(), at: now() };
+    await tx.collection('counters').doc(MANUAL_RESTOCK_DOC).set({ data: plan });
+    return plan;
+  });
+}
+/** 维护续跑没完成的手动补货（补货剩余商品→顺延剩余占用），由定时任务在自动补货之后调用。 */
+async function continueManualRestock({ deadline } = {}) {
+  if (deadline && now() >= deadline) return null;
+  const plan = await txn(async (tx) => {
+    const c = await txGet(tx, 'counters', MANUAL_RESTOCK_DOC);
+    if (!c || c.done !== false || c.leaseUntil > now()) return null;
+    const lease = { leaseUntil: now() + RESTOCK_LEASE_MS, at: now() };
+    await tx.collection('counters').doc(MANUAL_RESTOCK_DOC).update({ data: lease });
+    return { ...c, ...lease };
+  });
+  return plan ? (await runManualRestock(plan, deadline || now() + MANUAL_RESTOCK_BUDGET_MS)).result : null;
+}
+async function runManualRestock(plan, deadline) {
+  const ref = C('counters').doc(MANUAL_RESTOCK_DOC);
+  let pending = Array.isArray(plan.pending) ? plan.pending : [];
+  const failed = Array.isArray(plan.failed) ? [...plan.failed] : [], times = { ...(plan.times || {}) };
+  const r = await restockProducts(pending, { runId: plan.runId, deadline, onBatch: async (b) => {
+    pending = pending.filter((id) => !b.processed.includes(id)); failed.push(...b.failed); Object.assign(times, b.times);
+    await ref.update({ data: { pending, failed, times, at: now() } }); // 每批记进度：被杀后续跑不会把已补过的商品再补一次
+  } });
+  const base = { products: r.products, skus: r.skus, ...(failed.length ? { failed } : {}) };
+  const allFailed = !!(r.failed.length && !r.done.length && !r.rest.length && !Object.keys(plan.times || {}).length);
+  if (r.rest.length) {
+    await ref.update({ data: { leaseUntil: 0 } });
+    return { result: { ...base, restockPending: r.rest.length, carryPending: true } };
+  }
+  const timeMap = new Map(Object.entries(times));
+  const carry = timeMap.size ? await carryReservations(timeMap, { deadline, cursor: plan.carryCursor }) : { moved: 0, failed: 0, done: true, cursor: null };
+  const carried = carry.moved ? { carried: carry.moved } : {};
+  if (!carry.done) {
+    await ref.update({ data: { carryCursor: carry.cursor, leaseUntil: 0, carriedSoFar: int(plan.carriedSoFar) + carry.moved } });
+    return { result: { ...base, ...carried, carryPending: true } };
+  }
+  await ref.update({ data: { done: true, pending: [], times: {}, carryCursor: null, leaseUntil: 0, finishedAt: now(), carryFailed: carry.failed } });
+  return { allFailed, firstError: r.firstError, result: { ...base, ...carried } };
 }
 async function dailyProductIds() {
   const daily = (p) => !p.archived && (p.skus || []).some((s) => !s.archived && s.dailyStock != null);
   return (await getAll(C('products').orderBy('_id', 'asc'))).filter(daily).map((p) => p._id);
 }
 /** 补一个商品（事务内重读）。autoDate：自动补货当天已补过的商品不再重补（中断后续跑、并发轮次都不会把卖掉的加回去）。 */
-function restockOne(id, autoDate) {
+function restockOne(id, autoDate, runId) {
   return txn(async (tx) => {
     const cur = await txGet(tx, 'products', id);
     if (!cur || cur.archived) return null;
     const daily = (s) => !s.archived && s.dailyStock != null;
-    if (autoDate && cur.autoRestockDate === autoDate) {
+    // O4-P2：同一轮手动补货续跑时，已补过的商品不再重置库存（否则补货后卖掉的又被加回去）。
+    if (autoDate && cur.autoRestockDate === autoDate || runId && cur.restockRunId === runId) {
       const at = Math.max(0, ...(cur.skus || []).filter(daily).map((s) => s.restockedAt || 0));
       return at ? { skus: 0, at, skipped: true } : null;
     }
     const t = now();
     const next = (cur.skus || []).map((s) => (daily(s) ? { ...s, stock: s.dailyStock, restockedAt: t } : s));
     const count = next.filter(daily).length; if (!count) return null;
-    await tx.collection('products').doc(id).update({ data: { skus: next, updatedAt: t, ...(autoDate ? { autoRestockDate: autoDate } : {}) } });
+    await tx.collection('products').doc(id).update({ data: { skus: next, updatedAt: t, ...(autoDate ? { autoRestockDate: autoDate } : {}), ...(runId ? { restockRunId: runId } : {}) } });
     return { skus: count, at: t };
   });
 }
 /** 每批 10 个同时补；单个商品失败不影响其他商品（RO16）。deadline 到了就停，剩下的原样返回 rest。 */
-async function restockProducts(ids, { autoDate, deadline, onBatch } = {}) {
+async function restockProducts(ids, { autoDate, runId, deadline, onBatch } = {}) {
   const out = { products: 0, skus: 0, failed: [], done: [], times: new Map(), rest: [], firstError: null };
   for (let i = 0; i < ids.length; i += 10) {
     if (deadline && now() >= deadline) { out.rest = ids.slice(i); break; }
-    const batch = ids.slice(i, i + 10), results = await Promise.allSettled(batch.map((id) => restockOne(id, autoDate)));
+    const batch = ids.slice(i, i + 10), results = await Promise.allSettled(batch.map((id) => restockOne(id, autoDate, runId)));
     const failed = [], times = {};
     results.forEach((r, k) => {
       if (r.status === 'rejected') { failed.push(batch[k]); out.firstError ||= r.reason; }
@@ -221,12 +272,17 @@ function carryLines(lines, order, product, restockedAt, isChange) {
   }
   return out;
 }
+/**
+ * O4-P3：还没生效、仍暂占库存的改单状态（待补款、已补款待生效、无差价待生效、退差价处理中/已到账待生效）。
+ * 原来只顺延 awaiting_payment/paid：退差价或无差价改单若在补货后才生效，暂占会按旧批次处理，今天的库存多算。
+ */
+const PENDING_CHANGE_STATES = ['awaiting_payment', 'paid', 'ready', 'refunding', 'refunded'];
 /** 顺延一张订单（未付款或补货后才付款）或一笔待补款改单的暂占。每单一个事务，重读后判断，重复执行不重复扣。 */
 async function carryOne(kind, id, times) {
   return txn(async (tx) => {
     const doc = await txGet(tx, kind === 'order' ? 'orders' : 'order_changes', id); if (!doc) return 0;
     if (kind === 'order' && !(doc.status === 'unpaid' || PAID_STATES.includes(doc.status))) return 0;
-    if (kind === 'change' && !['awaiting_payment', 'paid'].includes(doc.status)) return 0;
+    if (kind === 'change' && !PENDING_CHANGE_STATES.includes(doc.status)) return 0;
     const order = kind === 'order' ? doc : { createdAt: doc.reservedAt || doc.createdAt, items: [] };
     const lines = (kind === 'order' ? doc.items : doc.reservedItems).map((l) => ({ ...l }));
     let moved = 0; const movedKeys = new Map();
@@ -272,7 +328,7 @@ function carryQuery(stage, minT, maxT, cursor) {
   const after = cursor && cursor.stage === stage ? [_.or([{ [field]: _.gt(cursor.at) }, { [field]: cursor.at, _id: _.gt(cursor.id) }])] : [];
   const base = stage === 'unpaid' ? { status: 'unpaid', createdAt: _.lt(maxT) }
     : stage === 'paidLate' ? { status: _.in(PAID_STATES), paidAt: _.gt(minT), createdAt: _.lt(maxT) }
-    : { status: _.in(['awaiting_payment', 'paid']), createdAt: _.lt(maxT) };
+    : { status: _.in(PENDING_CHANGE_STATES), createdAt: _.lt(maxT) };
   return C(stage === 'changes' ? 'order_changes' : 'orders').where(after.length ? _.and([base, ...after]) : base)
     .orderBy(field, 'asc').orderBy('_id', 'asc').limit(CARRY_PAGE);
 }
@@ -287,6 +343,8 @@ async function carryReservations(times, { deadline, cursor } = {}) {
       if (deadline && now() >= deadline) return { moved, failed, done: false, cursor: cur };
       const page = (await carryQuery(stage, minT, maxT, cur).get()).data;
       for (const d of page) {
+        // O4-P2：一页最多 100 单、每单一个事务，逐单检查预算；停下时游标指向最后处理完的一单，下一轮从它之后接着读。
+        if (deadline && now() >= deadline) return { moved, failed, done: false, cursor: cur };
         if (touches(stage === 'changes' ? d.reservedItems : d.items)) {
           try { moved += await carryOne(stage === 'changes' ? 'change' : 'order', d._id, times); }
           catch (e) { failed++; await logRestockFail('carry', d._id, e); }
@@ -542,7 +600,7 @@ async function saveGroup({ group, requestId }) {
     items, closed: g.closed === undefined ? !!(old && old.closed) : !!g.closed, updatedAt: now(), schemaVersion: 3, // P3-7：没传沿用原值
   };
   if (old) {
-    await txn(async (tx) => {
+    const before = await txn(async (tx) => {
       const current = await txGet(tx, 'groups', g._id);
       if (!current) bad('团购不存在或已删除，请刷新');
       if ((current.items || []).some((i) => i.sold > 0 && !chosenKeys.has(i.productId + '|' + i.skuId))) bad('已有订单的团购商品不能移除');
@@ -551,9 +609,12 @@ async function saveGroup({ group, requestId }) {
         const sold = (currentItems.get(i.productId + '|' + i.skuId) || {}).sold || 0;
         return { ...i, sold, stock: i.stock == null ? null : Math.max(i.stock, sold) };
       });
-      await tx.collection('groups').doc(g._id).update({ data: { ...data, items: next } });
+      // 截团开关没传时以事务内的当前值为准（与列表上的截团/开团操作并发时不回滚对方）。
+      const closed = g.closed === undefined ? !!current.closed : data.closed;
+      await tx.collection('groups').doc(g._id).update({ data: { ...data, closed, items: next } });
+      return current;
     });
-    return { _id: g._id };
+    return { _id: g._id, ...await syncGroupOrderTimes(g._id, before, data) };
   }
   if (!str(requestId, 100)) { const r = await C('groups').add({ data: { ...data, joined: 0, createdAt: now() } }); return { _id: r._id }; }
   const id = requestDocId('G', requestId);
@@ -564,6 +625,21 @@ async function saveGroup({ group, requestId }) {
   });
 }
 
+/**
+ * O4-P2：改团时领取时间或发货时间变了，把新时间同步到该团未付款/已付款未完成的订单（订单下单时存的是快照），
+ * 并记 groupTimesChangedAt 供顾客订单页提示；店员单独延长过的领取截止（pickupExtendedUntil）不受影响，
+ * 有效截止取两者较晚者。订阅消息需要单独模板与顾客授权，这里不发，由前端提示店员通知顾客。
+ */
+const GROUP_TIME_FIELDS = ['pickupStartAt', 'pickupEndAt', 'shipAt'];
+async function syncGroupOrderTimes(groupId, before, data) {
+  const changed = GROUP_TIME_FIELDS.filter((k) => int(before && before[k]) !== int(data[k]));
+  if (!changed.length) return { timesChanged: [], syncedOrders: 0 };
+  const patch = { groupTimesChangedAt: now(), groupTimesChanged: changed };
+  for (const k of changed) patch[k] = int(data[k]);
+  const r = await C('orders').where({ groupId, status: _.in(['unpaid', 'paid']) }).update({ data: patch });
+  return { timesChanged: changed, syncedOrders: int(r && r.stats && r.stats.updated) };
+}
+
 async function closeGroup({ id, closed }) {
   id = str(id, 64); if (!id || !(await getDoc('groups', id))) bad('团不存在');
   await C('groups').doc(id).update({ data: { closed: closed !== false, updatedAt: now() } });
@@ -572,6 +648,6 @@ async function closeGroup({ id, closed }) {
 
 module.exports = {
   menu, home, groupList, groupDetail, tableInfo, groupState, canPickup, canDeliver,
-  adminProducts, saveProduct, adjustProductStock, deleteProduct, restock, autoRestock, saveCategory, deleteCategory,
+  adminProducts, saveProduct, adjustProductStock, deleteProduct, restock, autoRestock, continueManualRestock, saveCategory, deleteCategory,
   tables, saveTable, deleteTable, adminGroups, saveGroup, closeGroup,
 };

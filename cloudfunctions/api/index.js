@@ -133,7 +133,12 @@ const LAZY_BUDGET_MS = 20e3; // 管理页兜底只占用很短时间，不拖慢
 // 先释放超时单和超时改单的库存，再按每日数量补货（与原顺序一致），资金维护与对账最后。
 const MAINTENANCE_TASKS = ['changes', 'expire', 'restock', 'finance', 'labels'];
 const runTask = {
-  restock: (deadline) => catalog.autoRestock({ deadline }),
+  restock: async (deadline) => {
+    const auto = await catalog.autoRestock({ deadline });
+    // O4-P2：手动补货没在预算内做完的（补货剩余商品、顺延剩余占用）接着做。
+    const manual = await catalog.continueManualRestock({ deadline });
+    return manual ? { ...(auto || {}), manual } : auto;
+  },
   changes: (deadline) => changes().maintenance({ deadline }),
   expire: (deadline) => orders.expireJob({ deadline }),
   finance: (deadline) => finance().maintenance({ deadline }),

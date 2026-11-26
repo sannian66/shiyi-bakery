@@ -175,10 +175,12 @@ async function orderForCode(code) {
   if (r.data.length !== 1) bad('核销码不存在或无法唯一识别');
   return r.data[0];
 }
+/** O4-P2：有效领取截止 = 订单（随改团同步）截止与店员单独延长的较晚者；旧单没有快照时用团上的。 */
+const pickupDeadline = (o, group) => Math.max(int(o.pickupExtendedUntil), int(o.pickupEndAt || group && group.pickupEndAt));
 async function verificationCheck(o, group) {
   if (group === undefined) group = o.groupId ? await getDoc('groups', o.groupId) : null;
   const f = fulfillmentOf(o);
-  const startAt = int(o.pickupStartAt || group && group.pickupStartAt), endAt = int(o.pickupExtendedUntil || o.pickupEndAt || group && group.pickupEndAt);
+  const startAt = int(o.pickupStartAt || group && group.pickupStartAt), endAt = pickupDeadline(o, group);
   let reason = '';
   if (o.status !== 'paid' || !remaining(o).length) reason = '订单未付款、已退款或已结束';
   else if (isMockOrder(o) && !require('./pay').isMock()) reason = '模拟付款订单不能在正式环境核销';
@@ -244,7 +246,7 @@ async function extendPickup(openid, { id, until }) {
     const o = await txDoc(tx, 'orders', id); assertPaid(o);
     if (!['pickup', 'dinein'].includes(fulfillmentOf(o)) || o.verificationAt) bad('这单不能延长核销时间');
     const group = o.groupId ? await txDoc(tx, 'groups', o.groupId) : null;
-    if (end <= int(o.pickupExtendedUntil || o.pickupEndAt || group && group.pickupEndAt)) bad('请选择晚于原领取截止时间的日期和时间');
+    if (end <= pickupDeadline(o, group)) bad('请选择晚于原领取截止时间的日期和时间');
     const data = { pickupExtendedUntil: end, pickupExtendedBy: openid, pickupExtendedAt: now() }; await tx.collection('orders').doc(id).update({ data }); return { ...o, ...data };
   });
   return { ok: true, order: o };
@@ -257,7 +259,7 @@ function publicShipment(s) {
 }
 // 合包分组里只带列表状态需要的订单字段，完整订单走 adminOrder 详情。
 const ORDER_REF_FIELDS = ['_id', 'orderNo', 'status', 'source', 'type', 'fulfillment', 'groupId', 'preparationStatus', 'readyAt', 'paidAt', 'total',
-  'logisticsStatus', 'pendingRefundId', 'pendingChangeId', 'financialLock', 'mock'];
+  'logisticsStatus', 'pendingRefundId', 'pendingChangeId', 'financialLock', 'mock', 'courierCancelledAt'];
 const pick = (o, fields) => Object.fromEntries(fields.filter((k) => o[k] !== undefined && o[k] !== '').map((k) => [k, o[k]]));
 const orderRef = (o) => pick(o, ORDER_REF_FIELDS);
 // RO1：列表行只带发货/核销页需要的字段（不含 openid、价格快照、配送报价、付款流水等），详情走 adminOrder。
@@ -275,7 +277,7 @@ function listOrder(o) {
 }
 const SHIPMENT_LIST_FIELDS = ['_id', 'batchId', 'groupId', 'fulfillment', 'carrier', 'carrierName', 'orderIds', 'state', 'waybill', 'taskId', 'riderName', 'riderPhone',
   'actualFee', 'quotedFee', 'totalShipping', 'feeDifference', 'error', 'monitoringError', 'printedAt', 'printRequestedAt', 'submittedAt', 'handedOverAt',
-  'createdAt', 'updatedAt', 'leaseUntil', 'cancellationFee', 'cancellationFeeKnown'];
+  'createdAt', 'updatedAt', 'leaseUntil', 'cancellationFee', 'cancellationFeeKnown', 'platformCancelledAt'];
 const PRINT_CALLBACK_WAIT_MS = 30 * 60e3, PICKUP_WAIT_MS = 24 * 3600e3;
 /** RO22：打印/揽收回调迟迟不到（常见于未开通HTTP回调）时，在列表上提示店员核对并手动确认交寄。 */
 function attentionOf(s, t = now()) {
@@ -424,7 +426,9 @@ async function createShipmentBatch(openid, { orderIds, carrier, requestId, kind 
     }
     for (const s of shipments) {
       const { _id, ...data } = s; await tx.collection('shipments').doc(_id).set({ data });
-      for (const id of s.orderIds) await tx.collection('orders').doc(id).update({ data: { shipmentId: _id, shipmentBatchId: batchId, fulfillmentLocked: true, logisticsStatus: 'queued' } });
+      for (const id of s.orderIds) {
+        await tx.collection('orders').doc(id).update({ data: { shipmentId: _id, shipmentBatchId: batchId, fulfillmentLocked: true, logisticsStatus: 'queued', courierCancelledAt: 0 } });
+      }
     }
     await tx.collection('shipment_batches').doc(batchId).set({ data: { orderIds: ids, shipmentIds: shipments.map((s) => s._id), createdAt: now(), createdBy: openid, state: 'queued', requestId: token } });
   });
@@ -506,7 +510,22 @@ async function courierStep(id, s, c, lease) {
   await dada.create(c, s);
   const fees = { actualFee: s.quotedFee, feeDifference: s.quotedFee - s.totalShipping };
   await patchShipment(id, { state: 'courier_waiting', phase: '', courierSubmittedAt: now(), ...fees, error: '', ...RELEASE }, lease);
-  for (const orderId of s.orderIds) await C('orders').doc(orderId).update({ data: { logisticsStatus: 'courier_waiting', deliveryCostIncurred: true, deliveryFeeIncurred: true } });
+  await markOrdersSubmitted(id, s.orderIds);
+}
+/**
+ * O4-P3：发单成功后把订单标为“等待骑手”。事务内重读：只更新仍关联本运单、还没被回调/查单推进到配送中或已完成的订单，
+ * 不把先到的“已取货”回调覆盖回等待骑手。
+ */
+async function markOrdersSubmitted(id, orderIds) {
+  await txn(async (tx) => {
+    for (const oid of orderIds) {
+      const o = await txDoc(tx, 'orders', oid);
+      if (!o || o.shipmentId !== id) continue;
+      const data = { deliveryCostIncurred: true, deliveryFeeIncurred: true };
+      if (!['in_transit', 'completed', 'cancelled'].includes(o.logisticsStatus)) data.logisticsStatus = 'courier_waiting';
+      await tx.collection('orders').doc(oid).update({ data });
+    }
+  });
 }
 /** 处理出错：按阶段区分“平台明确拒绝（可重试）”“结果不确定（查单或转人工）”“打印未确认”。 */
 async function shipmentFailure(id, e, lease) {
@@ -579,7 +598,8 @@ async function reprintShipment(openid, { id, requestId }) {
   const s = await txn(async (tx) => {
     const old = await txDoc(tx, 'integration_events', eventId); if (old) return null;
     const s = await txDoc(tx, 'shipments', id);
-    if (!s || s.fulfillment !== 'express' || !s.taskId || s.state === 'cancelled') bad('这张面单不能复打');
+    // O4-P3：取消待确认/异常的面单可能已在平台作废，复打不能把它改回“正在打印”从而绕开取消核对（之后可被点交寄）。
+    if (!s || s.fulfillment !== 'express' || !s.taskId || ['cancelled', 'cancellation_check', 'exception'].includes(s.state)) bad('这张面单不能复打');
     if (s.leaseUntil > now()) bad('打印任务正在处理，请稍后再试');
     if (now() - s.submittedAt >= 48 * 3600e3 || s.printAttempts >= 10) bad('已超过平台复打有效期或次数，请联系快递100处理');
     await tx.collection('integration_events').doc(eventId).set({ data: { kind: 'reprint', shipmentId: id, createdBy: openid, createdAt: now(), state: 'processing' } });
@@ -597,10 +617,16 @@ async function reprintShipment(openid, { id, requestId }) {
   return { ok: true, shipment: publicShipment(await getDoc('shipments', id)) };
 }
 
-async function releaseCancelledShipment(id, fee = null, by = '') {
+/**
+ * 释放已取消的运单。fromPlatform：平台查单/回调报告已取消。若店里没有发起过取消（不在取消待确认、没有取消请求），
+ * 就是平台侧取消（骑手久未接单、平台客服取消等）：运单与订单记 platformCancelledAt / courierCancelledAt，后台首页告警，
+ * 订单回到待配送可重新发单；重新发单或店里自己取消时清掉标记（O4-P2）。
+ */
+async function releaseCancelledShipment(id, fee = null, by = '', { fromPlatform = false } = {}) {
   return txn(async (tx) => {
     const s = await txDoc(tx, 'shipments', id); if (!s) bad('配送任务不存在');
     if (s.state === 'cancelled') return s;
+    const platform = fromPlatform && s.state !== 'cancellation_check' && !s.cancellationRequestedAt;
     if (s.handedOverAt || ['in_transit', 'completed'].includes(s.state)) bad('配送期间状态已改变，商品已交付，请联系平台处理售后');
     const linkedOrders = await Promise.all(s.orderIds.map((oid) => txDoc(tx, 'orders', oid)));
     for (const o of linkedOrders) if (o && o.shipmentId === id) {
@@ -609,17 +635,22 @@ async function releaseCancelledShipment(id, fee = null, by = '') {
     }
     const feeKnown = fee !== null && Number.isSafeInteger(fee) && fee >= 0;
     if (fee !== null && !feeKnown) bad('取消费用格式不正确');
-    const data = { state: 'cancelled', cancelledAt: now(), cancelledBy: by, cancellationFee: feeKnown ? fee : null, cancellationFeeKnown: feeKnown, leaseUntil: 0, leaseToken: '', error: '' };
+    const data = { state: 'cancelled', cancelledAt: now(), cancelledBy: by || (platform ? 'platform' : ''), cancellationFee: feeKnown ? fee : null, cancellationFeeKnown: feeKnown,
+      leaseUntil: 0, leaseToken: '', error: platform ? '配送平台已取消（店里未发起），订单已退回待配送，请重新发单或联系顾客' : '', ...(platform ? { platformCancelledAt: now() } : {}) };
     await tx.collection('shipments').doc(id).update({ data });
-    for (const oid of s.orderIds) {
-      const o = await txDoc(tx, 'orders', oid);
-      if (o && o.shipmentId === id && !o.shippedAt) {
-        const incurred = feeKnown ? fee > 0 : !!(s.submittedAt || o.deliveryCostIncurred || o.deliveryFeeIncurred);
-        await tx.collection('orders').doc(oid).update({ data: { shipmentId: '', shipmentBatchId: '', fulfillmentLocked: false, logisticsStatus: 'cancelled', deliveryCostIncurred: incurred, deliveryFeeIncurred: incurred, expressNo: '', expressCompany: '', expressCarrier: '' } });
-      }
-    }
+    await releaseOrdersOf(tx, s, feeKnown ? fee > 0 : null, platform);
     return { ...s, ...data };
   });
+}
+/** 运单取消后把仍关联它、未交寄的订单退回待配送（incurred 为 null 时按是否已提交平台推断是否产生配送费）。 */
+async function releaseOrdersOf(tx, s, incurredKnown, platform) {
+  for (const oid of s.orderIds) {
+    const o = await txDoc(tx, 'orders', oid);
+    if (!o || o.shipmentId !== s._id || o.shippedAt) continue;
+    const incurred = incurredKnown === null ? !!(s.submittedAt || o.deliveryCostIncurred || o.deliveryFeeIncurred) : incurredKnown;
+    await tx.collection('orders').doc(oid).update({ data: { shipmentId: '', shipmentBatchId: '', fulfillmentLocked: false, logisticsStatus: 'cancelled',
+      deliveryCostIncurred: incurred, deliveryFeeIncurred: incurred, expressNo: '', expressCompany: '', expressCarrier: '', courierCancelledAt: platform ? now() : 0 } });
+  }
 }
 async function cancelShipment(openid, { id }) {
   await requireAdmin(openid); const s = await getDoc('shipments', id); if (!s) bad('配送任务不存在');
@@ -705,7 +736,13 @@ async function applyDadaResult(s, r, observedAt) {
   const states = { 1: 'courier_waiting', 2: 'courier_waiting', 8: 'courier_waiting', 100: 'courier_waiting', 3: 'in_transit', 4: 'completed', 6: 'completed', 5: 'cancelled', 9: 'exception', 10: 'exception', 1000: 'exception' };
   const next = states[r.status]; if (!next) throw Object.assign(new Error('骑手平台状态无法识别，请核对'), { uncertain: true });
   if (next === 'cancelled') {
-    await releaseCancelledShipment(s._id, cancellationFeeOf(r.provider)); return;
+    try { await releaseCancelledShipment(s._id, cancellationFeeOf(r.provider), '', { fromPlatform: true }); } catch (e) {
+      // 订单正在改单/退款等暂时不能释放：记下平台已取消让首页告警，下一次查单再释放。
+      const message = str('配送平台已取消，但订单暂不能退回待配送：' + e.message, 200);
+      await patchShipment(s._id, { platformCancelledAt: s.platformCancelledAt || now(), error: message });
+      throw Object.assign(new Error(message), { cause: e });
+    }
+    return;
   }
   const actualFee = Number.isSafeInteger(r.actualFee) && r.actualFee >= 0 ? r.actualFee : s.actualFee ?? s.quotedFee ?? 0;
   await updateTransport(s._id, next, { riderName: r.riderName || '', riderPhone: r.riderPhone || '', actualFee, feeDifference: actualFee - s.totalShipping, providerStatus: r.status }, observedAt);
@@ -813,8 +850,22 @@ async function maintenance({ budgetMs = WORKER_BUDGET_MS } = {}) {
   return { processed, deferred };
 }
 
+/**
+ * O4-P2：后台首页「配送被平台取消」告警：店里没有发起、被配送平台取消且还没重新发单的已付款订单（最多列 10 单），
+ * 以及平台已取消但订单暂不能退回待配送的运单。重新发单、退款、完成后自动消失。
+ */
+async function courierCancelAlert() {
+  const [orders, stuck] = await Promise.all([
+    C('orders').where({ courierCancelledAt: _.gt(0), status: 'paid' }).orderBy('courierCancelledAt', 'desc').limit(10).get(),
+    C('shipments').where({ platformCancelledAt: _.gt(0), state: _.neq('cancelled') }).count(),
+  ]);
+  const list = orders.data.filter((o) => !o.shipmentId);
+  const courierCancelledOrders = list.map((o) => ({ _id: o._id || o.orderNo, orderNo: o.orderNo, at: o.courierCancelledAt }));
+  return { courierCancelled: list.length + stuck.total, courierCancelledOrders };
+}
+
 module.exports = {
-  startPreparation, readyOrder, verificationPreview, verifyOrder, verificationQrcode, extendPickup,
+  courierCancelAlert, startPreparation, readyOrder, verificationPreview, verifyOrder, verificationQrcode, extendPickup,
   fulfillmentOrders, fulfillmentOptions, createShipmentBatch, shipmentBatch, runShipmentBatch, retryShipmentBatch,
   reprintShipment, cancelShipment, confirmShipmentCancellation, markShipmentHandover,
   integrationSettings, saveIntegrationSettings, providerReady, availability, buildMergeGroups,

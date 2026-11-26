@@ -38,7 +38,7 @@ Page({
   async load() {
     try {
       const r = await api.call('fulfillmentOrders', {}, { silent: true });
-      this.setData({ orders: (r.orders || []).filter((o) => o.status === 'paid' && !o.verificationAt && ['dinein', 'pickup'].includes(o.fulfillment || o.type)).map((o) => ({ ...displayOrder(o), windowText: o.pickupStartAt || o.pickupEndAt ? `${o.pickupStartAt ? time(o.pickupStartAt) : '现在'} — ${o.pickupExtendedUntil || o.pickupEndAt ? time(o.pickupExtendedUntil || o.pickupEndAt) : '未设截止'}` : '' })), loading: false, listLoaded: true, listError: '' });
+      this.setData({ orders: (r.orders || []).filter((o) => o.status === 'paid' && !o.verificationAt && ['dinein', 'pickup'].includes(o.fulfillment || o.type)).map((o) => ({ ...displayOrder(o), windowText: o.pickupStartAt || o.pickupEndAt ? `${o.pickupStartAt ? time(o.pickupStartAt) : '现在'} — ${o.pickupExtendedUntil || o.pickupEndAt ? time(Math.max(o.pickupExtendedUntil || 0, o.pickupEndAt || 0)) : '未设截止'}` : '' })), loading: false, listLoaded: true, listError: '' });
     } catch (e) {
       // 列表失败单独显示在列表区，不占用查单错误，也不同时显示“没有待核销”空态（第三轮 UI P2）
       this.setData({ loading: false, listError: (e && e.message) || '网络不太好' });

@@ -1200,6 +1200,46 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.ok(/\.break-all \{ word-break: break-all;/.test(read('app.wxss')));
  });
  /* UI4_TESTS_END */
+
+ /* ORDERS4_TESTS_START */
+ await test('O4-P2 一键补货没在本次做完时明确提示后台继续处理，做完则只轻提示', async () => {
+  const h = harness(), p = h.page('admin/products/products'); p.dailyCount = 3; const modals = [];
+  const show = h.wx.showModal; h.wx.showModal = (r) => { modals.push(r); show(r); };
+  h.api(async (a) => (a === 'restock' ? { products: 2, skus: 2, carryPending: true, restockPending: 1 } : { categories: [], products: [] }));
+  p.load = () => {}; p.restock(); await new Promise((r) => setTimeout(r, 0));
+  assert.ok(modals.some((m) => /后台继续处理/.test(m.content || '') && /还有 1 个商品/.test(m.content || '')));
+  const n = harness(), q = n.page('admin/products/products'); q.dailyCount = 3; q.load = () => {};
+  n.api(async () => ({ products: 3, skus: 3 })); q.restock(); await new Promise((r) => setTimeout(r, 0));
+  assert.ok(n.events.some((x) => x[0] === 'toast' && /已补货 3 个商品/.test(x[1].title)));
+ });
+ await test('O4-P2 改团同步领取时间：保存后告诉店员同步了几张订单并提醒通知顾客；顾客订单页显示调整提示、截止取较晚者', async () => {
+  const h = harness(), p = h.page('admin/group-edit/group-edit'); const modals = [];
+  const show = h.wx.showModal; h.wx.showModal = (r) => { modals.push(r); };
+  h.api(async () => ({ _id: 'G1', timesChanged: ['pickupEndAt'], syncedOrders: 4 }));
+  p.setData({ g: { title: '团', description: '', cover: '', shipNote: '', freeShipping: false, allowedFulfillments: ['express'], defaultCarrier: '' },
+    items: [{ productId: 'p', skuId: 's', name: '可颂', price: '10', stock: '' }], startDate: '2026-11-26', startTime: '08:00', endDate: '2026-11-27', endTime: '08:00',
+    closed: false, blocks: [], pickupDate: '', pickupStartTime: '', pickupEndTime: '', shipDate: '', shipTime: '', loaded: true, id: 'G1' });
+  await p.save(); h.wx.showModal = show;
+  assert.ok(modals.some((m) => /已同步到 4 张未完成订单/.test(m.content) && /通知已下单的顾客/.test(m.content)));
+  const util = h.load(path.join(ROOT, 'utils/util.js'));
+  const o = util.decorateOrder({ status: 'paid', fulfillment: 'pickup', source: 'group', items: [], pickupStartAt: 1, pickupEndAt: 2000, pickupExtendedUntil: 5000, groupTimesChangedAt: 100 });
+  assert.equal(o.pickupTimeText, util.time(1) + ' — ' + util.time(5000));
+  assert.ok(/调整了领取\/发货时间/.test(o.timesChangedText));
+  assert.equal(util.decorateOrder({ status: 'completed', items: [], groupTimesChangedAt: 100 }).timesChangedText, '', '已完成的订单不再提示');
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/order/order.wxml'), 'utf8');
+  assert.ok(/wx:if="\{\{o\.timesChangedText\}\}"/.test(wxml));
+ });
+ await test('O4-P2 跑腿被平台取消：后台首页告警可点、列出订单并直达跑腿页；发货页订单标出需重新发单', async () => {
+  const wxml = fs.readFileSync(path.join(ROOT, 'admin/index/index.wxml'), 'utf8');
+  const line = wxml.split('\n').find((l) => /d\.courierCancelled\}\}/.test(l)) || '';
+  assert.ok(/aria-role="button"/.test(line) && /hover-class=/.test(line) && /fulfillment\?kind=courier/.test(line), '告警可点并直达跑腿页');
+  assert.ok(/wx:for="\{\{d\.courierCancelledOrders\}\}"/.test(wxml));
+  const h = harness(); h.api(async () => ({ groups: [], shipments: [], batches: [], availability: {}, carriers: [] }));
+  const p = h.page('admin/fulfillment/fulfillment'); await p.onLoad({ kind: 'courier' });
+  assert.equal(p.data.kind, 'courier');
+  assert.ok(/o\.courierCancelledAt/.test(fs.readFileSync(path.join(ROOT, 'admin/fulfillment/fulfillment.wxml'), 'utf8')));
+ });
+ /* ORDERS4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
 })().catch(e=>{console.error(e);process.exitCode=1});

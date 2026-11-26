@@ -13,6 +13,7 @@ Page({
   data: { kind: 'express', groups: [], shipments: [], batches: [], carriers: [{ code: '', name: '使用各团默认快递' }], carrierIndex: 0, selectedCount: 0, loading: true, loaded: false, loadError: '', busy: false, isOwner: false, configOpen: false, config: DEFAULT_CONFIG, activeBatch: null, availability: {}, environments: ['正式商户', '测试商户'], manualCancelId: '', manualReason: '', manualFee: '' },
   async onLoad(o) {
     this.groupId = o.groupId || ''; this.preselectId = o.orderId || ''; this.selected = new Set(); this.alive = true;
+    if (o.kind === 'courier' || o.kind === 'express') this.setData({ kind: o.kind }); // O4-P2：首页「跑腿被平台取消」告警直达跑腿页
     await app.ensureLogin();
     try { const me = await api.call('login', {}, { silent: true }); this.setData({ isOwner: !!me.isOwner }); } catch (_) {}
     await this.load();

@@ -404,7 +404,7 @@ async function enrichOrder(o) { return { ...stripOrder(o), ...await finance().or
 // 店员接口继续用 stripOrder（保留内部字段供后台处理）。
 const CUSTOMER_ORDER_FIELDS = ['_id', 'orderNo', 'schemaVersion', 'source', 'mode', 'fulfillment', 'type', 'channel', 'status',
   'groupId', 'groupTitle', 'shipNote', 'tableId', 'tableName', 'goodsAmount', 'discountAmount', 'discountLabel', 'promotion', 'shippingFee',
-  'total', 'delivery', 'address', 'remark', 'pickupNo', 'pickupTime', 'pickupAt', 'pickupPhone', 'pickupStartAt', 'pickupEndAt', 'pickupExtendedAt', 'shipAt',
+  'total', 'delivery', 'address', 'remark', 'pickupNo', 'pickupTime', 'pickupAt', 'pickupPhone', 'pickupStartAt', 'pickupEndAt', 'pickupExtendedAt', 'pickupExtendedUntil', 'groupTimesChangedAt', 'shipAt',
   'preparationStatus', 'preparingAt', 'readyAt', 'verificationCode', 'verificationAt', 'verifiedAt', 'expressCompany', 'expressNo', 'shippedAt',
   'createdAt', 'paidAt', 'expireAt', 'finishedAt', 'cancelReason', 'refundAmount', 'shippingRefundedAmount', 'paymentMethod',
   'pendingChangeId', 'pendingRefundId', 'autoCompleted'];

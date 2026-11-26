@@ -77,7 +77,11 @@ Page({
         if (!r.confirm) return;
         try {
           const res = await api.call('restock', {}, { loading: '补货中' });
-          wx.showToast({ title: `已补货 ${res.products} 个商品`, icon: 'none' });
+          // O4-P2：没在本次时间内做完的补货/订单顺延由后台定时任务接着做，明确告诉店员
+          if (res.carryPending) {
+            wx.showModal({ title: '补货已开始', showCancel: false, confirmText: '知道了',
+              content: `已补货 ${res.products} 个商品${res.restockPending ? `，还有 ${res.restockPending} 个商品` : ''}；未付款订单的库存占用正在后台继续处理，约 2 分钟内完成，期间库存数字可能还会变化。` });
+          } else wx.showToast({ title: `已补货 ${res.products} 个商品`, icon: 'none' });
           this.load();
         } catch (e) {}
       },
