@@ -55,13 +55,30 @@ test('云函数代码里用到的集合都在清单里（防止新集合漏建�
   assert.deepEqual(missing, [], '代码用到但没登记的集合');
 });
 
-test('云存储规则（评审3 P2-4）：公开读（商品图要给顾客看），小程序端一律不可写，传图走云函数代传', () => {
+/** 行为测试（fix/eng4，取代源码正则）：在 vm 里调用 utils/upload.js，看实际走的是 api 的 uploadImage，不碰 wx.cloud.uploadFile */
+async function uploadGoesThroughApi() {
+  const { harness } = require('./mp-harness');
+  const h = harness();
+  h.wx.compressImage = ({ src, success }) => success({ tempFilePath: src + '.c' });
+  h.wx.cloud.CDN = (o) => ({ cdn: o.filePath });
+  h.wx.cloud.uploadFile = () => assert.fail('小程序端不得直传云存储');
+  h.api((action) => (action === 'uploadImage' ? { fileID: 'cloud://env/products/a_t.jpg' } : {}));
+  const ids = await h.load(path.join(ROOT, 'miniprogram/utils/upload.js')).uploadImages(['wxfile://a.jpg'], 'products');
+  assert.deepEqual(JSON.parse(JSON.stringify(ids)), ['cloud://env/products/a_t.jpg']);
+  const calls = h.calls.filter((c) => c.action === 'uploadImage');
+  assert.equal(calls.length, 1, '一张图一次 uploadImage');
+  assert.equal(calls[0].params.dir, 'products');
+  assert.deepEqual(calls[0].params.file, { cdn: 'wxfile://a.jpg.c' }); // harness 记录的参数已是本 realm 的副本
+  assert.ok(calls[0].params.thumb, '商品图带小图');
+}
+
+test('云存储规则（评审3 P2-4）：公开读（商品图要给顾客看），小程序端一律不可写，传图走云函数代传', async () => {
   assert.deepEqual(Object.keys(storageRules.rule).sort(), ['read', 'write']);
   assert.equal(storageRules.rule.read, true);
   assert.equal(storageRules.rule.write, false, '顾客与被移除的店员都不能上传或覆盖');
   const upload = fs.readFileSync(path.join(ROOT, 'miniprogram/utils/upload.js'), 'utf8');
   assert.doesNotMatch(upload, /wx\.cloud\.uploadFile/, '小程序端不再直传');
-  assert.match(upload, /api\.call\('uploadImage'/);
+  await uploadGoesThroughApi();
   for (const dir of fs
     .readdirSync(path.join(ROOT, 'miniprogram'), { withFileTypes: true })
     .filter((d) => d.isDirectory())) {

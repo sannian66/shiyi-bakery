@@ -756,31 +756,89 @@ test('P3-2 资金类接口缺请求号在入口直接拒绝（不动资金）；
   assert.equal(adj.ok, true);
 });
 
-test('P3-2 前端调用资金类接口都带 requestId', () => {
-  const fs = require('fs');
-  const ROOT = path.resolve(__dirname, '../../miniprogram');
-  const files = [];
-  const walk = (d) =>
-    fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
-      const f = path.join(d, e.name);
-      if (e.isDirectory() && e.name !== 'miniprogram_npm') walk(f);
-      else if (e.name.endsWith('.js')) files.push(f);
-    });
-  walk(ROOT);
-  let found = 0;
-  for (const f of files) {
-    const src = fs.readFileSync(f, 'utf8');
-    for (const action of api.__routes.REQUEST_ID_REQUIRED) {
-      const re = new RegExp("call\\('" + action + "',", 'g');
-      let m;
-      while ((m = re.exec(src))) {
-        found++;
-        const args = src.slice(m.index, src.indexOf('\n', m.index));
-        assert.match(args, /requestId/, path.relative(ROOT, f) + ' 调用 ' + action + ' 没带 requestId');
+test('P3-2 前端调用资金类接口都带 requestId（行为测试：在 vm 里点页面按钮，看真正发出去的请求）', async () => {
+  // fix/eng4：原先按源码正则找 call('xxx', …) 同一行的 requestId，格式化换行后就失效；改为驱动页面逻辑、检查实际请求参数。
+  const { harness, ev } = require('./mp-harness');
+  const sent = new Map();
+  const drive = async (rel, setup, run, reply = () => ({})) => {
+    const h = harness();
+    h.wx.showModal = (r) => r.success(h.nextModal ? h.nextModal.shift() || { confirm: true } : { confirm: true });
+    h.api(reply);
+    const page = h.page(rel);
+    page.load = async () => {};
+    await setup(page, h);
+    await run(page, h);
+    await h.advance(0);
+    for (const c of h.calls)
+      if (api.__routes.REQUEST_ID_REQUIRED.includes(c.action)) {
+        assert.ok(c.params.requestId, rel + ' 调用 ' + c.action + ' 没带 requestId');
+        sent.set(c.action, (sent.get(c.action) || 0) + 1);
       }
-    }
-  }
-  assert.ok(found >= 6, '找到资金类接口调用 ' + found + ' 处');
+  };
+  // 会员充值
+  await drive(
+    'pages/member/member',
+    (p) => p.setData({ wallet: { rechargeOpen: true }, amount: 10000 }),
+    (p) => p.recharge(),
+    (a) => (a === 'createTopup' ? { _id: 't2' } : {}),
+  );
+  // 订单退款、改单
+  const order = (p) => {
+    p.id = 'o1';
+    p.setData({
+      o: { _id: 'o1', shippingFee: 0, items: [] },
+      refundLines: [{ lineId: 'l1', qty: 1, maxQty: 1, selectedQty: 1, price: 100, netAmount: 100 }],
+      changePreview: { difference: 0, quoteToken: 'q' },
+      changeLines: [{ productId: 'p', skuId: 's', qty: 1 }],
+    });
+  };
+  await drive(
+    'admin/order/order',
+    order,
+    (p) => p.submitRefund(),
+    () => ({ status: 'success' }),
+  );
+  await drive(
+    'admin/order/order',
+    order,
+    (p) => p.submitChange(),
+    () => ({ status: 'success', difference: 0 }),
+  );
+  // 资金页：退充值本金、调余额
+  await drive(
+    'admin/finance/finance',
+    (p, h) => {
+      p.setData({ topups: [{ _id: 't1', remaining: 5000 }] });
+      h.nextModal = [{ confirm: true, content: '10' }, { confirm: true }];
+    },
+    (p) => p.refundTopup(ev({ id: 't1' })),
+    () => ({ status: 'success' }),
+  );
+  await drive(
+    'admin/finance/finance',
+    (p, h) => {
+      p.setData({ users: [{ _id: 'U1', name: '小王', label: '小王' }], userIndex: 0 });
+      h.nextModal = [{ confirm: true, content: '20' }, { confirm: true, content: '补偿' }, { confirm: true }];
+    },
+    (p) => p.adjust(),
+  );
+  // 团购汇总：合包退多收邮费
+  await drive(
+    'admin/group-summary/group-summary',
+    (p) => {
+      p.onLoad({ id: 'g' });
+      p.setData({
+        s: { mergeGroups: [{ id: 'm', totalShipping: 1000, expectedShippingYuan: '5', orderIds: ['O1', 'O2'] }] },
+      });
+    },
+    (p) => p.refundMerged(ev({ i: 0 })),
+    (a) => (a === 'refundMergedShipping' ? { id: 'B1', status: 'success', results: [] } : { mergeGroups: [] }),
+  );
+  assert.deepEqual(
+    [...sent.keys()].sort(),
+    [...api.__routes.REQUEST_ID_REQUIRED].sort(),
+    '每个强制 requestId 的资金接口都有一条页面流程覆盖（新增资金接口时在这里补上）',
+  );
 });
 
 // ---------- P3-3：手动核对微信对账单不覆盖定时进度 ----------

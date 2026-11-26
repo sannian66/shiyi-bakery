@@ -185,6 +185,13 @@ async function test(name, fn) {
   passed++;
   console.log('PASS ' + name);
 }
+// WXSS 文本规范化（fix/eng4 全仓 Prettier 后）：去注释、空白折叠成一个空格、单引号统一成双引号，
+// 样式断言按“规则内容”比，不依赖换行与引号风格。
+const normCss = (c) =>
+  c
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/'/g, '"');
 const ev = (dataset = {}, detail = {}) => ({ currentTarget: { dataset }, detail });
 const defer = () => {
   let resolve;
@@ -2769,7 +2776,7 @@ const defer = () => {
         if (!/display:\s*grid/.test(m[2]) && !/^\s*(page|@)/.test(m[1].trim()))
           assert.ok(!/(^|;)\s*gap\s*:/.test(m[2]), rel + ' ' + m[1].trim() + ' 的 flex 布局不要用 gap');
     }
-    const css = (rel) => strip(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+    const css = (rel) => normCss(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
     assert.ok(
       /\.mode::after, \.table::after/.test(css('pages/menu/menu.wxss')) &&
         /\.group-cat::after/.test(css('pages/group/group.wxss')),
@@ -2975,7 +2982,7 @@ const defer = () => {
         fs.statSync(f).size < 40 * 1024 && !/base64,/.test(fs.readFileSync(f, 'utf8')),
         path.relative(ROOT, f) + ' 不能内联大资源',
       );
-    assert.ok(/\.hand \{[^}]*"ShiyiHand", "Kaiti SC"/.test(appWxss), '加载前/失败时楷体回退');
+    assert.ok(/\.hand \{[^}]*"ShiyiHand", "Kaiti SC"/.test(normCss(appWxss)), '加载前/失败时楷体回退');
     assert.match(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'), /loadHandFont\(config\)/);
     const run = async (sdk, url, failFirst) => {
       const h = harness();
@@ -3013,7 +3020,7 @@ const defer = () => {
     assert.equal(await h.load(path.join(ROOT, 'utils/font.js')).loadHandFont({}), '', '没有接口也不报错');
     assert.ok(
       !fs.existsSync(path.join(ROOT, 'styles/font.wxss')) &&
-        /module\.exports = 'data:font\/woff2;base64,/.test(
+        /module\.exports =\s+'data:font\/woff2;base64,/.test(
           fs.readFileSync(path.join(ROOT, 'styles/hand-font.js'), 'utf8'),
         ),
     );
@@ -3922,7 +3929,7 @@ const defer = () => {
       ),
     );
     assert.ok(/class="order-ref break-all"[^>]*>原单 \{\{oid\}\}/.test(read('admin/fulfillment/fulfillment.wxml')));
-    assert.ok(/\.break-all \{ word-break: break-all;/.test(read('app.wxss')));
+    assert.ok(/\.break-all \{ word-break: break-all;/.test(normCss(read('app.wxss'))));
   });
   /* UI4_TESTS_END */
 
@@ -5049,7 +5056,7 @@ const defer = () => {
       2,
     );
     assert.ok(!/ · 查看订单/.test(w));
-    const css = fs.readFileSync(path.join(ROOT, 'admin/admin.wxss'), 'utf8');
+    const css = normCss(fs.readFileSync(path.join(ROOT, 'admin/admin.wxss'), 'utf8'));
     assert.ok(
       /\.op \{[^}]*min-height: 72rpx/.test(css) && /\.op::after \{[^}]*top: -8rpx; bottom: -8rpx/.test(css),
       '.op 热区 72+16=88rpx 高',

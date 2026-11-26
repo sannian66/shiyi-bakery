@@ -1,3 +1,5 @@
 # 纯格式化提交，git blame 时跳过：git config blame.ignoreRevsFile .git-blame-ignore-revs
 # tools/art 与素材生成脚本 Prettier 格式化
 61f71b45bffdf9201e84d2585f5cad743b37e144
+# fix/eng4 全仓存量文件 Prettier 纯格式化（清空 .prettierignore 存量清单）
+230dc50fadaaaf2bf7e3ceedda8101d89e022ef7

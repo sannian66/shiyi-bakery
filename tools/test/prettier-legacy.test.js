@@ -23,7 +23,8 @@ try {
 }
 
 test('存量清单逐个列文件、不用目录或通配，且文件都还在', () => {
-  assert.ok(legacy.length > 0);
+  // 2026-11-26 fix/eng4 全仓格式化后存量清单已清空，只许保持为空（新文件、旧文件都纳入 format:check）。
+  assert.equal(legacy.length, 0, '存量清单已清空，不许再往里加文件');
   for (const f of legacy) {
     assert.ok(!/[*?[\]]|\/$/.test(f), f + '：存量清单不许用目录或通配，新文件必须纳入格式检查');
     assert.ok(fs.statSync(path.join(ROOT, f)).isFile(), f + ' 已不存在，请从 .prettierignore 删掉');
