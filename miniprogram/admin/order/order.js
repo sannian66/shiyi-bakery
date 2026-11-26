@@ -79,7 +79,7 @@ Page({
     const shippingAmount = shippingText ? parseYuan(shippingText) : 0;
     if (!Number.isFinite(shippingAmount)) return wx.showToast({ title: '运费金额格式不对，最多两位小数', icon: 'none' });
     if (!items.length && !(shippingAmount > 0)) return wx.showToast({ title: '请选择退款商品或运费', icon: 'none' });
-    const yes = await ask({ title: `确认退款约 ¥${money(this.data.refundEstimate)}？`, content: '将按实付金额原路退款。已制作或交付的商品，需要退回验收后再恢复库存。', confirmText: '确认退款' }); if (!yes.confirm) return;
+    const yes = await this.askOnce({ title: `确认退款约 ¥${money(this.data.refundEstimate)}？`, content: '将按实付金额原路退款。已制作或交付的商品，需要退回验收后再恢复库存。', confirmText: '确认退款' }); if (!yes.confirm || this.data.busy) return; // 评审4-UI P3-6：确认弹窗回来后再查一次 busy
     this.refundToken = this.refundToken || token('refund'); this.setData({ busy: true });
     try { const r = await api.call('refundOrder', { id: this.id, items, shippingAmount, reason: this.data.refundReason, requestId: this.refundToken }, { loading: '退款中', quietCodes: [NEED_OWNER] }); this.setData({ refundOpen: false }); wx.showToast({ title: r.status === 'success' ? '退款成功' : '退款处理中，请稍后刷新', icon: 'none' }); await this.load(); }
     catch (e) {
@@ -116,10 +116,16 @@ Page({
   async submitChange() {
     if (this.data.busy || !this.data.changePreview) return;
     const difference = this.data.changePreview.difference;
-    const yes = await ask({ title: '确认修改订单？', content: difference > 0 ? `顾客需补 ¥${money(difference)}，补款完成前暂停制作或发货；超时撤销本次修改。` : difference < 0 ? `原路退差价 ¥${money(-difference)}，退款成功后修改生效。` : '差价为0，确认后直接修改生效。' }); if (!yes.confirm) return;
+    const yes = await this.askOnce({ title: '确认修改订单？', content: difference > 0 ? `顾客需补 ¥${money(difference)}，补款完成前暂停制作或发货；超时撤销本次修改。` : difference < 0 ? `原路退差价 ¥${money(-difference)}，退款成功后修改生效。` : '差价为0，确认后直接修改生效。' }); if (!yes.confirm || this.data.busy) return; // 评审4-UI P3-6：确认弹窗回来后再查一次 busy
     this.changeToken = this.changeToken || token('change'); this.setData({ busy: true });
     try {
       const c = await api.call('createOrderChange', { ...this.changePayload(), quoteToken: this.data.changePreview.quoteToken, requestId: this.changeToken }, { loading: '提交改单', quietCodes: [NEED_OWNER] }); this.setData({ changeOpen: false }); wx.showToast({ title: c.difference > 0 ? '请顾客在订单页补款' : '已提交修改', icon: 'none' }); await this.load(); } catch (e) { if (api.isCode(e, NEED_OWNER)) { this.changeToken = null; wx.showModal({ title: '金额较大，需店主操作', content: e.message || '这次改单退差价超过店员可直接操作的金额，请联系店主处理。', showCancel: false, confirmText: '知道了' }); } else if (api.isCode(e, 'CHANGE_QUOTE_CHANGED') || api.isCode(e, 'CHANGE_REQUEST_MISMATCH')) { this.setData({ changePreview: null }); this.changeToken = null; } } finally { this.setData({ busy: false }); }
+  },
+  /** 同一时刻只弹一个确认框（评审4-UI P3-6）：快速双击第二次直接返回“未确认” */
+  async askOnce(opts) {
+    if (this.asking) return { confirm: false };
+    this.asking = true;
+    try { return await ask(opts); } finally { this.asking = false; }
   },
   /** 统一的忙碌守卫（评审2-UI #27）：执行期间 busy=true，按钮显示禁用，重复点击忽略 */
   async busyRun(fn) {
@@ -129,7 +135,7 @@ Page({
   },
   async cancelChange() {
     const c = this.data.o.pendingChange; if (!c || this.data.busy) return;
-    const yes = await ask({ title: '撤销本次改单？', content: '未完成补款的修改将撤销，新增库存释放，恢复原订单履约。' }); if (!yes.confirm) return;
+    const yes = await this.askOnce({ title: '撤销本次改单？', content: '未完成补款的修改将撤销，新增库存释放，恢复原订单履约。' }); if (!yes.confirm || this.data.busy) return; // 评审4-UI P3-6：确认弹窗回来后再查一次 busy
     await this.busyRun(async () => { await api.call('cancelOrderChange', { id: c._id || c.id }, { loading: true }); await this.load(); });
   },
   openStock(e) { const r = this.data.refunds.find((r) => r._id === e.currentTarget.dataset.id); if (!r) return; this.setData({ stockOpen: true, stockRefundId: r._id, stockLines: r.items.map((l) => ({ ...l, maxQty: Math.max(0, l.qty - (l.returnedQty || 0)), selectedQty: Math.max(0, l.qty - (l.returnedQty || 0)), name: (this.data.o.items.find((i) => (i.lineId || i.productId + ':' + i.skuId) === l.lineId) || {}).name || '商品' })) }); },
