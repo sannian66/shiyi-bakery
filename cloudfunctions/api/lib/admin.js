@@ -237,7 +237,8 @@ function pendingWhere(kind) {
 }
 async function dashboard() {
   const start = cnDayStart();
-  const [todayOrders, pendingDinein, pendingDelivery, pendingShip, unpaid, secret, beat, testCount, authAlerts, maintenanceState] = await Promise.all([
+  const [todayOrders, pendingDinein, pendingDelivery, pendingShip, unpaid, secret, beat, testCount,
+    authAlerts, maintenanceState, keyMissing] = await Promise.all([
     getAll(C('orders').where({ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']), mock: _.neq(true), transactionId: _.neq('MOCK') }).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), Infinity),
     C('orders').where(pendingWhere('instore')).count(),
     C('orders').where(pendingWhere('courier')).count(),
@@ -248,6 +249,7 @@ async function dashboard() {
     C('orders').where(_.and([{ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']) }, _.or([{ mock: true }, { transactionId: 'MOCK' }])])).count(),
     auth.internalAuthAlerts(), // 评审3 P2-2：内部调用被拒（缺密钥 / 不一致）逐条提醒，按来源云函数各一条
     getDoc('counters', 'maintenance-state'),
+    auth.internalKeyMissing(),
   ]);
   const income = todayOrders.reduce((s, o) => s + netReceived(o), 0);
   return {
@@ -261,7 +263,7 @@ async function dashboard() {
     mockPay: pay.isMock(),
     // 只在有一个还能用的弱邀请码时提醒（一次性邀请码平时没有可用码是正常状态）
     weakInviteCode: inviteState(secret).active && isWeakCode(inviteState(secret).code),
-    internalKeyMissing: auth.internalKeyMissing(),
+    internalKeyMissing: keyMissing,
     internalAuthAlerts: authAlerts,
     // 「超时未付款自动取消」「每天自动补货」都靠定时任务；它没在跑时在首页提醒店主
     timerOk: !!beat && beat.at > now() - TIMER_STALE_MIN * 60e3,

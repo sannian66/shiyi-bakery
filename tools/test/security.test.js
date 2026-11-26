@@ -350,3 +350,22 @@ test('评审3 P2-2：正式环境 api 没配密钥也按来源记录（unconfigu
   assert.equal((await call('__payNotify', { orderNo: 'X' })).code, 403);
   assert.ok(errors.some((e) => /internal auth alert write failed/.test(e)));
 });
+
+test('评审3 P3-1：模拟环境没配密钥时，内部入口也要过模拟二次确认；未确认按正式环境拒绝、记告警、首页提醒', async () => {
+  shop.MOCK_ENVS.push('shop-prod-7f3a');
+  try {
+    mock.__state.env = 'shop-prod-7f3a'; // 在 MOCK_ENVS 里，但环境 ID 不像测试环境，也没写 mockPayEnv
+    as('');
+    const r = await call('__fulfillmentWorker');
+    assert.equal(r.code, 403);
+    assert.equal(mock.__store().counters['internal-auth-alert'].sources.fulfillmentWorker.reason, 'unconfigured');
+    as('boss'); await call('login'); await call('joinAdmin', { code: shop.ADMIN_INVITE_CODE });
+    assert.equal((await call('dashboard')).data.internalKeyMissing, true);
+    // 店主在 settings/secret 写 mockPayEnv=当前环境后放行
+    await db().collection('settings').doc('secret').update({ data: { mockPayEnv: 'shop-prod-7f3a' } });
+    as('');
+    assert.equal((await call('__fulfillmentWorker')).ok, true);
+    as('boss');
+    assert.equal((await call('dashboard')).data.internalKeyMissing, false);
+  } finally { shop.MOCK_ENVS.splice(shop.MOCK_ENVS.indexOf('shop-prod-7f3a'), 1); }
+});

@@ -74,7 +74,8 @@ async function checkInternalCall(event, openid) {
   if (openid) return { ok: false, reason: 'openid' };
   const key = internalKey();
   if (!key) {
-    if (pay.isMock()) return { ok: true, trusted: false };
+    // 评审3 P3-1：与付款一致，模拟环境还要过第二道确认（环境 ID 像测试环境，或 settings/secret.mockPayEnv 等于当前环境），否则按正式环境拒绝。
+    if (pay.isMock() && await pay.mockConfirmed()) return { ok: true, trusted: false };
     console.error('[内部入口] 云函数环境变量 INTERNAL_KEY 未配置，已拒绝 ' + action +
       '。请按 docs/上线指南.md 给 api、payNotify、logisticsNotify、printBridge、fulfillmentWorker 配置同一个 INTERNAL_KEY。');
     await recordInternalAlert(action, 'unconfigured');
@@ -89,8 +90,8 @@ async function checkInternalCall(event, openid) {
   }
   return { ok: true, trusted: true };
 }
-/** 后台首页提醒：正式环境没配内部密钥时，支付回调、物流回调、打印桥都会被拒绝。 */
-const internalKeyMissing = () => !internalKey() && !pay.isMock();
+/** 后台首页提醒：正式环境（含未通过二次确认的模拟环境）没配内部密钥时，支付回调、物流回调、打印桥都会被拒绝。 */
+const internalKeyMissing = async () => !internalKey() && !(pay.isMock() && await pay.mockConfirmed());
 
 const ALERT_WINDOW_MS = 24 * 3600e3;
 const ALERT_TEXT = {
