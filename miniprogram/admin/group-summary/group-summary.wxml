@@ -56,7 +56,7 @@
   <view wx:if="{{shippingBatch}}" class="card">
     <view class="card-title">合并邮费退款 · {{shippingBatch.statusText}}</view>
     <view class="small">已收 ¥{{f.money(shippingBatch.totalShippingAmount)}} / 应收 ¥{{f.money(shippingBatch.expectedShippingAmount)}} / 退差额 ¥{{f.money(shippingBatch.refundAmount)}}</view>
-    <view wx:for="{{shippingBatch.results}}" wx:key="orderId" class="small">订单 {{item.orderId}} · ¥{{f.money(item.amount)}} · {{item.statusText}}<text wx:if="{{item.error}}"> {{item.error}}</text></view>
+    <view wx:for="{{shippingBatch.results}}" wx:key="orderId" class="small break-all">订单 {{item.orderId}} · ¥{{f.money(item.amount)}} · {{item.statusText}}<text wx:if="{{item.error}}"> {{item.error}}</text></view>
     <view class="op" bindtap="pollShippingBatch" hover-class="tap-dim" aria-role="button">刷新退款进度</view>
   </view>
   <view class="between bar">

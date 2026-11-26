@@ -58,13 +58,13 @@
     <view class="between"><text class="card-title">逐笔资金核对</text><text class="op" bindtap="checkFunds" hover-class="tap-dim" aria-role="button">核对昨天</text></view>
     <view class="small muted">每天自动核对前一天；有异常会在后台首页提醒。</view>
     <view wx:if="{{funds}}" class="small {{funds.anomalyCount ? 'warn-text' : ''}}">{{funds.statusText}}</view>
-    <view wx:for="{{funds.anomalies}}" wx:key="ref" class="small">{{item.text}} · {{item.ref}}</view>
+    <view wx:for="{{funds.anomalies}}" wx:key="ref" class="small break-all">{{item.text}} · {{item.ref}}</view>
   </view>
   <view class="card">
     <view class="between"><text class="card-title">微信对账单核对</text><text class="op" bindtap="checkWechatBill" hover-class="tap-dim" aria-role="button">核对昨天</text></view>
     <view class="small muted">下载微信支付交易和退款对账单，与本程序的付款、退款逐笔比对；每天 10 点后自动核对前一天。</view>
     <view wx:if="{{wxBill}}" class="small {{wxBill.warn ? 'warn-text' : ''}}">{{wxBill.statusText}}</view>
-    <view wx:for="{{wxBill.anomalies}}" wx:key="ref" class="small">{{item.text}} · {{item.ref}}</view>
+    <view wx:for="{{wxBill.anomalies}}" wx:key="ref" class="small break-all">{{item.text}} · {{item.ref}}</view>
   </view>
   <block wx:if="{{loaded}}">
   <view class="card">
@@ -90,7 +90,7 @@
       </view>
       <view class="small muted">{{item.timeText}} {{item.note}}</view>
       <view wx:if="{{item.walletDelta}}" class="small">余额变动 {{item.walletText}}</view>
-      <view wx:if="{{item.orderId}}" class="small muted" data-v="{{item.orderId}}" bindtap="copy" hover-class="tap-dim" aria-role="button">订单 {{item.orderId}}</view>
+      <view wx:if="{{item.orderId}}" class="small muted break-all" data-v="{{item.orderId}}" bindtap="copy" hover-class="tap-dim" aria-role="button" aria-label="订单号{{item.orderId}}，点按复制">订单 {{item.orderId}}（点按复制）</view>
     </view>
     <empty wx:if="{{!rows.length}}" text="没有流水" />
     <view wx:if="{{hasMore}}" class="small muted">{{loadingMore ? '加载中…' : '上滑加载更多记录'}}</view>

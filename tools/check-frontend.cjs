@@ -1191,6 +1191,14 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
    for(const m of code.matchAll(/<image\b(?:[^<>"']|"[^"]*"|'[^']*')*>/g))assert.ok(/aria-hidden=|aria-label=/.test(m[0]),path.relative(ROOT,file)+': '+m[0].slice(0,80)+' 缺 aria-hidden 或 aria-label');
   }
  });
+ await test('第三轮UI P3 布局：订单号/对账引用等无空格长串可换行，不撑出屏幕；资金页订单号写明可点按复制',()=>{
+  const read=(rel)=>fs.readFileSync(path.join(ROOT,rel),'utf8');
+  assert.equal((read('admin/finance/finance.wxml').match(/class="small break-all">\{\{item\.text\}\} · \{\{item\.ref\}\}/g)||[]).length,2);
+  assert.ok(/class="small muted break-all"[^>]*bindtap="copy"[^>]*>订单 \{\{item\.orderId\}\}（点按复制）/.test(read('admin/finance/finance.wxml')));
+  assert.ok(/shippingBatch\.results\}\}" wx:key="orderId" class="small break-all"/.test(read('admin/group-summary/group-summary.wxml')));
+  assert.ok(/class="order-ref break-all"[^>]*>原单 \{\{oid\}\}/.test(read('admin/fulfillment/fulfillment.wxml')));
+  assert.ok(/\.break-all \{ word-break: break-all;/.test(read('app.wxss')));
+ });
  /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
