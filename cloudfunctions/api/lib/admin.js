@@ -237,7 +237,7 @@ function pendingWhere(kind) {
 }
 async function dashboard() {
   const start = cnDayStart();
-  const [todayOrders, pendingDinein, pendingDelivery, pendingShip, unpaid, secret, beat, testCount, courier] = await Promise.all([
+  const [todayOrders, pendingDinein, pendingDelivery, pendingShip, unpaid, secret, beat, testCount, courier, transport] = await Promise.all([
     getAll(C('orders').where({ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']), mock: _.neq(true), transactionId: _.neq('MOCK') }).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), Infinity),
     C('orders').where(pendingWhere('instore')).count(),
     C('orders').where(pendingWhere('courier')).count(),
@@ -247,6 +247,7 @@ async function dashboard() {
     getDoc('counters', 'timer'),
     C('orders').where(_.and([{ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']) }, _.or([{ mock: true }, { transactionId: 'MOCK' }])])).count(),
     require('./fulfillment').courierCancelAlert(),
+    require('./fulfillment').transportExceptionAlert(),
   ]);
   const income = todayOrders.reduce((s, o) => s + netReceived(o), 0);
   return {
@@ -264,6 +265,7 @@ async function dashboard() {
     // 「超时未付款自动取消」「每天自动补货」都靠定时任务；它没在跑时在首页提醒店主
     timerOk: !!beat && beat.at > now() - TIMER_STALE_MIN * 60e3,
     ...courier, // O4-P2：跑腿被配送平台取消、待重新发单
+    ...transport, // O5-P2-1：退签/退回/返回中等运单异常
   };
 }
 

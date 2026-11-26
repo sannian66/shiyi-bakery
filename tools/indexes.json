@@ -812,6 +812,21 @@
       ],
       "for": "平台已取消但订单暂不能退回待配送的运单告警（fulfillment.courierCancelAlert，O4-P2）",
       "source": "code"
+    },
+    {
+      "collection": "orders",
+      "fields": [
+        {
+          "name": "logisticsExceptionAt",
+          "order": "asc"
+        },
+        {
+          "name": "status",
+          "order": "asc"
+        }
+      ],
+      "for": "运单异常（退签/退回/返回中）告警（fulfillment.transportExceptionAlert，O5-P2-1）",
+      "source": "code"
     }
   ]
 }

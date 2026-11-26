@@ -1240,6 +1240,15 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.ok(/o\.courierCancelledAt/.test(fs.readFileSync(path.join(ROOT, 'admin/fulfillment/fulfillment.wxml'), 'utf8')));
  });
  /* ORDERS4_TESTS_END */
+ /* ORDERS5_TESTS_START */
+ await test('O5-P2-1 运单异常：后台首页告警列出订单并可点进订单详情；发货页订单标出运单异常', async () => {
+  const wxml = fs.readFileSync(path.join(ROOT, 'admin/index/index.wxml'), 'utf8');
+  assert.ok(/wx:if="\{\{d\.transportException\}\}"/.test(wxml));
+  const row = wxml.split('\n').find((l) => /wx:for="\{\{d\.transportExceptionOrders\}\}"/.test(l)) || '';
+  assert.ok(/aria-role="button"/.test(row) && /hover-class=/.test(row) && /admin\/order\/order\?id=\{\{item\._id\}\}/.test(row) && /bindtap="go"/.test(row), '每单可点进订单详情');
+  assert.ok(/o\.logisticsExceptionAt/.test(fs.readFileSync(path.join(ROOT, 'admin/fulfillment/fulfillment.wxml'), 'utf8')));
+ });
+ /* ORDERS5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
 })().catch(e=>{console.error(e);process.exitCode=1});

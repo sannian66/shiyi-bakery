@@ -447,7 +447,7 @@ async function expireJob(opts = {}) {
  * 发货满 10 天自动确认收货：每单在事务内重读，只在仍是 shipped 且没有任何资金锁时完成。
  * P3-2：带资金锁/取消后到账的单在同一事务里记 autoCompleteCheckAt 推迟 30 分钟，出错的写入 errors 并推迟，队头不会被卡死。
  */
-const AUTO_COMPLETE_RETRY_MS = 30 * 60e3;
+const AUTO_COMPLETE_RETRY_MS = 30 * 60e3, AUTO_COMPLETE_EXCEPTION_MS = 6 * 3600e3;
 async function autoCompleteJob({ deadline } = {}) {
   const t = now();
   const shipped = await C('orders').where(_.and([{ status: 'shipped', shippedAt: _.lt(t - AUTO_COMPLETE_MS) },
@@ -462,6 +462,10 @@ async function autoCompleteJob({ deadline } = {}) {
         if (!cur || cur.status !== 'shipped' || !(cur.shippedAt < now() - AUTO_COMPLETE_MS)) return false;
         if (hasFinancialLock(cur) || cur.paidAfterCancel) {
           await tx.collection('orders').doc(o._id).update({ data: { autoCompleteCheckAt: now() + AUTO_COMPLETE_RETRY_MS } }); return false;
+        }
+        // P2-1：运单异常（退签/退回/返回中等）的单不自动确认收货，等店员处理（首页有告警）。
+        if (cur.logisticsStatus === 'exception' || cur.logisticsExceptionAt > 0) {
+          await tx.collection('orders').doc(o._id).update({ data: { autoCompleteCheckAt: now() + AUTO_COMPLETE_EXCEPTION_MS } }); return false;
         }
         await tx.collection('orders').doc(o._id).update({ data: { status: 'completed', finishedAt: now(), autoCompleted: true } }); return true;
       });
