@@ -4,6 +4,8 @@
   <text class="hand intro-t">一起接龙，统一烤、统一寄</text>
   <text class="muted small">截团后按单烤制，烤好就发，比平时更新鲜</text>
 </view>
+<!-- 评审4-UI P3-4：已有列表时刷新失败，保留旧列表并轻提示 -->
+<view wx:if="{{loadError && list.length}}" class="state-error" bindtap="load" hover-class="tap-dim" aria-role="button">团购没刷新成功 · 点这里重试</view>
 <view wx:for="{{list}}" wx:key="_id" class="g {{item.state}}" aria-role="button" aria-label="{{item.title}}" data-id="{{item._id}}" bindtap="open" hover-class="tap-dim">
   <image class="cover" aria-hidden="true" src="{{f.cover(item.cover || item.items[0].image)}}" mode="aspectFill" lazy-load />
   <view class="g-body">
