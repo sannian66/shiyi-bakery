@@ -1,34 +1,18 @@
 const crypto = require('crypto');
 // 单改作为独立申请：原订单、暂占库存、补退款全部完成后再生效。
-const { C, _, bad, now, txn, getDoc, getSettings, str, logError, logFail } = require('./common');
+const { C, _, bad, now, txn, getDoc, str, logError, logFail } = require('./common');
 const finance = require('./finance');
+// 改单生效（钱动之后让改单落到订单上）与对外视图在 lib/change-commit.js：finance 退款落账/补款入账要调用它，
+// 放在不依赖 finance 入口与 changes 的下层，消除 finance ↔ changes 循环（fix/eng4）。
+const changeCommit = require('./change-commit');
+const { publicChange, COMMITTABLE, commitChange, CHANGE_RETRY_MS, deferCommit, commitOrDefer, markRefundedIn } =
+  changeCommit;
 const { requireAdmin, isOwner } = require('./auth');
 const orders = require('./orders');
 const model = require('./order-model');
 const pay = require('./pay');
 const notify = require('./notify');
 const shop = require('../shop.config');
-function publicChange(c) {
-  return {
-    _id: c._id,
-    id: c._id,
-    orderId: c.orderId,
-    status: c.status,
-    difference: c.difference,
-    total: c.nextBill.total,
-    nextItems: c.nextBill.items,
-    nextAddress: c.nextAddress,
-    nextRemark: c.nextRemark,
-    expireAt: c.expireAt,
-    paymentId: c.paymentId || '',
-    refundId: c.refundId || '',
-    createdAt: c.createdAt,
-    appliedAt: c.appliedAt || 0,
-    commitError: c.commitError || '',
-    notifyStatus: c.notifyStatus || '',
-    notifyError: c.notifyError || '',
-  };
-}
 function assertEditable(o) {
   if (!o || o.status !== 'paid' || o.paidAfterCancel || o.stockReturned) bad('此单不可修改，请走售后退款');
   if (model.hasFinancialLock(o)) bad('订单有进行中的改单或退款');
@@ -422,61 +406,6 @@ async function awaitingChangePayments() {
     notified: c.notifyStatus === 'sent',
   }));
 }
-/**
- * 可以生效的改单状态：ready（无差价）、paid（补款已入账）、refunded（退差价已到账）；
- * 旧数据 refunding 且退款已成功的同样可以生效（O4-P1：退款成功后生效失败不再永久锁单）。
- */
-const COMMITTABLE = ['ready', 'paid', 'refunded'];
-async function commitChange(id) {
-  const settings = await getSettings();
-  return txn(async (tx) => {
-    const c = await finance.read(tx, 'order_changes', id);
-    if (!c || c.status === 'applied') return false;
-    if (c.status === 'refunding') {
-      const r = await finance.read(tx, 'refunds', c.refundId);
-      if (!r || r.status !== 'success') return false;
-    } else if (!COMMITTABLE.includes(c.status)) return false;
-    const o = await finance.read(tx, 'orders', c.orderId);
-    if (!o || o.pendingChangeId !== id || (o.version || 0) !== c.oldVersion) bad('改单版本不一致，请保持暂停并核对');
-    // O5-P3-1：改单后还有商品（如团购 A→B 换品）订单仍有效，返还原商品不减参团人数；改成空单才算退团。
-    await orders.adjustStock(tx, o, c.returnedItems, 'return', { leave: !c.nextBill.items.length });
-    const delta = c.nextBill.goodsAmount - c.nextBill.discountAmount - c.oldGoodsNet;
-    await finance.changeConsumption(tx, o.openid, delta, settings.memberLevels, !!o.mock);
-    await finance.ledger(tx, 'change-sales-' + id, {
-      type: 'sale_adjustment',
-      openid: o.openid,
-      orderId: o._id,
-      changeId: id,
-      mock: !!o.mock,
-      amount: Math.abs(delta),
-      salesDelta: delta,
-      note: '改单更新商品净消费',
-    });
-    const data = {
-      ...c.nextBill,
-      address: c.nextAddress,
-      remark: c.nextRemark,
-      pendingChangeId: '',
-      financialLock: false,
-      version: c.oldVersion + 1,
-      shippingRefundedAmount: c.shippingWaived || 0,
-      lastChangeId: id,
-      changedAt: now(),
-      ...(c.mergedWaived !== undefined ? { mergedShippingRefunded: c.mergedWaived } : {}),
-    }; // 评审4 P3-7
-    if (!c.nextBill.items.length) {
-      data.status = 'refunded';
-      data.finishedAt = now();
-    }
-    Object.assign(data, orders.statusAfterUnlock(o, data)); // O13
-    await tx.collection('orders').doc(o._id).update({ data });
-    await tx
-      .collection('order_changes')
-      .doc(id)
-      .update({ data: { status: 'applied', appliedAt: now() } });
-    return true;
-  });
-}
 async function payChange(openid, { id, method = 'wechat' }, ctx) {
   const c = await getDoc('order_changes', id);
   if (!c || c.openid !== openid) bad('补款单不存在');
@@ -535,51 +464,6 @@ async function cancelOrderChange(operator, { id }, system = false) {
   });
   return { ok: true };
 }
-const CHANGE_RETRY_MS = 5 * 60e3;
-const WECHAT_STEP_MS = () => pay.PAY_TIMEOUT_MS || 8e3; // 与 finance 超时取消同一估算
-const REFUNDING_CHECK_MS = 10 * 60e3; // 退差价发起 10 分钟后仍是 refunding 才去核对（正常流程几秒内完成）
-const CHANGE_RETRY_MAX_MS = 2 * 3600e3;
-/** 生效失败的退避：5 分钟起翻倍，最长 2 小时；连续失败次数落库供首页告警。 */
-const commitBackoff = (fails) => Math.min(CHANGE_RETRY_MAX_MS, CHANGE_RETRY_MS * 2 ** Math.max(0, fails - 1));
-async function deferCommit(c, e) {
-  await logError('change-commit', c._id, e);
-  const fails = (c.commitFails || 0) + 1;
-  await C('order_changes')
-    .doc(c._id)
-    .update({
-      data: {
-        nextCheckAt: now() + commitBackoff(fails),
-        commitError: String((e && e.message) || '改单生效失败').slice(0, 100),
-        commitFails: fails,
-        commitFailedAt: now(),
-      },
-    })
-    .catch(logFail('change-commit-defer', c._id));
-}
-/**
- * O4-P1：钱已经动了（补款入账或退差价成功）之后再让改单生效。生效失败不向上抛（钱已到账，不能让调用方以为没退/没收），
- * 记录 commitError 并按退避交给维护重试；维护和首页告警都按状态扫描，不会漏掉。
- */
-async function commitOrDefer(id) {
-  try {
-    return await commitChange(id);
-  } catch (e) {
-    const c = await getDoc('order_changes', id).catch(logFail('change-commit-read', id));
-    if (c) await deferCommit(c, e);
-    else await logError('change-commit', id, e);
-    return false;
-  }
-}
-/** 退差价确认成功：改单从 refunding 标为 refunded（事务内、幂等），之后由生效或维护推进；供 finance 退款落账事务调用。 */
-async function markRefundedIn(tx, changeId, refundId) {
-  const c = await finance.read(tx, 'order_changes', changeId);
-  if (!c || c.status !== 'refunding' || c.refundId !== refundId) return false;
-  await tx
-    .collection('order_changes')
-    .doc(changeId)
-    .update({ data: { status: 'refunded', refundedAt: now() } });
-  return true;
-}
 /** 旧数据：停在 refunding 的改单，退款已成功就补标 refunded；退款仍在处理返回 false。 */
 async function syncRefunded(c) {
   return txn(async (tx) => {
@@ -588,6 +472,8 @@ async function syncRefunded(c) {
     return markRefundedIn(tx, c._id, c.refundId);
   });
 }
+const WECHAT_STEP_MS = () => pay.PAY_TIMEOUT_MS || 8e3; // 与 finance 超时取消同一估算
+const REFUNDING_CHECK_MS = 10 * 60e3; // 退差价发起 10 分钟后仍是 refunding 才去核对（正常流程几秒内完成）
 async function maintenance({ deadline } = {}) {
   const t = now();
   let cancelled = 0,

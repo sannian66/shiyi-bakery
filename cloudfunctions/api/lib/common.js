@@ -120,6 +120,8 @@ async function txGet(tx, coll, id) {
     throw e;
   }
 }
+/** 事务内用 txGet，事务外（只读报价等）用 getDoc；两者都只把“不存在”当 null。 */
+const readDoc = (tx, coll, id) => (tx ? txGet(tx, coll, id) : getDoc(coll, id));
 
 /** 读取上限：任何「取全部」都不允许无上限读取（云函数 60 秒、回包 1MB）。 */
 const READ_CAP = 5000;
@@ -522,6 +524,7 @@ module.exports = {
   cnDayStart,
   getDoc,
   txGet,
+  readDoc,
   isNotFound,
   getAll,
   getAllCapped,

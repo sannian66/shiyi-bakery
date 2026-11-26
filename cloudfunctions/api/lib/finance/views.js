@@ -1,0 +1,94 @@
+// 资金对外视图：付款/流水/退款/充值单的公开字段，以及订单详情的资金信息 orderFinance。
+const { C, getDoc } = require('../common');
+const changeCommit = require('../change-commit');
+function publicPayment(p) {
+  return {
+    _id: p._id,
+    paymentNo: p.paymentNo,
+    purpose: p.purpose,
+    amount: p.amount,
+    method: p.method,
+    status: p.status,
+    paidAt: p.paidAt || 0,
+    refundedAmount: p.refundedAmount || 0,
+  };
+}
+// 顾客侧只返回白名单字段，不带店员/店主 openid（operator 等）。
+function publicLedgerRow(r) {
+  return {
+    _id: r._id,
+    type: r.type,
+    amount: r.amount || 0,
+    walletDelta: r.walletDelta || 0,
+    balanceDelta: r.balanceDelta || r.walletDelta || 0,
+    note: r.note || '',
+    createdAt: r.createdAt,
+    orderId: r.orderId || '',
+    topupId: r.topupId || '',
+    paymentMethod: r.paymentMethod || '',
+    mock: !!r.mock,
+  };
+}
+function publicRefund(r) {
+  return {
+    _id: r._id,
+    status: r.status,
+    purpose: r.purpose || '',
+    amount: r.amount,
+    goodsAmount: r.goodsAmount || 0,
+    shippingAmount: r.shippingAmount || 0,
+    orderId: r.orderId || '',
+    topupId: r.topupId || '',
+    changeId: r.changeId || '',
+    reason: r.reason || '',
+    requiresReturn: !!r.requiresReturn,
+    stockReturned: !!r.stockReturned,
+    stockReturnError: r.stockReturnError || '',
+    items: (r.items || []).map((l) => ({
+      lineId: l.lineId,
+      productId: l.productId,
+      skuId: l.skuId,
+      qty: l.qty,
+      amount: l.amount,
+      returnedQty: l.returnedQty || 0,
+    })),
+    error: r.error || '',
+    errCode: (r.lastError && r.lastError.code) || '',
+    needsAttention: !!r.needsAttention,
+    checkFails: r.checkFails || 0,
+    nextCheckAt: r.nextCheckAt || 0,
+    failedAt: r.failedAt || 0,
+    resolution: r.resolution || '',
+    resolutionNote: r.resolutionNote || '',
+    createdAt: r.createdAt,
+    finishedAt: r.finishedAt || 0,
+  };
+}
+function publicTopup(t) {
+  return {
+    _id: t._id,
+    amount: t.amount,
+    status: t.status,
+    mock: !!t.mock,
+    consumedAmount: t.consumedAmount || 0,
+    refundedAmount: t.refundedAmount || 0,
+    pendingRefundAmount: t.pendingRefundAmount || 0,
+    createdAt: t.createdAt,
+    paidAt: t.paidAt || 0,
+    expireAt: t.expireAt || 0,
+  };
+}
+async function orderFinance(o) {
+  const [payments, refunds] = await Promise.all([
+    C('payments').where({ orderId: o._id }).get(),
+    C('refunds').where({ orderId: o._id }).get(),
+  ]);
+  const c = o.pendingChangeId ? await getDoc('order_changes', o.pendingChangeId) : null;
+  return {
+    paymentRecords: payments.data.map(publicPayment),
+    refunds: refunds.data.map(publicRefund),
+    pendingChange: c ? changeCommit.publicChange(c) : null,
+  };
+}
+
+module.exports = { publicPayment, publicLedgerRow, publicRefund, publicTopup, orderFinance };

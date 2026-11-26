@@ -373,9 +373,36 @@ test('RC5 资金锁与来源/履约方式只有 order-model 一份实现，各�
   assert.deepEqual(model.statusAfterUnlock({ status: 'paid', shippedAt: 1, financialLock: true }), {});
 });
 
-test('RC4 orders 不再在函数内散落 require(./finance)，事务读统一 txGet', () => {
+test('RC4 api 云函数模块之间没有循环依赖（含函数内 require）；fulfillment 不依赖 orders、事务读统一 txGet', () => {
+  // fix/eng4：finance 拆成 lib/finance/ 子模块、库存与改单生效下沉到 stock / change-commit 后，循环归零。
+  // 原先数 orders.js 里 require('./finance') 的次数；现在直接检查整张依赖图（不需要 madge，Node 16 兼容层也能跑）。
+  const API = path.join(LIB, '..');
+  const graph = new Map();
+  const walk = (dir) =>
+    fs.readdirSync(dir, { withFileTypes: true }).forEach((e) => {
+      const f = path.join(dir, e.name);
+      if (e.isDirectory()) return e.name !== 'node_modules' && walk(f);
+      if (!e.name.endsWith('.js')) return;
+      const deps = [...fs.readFileSync(f, 'utf8').matchAll(/require\(\s*'(\.{1,2}\/[^']+)'\s*\)/g)].map((m) => {
+        const t = path.resolve(path.dirname(f), m[1]);
+        return fs.existsSync(t + '.js') ? t + '.js' : fs.existsSync(t) && fs.statSync(t).isFile() ? t : t + '/index.js';
+      });
+      graph.set(f, deps);
+    });
+  walk(API);
+  const state = new Map();
+  const cycles = [];
+  const visit = (f, stack) => {
+    if (state.get(f) === 'done') return;
+    if (state.get(f) === 'open') return cycles.push(stack.slice(stack.indexOf(f)).map((x) => path.relative(API, x)));
+    state.set(f, 'open');
+    for (const d of graph.get(f) || []) visit(d, [...stack, d]);
+    state.set(f, 'done');
+  };
+  for (const f of graph.keys()) visit(f, [f]);
+  assert.deepEqual(cycles, [], '出现循环依赖');
+  assert.ok(graph.get(path.join(LIB, 'finance.js')).every((d) => !/[\\/](orders|changes)\.js$/.test(d)));
   const code = fs.readFileSync(path.join(LIB, 'orders.js'), 'utf8');
-  assert.equal((code.match(/require\('\.\/finance'\)/g) || []).length, 1);
   assert.ok(!/finance\(\)\.read\(/.test(code));
   assert.ok(
     !/require\('\.\/orders'\)/.test(fs.readFileSync(path.join(LIB, 'fulfillment.js'), 'utf8')),

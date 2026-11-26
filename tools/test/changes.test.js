@@ -275,7 +275,14 @@ test('评审3 P2-8：退款与改单入口统一用 hasFinancialLock，历史锁
   }
   const fs = require('fs');
   const path = require('path');
-  for (const f of ['finance.js', 'changes.js']) {
+  const lib = path.join(__dirname, '../../cloudfunctions/api/lib');
+  // fix/eng4：finance 拆到 lib/finance/ 后逐个子模块检查
+  const files = [
+    'changes.js',
+    'change-commit.js',
+    ...fs.readdirSync(path.join(lib, 'finance')).map((x) => 'finance/' + x),
+  ];
+  for (const f of files) {
     const src = fs.readFileSync(path.join(__dirname, '../../cloudfunctions/api/lib', f), 'utf8');
     assert.doesNotMatch(
       src,

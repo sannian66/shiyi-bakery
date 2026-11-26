@@ -20,6 +20,8 @@ const shop = require(path.join(API_DIR, 'shop.config.js'));
 const common = require(path.join(API_DIR, 'lib/common.js'));
 const { C, cnDayStart, cnDate } = common;
 const orders = require(path.join(API_DIR, 'lib/orders.js'));
+// fix/eng4：未付款取消返库在 lib/stock.js（orders 原样转出同一函数），资金模块直接调用它
+const stock = require(path.join(API_DIR, 'lib/stock.js'));
 const finance = require(path.join(API_DIR, 'lib/finance.js'));
 const changes = require(path.join(API_DIR, 'lib/changes.js'));
 const admin = require(path.join(API_DIR, 'lib/admin.js'));
@@ -274,19 +276,20 @@ test('P3-1 顾客取消时付款单在事务外读取后才被发起微信支付
   live();
   mock.__state.openid = 'alice';
   const o = await create();
-  const raw = orders.cancelUnpaid;
-  orders.cancelUnpaid = async (...args) => {
+  assert.equal(orders.cancelUnpaid, stock.cancelUnpaid, 'orders 转出的就是 stock 的同一函数');
+  const raw = stock.cancelUnpaid;
+  stock.cancelUnpaid = async (...args) => {
     // 模拟同一顾客的 payRecord 在取消事务之前完成统一下单并写入 initiatedAt
     await C('payments')
       .doc(o._id)
       .update({ data: { method: 'wechat', initiatingAt: Date.now(), initiatedAt: Date.now() } });
-    orders.cancelUnpaid = raw;
+    stock.cancelUnpaid = raw;
     return raw(...args);
   };
   try {
     await assert.rejects(orders.cancelOrder('alice', { id: o._id }), /付款处理中/);
   } finally {
-    orders.cancelUnpaid = raw;
+    stock.cancelUnpaid = raw;
   }
   assert.equal(store().orders[o._id].status, 'unpaid', '没有在未关单时取消');
   assert.equal(mock.__state.closeCalls.length, 0);
