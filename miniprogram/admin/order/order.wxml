@@ -174,7 +174,8 @@
         <view class="flex1">{{item.name}}<view class="small muted">{{item.skuName}}</view></view>
         <text>¥{{f.money(item.price)}} +</text>
       </view>
-      <empty wx:if="{{!candidates.length}}" text="没有可选商品" />
+      <view wx:if="{{candidatesError}}" class="state-error" hover-class="tap-dim" aria-role="button" bindtap="retryCandidates">商品没加载出来：{{candidatesError}} · 点这里重试</view>
+      <empty wx:elif="{{!candidates.length}}" text="没有可选商品" />
     </view>
   </sheet>
   <sheet show="{{stockOpen}}" title="验收可再售商品" bind:close="closeStock">

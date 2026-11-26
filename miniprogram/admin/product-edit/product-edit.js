@@ -1,6 +1,6 @@
 const api = require('../../utils/api');
 const { chooseImages, uploadImages, uploadFailed } = require('../../utils/upload');
-const { requestId, parseYuan, yuanInput } = require('../../utils/util');
+const { requestId, parseYuan, yuanInput, back } = require('../../utils/util');
 
 const yuan = yuanInput; // 金额格式统一：分 ↔ 元 走 util
 const fen = (y) => parseYuan(y);
@@ -201,7 +201,7 @@ Page({
           // 已归档：清掉“未保存改动”提醒再返回，避免返回时又弹“确定离开”（第三轮 UI P3）
           this.clearDirty();
           wx.showToast({ title: '已归档', icon: 'none' });
-          wx.navigateBack();
+          back('/admin/products/products');
         } catch (e) {} finally { this.removing = false; }
       },
     });

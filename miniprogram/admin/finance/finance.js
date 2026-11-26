@@ -1,5 +1,5 @@
 const api = require('../../utils/api');
-const { money, parseYuan, time, ledgerLabel, refundLabel, cnTs, navigate, signedYuan } = require('../../utils/util');
+const { money, parseYuan, time, ledgerLabel, refundLabel, cnTs, navigate, signedYuan, back } = require('../../utils/util');
 const refundResolve = require('../../utils/refund-resolve');
 const privacy = require('../../utils/privacy');
 const ANOMALY = { payment_missing_ledger: '付款没有入账流水', payment_amount_mismatch: '付款与流水金额不符', refund_missing_ledger: '退款没有流水',
@@ -18,7 +18,7 @@ Page({
   onReachBottom() { this.loadMore(); },
   async load() {
     try {
-      const login = await getApp().login(); if (!login || !login.isOwner) { wx.showToast({ title: '资金功能仅店主可用', icon: 'none' }); wx.navigateBack(); return; }
+      const login = await getApp().login(); if (!login || !login.isOwner) { wx.showToast({ title: '资金功能仅店主可用', icon: 'none' }); back('/admin/index/index'); return; }
       const openid = this.target || (this.data.users[this.data.userIndex] || {})._id;
       this.page = 0;
       const [r, issues] = await Promise.all([api.call('financeLedger', this.query(openid, 0), { loading: '读取流水' }), this.target ? null : api.call('refundIssues', {}, { silent: true }).catch(() => null)]);

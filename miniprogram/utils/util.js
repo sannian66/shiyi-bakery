@@ -142,7 +142,13 @@ function navigate(url) {
   wx.navigateTo({ url, fail: () => wx.redirectTo({ url, fail: () => wx.reLaunch({ url }) }) });
 }
 
+/** 返回上一页；没有上一页（分享、扫码、通知直接进入）时改开 fallback（自查同评审3-UI P3-18） */
+function back(fallback) {
+  wx.navigateBack({ fail: () => wx.reLaunch({ url: fallback || '/pages/index/index' }) });
+}
+
 module.exports = {
+  back,
   cnParts, cnDate, cnHM, cnTs, shipmentState, requestId, navigate, money, yuan, signedYuan, parseYuan, yuanInput,
   time, countdown, statusText, decorateOrder, parseScene, TYPE, pad, fulfillmentOf, ledgerLabel, refundLabel,
 };

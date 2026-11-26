@@ -1,5 +1,5 @@
 const api = require('../../utils/api');
-const { decorateOrder, time, navigate } = require('../../utils/util');
+const { decorateOrder, time, navigate, back } = require('../../utils/util');
 const privacy = require('../../utils/privacy');
 const STATUS = { queued: '等待电脑打印', printing: '电脑正在处理', spooled: '已提交电脑打印队列', uncertain: '打印结果待现场核对', failed: '提交失败', cancelled: '已取消' };
 const ask = (options) => new Promise((resolve) => wx.showModal({ ...options, success: resolve, fail: () => resolve({ confirm: false }) }));
@@ -46,7 +46,7 @@ Page({
     } catch (e) {
       if (version !== this.loadVersion) return;
       this.setData({ loading: false, loadError: e.message || '标签任务读取失败，请刷新重试', canPrint: false });
-      if (e.code === 403) wx.navigateBack();
+      if (e.code === 403) back('/admin/index/index');
     } finally { if (version === this.loadVersion) this.schedulePoll(); }
   },
   refresh() { this.load(); },

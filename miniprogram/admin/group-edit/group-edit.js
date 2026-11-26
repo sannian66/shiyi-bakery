@@ -1,5 +1,5 @@
 const api = require('../../utils/api');
-const { cnDate, cnHM, cnTs, requestId, parseYuan, yuanInput } = require('../../utils/util');
+const { cnDate, cnHM, cnTs, requestId, parseYuan, yuanInput, back } = require('../../utils/util');
 const { chooseImages, uploadImages, uploadFailed } = require('../../utils/upload');
 
 // 开团、截团、取货、交寄时间一律按北京时间（F14），不随店员手机时区
@@ -144,7 +144,7 @@ Page({
       const res = await api.call('saveGroup', id ? { group } : { group, requestId: this.createRequestId }, { loading: '保存中' });
       wx.showModal({
         title: id ? '已保存' : '开团成功', showCancel: false, content: savedText(res),
-        success: () => wx.navigateBack(),
+        success: () => back('/admin/groups/groups'),
       });
     } catch (e) {
       this.saving = false;

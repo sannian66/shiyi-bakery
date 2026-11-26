@@ -1480,6 +1480,34 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.equal((wxml.match(/<price wx:if="\{\{quote\}\}" value="\{\{quote\.total\}\}"/g) || []).length, 2, '两处合计只在有报价时显示金额');
   assert.equal((wxml.match(/<text wx:else class="[^"]*">待核对<\/text>/g) || []).length, 2);
  });
+ await test('UI5 P3-16/17/18/19 后台订单：从详情返回保留已加载页数；待出餐/待配送都写明自动刷新；单号为空点交寄有提示；归档后返回失败改回订单列表；改单候选商品读取失败显示错误和重试而非“没有可选商品”', async () => {
+  const h = harness(), p = h.page('admin/orders/orders');
+  const rows = (n, off = 0) => Array.from({ length: n }, (_, i) => ({ _id: 'o' + (off + i), status: 'paid', items: [] }));
+  h.api(async (a, q) => (a === 'adminOrders' ? rows(20, q.page * 20) : {}));
+  p.onShow(); await flush(); p.onReachBottom(); await flush(); assert.equal(p.data.list.length, 40); assert.equal(p.page, 2);
+  p.onHide(); const before = h.calls.length; p.onShow(); await flush();
+  const pages = h.calls.slice(before).filter((c) => c.action === 'adminOrders').map((c) => c.params.page);
+  eq(pages.sort(), [0, 1], '返回时按已加载页数整体刷新'); assert.equal(p.data.list.length, 40); assert.equal(p.page, 2);
+  const ow = fs.readFileSync(path.join(ROOT, 'admin/orders/orders.wxml'), 'utf8');
+  assert.ok(/wx:if="\{\{tab === 'dinein' \|\| tab === 'delivery'\}\}"[^>]*>每 20 秒自动刷新/.test(ow), '两个轮询 tab 都提示');
+  const h2 = harness(), d = h2.page('admin/order/order'); d.id = 'O1'; d.setData({ expressNo: '' });
+  await d.ship(); assert.ok(h2.events.some((x) => x[0] === 'toast' && /请先填写快递单号/.test(x[1].title)));
+  h2.wx.navigateBack = (r) => (r && r.fail ? r.fail({}) : null); h2.api(async () => ({}));
+  await d.remove(); assert.ok(h2.events.some((x) => x[0] === 'redirect' && x[1] === '/admin/orders/orders'), '分享/扫码直接进入时返回失败改回列表');
+  const h3 = harness(), c = h3.page('admin/order/order'); h3.api(async (a) => { if (a === 'products') throw new Error('网络断了'); return {}; });
+  c.setData({ o: { editable: true, items: [], source: 'menu' } }); await c.openChange();
+  assert.equal(c.data.candidates.length, 0); assert.match(c.data.candidatesError, /网络断了/);
+  h3.api(async (a) => (a === 'products' ? { products: [{ _id: 'p', name: '可颂', onSale: true, images: [], skus: [{ id: 's', name: '默认', price: 100 }] }] } : {}));
+  await c.retryCandidates(); assert.equal(c.data.candidatesError, ''); assert.equal(c.data.candidates.length, 1);
+  const dw = fs.readFileSync(path.join(ROOT, 'admin/order/order.wxml'), 'utf8');
+  assert.ok(/wx:if="\{\{candidatesError\}\}"[^>]*bindtap="retryCandidates"/.test(dw) && /<empty wx:elif="\{\{!candidates\.length\}\}" text="没有可选商品"/.test(dw));
+ });
+ await test('UI5 自查 返回上一页都带兜底：从分享/扫码/通知直接进入（没有上一页）时不卡住，util.back 返回失败改用 reLaunch', () => {
+  for (const file of files(ROOT).filter((f) => f.endsWith('.js'))) assert.ok(!/wx\.navigateBack\(\s*\)/.test(fs.readFileSync(file, 'utf8')), path.relative(ROOT, file) + ': navigateBack 需带 fail 兜底（可用 util.back）');
+  const h = harness(), util = h.load(path.join(ROOT, 'utils/util.js')); const seen = [];
+  h.wx.navigateBack = (r) => r.fail({}); h.wx.reLaunch = (r) => seen.push(r.url);
+  util.back('/admin/index/index'); eq(seen, ['/admin/index/index']);
+ });
  /* UI5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

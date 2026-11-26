@@ -1,5 +1,5 @@
 const api = require('../../utils/api');
-const { navigate } = require('../../utils/util');
+const { navigate, back } = require('../../utils/util');
 const alert = require('../../utils/order-alert');
 
 /** 后台首页轮询待办的间隔（评审2-UI #14） */
@@ -51,7 +51,7 @@ Page({
         try { this.setData({ fundsAlert: await api.call('fundsAlerts', {}, { silent: true }) }); } catch (err) { this.setData({ fundsAlert: null }); }
       } else this.setData({ fundsAlert: null });
     } catch (e) {
-      if (e.code === 403) return wx.navigateBack();
+      if (e.code === 403) return back('/pages/mine/mine');
       const msg = (e && e.message) || '网络不太好';
       // 已有数据（下拉刷新失败）保留旧数据，只轻提示
       if (this.data.d) wx.showToast({ title: msg, icon: 'none' });
