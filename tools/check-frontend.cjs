@@ -1566,6 +1566,16 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const st = fs.readFileSync(path.join(ROOT, 'admin/settings/settings.wxml'), 'utf8');
   assert.ok(!/<button class="hero-action/.test(st) && (st.match(/class="op[^"]*" [^>]*bindtap="(?:moveHeroProduct|removeHeroProduct)"/g) || []).length === 3);
  });
+ await test('UI5 P3-7 营业数据：近 30 天柱子太细时，读数旁有“前一天/后一天”大热区按钮逐日切换，到头置灰', () => {
+  const h = harness(), p = h.page('admin/stats/stats');
+  p.setData({ bars: [{ date: 'a' }, { date: 'b' }, { date: 'c' }], sel: 2 });
+  p.step(ev({ d: -1 })); assert.equal(p.data.sel, 1); p.step(ev({ d: -1 })); p.step(ev({ d: -1 })); assert.equal(p.data.sel, 0, '到第一天停住');
+  p.step(ev({ d: 1 })); assert.equal(p.data.sel, 1);
+  const w = fs.readFileSync(path.join(ROOT, 'admin/stats/stats.wxml'), 'utf8');
+  assert.ok(/class="op step\{\{sel <= 0 \? ' is-busy' : ''\}\}"[^>]*data-d="-1" bindtap="step"[^>]*>‹ 前一天/.test(w));
+  assert.ok(/class="op step\{\{sel >= bars\.length - 1 \? ' is-busy' : ''\}\}"(?:[^>"]|"[^"]*")*data-d="1" bindtap="step"[^>]*>后一天 ›/.test(w));
+  assert.ok(/\.step \{[^}]*min-height: var\(--hit\)/.test(fs.readFileSync(path.join(ROOT, 'admin/stats/stats.wxss'), 'utf8')), '按钮热区 88rpx 高');
+ });
  /* UI5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

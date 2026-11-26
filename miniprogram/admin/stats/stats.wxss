@@ -9,6 +9,8 @@
 .readout > text + text { margin-left: var(--sp-2); } /* flex gap 在 iOS 14.5 以下不生效，改用相邻兄弟 margin（评审2-UI #12） */
 .readout { display: flex; align-items: baseline; margin: var(--sp-xs) 0 var(--sp-2h); }
 .ro-date { color: var(--ink-2); }
+.steps { margin: calc(-1 * var(--sp-2)) 0 var(--sp-1); }
+.step { min-height: var(--hit); padding: 0 var(--sp-2); }
 .ro-val { font-size: var(--fs-h3); font-weight: 600; }
 
 /* —— 柱状图 ——

@@ -68,5 +68,9 @@ Page({
   },
 
   pick(e) { this.setData({ sel: e.currentTarget.dataset.i }); },
+  step(e) {
+    const sel = Math.max(0, Math.min(this.data.bars.length - 1, this.data.sel + Number(e.currentTarget.dataset.d)));
+    if (sel !== this.data.sel) this.setData({ sel });
+  },
   toggleTable() { this.setData({ showTable: !this.data.showTable }); },
 });
