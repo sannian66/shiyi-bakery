@@ -6,7 +6,7 @@ const ask = (options) => new Promise((resolve) => wx.showModal({ ...options, suc
 const token = () => 'label-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 
 Page({
-  data: { order: null, orderId: '', isOwner: false, serviceUrl: '', devices: [], jobs: [], deviceIndex: 0, selectedDeviceName: '', printerName: '店内标签机', pairing: null, busy: false, loading: true, loadError: '', pendingPrint: false, canPrint: false },
+  data: { order: null, orderId: '', isOwner: false, serviceUrl: '', devices: [], jobs: [], deviceIndex: 0, selectedDeviceName: '', printerName: '店内标签机', pairing: null, busy: false, loading: true, loaded: false, loadError: '', pendingPrint: false, canPrint: false },
   onLoad(q) {
     this.orderId = q.orderId || '';
     this.requestKey = 'label-print-request:' + this.orderId;
@@ -21,7 +21,8 @@ Page({
     clearTimeout(this.pollTimer);
     if (this.visible) this.pollTimer = setTimeout(() => this.load(true), 8000);
   },
-  async load(silent = false) {
+  // 失败只在页内显示（第三轮 UI P3），不再同时弹通用提示，也不再与“还没有配对/暂无任务”空态同时出现
+  async load(silent = true) {
     const version = this.loadVersion = (this.loadVersion || 0) + 1;
     clearTimeout(this.pollTimer);
     try {
@@ -40,7 +41,7 @@ Page({
         order, devices, deviceIndex, serviceUrl: result.serviceUrl || '', selectedDeviceName: (devices[deviceIndex] || {}).name || '', isOwner: !!(login && login.isOwner),
         jobs: (result.jobs || []).map((j) => ({ ...j, statusText: STATUS[j.status] || '处理中', timeText: time(j.createdAt), canCancel: j.status === 'queued' || j.status === 'failed' })),
         canPrint: !!order && !order.archived && !order.locked && ['paid', 'shipped', 'completed'].includes(order.status) && order.count > 0,
-        loading: false, loadError: '', pendingPrint: !!this.pendingRequest,
+        loading: false, loaded: true, loadError: '', pendingPrint: !!this.pendingRequest,
       });
     } catch (e) {
       if (version !== this.loadVersion) return;

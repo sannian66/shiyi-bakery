@@ -2,6 +2,7 @@
 <view class="page adm-page">
   <view class="between heading"><text class="hand">商品标签</text><text class="op" bindtap="refresh" hover-class="tap-dim" aria-role="button">刷新</text></view>
   <view class="card small guide">芯烨 XP-246B · USB · 40×30mm 标签纸。店内 Windows 电脑打开打印客户端并连接打印机后，即可接收这里的标签任务。</view>
+  <view wx:if="{{loading && !loaded}}" class="state-loading" aria-label="正在加载"><view class="skel skel-card short"></view><view class="skel skel-card short"></view></view>
   <view wx:if="{{loadError}}" class="card error" bindtap="refresh" hover-class="tap-dim" aria-role="button">{{loadError}} · 点这里重试</view>
   <view wx:if="{{order}}" class="card">
     <view class="between"><text>本单 {{order.count}} 张标签</text><text wx:if="{{order.mock}}" class="stamp">测试订单</text></view>
@@ -29,7 +30,7 @@
     <view class="small muted">{{item.lastSeenText ? '最近连接：' + item.lastSeenText : '等待电脑客户端连接'}}</view>
     <view wx:if="{{isOwner}}" class="op danger disconnect" data-id="{{item.id}}" bindtap="revoke" hover-class="tap-dim" aria-role="button">断开连接</view>
   </view>
-  <empty wx:if="{{!loading && !devices.length}}" text="还没有配对打印电脑" />
+  <empty wx:if="{{loaded && !devices.length}}" text="还没有配对打印电脑" />
   <view wx:if="{{isOwner}}" class="card pairing">
     <view class="card-title">配对 Windows 打印客户端</view>
     <view wx:if="{{serviceUrl}}" class="small op" bindtap="copyServiceUrl" hover-class="tap-dim" aria-role="button">复制打印服务地址</view>
@@ -55,7 +56,7 @@
     <view wx:if="{{item.status === 'uncertain'}}" class="small error result-note">请先核对电脑打印队列与实际出纸。确认需要后，再从订单详情创建复打任务。</view>
     <view wx:if="{{item.canCancel}}" class="op danger" data-id="{{item.id}}" bindtap="cancel" hover-class="tap-dim" aria-role="button">取消任务</view>
   </view>
-  <empty wx:if="{{!loading && !jobs.length}}" text="暂无标签打印任务" />
+  <empty wx:if="{{loaded && !jobs.length}}" text="暂无标签打印任务" />
   <view class="small muted footnote">商品标签打印不会改变订单的制作、核销、发货和库存状态。</view>
 </view>
 <home-btn />

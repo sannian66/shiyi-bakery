@@ -1130,6 +1130,16 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const wxml=fs.readFileSync(path.join(ROOT,'admin/tables/tables.wxml'),'utf8');
   assert.ok(/aria-label="\{\{item\.name\}\}，点按改名"/.test(wxml)&&/aria-label="删除\{\{item\.name\}\}"/.test(wxml)&&/aria-label="\{\{qrName\}\}的点单二维码/.test(wxml));
  });
+ await test('第三轮UI P3 标签打印页：加载失败不与“还没有配对/暂无任务”空态同时出现，失败不重复弹提示，首次加载有骨架',async()=>{
+  const h=harness(),p=h.page('admin/label-printer/label-printer');p.onLoad({orderId:'O1'});p.visible=true;
+  h.api(async()=>{throw new Error('网络断了')});await p.load();
+  assert.equal(p.data.loaded,false);assert.match(p.data.loadError,/网络断了/);assert.ok(h.calls.every(c=>c.opts&&c.opts.silent),'失败只在页内显示');
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/label-printer/label-printer.wxml'),'utf8');
+  assert.ok(/<empty wx:if="\{\{loaded && !devices\.length\}\}"/.test(wxml)&&/<empty wx:if="\{\{loaded && !jobs\.length\}\}"/.test(wxml),'空态只在加载成功后显示');
+  assert.ok(/wx:if="\{\{loading && !loaded\}\}" class="state-loading"/.test(wxml));
+  h.api(async(a)=>a==='labelPrintJobs'?{devices:[],jobs:[]}:a==='adminOrder'?{_id:'O1',status:'paid',items:[]}:{});await p.load();assert.equal(p.data.loaded,true);assert.equal(p.data.loadError,'');
+  p.onUnload();
+ });
  /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
