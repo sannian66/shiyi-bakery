@@ -219,34 +219,18 @@ async function timerJob({ source = '', eventType = '' } = {}) {
   return runMaintenance(TIMER_BUDGET_MS);
 }
 
-/** 平台来源为 wx_trigger，或事件带 Type/type 且含 timer（含大小写变体与异常值，便于排查触发器配置）。 */
-function looksLikeTimer(event, source) {
-  if (source.split(',')[0] === 'wx_trigger') return true;
-  if (event === null || typeof event !== 'object') return false;
-  return [event.Type, event.type].some((t) => typeof t === 'string' && /timer/i.test(t));
-}
-async function recordTimerDiagnostic(event, ctx) {
-  const source = typeof ctx.SOURCE === 'string' ? ctx.SOURCE.slice(0, 128) : '';
-  // SOURCE 来自平台上下文；不能仅凭顾客传入 Type=Timer 就写诊断记录。
-  if (ctx.OPENID && source.split(',')[0] !== 'wx_trigger') return;
-  // 评审2 P3-6：只给“像定时事件”的调用写诊断（平台来源 wx_trigger，或事件 Type/type 含 timer）；
-  // 支付回调、物流回调、打印桥等普通无 OPENID 调用不再每次多写一次数据库。
-  if (!looksLikeTimer(event, source)) return;
-  try {
-    const objectEvent = event !== null && typeof event === 'object';
-    const type = objectEvent ? event.Type : undefined;
-    const eventType = typeof type === 'string' ? type.slice(0, 64) : type === undefined ? '' : typeof type;
-    const eventKeys = objectEvent ? ['Type', 'type', 'TriggerName', 'Time', 'Message', 'action', 'data', 'body', 'event', 'payload'].filter((key) => Object.prototype.hasOwnProperty.call(event, key)) : [];
-    await C('counters').doc('timer-diagnostic-api').set({ data: {
-      at: now(), source, eventType, eventKind: event === null ? 'null' : Array.isArray(event) ? 'array' : typeof event,
-      hasOpenid: !!ctx.OPENID, eventKeys,
-    } });
-  } catch (_) { console.error('timer diagnostic api write failed'); }
-}
+// 定时诊断与 fulfillmentWorker 同一份实现（shared/runtime.js，由 tools/cloud-shared 生成，评审4-code P3-2）。
+// 只给“像定时事件”的调用写诊断；支付回调、物流回调、打印桥等普通无 OPENID 调用不多写数据库（评审2 P3-6）。
+const recordTimerDiagnostic = require('./shared/runtime').timerDiagnosticRecorder({
+  label: 'api', docId: 'timer-diagnostic-api', write: (id, data) => C('counters').doc(id).set({ data }),
+});
 
 // ---------- 内部入口（P2-1：共享密钥） ----------
 // 只接受 payNotify / logisticsNotify / printBridge / fulfillmentWorker 带 INTERNAL_KEY 的调用；带 OPENID 或密钥不对一律 403。
-const internalError = (fallback) => (e) => ({ ok: false, code: e.code || 500, msg: e.code ? e.message : fallback });
+// 评审4-code P2-1：只有 BizError（业务拒绝）把 code 与原文返回给调用方；其余意外异常一律 500 + 固定文案，原因只进 errors。
+const internalError = (fallback) => (e) => (e instanceof BizError ? { ok: false, code: e.code, msg: e.message } : { ok: false, code: 500, msg: fallback });
+/** 内部入口的意外异常写 errors（scope=internal、action；logError 自带 console.error，且不记 event，不会带出 internalKey）。 */
+const logInternal = (action, refId, e) => (e instanceof BizError ? null : logError('internal', refId, e, { action }));
 const INTERNAL = {
   // 打印桥：clientIp 只信带密钥信封里 printBridge 填的平台 IP；未核对密钥（测试环境）一律按同一个桶限流。
   __labelPrinterBridge: async (event, trusted) => {
@@ -261,7 +245,7 @@ const INTERNAL = {
     // 评审3 P2-1：回调带的微信付款时间 time_end 作为查单缺字段时的补充（以查单结果为准）。
     const timeEnd = String(event.timeEnd || '').slice(0, 40);
     try { return await finance().verifyPayment(orderNo, { timeEnd }); } catch (e) {
-      console.error('payNotify verify', e && e.message);
+      await logInternal('__payNotify', orderNo, e);
       return internalError('查单失败，等待微信重试')(e);
     }
   },
@@ -279,6 +263,7 @@ async function handleInternal(event, openid) {
   const check = await auth.checkInternalCall(event, openid);
   if (!check.ok) return { ok: false, code: 403, msg: '仅允许云端内部调用' };
   try { return await INTERNAL[event.action](event, check.trusted); } catch (e) {
+    await logInternal(event.action, event.action, e);
     return internalError(INTERNAL_FALLBACK[event.action] || '履约任务处理失败')(e);
   }
 }

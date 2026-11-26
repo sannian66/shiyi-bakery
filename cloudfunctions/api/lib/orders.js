@@ -221,7 +221,7 @@ function returnBatches(order, l, fallbackAt) {
 /** P3-9：这次返还是否把订单剩下的商品全部退回（按行 ID 对齐；改单暂占的新行 ID 不同，不会误判）。 */
 function returnsWholeOrder(order, lines) {
   const left = model.remaining(order); if (!left.length) return false;
-  const keyOf = (l) => l.lineId || l.productId + ':' + l.skuId;
+  const keyOf = model.lineIdOf;
   return left.every((r) => lines.filter((l) => keyOf(l) === keyOf(r)).reduce((n, l) => n + int(l.qty), 0) === r.qty);
 }
 async function adjustGroupStock(tx, order, lines, direction, join, leave) {

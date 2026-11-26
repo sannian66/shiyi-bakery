@@ -78,13 +78,13 @@ jobs:
       # error 失败；warning 按规则不得超过 tools/lint-baseline.json（只许减少）
       - name: ESLint（warning 基线）
         run: npm run lint
-      # 云函数覆盖率门槛（Node 22 内置覆盖率，不需要额外依赖）：行 96%、分支 83%、函数 94%（评审2 P2-7 补齐物流适配器测试后提高），略低于当前值，只许升不许降
+      # 云函数覆盖率门槛（Node 22 内置覆盖率，不需要额外依赖）：门槛以 package.json 的 test:coverage 为准（tooling.test.js 核对文档一致），略低于当前值，只许升不许降
       - name: 云函数测试覆盖率门槛
         run: npm run test:coverage
       # madge：只允许 tools/check-cycles.cjs 里登记的存量循环，新增循环即失败
       - name: 循环依赖检查
         run: npm run check:cycles
-      - name: Prettier（仅已纳入格式化的文件，见 .prettierignore）
+      - name: Prettier（新增文件默认检查；存量清单见 .prettierignore，只许删）
         run: npm run format:check
       # 评审2 P3-12：依赖安全审计。根目录只有开发工具（无生产依赖），high 以上即失败。
       - name: npm audit（根目录生产依赖）

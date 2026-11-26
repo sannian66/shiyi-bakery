@@ -16,10 +16,11 @@ async function ensureOwnerMark(list) {
   if (owner && !owner.owner) await C('users').doc(owner._id).update({ data: { owner: true } });
   return owner;
 }
+/** 已读到的用户文档是不是店员：店员判断只在这里写（评审4-code P3-3）。 */
+const isAdminUser = (u) => !!u && u.role === 'admin';
 async function isAdmin(openid) {
   if (!openid) return false;
-  const u = await getDoc('users', openid);
-  return !!u && u.role === 'admin';
+  return isAdminUser(await getDoc('users', openid));
 }
 async function requireAdmin(openid) {
   if (!(await isAdmin(openid))) bad('没有管理权限', 403);
@@ -112,6 +113,6 @@ async function internalAuthAlerts(at = now()) {
 }
 
 module.exports = {
-  admins, ownerIn, ensureOwnerMark, isAdmin, requireAdmin, isOwner, requireOwner,
+  admins, ownerIn, ensureOwnerMark, isAdminUser, isAdmin, requireAdmin, isOwner, requireOwner,
   INTERNAL_KEY_ENV, INTERNAL_ACTIONS, INTERNAL_SOURCE, checkInternalCall, internalKeyMissing, internalAuthAlerts,
 };

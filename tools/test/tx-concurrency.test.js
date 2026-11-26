@@ -17,7 +17,8 @@ const store = () => mock.__store();
 const as = (openid) => { mock.__state.openid = openid; };
 /** 并发调用入口：getWXContext 在 main 开头同步读取，所以逐个切换 openid 再发起即可。 */
 function callAs(openid, action, p = {}) { as(openid); return api.main({ action, ...p }, {}); }
-const concurrent = () => { mock.__state.txMode = 'optimistic'; mock.__state.txYield = true; };
+// 评审4-code P2-2：乐观并发已是默认；本文件的 mock 自检需要“冲突直接抛出、不自动重跑”来观察先提交者胜，显式关掉重跑。
+const concurrent = () => { mock.__state.txMode = 'optimistic'; mock.__state.txYield = true; mock.__state.txRetries = 0; };
 const originalError = console.error;
 test.beforeEach(() => { mock.__reset(); shop.MOCK_PAY = true; shop.MCH_ID = ''; console.error = () => {}; });
 test.afterEach(() => { console.error = originalError; });

@@ -170,12 +170,7 @@ test('C12：读库只把「不存在」当 null，网络异常抛出且不覆盖
 });
 
 test('C12：履约、标签、后台、商品的事务读统一用 common.txGet，网络异常让事务失败而不是当成不存在', async () => {
-  const fs = require('fs'), path = require('path');
-  for (const f of ['fulfillment.js', 'label-printing.js', 'admin.js', 'catalog.js']) {
-    const code = fs.readFileSync(path.join(__dirname, '../../cloudfunctions/api/lib', f), 'utf8');
-    assert.ok(!/\.get\(\)\.catch\(\(\) => \(\{\}\)\)/.test(code), f + '：事务读不能吞掉异常');
-    assert.ok(!/catch \(_\) \{ return null; \}/.test(code), f + '：不能把所有异常当成不存在');
-  }
+  // 结构约束（.get().catch(() => ({}))、catch 一律 return null）改由 ESLint 规则拦截，见 lint-rules.test.js（评审4-code P3-1）。
   const netErr = Object.assign(new Error('request timeout'), { errCode: -501001 });
   // 店员邀请码：读用户档案超时，不能被当成新用户、也不能记一次输错
   await put('settings', 'secret', { inviteCode: 'GOODCODE' });

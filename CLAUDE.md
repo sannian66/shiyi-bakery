@@ -15,8 +15,8 @@
 - `tableList` 只在 `ADMIN` 下（测试选桌）；顾客只能凭扫码桌码 `table` 解析单桌，新桌码用密码学随机数。
 - `lib/catalog.js`：商品、分类、桌台、开团、图文及库存补货；`lib/rules.js`：北京时间营业时段及临时暂停；`lib/pricing.js`：活动分摊与费用。
 - `lib/orders.js`：订单来源/履约兼容、下单与库存、报价、取消；`lib/finance.js`：独立付款、原路退款、储值、追加流水、邮费退款任务及对账；`lib/changes.js`：后台改单、差价及暂占库存。
-- `lib/fulfillment.js`：核销、制作、合包、运单持久任务及物流状态；`lib/integrations/`：快递100、达达及HTTP适配；`lib/admin.js`：后台订单、统计、归档和权限；`lib/notify.js`：订阅通知，文案按 `source`+`fulfillment`（团购堂食/自取、跑腿、快递）生成，兼容旧 `type`，自取提示出示核销码。
-- `payNotify` 转发到 `api.__payNotify`，服务器查单确认金额与归属后入账。`logisticsNotify` 接收原始HTTP body，快递回调验签，达达回调后认证查询。内部入口（`__payNotify`/`__logisticsNotify`/`__fulfillmentWorker`/`__labelPrinterBridge`）由 `lib/auth.checkInternalCall` 校验：带OPENID拒绝，并且必须带与云函数环境变量 `INTERNAL_KEY` 一致的 `internalKey`（5个云函数配置同一值）；未配置时只有通过模拟二次确认（`pay.mockConfirmed`）的测试环境放行，其余（含未确认的模拟环境）拒绝；api 未配置、调用方没带密钥（missing）或不一致（mismatch）都按来源云函数记 `counters/internal-auth-alert`（不含密钥），后台首页 `dashboard.internalAuthAlerts` 逐条提醒最近24小时。打印配对限流的 `clientIp` 只信带密钥信封里 printBridge 填的平台IP。`api` 不得开HTTP访问或未登录访问。定时事件只认平台上下文 `SOURCE`：`api` 与 `fulfillmentWorker` 同一规则，`wx_trigger` 接受大小写 Type，大写 `Timer` 另允许 `wx_devtools`；无来源或伪造来源拒绝。
+- `lib/fulfillment.js`：核销、制作、合包、运单持久任务及物流状态；`lib/integrations/`：快递100、达达及HTTP适配；`lib/admin.js`：后台订单、统计、归档及店员管理（店员/店主判断在 `lib/auth.js`）；`lib/notify.js`：订阅通知，文案按 `source`+`fulfillment`（团购堂食/自取、跑腿、快递）生成，兼容旧 `type`，自取提示出示核销码。
+- `payNotify` 转发到 `api.__payNotify`，服务器查单确认金额与归属后入账。`logisticsNotify` 接收原始HTTP body，快递回调验签，达达回调后认证查询。内部入口（`__payNotify`/`__logisticsNotify`/`__fulfillmentWorker`/`__labelPrinterBridge`）由 `lib/auth.checkInternalCall` 校验：带OPENID拒绝，并且必须带与云函数环境变量 `INTERNAL_KEY` 一致的 `internalKey`（5个云函数配置同一值；读取密钥、定时诊断、转发失败写 `errors` 的共用代码只改 `tools/cloud-shared/`，运行 `npm run sync:shared` 复制到各云函数 `shared/`，副本与源不一致时测试和 deploy.sh 失败；内部入口意外异常写 `errors` 的 scope=internal）；未配置时只有通过模拟二次确认（`pay.mockConfirmed`）的测试环境放行，其余（含未确认的模拟环境）拒绝；api 未配置、调用方没带密钥（missing）或不一致（mismatch）都按来源云函数记 `counters/internal-auth-alert`（不含密钥），后台首页 `dashboard.internalAuthAlerts` 逐条提醒最近24小时。打印配对限流的 `clientIp` 只信带密钥信封里 printBridge 填的平台IP。`api` 不得开HTTP访问或未登录访问。定时事件只认平台上下文 `SOURCE`：`api` 与 `fulfillmentWorker` 同一规则，`wx_trigger` 接受大小写 Type，大写 `Timer` 另允许 `wx_devtools`；无来源或伪造来源拒绝。
 - `fulfillmentWorker` 每分钟续跑运单；`api` 每2分钟取消超时单、补货、核对退款、撤销超时改单与对账。后台首页（`dashboard`）有维护兜底（评审3 P3-17：其他店员操作不再顺带做，免得被拖慢最多20秒），但不替代触发器。后台 `timerOk` 看最近30分钟内 `counters/timer.at` 是否更新：触发器存在不等于心跳健康。维护子任务失败写 `errors`（scope=maintenance，`action`=maintenance:<任务>），`counters/maintenance-state.fails` 记连续失败轮数（成功清零、跳过不变），≥3 轮首页另提醒“维护任务异常”（`dashboard.maintenanceAlerts`）；用户请求意外 500 写 `errors`（scope=api、action，不含参数）。每轮维护有50秒预算，超时子任务留给下一轮。手动「一键补货」同样有40秒预算，没补完的商品与没顺延完的占用记在 `counters/manual-restock`（租约+游标，同一轮按 `restockRunId` 不重复补），由定时维护在自动补货后续跑。超时取消统一走 `finance.expireUnpaidOrders`（按 expireAt+_id 排序、每轮30单、查单失败按 `expireCheckAt` 退避5分钟），自动确认收货逐单事务重读并检查资金锁。共5个云函数（api、payNotify、fulfillmentWorker、logisticsNotify、printBridge），各自 `config.json` 固定 `timeout: 60`；云控制台最大超时60秒，不再按无法设置的120/180秒记载部署结果。
 - `shop.config.js` 配置商户号及通知模板；无商户号、`MOCK_PAY: true` 且当前云环境在 `MOCK_ENVS` 白名单内才是模拟（`MOCK_ENVS` 默认空，部署后需填测试环境ID，否则拒单），模拟时每个页面顶部显示“测试模式”横幅（`components/mock-banner`）；另需二次确认：环境ID带 test/dev/staging/sandbox 字样，或 `settings/secret.mockPayEnv` 等于当前环境ID，否则拒绝模拟付款并告警；有商户号会真实收款，无商户号且false拒绝新下单。测试余额与正式余额隔离，模拟交易不计正式统计，模拟订单不能发往真实物流；达达sandbox可测试。
 - 物流配置及历史版本存 `settings/integrations` 和版本文档，不返回公共 `getSettings`。已创建运单使用原配置版本，不更换账号盲目重试。
@@ -65,7 +65,8 @@ npm test                                   # 内存SDK业务测试，等同 node
 node tools/check-frontend.cjs              # 页面交互、路由、事件及静态检查（npm run check:frontend）
 npm run lint                               # ESLint：error 即失败；warning 按规则不得超过 tools/lint-baseline.json
 npm run check:cycles                       # madge 循环依赖：只允许 tools/check-cycles.cjs 里登记的存量循环
-npm run verify                             # 依次运行以上四项
+npm run format:check                       # Prettier：新增文件默认检查；.prettierignore 的存量清单只许删
+npm run verify                             # 依次运行以上四项，再加格式检查与覆盖率门槛（与 CI 一致）
 npm run test:coverage                      # 云函数覆盖率门槛（Node 22.8+ 内置覆盖率；行97/分支86/函数96，只许升）
 node tools/build-assets.mjs --fonts-only   # 刷新固定文案字体
 node tools/build-assets.mjs                # 会重新生成其他插画，需确有素材变更再运行
@@ -73,7 +74,7 @@ node tools/build-assets.mjs                # 会重新生成其他插画，需�
 
 - 测试命令只用 `npm test` 或 `node --test tools/test/*.test.js`（必须带 `*.test.js`：只写目录在 Node 22 上会报 Cannot find module）。测试和检查的数量不要写进文档，以 `npm test` / `check-frontend` 的输出为准。
 - 只跑部分测试：`node tools/test/run-tests.cjs fulfillment.test.js`（按完整文件名精确匹配，可省略 `.test.js`）。
-- 内存SDK（`tools/test/mock-sdk.js`）的事务只暴露 `collection(n).doc(id)`，事务内 where/orderBy/get/count/add、集合级 update/remove、空 id 直接抛错；默认串行，`__state.txMode='optimistic'` 按快照隔离并发（先提交者胜，写集冲突抛 -502001），`txConflicts` 注入冲突、`txYield` 交错执行；并发用例见 `tx-concurrency.test.js`（评审3 P2-10）。
+- 内存SDK（`tools/test/mock-sdk.js`）的事务只暴露 `collection(n).doc(id)`，事务内 where/orderBy/get/count/add、集合级 update/remove、空 id 直接抛错；默认与云数据库一致（评审4-code P2-2）：乐观快照隔离、写先缓冲、事务内读到自己的写，写集文档在事务开始后被任何人（含事务外写接口）改过就冲突（-502001），按 `txRetries`（默认2，同 SDK 回调式事务自动重跑）重跑，失败只丢弃本事务写集；只读文档不参与冲突判断（要防写偏斜须把守卫文档写进写集）。`txConflicts` 注入冲突、`txYield`（默认开）交错执行；`txMode='serial'` 只给需要确定顺序的用例显式打开，`SHIYI_TX=serial` 全量对照；并发用例见 `tx-concurrency.test.js`、`code4-tx.test.js`。
 - Node 版本：云函数线上运行时为 Nodejs16.13（`package.json` 的 `engines` 与 CI 最低版本），云函数代码不得用 16.13 没有的语法和全局对象（ESLint 已拦截 `structuredClone`、`fetch`）；本地开发建议 Node 22（`.nvmrc`）。Node 16 没有 `node:test`，`npm test` 自动改用 `tools/test/run-tests.cjs` 的逐文件兼容层；CI 在 16.13/18/22 上跑，并核对 16.13 与 22 的用例总数一致。lint、循环依赖检查需要 Node 18.18+。
 - 门禁只许变严：消掉 warning 后运行 `node tools/check-lint.cjs --update` 收紧基线；消掉循环后从 `tools/check-cycles.cjs` 的 `BASELINE` 删除。不要为让 CI 通过而提高基线或登记新循环。
 

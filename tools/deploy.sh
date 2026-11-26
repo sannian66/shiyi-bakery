@@ -123,6 +123,8 @@ for n in $NAMES; do
 done
 
 # ---------- 3. 部署前检查 ----------
+say "▶ 核对云函数共用代码副本（tools/cloud-shared → 各云函数 shared/）…"
+node tools/sync-shared.cjs --check || die "云函数共用代码副本过期：运行 node tools/sync-shared.cjs 并提交后再部署"
 say "▶ 运行业务测试（不会产生真实支付或物流费用）…"
 node tools/test/run-tests.cjs >${TMPDIR:-/tmp}/shiyi-deploy-test.log 2>&1 || { tail -40 ${TMPDIR:-/tmp}/shiyi-deploy-test.log; die "业务测试未通过，已停止部署。完整日志：${TMPDIR:-/tmp}/shiyi-deploy-test.log"; }
 say "  ✓ 业务测试通过"

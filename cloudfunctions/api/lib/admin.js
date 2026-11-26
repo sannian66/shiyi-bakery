@@ -1,6 +1,6 @@
 // 店员 / 订单处理 / 统计 / 桌码 / 设置
 const crypto = require('crypto');
-const { cloud, db, C, _, bad, now, txn, cnDate, cnHM, cnDayStart, getDoc, txGet, getAll, getAllCapped, getSettings, cleanSettings, storedImages, str, int } = require('./common');
+const { cloud, db, C, _, bad, now, txn, cnDate, cnHM, cnDayStart, getDoc, txGet, getAllCapped, getSettings, cleanSettings, storedImages, str, int } = require('./common');
 const { PAID_STATES, stripOrder } = require('./orders');
 const pay = require('./pay');
 const notify = require('./notify');
@@ -15,8 +15,9 @@ async function login(openid) {
     await C('users').doc(openid).set({ data: u });
   }
   const settings = await getSettings();
-  const owner = u.role === 'admin' ? ownerIn(await admins()) : null;
-  return { isAdmin: u.role === 'admin', isOwner: !!owner && owner._id === openid, settings, mockPay: pay.isMock(), tmplIds: notify.tmplIds() };
+  const staff = auth.isAdminUser(u);
+  const owner = staff ? ownerIn(await admins()) : null;
+  return { isAdmin: staff, isOwner: !!owner && owner._id === openid, settings, mockPay: pay.isMock(), tmplIds: notify.tmplIds() };
 }
 
 // ---------- 店主 ----------
@@ -165,7 +166,7 @@ async function joinAdmin(openid, { code, nickname }) {
     if (!hit) return recordJoinFail(tx, u, ref, t, global);
     if (hit.kind === 'weakBootstrap') return { weakBootstrap: true };
     // 已经是店员的人再输一次：只更新称呼，不动加入时间和店主身份，也不消耗一次性邀请码
-    const already = !!u && u.role === 'admin';
+    const already = auth.isAdminUser(u);
     const secretRef = tx.collection('settings').doc('secret');
     if (hit.kind === 'bootstrap') {
       const patch = { ...hit.patch, bootstrapUsedBy: openid };
@@ -311,15 +312,19 @@ function maintenanceAlerts(state) {
   });
 }
 
-/** 资金流水净额：优先用聚合一次算出，不支持聚合时分页累加。 */
+/**
+ * 资金流水净额：优先用聚合一次算出，不支持聚合时分页累加；分页读到上限时 truncated=true 交给前端提示，
+ * 不能悄悄少算（评审4-code P3-5）。
+ */
 async function cashFlowSince(start) {
   const where = { createdAt: _.gte(start), mock: _.neq(true) };
   const coll = C('ledger');
   if (typeof coll.aggregate === 'function') {
     const r = await coll.aggregate().match(where).group({ _id: null, sum: db.command.aggregate.sum('$cashDelta') }).end();
-    return (r.list && r.list[0] && r.list[0].sum) || 0;
+    return { sum: (r.list && r.list[0] && r.list[0].sum) || 0, truncated: false };
   }
-  return (await getAll(coll.where(where).orderBy('createdAt', 'asc').orderBy('_id', 'asc'), Infinity)).reduce((s, l) => s + (l.cashDelta || 0), 0);
+  const { rows, truncated } = await getAllCapped(coll.where(where).orderBy('createdAt', 'asc').orderBy('_id', 'asc'), Infinity);
+  return { sum: rows.reduce((s, l) => s + (l.cashDelta || 0), 0), truncated };
 }
 
 /** 营业数据：最近 N 天每天的收入和单数（按付款时间、北京时间算天），以及卖得最好的面包 */
@@ -380,7 +385,8 @@ async function stats({ days }) {
     categories: [...categories.values()].sort((a, b) => b.qty - a.qty),
     specifications: [...specifications.values()].filter((i) => i.qty > 0 || i.amount > 0).sort((a, b) => b.qty - a.qty || b.amount - a.amount),
     channels: [...channels.values()], fulfillments: [...fulfillments.values()],
-    cashFlow,
+    cashFlow: cashFlow.sum,
+    cashFlowTruncated: cashFlow.truncated,
     testCount: testCount.total,
     truncated: actualTotal > total,
   };

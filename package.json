@@ -11,9 +11,10 @@
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-include='cloudfunctions/**' --test-coverage-lines=97 --test-coverage-branches=86 --test-coverage-functions=96 tools/test/*.test.js",
     "check:frontend": "node tools/check-frontend.cjs",
     "check:cycles": "node tools/check-cycles.cjs",
+    "sync:shared": "node tools/sync-shared.cjs",
     "lint": "node tools/check-lint.cjs",
     "format:check": "prettier --check .",
-    "verify": "npm test && npm run check:frontend && npm run lint && npm run check:cycles",
+    "verify": "npm test && npm run check:frontend && npm run lint && npm run check:cycles && npm run format:check && npm run test:coverage",
     "deploy": "sh tools/deploy.sh"
   },
   "devDependencies": {
