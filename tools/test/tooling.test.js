@@ -56,9 +56,15 @@ test('文档：测试命令写法统一，不写死测试数量', () => {
     // 只写目录的写法在 Node 22 上报 Cannot find module
     assert.ok(!/node --test tools\/test\/?(?=[\s`'"，。）)]|$)/m.test(doc), `${f} 里有只写目录的 node --test 命令`);
   }
-  for (const f of ['CLAUDE.md', 'README.md']) {
+  // 评审2 P3-10：说明性文档都不写死测试/检查数量（历史快照只放 docs/部署记录.md）。
+  for (const f of ['CLAUDE.md', 'README.md', 'docs/上线指南.md', 'docs/功能规划.md', 'docs/公司账号上线计划.md']) {
     const doc = read(f);
     assert.ok(!/\d+\s*\/\s*\d+\s*(项)?\s*通过/.test(doc), `${f} 写死了测试数量，应写“以 npm test 输出为准”`);
+    assert.ok(!/(测试|检查|前端)[^。\n，；]{0,8}\d+\s*\/\s*\d+/.test(doc), `${f} 写死了 x/y 形式的测试数量`);
+    assert.ok(!/\d+\s*项(检查|用例)?\s*通过/.test(doc), `${f} 写死了“N 项通过”`);
+  }
+  for (const f of ['CLAUDE.md', 'README.md']) {
+    const doc = read(f);
     assert.ok(!/Node(\.js)?\s*18\s*或更高/.test(doc), `${f} 的 Node 版本说法与 engines（16.13）不一致`);
   }
 });

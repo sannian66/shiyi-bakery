@@ -4,7 +4,7 @@
 //
 // 运行：npm run check:cycles（需先在根目录 npm ci，Node 18.18+）。
 //
-// 存量循环来自审计 code.md RC4（2026-11-25 基线 5 个，2026-11-26 收紧到 3 个），都由 orders/finance/changes/fulfillment/admin
+// 存量循环来自审计 code.md RC4（以下面 BASELINE 为准，只减不增），都由 orders/finance/changes/fulfillment/admin
 // 之间的函数内 require 造成。消除某个循环后，把它从 BASELINE 删掉（脚本会提示哪几条已不存在）；
 // 加 --strict 时，基线里已经不存在的循环也算失败，用来确认白名单已收紧。
 // 不要为了让 CI 通过而往 BASELINE 里加新循环：改为把共享逻辑下沉到无依赖的模块（如 common.js）。
