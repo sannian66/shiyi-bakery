@@ -56,7 +56,7 @@
         <view wx:for="{{sec.products}}" wx:for-item="p" wx:key="_id" class="goods-item" hover-class="tap-hover" hover-stay-time="80" data-id="{{p._id}}" bindtap="openDetail" aria-role="button">
           <view class="pic-wrap">
             <image class="pic" aria-hidden="true" src="{{f.thumb(p.images[0])}}" mode="aspectFill" lazy-load />
-            <view wx:if="{{p.skus.length === 1 && p.skus[0].stock === 0}}" class="soldout"><text class="stamp ink">售罄</text></view>
+            <view wx:if="{{p.soldOut}}" class="soldout"><text class="stamp ink">售罄</text></view>
           </view>
           <view class="info">
             <text class="name clamp-2">{{p.name}}</text>
@@ -66,7 +66,7 @@
               <text wx:if="{{p.priceVaries}}" class="from muted">起</text>
               <view class="flex1"></view>
               <view
-                wx:if="{{p.skus.length > 1}}"
+                wx:if="{{p.skus.length > 1 && !p.soldOut}}"
                 class="pick"
                 hover-class="btn-hover"
                 aria-role="button"
@@ -76,7 +76,7 @@
               >选规格<text wx:if="{{sum.byProduct[p._id]}}" class="dot">{{sum.byProduct[p._id]}}</text>
               </view>
               <stepper
-                wx:elif="{{p.skus[0].stock !== 0}}"
+                wx:elif="{{!p.soldOut}}"
                 value="{{sum.byProduct[p._id] || 0}}"
                 max="{{p.skus[0].stock === null ? 99 : p.skus[0].stock}}"
                 label="{{p.name}}"

@@ -118,7 +118,11 @@ Page({
       const { categories, products: raw } = await api.call('menu', { mode }, { silent: true });
       if (seq !== this.menuSeq || mode !== this.data.mode) return;
       // “起”价取可售规格最低价（评审2-UI #5）
-      const products = raw.map((p) => { const r = lowest(p.skus); return { ...p, fromPrice: r.price, priceVaries: r.varies }; });
+      // 所有规格都售罄（库存 0）才算整件售罄，多规格同样显示售罄印章（评审4-UI P3-15）
+      const products = raw.map((p) => {
+        const r = lowest(p.skus), soldOut = (p.skus || []).length > 0 && p.skus.every((s) => s.stock === 0);
+        return { ...p, fromPrice: r.price, priceVaries: r.varies, soldOut };
+      });
       const inCat = (c) => (p) => (p.categoryId || '') === c._id || (!c._id && !categories.find((x) => x._id && x._id === p.categoryId));
       // key 供 wx:key 使用（评审3-UI P3-9）：分类 ID，未分类为 'none'
       const sections = categories.map((c) => ({ key: c._id || 'none', cat: c, products: products.filter(inCat(c)) })).filter((s) => s.products.length);

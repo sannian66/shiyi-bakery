@@ -42,3 +42,16 @@ test('P3-12 多规格在列表上点减号：打开托盘并带上最新明细',
   assert.equal(p.data.cartOpen, true);
   assert.equal(p.data.sum.lines[0].qty, 2);
 });
+
+test('P3-15 多规格全部售罄：列表显示售罄印章，不再显示“选规格”；部分售罄照常可选', async () => {
+  const { h, p } = menu();
+  p.measure = () => {};
+  const skus = (a, b) => [{ id: 'a', name: '原味', price: 1500, stock: a }, { id: 'b', name: '全麦', price: 1600, stock: b }];
+  h.api(() => ({ categories: [{ _id: '', name: '全部' }], products: [{ _id: 'all', name: '全售罄', images: [], skus: skus(0, 0) }, { _id: 'part', name: '部分', images: [], skus: skus(0, 3) }, { _id: 'one', name: '单规格', images: [], skus: [{ id: 's', price: 100, stock: 0 }] }] }));
+  await p.loadMenu();
+  const by = Object.fromEntries(p.data.sections[0].products.map((x) => [x._id, x.soldOut]));
+  assert.deepEqual(by, { all: true, part: false, one: true });
+  const w = read('pages/menu/menu.wxml');
+  assert.ok(w.includes('<view wx:if="{{p.soldOut}}" class="soldout">'));
+  assert.ok(w.includes('wx:if="{{p.skus.length > 1 && !p.soldOut}}"') && w.includes('wx:elif="{{!p.soldOut}}"'));
+});
