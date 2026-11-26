@@ -394,7 +394,7 @@ async function autoCompleteJob({ deadline } = {}) {
       const cur = await readDoc(tx, 'orders', o._id);
       if (!cur || cur.status !== 'shipped' || !(cur.shippedAt < now() - AUTO_COMPLETE_MS) || hasFinancialLock(cur) || cur.paidAfterCancel) return false;
       await tx.collection('orders').doc(o._id).update({ data: { status: 'completed', finishedAt: now(), autoCompleted: true } }); return true;
-    }).catch(() => false);
+    }).catch(async (e) => { await common.logError('auto-complete', o._id, e); return false; }); // 单张失败写 errors，下一轮重试（P3-9）
     if (done) autoCompleted++;
   }
   return autoCompleted;

@@ -286,3 +286,18 @@ test('P3-8：桌码用 crypto.randomInt 均匀取字符，不再 byte % 31', asy
   assert.equal(ids.size, 20);
   for (const id of ids) assert.match(id, /^T[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{10}$/);
 });
+
+test('P3-9：自动确认收货单张失败不再静默吞掉，写 errors 记录，其余照常', async () => {
+  const orders = require('../../cloudfunctions/api/lib/orders');
+  const old = Date.now() - 11 * 24 * 3600e3;
+  for (const id of ['S1', 'S2']) {
+    await db().collection('orders').doc(id).set({ data: { orderNo: id, openid: 'c', status: 'shipped', shippedAt: old, total: 100, items: [], createdAt: old } });
+  }
+  mock.__state.getHook = (coll, id) => (coll === 'orders' && id === 'S1' ? Object.assign(new Error('network down'), { errCode: -1 }) : null);
+  const r = await orders.expireJob({});
+  mock.__state.getHook = null;
+  assert.equal(r.autoCompleted, 1);
+  assert.equal(mock.__store().orders.S2.status, 'completed');
+  const rows = Object.values(mock.__store().errors || {}).filter((e) => e.scope === 'auto-complete');
+  assert.equal(rows.length, 1); assert.equal(rows[0].refId, 'S1'); assert.match(rows[0].msg, /network down/);
+});
