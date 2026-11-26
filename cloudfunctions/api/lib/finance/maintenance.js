@@ -1,5 +1,4 @@
 // 资金维护（定时任务子项）：退款队列、付款兜底查单、超时付款单关单、邮费退款批次、每日对账与微信对账单。
-const crypto = require('crypto');
 const { C, _, now, txn, cnDate, cnDayStart, getDoc, logError, logFail } = require('../common');
 const wxbill = require('../wxbill');
 const {
@@ -12,6 +11,7 @@ const {
   backoff,
   due,
   hasTime,
+  lateRefundNo,
   paymentMayExist,
   read,
   timeLeft,
@@ -72,7 +72,7 @@ async function maintainPayments(deadline) {
   for (const p of late.data) {
     if (!hasTime(deadline, REFUND_RESERVE_MS())) return false;
     await refundLatePayment(p).catch((e) => deferPayment(p, 'late', e));
-    const r = await getDoc('refunds', 'L' + crypto.createHash('sha256').update(p._id).digest('hex').slice(0, 28));
+    const r = await getDoc('refunds', lateRefundNo(p._id));
     // 退款本身已退避或进入失败终态：付款记录同步推迟，不再每轮重复占名额。
     if (r && r.status !== 'success')
       await C('payments')

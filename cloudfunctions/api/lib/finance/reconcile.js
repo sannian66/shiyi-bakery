@@ -1,8 +1,8 @@
 // 对账：每日余额对账、每日逐笔资金核对（付款/退款/现金流水/订单累计）、手动核对微信对账单。
-const { C, _, bad, now, cnDate, cnDayStart, getDoc, getAllCapped, logError } = require('../common');
+const { C, _, bad, now, cnDate, cnDayStart, getDoc, getAllCapped, docsByIds, logError } = require('../common');
 const wxbill = require('../wxbill');
 const { requireOwner } = require('../auth');
-const { DAY_MS, allocDone, cashAmount, timeLeft } = require('./base');
+const { DAY_MS, allocDone, cashAmount, isLivePayment: isLiveRecord, timeLeft } = require('./base');
 const { sumLedger } = require('./ledger');
 const RECONCILE_BATCH = 50;
 const RECONCILE_MAX_DIFFERENCES = 200;
@@ -128,20 +128,6 @@ async function walletReconcile(operator, params, { deadline } = {}) {
 // 每条现金流水都能对上付款记录或退款分配。异常计数与前 50 条明细写 counters/funds-reconcile，首页告警。
 const FUNDS_MAX_ANOMALIES = 50;
 const FUNDS_CAP = 3000;
-async function docsByIds(coll, ids) {
-  const map = new Map();
-  for (let i = 0; i < ids.length; i += 100) {
-    const chunk = ids.slice(i, i + 100);
-    (
-      await C(coll)
-        .where({ _id: _.in(chunk) })
-        .limit(chunk.length)
-        .get()
-    ).data.forEach((d) => map.set(d._id, d));
-  }
-  return map;
-}
-const isLiveRecord = (x) => !x.mock && x.transactionId !== 'MOCK' && x.environment !== 'mock';
 const expectedPaymentCash = (p) => ((p.method || 'wechat') === 'wechat' ? cashAmount(p) : 0);
 async function checkPayments(range, add) {
   const where = _.and([{ status: 'paid' }, { paidAt: _.gte(range.from) }, { paidAt: _.lt(range.to) }]);

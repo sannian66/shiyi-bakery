@@ -1,38 +1,14 @@
 // 流水：店主资金流水查询与汇总、余额调整。
-const { C, _, bad, now, txn, cnDayStart, getAllCapped, str } = require('../common');
+const { C, _, bad, now, txn, cnDayStart, getAllCapped, sumFields, str } = require('../common');
 const pay = require('../pay');
 const { requireOwner } = require('../auth');
 const { DAY_MS, operationId, read } = require('./base');
 const { consumeWallet, ledger, memberSummary, saveUser, userIn } = require('./wallet');
 const LEDGER_PAGE = 50;
 const LEDGER_MAX_DAYS = 93;
-/** 汇总现金流/余额/商品净销售：优先聚合；不支持聚合时分页累加至多 READ_CAP 条并返回 truncated。 */
-async function sumLedger(where) {
-  const coll = C('ledger');
-  if (typeof coll.aggregate === 'function') {
-    const $ = _.aggregate;
-    const r = await coll
-      .aggregate()
-      .match(where)
-      .group({ _id: null, cash: $.sum('$cashDelta'), wallet: $.sum('$walletDelta'), sales: $.sum('$salesDelta') })
-      .end();
-    const x = (r.list && r.list[0]) || {};
-    return { cash: x.cash || 0, wallet: x.wallet || 0, sales: x.sales || 0, truncated: false };
-  }
-  const { rows, truncated } = await getAllCapped(
-    coll.where(where).orderBy('createdAt', 'asc').orderBy('_id', 'asc'),
-    5000,
-  );
-  return rows.reduce(
-    (s, r) => ({
-      ...s,
-      cash: s.cash + (r.cashDelta || 0),
-      wallet: s.wallet + (r.walletDelta || r.balanceDelta || 0),
-      sales: s.sales + (r.salesDelta || 0),
-    }),
-    { cash: 0, wallet: 0, sales: 0, truncated },
-  );
-}
+/** 汇总现金流/余额/商品净销售：生产走聚合一次算出；不支持聚合时分页累加至多 READ_CAP 条并返回 truncated（common.sumFields）。 */
+const sumLedger = (where) =>
+  sumFields('ledger', where, { cash: 'cashDelta', wallet: ['walletDelta', 'balanceDelta'], sales: 'salesDelta' });
 function ledgerRange({ from, to }) {
   from = Number(from) || 0;
   to = Number(to) || 0;

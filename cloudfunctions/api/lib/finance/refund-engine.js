@@ -5,7 +5,17 @@ const pay = require('../pay');
 const model = require('../order-model');
 const stock = require('../stock');
 const changeCommit = require('../change-commit');
-const { ATTENTION_FAILS, allocDone, backoff, cashAmount, isWechatAlloc, newId, read, yuan } = require('./base');
+const {
+  ATTENTION_FAILS,
+  allocDone,
+  backoff,
+  cashAmount,
+  isWechatAlloc,
+  lateRefundNo,
+  newId,
+  read,
+  yuan,
+} = require('./base');
 const { changeConsumption, ledger, restoreWallet, saveUser, userIn } = require('./wallet');
 async function reserveRefund(tx, spec) {
   const old = await read(tx, 'refunds', spec.id);
@@ -479,7 +489,7 @@ async function processRefund(refundId) {
   }
 }
 async function refundLatePayment(p) {
-  const id = 'L' + crypto.createHash('sha256').update(p._id).digest('hex').slice(0, 28);
+  const id = lateRefundNo(p._id);
   const r = await txn((tx) =>
     reserveRefund(tx, {
       id,
