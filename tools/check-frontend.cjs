@@ -295,7 +295,7 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   p.setData({ mode: 'takeout', fulfillment: 'courier', ship: { name: '顾客', lat: 1, lng: 2 }, goods: 300 }); p.updateHint();
   assert.equal(p.data.missingHint, '还差：手机号');
   const tpl = fs.readFileSync(path.join(ROOT, 'pages/checkout/checkout.wxml'), 'utf8');
-  assert.ok(tpl.includes('<price value="{{quote ? quote.total : goods}}" size="lg" />')); assert.ok(tpl.includes('class="envelope"'));
+  assert.ok(tpl.includes('<price wx:if="{{quote}}" value="{{quote.total}}" size="lg" />'), '底栏合计（无报价时待核对，UI5 P3-14）'); assert.ok(tpl.includes('class="envelope"'));
  });
  await test('店员退款超阈值提示需店主，商品编辑附 stockBase，新建带 requestId 防重复', async () => {
   const h = harness(), p = h.page('admin/order/order'); let modal;
@@ -1460,6 +1460,25 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   p.tapCat(ev({ i: 1 })); p.tapCat(ev({ i: 1 }));
   eq(seen, ['', 'sec-1', '', 'sec-1'], '先置空再设值，同一分类再次点按也会触发滚动');
   assert.ok(/onUnload\(\)\s*\{[^}]*clearTimeout\(this\.lockTimer\)/.test(fs.readFileSync(path.join(ROOT, 'pages/menu/menu.js'), 'utf8')));
+ });
+ await test('UI5 P3-13/14/15/30 结算页：建单后金额变化弹窗按“继续付款”说明订单已建好；没有报价时合计显示“待核对”；自取电话填了不足 11 位提示并拦截；首份报价前底栏写“正在核对费用…”', async () => {
+  const h = harness(), c = h.page('pages/checkout/checkout'); const modals = [];
+  h.wx.showModal = (r) => { modals.push(r); r.success({ confirm: false }); };
+  c.scope = 'takeout'; c.setData({ method: 'wechat', quote: { total: 1000 }, pickupPhone: '' });
+  await c.payAndOpen({ _id: 'o1', total: 1200 });
+  assert.match(modals[0].title, /订单金额已更新/); assert.match(modals[0].content, /¥12/); assert.match(modals[0].content, /订单已保存/);
+  assert.equal(modals[0].confirmText, '继续付款'); assert.ok(!h.calls.some((x) => x.action === 'payOrder'), '不确认不付款');
+  assert.ok(h.events.some((x) => x[0] === 'redirect' && x[1] === '/pages/order/order?id=o1'), '取消后进订单详情，可稍后付款');
+  const fresh = harness().page('pages/checkout/checkout'); assert.equal(fresh.data.missingHint, '正在核对费用…', '首份报价前不留空白提示行');
+  // 自取电话
+  const h2 = harness(), d = h2.page('pages/checkout/checkout'); d.scope = 'takeout';
+  d.setData({ fulfillment: 'pickup', mode: 'takeout', quoteReady: true, quote: { total: 100 }, lines: [{ productId: 'p', skuId: 's', qty: 1 }], pickupPhone: '138' });
+  await d.submit(); assert.ok(!h2.calls.some((x) => x.action === 'createOrder'), '电话不足 11 位不下单');
+  assert.ok(h2.events.some((x) => x[0] === 'toast' && /联系电话需 ?11 ?位/.test(x[1].title)));
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/checkout/checkout.wxml'), 'utf8');
+  assert.ok(/wx:if="\{\{pickupPhone && pickupPhone\.length !== 11\}\}"[^>]*>需11位/.test(wxml), '电话输入框旁提示');
+  assert.equal((wxml.match(/<price wx:if="\{\{quote\}\}" value="\{\{quote\.total\}\}"/g) || []).length, 2, '两处合计只在有报价时显示金额');
+  assert.equal((wxml.match(/<text wx:else class="[^"]*">待核对<\/text>/g) || []).length, 2);
  });
  /* UI5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}

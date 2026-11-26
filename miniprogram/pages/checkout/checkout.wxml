@@ -68,7 +68,8 @@
     </view>
     <view class="field">
       <text class="field-label">联系电话</text>
-      <input class="field-input" value="{{pickupPhone}}" type="number" maxlength="11" bindinput="onPickupPhone" placeholder="选填" placeholder-class="placeholder" />
+      <input class="field-input" value="{{pickupPhone}}" type="number" maxlength="11" bindinput="onPickupPhone" placeholder="选填" placeholder-class="placeholder" aria-label="联系电话，选填" />
+      <text wx:if="{{pickupPhone && pickupPhone.length !== 11}}" class="field-tip warn-text">需11位</text>
     </view>
   </view>
   <view wx:elif="{{fulfillment === 'courier'}}" class="card">
@@ -127,7 +128,8 @@
       <text>{{fulfillment === 'courier' ? '配送费' : '邮费'}}</text>
       <text>{{quote ? '¥' + f.money(quote.shippingFee) : '待核对'}}</text>
     </view>
-    <view class="between"><text>合计</text><price value="{{quote ? quote.total : goods}}" size="md" /></view>
+    <!-- 没有报价时合计写“待核对”，不拿商品价冒充最终价（评审3-UI P3-14） -->
+    <view class="between"><text>合计</text><price wx:if="{{quote}}" value="{{quote.total}}" size="md" /><text wx:else class="muted">待核对</text></view>
   </view>
   <view class="card">
     <view class="field">
@@ -162,7 +164,7 @@
   <view class="bottom-bar-space"></view>
   <view class="bottom-bar">
     <view class="total">
-      <view class="row {{quoting ? 'quoting' : ''}}"><text class="small">合计 </text><price value="{{quote ? quote.total : goods}}" size="lg" /></view>
+      <view class="row {{quoting ? 'quoting' : ''}}"><text class="small">合计 </text><price wx:if="{{quote}}" value="{{quote.total}}" size="lg" /><text wx:else class="muted">待核对</text></view>
       <!-- 缺项允许两行，不再单行截断（RU7） -->
       <view class="small hint {{quoting || quoteReady ? 'muted' : 'warn-text'}}" aria-live="polite">{{quoting ? '正在核对费用…' : quoteReady ? (quote.discountAmount ? '已优惠 ¥' + f.money(quote.discountAmount) : '费用已确认') : missingHint}}</view>
     </view>

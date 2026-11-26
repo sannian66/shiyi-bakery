@@ -30,7 +30,7 @@ Page({
     source: 'menu', mode: 'dinein', fulfillment: 'dinein', groupId: '', group: null, groupError: '', canDinein: true, canTakeout: true,
     lines: [], goods: 0, quote: null, quoteReady: false, quoteError: '', quoting: false, options: [],
     tableName: '', address: null, ship: null, pickupTime: '', pickupLabel: '', pickupOptions: [], pickupLabels: [], pickupIndex: 0, pickupPhone: '', nowTime: '', remark: '',
-    settings: {}, wallet: null, walletError: '', method: 'wechat', submitting: false, pickupWindow: '', missingHint: '', insufficient: false,
+    settings: {}, wallet: null, walletError: '', method: 'wechat', submitting: false, pickupWindow: '', missingHint: '正在核对费用…', insufficient: false,
   },
   async onLoad(o) {
     const source = o.source === 'group' || o.type === 'group' ? 'group' : 'menu';
@@ -223,6 +223,8 @@ Page({
     if (this.data.submitting) return;
     if (this.cartSig != null && (cartSig(cart.summary(this.scope).lines) !== this.cartSig || !this.data.lines.length)) return this.staleCart();
     if (!this.data.quoteReady) return this.explainNotReady();
+    const phone = this.data.fulfillment === 'pickup' ? String(this.data.pickupPhone || '') : '';
+    if (phone && phone.length !== 11) return wx.showToast({ title: '联系电话需11位，或清空不填', icon: 'none' });
     if (this.data.method === 'balance' && !this.data.wallet) return wx.showToast({ title: '余额还没拿到，请点“重试”或选微信', icon: 'none' });
     if (this.data.method === 'balance' && this.data.wallet.availableBalance < this.data.quote.total) return wx.showToast({ title: '余额不足，请选微信或先充值', icon: 'none' });
     this.setData({ submitting: true });
@@ -245,7 +247,7 @@ Page({
       cart.clear(this.scope); wx.setStorageSync('pickup_phone', this.data.pickupPhone);
       // 兜底：服务端建单金额与顾客确认的金额不一致时，先确认再付款（余额支付不会再弹微信金额）
       const confirmed = this.data.quote && this.data.quote.total;
-      if (order.total != null && confirmed != null && order.total !== confirmed && !(await this.confirmAmount(confirmed, order.total))) return;
+      if (order.total != null && confirmed != null && order.total !== confirmed && !(await this.confirmAmount(confirmed, order.total, true))) return;
       const hooks = { onConfirming: () => { confirming = true; } };
       paid = await pay.payOrder(id, this.data.method, hooks);
     } catch (e) { console.error('payAndOpen', e); wx.showToast({ title: '订单已保存，可在订单里继续付款', icon: 'none', duration: 2500 }); } finally {
@@ -287,11 +289,14 @@ Page({
     wx.showToast({ title: this.data.missingHint || '请完善取货信息', icon: 'none' });
     if (this.firstMissing && wx.pageScrollTo) wx.pageScrollTo({ selector: '#need-' + this.firstMissing, offsetTop: -80, duration: 250 });
   },
-  confirmAmount(prev, next) {
+  /** created=true：订单已经建好，只是金额与报价不同（评审3-UI P3-13），文案改为“继续付款 / 稍后再付” */
+  confirmAmount(prev, next, created) {
+    const was = prev != null ? '原应付 ¥' + money(prev) + '，' : '';
     return new Promise((resolve) => wx.showModal({
-      title: '费用有更新',
-      content: (prev != null ? '原应付 ¥' + money(prev) + '，' : '') + '现应付 ¥' + money(next) + '（运费、优惠或价格刚有调整）。按新金额继续下单吗？',
-      confirmText: '继续下单', cancelText: '再看看',
+      title: created ? '订单金额已更新' : '费用有更新',
+      content: created ? `订单已保存，金额已更新为 ¥${money(next)}（${was}运费、优惠或价格刚有调整）。继续付款吗？不付款可稍后在订单里付。`
+        : was + '现应付 ¥' + money(next) + '（运费、优惠或价格刚有调整）。按新金额继续下单吗？',
+      confirmText: created ? '继续付款' : '继续下单', cancelText: created ? '稍后再付' : '再看看',
       success: (r) => resolve(!!r.confirm), fail: () => resolve(false),
     }));
   },
