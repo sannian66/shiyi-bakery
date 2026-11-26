@@ -122,3 +122,143 @@ test('P2-1 对照：没有微信时间时仍按本地时间归日（跨零点只
   assert.equal(x2.anomalies[0].kind, 'local_payment_missing_in_wx');
 });
 
+
+// ---------- P2-3：店主结案卡住的付款 ----------
+const ledgerOf = (paymentId) => Object.entries(store().ledger || {}).filter(([, l]) => l.paymentId === paymentId).map(([id, l]) => ({ id, ...l }));
+const cashOf = (paymentId) => ledgerOf(paymentId).reduce((s, l) => s + (l.cashDelta || 0), 0);
+const stock = () => store().products.p.skus[0].stock;
+const issues = () => require(path.join(API_DIR, 'lib/payment-issues.js'));
+async function mismatchedPayment(payer = { sub_openid: 'mallory' }) {
+  live(); mock.__state.openid = 'alice';
+  const o = await create(); await finance.payOrder('alice', { id: o._id });
+  mock.__state.paidOrders.add(o._id);
+  mock.__state.payerOf = () => payer;
+  await assert.rejects(finance.verifyPayment(o._id), /不一致/);
+  return o;
+}
+const callAs = (openid, action, p = {}) => { mock.__state.openid = openid; return api.main({ action, ...p }, {}); };
+
+test('P2-3 付款人不一致：列表可见；店员不能结案；店主「确认入账」必须填说明，确认后订单入账、写结案流水、告警消失', async () => {
+  const o = await mismatchedPayment();
+  assert.equal(stock(), 29);
+  const list = await callAs('boss', 'paymentIssues');
+  assert.equal(list.ok, true);
+  assert.deepEqual(list.data.issues.map((x) => [x.id, x.kind]), [[o._id, 'verify']]);
+  assert.equal((await callAs('staff', 'resolvePaymentIssue', { id: o._id, resolution: 'confirm', note: '核对过' })).code, 403);
+  const noNote = await callAs('boss', 'resolvePaymentIssue', { id: o._id, resolution: 'confirm' });
+  assert.match(noNote.msg, /说明/);
+  const r = await callAs('boss', 'resolvePaymentIssue', { id: o._id, resolution: 'confirm', note: '顾客家人代付，已电话核实' });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.data.result, 'confirmed');
+  assert.equal(store().orders[o._id].status, 'paid');
+  assert.equal(store().payments[o._id].resolution, 'confirm');
+  assert.equal(store().payments[o._id].resolvedBy, 'boss');
+  assert.equal(cashOf(o._id), 1200, '入账现金流一次');
+  assert.ok(ledgerOf(o._id).some((l) => l.type === 'payment_resolution' && /家人代付/.test(l.note) && l.operator === 'boss'));
+  assert.equal((await finance.fundsAlerts()).verifyErrors, 0);
+  assert.deepEqual((await issues().paymentIssues('boss')).issues, []);
+  const again = await issues().resolvePaymentIssue('boss', { id: o._id, resolution: 'confirm', note: '再点一次' });
+  assert.equal(again.result, 'already', '幂等');
+  assert.equal(cashOf(o._id), 1200);
+});
+
+test('P2-3 付款人不一致：「原路退回」取消订单返库，按晚到付款原路退给付款人，逐笔核对无差异', async () => {
+  const o = await mismatchedPayment();
+  const done = await issues().resolvePaymentIssue('boss', { id: o._id, resolution: 'refund' });
+  assert.equal(done.result, 'refunding');
+  assert.equal(store().orders[o._id].status, 'cancelled');
+  assert.equal(stock(), 30, '返库');
+  const p = store().payments[o._id];
+  assert.equal(p.status, 'paid'); assert.equal(p.refundedAmount, 1200); assert.equal(p.automaticRefundRequired, false);
+  assert.ok(mock.__state.payCalls.some((c) => c.refund && c.refund.outTradeNo === o._id), '向微信原路退款');
+  assert.equal(cashOf(o._id), 0, '收 1200、退 1200');
+  const recon = await finance.fundsReconcile('boss', { day: Date.now() });
+  assert.equal(recon.anomalyCount, 0, JSON.stringify(recon.anomalies));
+});
+
+async function refundedInPlatform() {
+  live(); mock.__state.openid = 'alice';
+  const o = await create(); await finance.payOrder('alice', { id: o._id });
+  // 店主已在商户平台手工退款：查单 REFUND（未付款状态），关单返回 ORDERPAID，超时取消反复失败
+  mock.__state.payHooks.queryOrder = (q) => ({ returnCode: 'SUCCESS', result_code: 'SUCCESS', trade_state: 'REFUND', out_trade_no: q.outTradeNo, total_fee: 1200, transaction_id: 'TX' + q.outTradeNo });
+  mock.__state.payHooks.closeOrder = () => ({ returnCode: 'SUCCESS', result_code: 'FAIL', err_code: 'ORDERPAID' });
+  const base = Date.now();
+  for (let k = 0; k < 3; k++) {
+    Date.now = () => base + 20 * 60e3 + k * 6 * 60e3;
+    const r = await finance.expireUnpaidOrders({});
+    assert.equal(r.deferred, 1);
+  }
+  return o;
+}
+test('P2-3 商户平台已手工退款导致超时取消一直失败：只能「线下已处理」，补记收款与线下退款、取消返库，不再向微信退款', async () => {
+  const o = await refundedInPlatform();
+  assert.equal(store().orders[o._id].expireCheckFails, 3);
+  assert.equal((await finance.fundsAlerts()).expireStuck, 1);
+  const list = await issues().paymentIssues('boss');
+  assert.deepEqual(list.issues.map((x) => [x.orderId, x.kind]), [[o._id, 'expire']]);
+  await assert.rejects(issues().resolvePaymentIssue('boss', { id: o._id, resolution: 'refund' }), /线下已处理/);
+  await assert.rejects(issues().resolvePaymentIssue('boss', { id: o._id, resolution: 'confirm', note: '想入账' }), /线下已处理/);
+  const done = await issues().resolvePaymentIssue('boss', { id: o._id, resolution: 'offline', note: '11/26 商户平台已全额退款' });
+  assert.equal(done.result, 'offline');
+  assert.equal(store().orders[o._id].status, 'cancelled');
+  assert.equal(stock(), 30);
+  assert.ok(!mock.__state.payCalls.some((c) => c.refund), '没有向微信再退款');
+  const L = Object.values(store().refunds).find((r) => r.purpose === 'late');
+  assert.equal(L.status, 'success'); assert.equal(L.resolution, 'offline'); assert.equal(L.allocations[0].status, 'offline');
+  assert.equal(cashOf(o._id), 0);
+  assert.ok(ledgerOf(o._id).some((l) => l.offline && l.operator === 'boss'));
+  const alerts = await finance.fundsAlerts();
+  assert.equal(alerts.expireStuck, 0); assert.equal(alerts.stuckRefunds + alerts.attentionRefunds + alerts.lateRefunds, 0);
+  const recon = await finance.fundsReconcile('boss', { day: Date.now() });
+  assert.equal(recon.anomalyCount, 0, JSON.stringify(recon.anomalies));
+  // 维护任务不会再动这笔
+  await finance.maintenance({ deadline: Date.now() + 50e3 });
+  assert.ok(!mock.__state.payCalls.some((c) => c.refund));
+});
+
+test('P2-3 微信未收款但关单一直失败：「线下已处理」关单后取消返库；微信收款金额不符只能线下处理', async () => {
+  live(); mock.__state.openid = 'alice';
+  const o = await create(); await finance.payOrder('alice', { id: o._id });
+  await assert.rejects(issues().resolvePaymentIssue('boss', { id: o._id, resolution: 'refund' }), /没有付款/);
+  const r = await issues().resolvePaymentIssue('boss', { id: o._id, resolution: 'offline', note: '顾客放弃付款' });
+  assert.equal(r.result, 'closed');
+  assert.equal(store().orders[o._id].status, 'cancelled');
+  assert.ok(mock.__state.closeCalls.includes(o._id));
+  assert.equal(stock(), 30);
+  // 金额不符
+  const b = await create(); await finance.payOrder('alice', { id: b._id });
+  mock.__state.paidOrders.add(b._id); mock.__state.paidAmounts.set(b._id, 1100);
+  await assert.rejects(finance.verifyPayment(b._id), /不一致/);
+  await assert.rejects(issues().resolvePaymentIssue('boss', { id: b._id, resolution: 'confirm', note: '确认' }), /线下已处理/);
+  await assert.rejects(issues().resolvePaymentIssue('boss', { id: b._id, resolution: 'refund' }), /线下已处理/);
+  const off = await issues().resolvePaymentIssue('boss', { id: b._id, resolution: 'offline', note: '商户平台核对后退回 11 元' });
+  assert.equal(off.result, 'offline');
+  assert.equal(store().orders[b._id].status, 'cancelled');
+  await assert.rejects(issues().resolvePaymentIssue('boss', { id: 'nope', resolution: 'offline', note: '不存在' }), /不存在/);
+  await assert.rejects(issues().resolvePaymentIssue('boss', { id: b._id, resolution: 'bogus' }), /请选择/);
+});
+
+test('P2-3 查单现在一致（之前字段缺失）：结案直接按正常入账；模拟付款不能在这里结案', async () => {
+  const o = await mismatchedPayment();
+  mock.__state.payerOf = () => ({ sub_openid: 'alice' });
+  const r = await issues().resolvePaymentIssue('boss', { id: o._id, resolution: 'refund' });
+  assert.equal(r.result, 'verified');
+  assert.equal(store().orders[o._id].status, 'paid');
+  shop.MCH_ID = ''; shop.MOCK_PAY = true; mock.__state.openid = 'alice';
+  const m = await create();
+  await assert.rejects(issues().resolvePaymentIssue('boss', { id: m._id, resolution: 'offline', note: '测试单' }), /正式微信付款/);
+});
+
+test('P2-3 充值付款人不一致：「原路退回」关闭充值单、不加余额，原路退回', async () => {
+  live(); mock.__state.openid = 'alice';
+  const t = await finance.createTopup('alice', { amount: 10000, requestId: 't1' });
+  await finance.payTopup('alice', { id: t.id });
+  mock.__state.paidOrders.add(t.paymentId); mock.__state.payerOf = () => ({ sub_openid: 'mallory' });
+  await assert.rejects(finance.verifyPayment(t.paymentId), /不一致/);
+  const r = await issues().resolvePaymentIssue('boss', { id: t.paymentId, resolution: 'refund' });
+  assert.equal(r.result, 'refunding');
+  assert.equal(store().topups[t.id].status, 'closed');
+  assert.equal(store().users.alice.balance || 0, 0);
+  assert.equal(store().payments[t.paymentId].refundedAmount, 10000);
+  assert.equal(cashOf(t.paymentId), 0);
+});

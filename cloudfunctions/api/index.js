@@ -9,6 +9,7 @@ const finance = () => require('./lib/finance');
 const changes = () => require('./lib/changes');
 const fulfillment = () => require('./lib/fulfillment');
 const labelPrinting = () => require('./lib/label-printing');
+const paymentIssues = () => require('./lib/payment-issues');
 
 // 顾客可调用（无需管理员）
 const PUBLIC = {
@@ -90,6 +91,9 @@ const ADMIN = {
   fundsReconcile: (p, u) => finance().fundsReconcile(u, p),
   wechatBillReconcile: (p, u) => finance().wechatBillReconcile(u, p), // 微信对账单逐笔核对（店主，函数内 requireOwner）
   fundsAlerts: async (p, u) => { await auth.requireOwner(u); return finance().fundsAlerts(); },
+  // 评审3 P2-3：卡住的付款（核验不一致、超时取消多次失败、付款人待核实）列表与店主结案（确认入账/原路退回/线下已处理）。
+  paymentIssues: (p, u) => paymentIssues().paymentIssues(u, p),
+  resolvePaymentIssue: (p, u) => paymentIssues().resolvePaymentIssue(u, p),
   startPreparation: (p, u) => fulfillment().startPreparation(u, p),
   verifyOrder: (p, u) => fulfillment().verifyOrder(u, p),
   verificationPreview: (p, u) => fulfillment().verificationPreview(u, p),
@@ -120,7 +124,7 @@ const ADMIN = {
 // tools/test/permission-matrix.test.js 逐条断言；新增或改动 action 时三处同步。
 const OWNER_ONLY = new Set([
   'createLabelPrinterPair', 'revokeLabelPrinter',
-  'financeLedger', 'memberAccounts', 'refundTopup', 'adjustBalance', 'walletReconcile', 'resolveRefund', 'fundsReconcile', 'wechatBillReconcile', 'fundsAlerts',
+  'financeLedger', 'memberAccounts', 'refundTopup', 'adjustBalance', 'walletReconcile', 'resolveRefund', 'fundsReconcile', 'wechatBillReconcile', 'fundsAlerts', 'paymentIssues', 'resolvePaymentIssue',
   'confirmShipmentCancellation', 'integrationSettings', 'saveIntegrationSettings', 'checkIntegration',
   'transferOwner', 'inviteInfo', 'setInviteCode',
 ]);

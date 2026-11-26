@@ -1457,12 +1457,12 @@ async function fundsAlerts() {
   if (alerts.mockSuspicious) parts.push('当前环境正在模拟收款（顾客付款不扣钱）且环境 ID 不像测试环境，若是正式环境请立即从 MOCK_ENVS 删除并填写商户号');
   if (alerts.stuckChanges) parts.push(alerts.stuckChanges + ' 笔改单补款已付但改单未生效');
   if (alerts.balanceHeld) parts.push(alerts.balanceHeld + ' 笔余额已扣但订单未落账');
-  if (alerts.expireStuck) parts.push(alerts.expireStuck + ' 笔超时订单多次取消失败（库存仍占用，可能已付款）');
+  if (alerts.expireStuck) parts.push(alerts.expireStuck + ' 笔超时订单多次取消失败（库存仍占用，可能已付款），请到资金页「需要核实的付款」结案');
   if (alerts.unsettledPayments) parts.push(alerts.unsettledPayments + ' 笔已发起微信付款超时未核对（可能已收款未入账）');
   if (alerts.failedRefunds) parts.push(alerts.failedRefunds + ' 笔退款失败待结案');
   if (alerts.attentionRefunds + alerts.stuckRefunds) parts.push(Math.max(alerts.attentionRefunds, alerts.stuckRefunds) + ' 笔退款长时间未完成');
   if (alerts.lateRefunds) parts.push(alerts.lateRefunds + ' 笔晚到付款待退回');
-  if (alerts.verifyErrors) parts.push(alerts.verifyErrors + ' 笔付款金额或付款人不一致');
+  if (alerts.verifyErrors) parts.push(alerts.verifyErrors + ' 笔付款金额或付款人不一致，请到资金页「需要核实的付款」结案');
   if (alerts.wechatBillError) parts.push('微信对账单 ' + alerts.wechatBillDay + ' 未能自动核对（' + alerts.wechatBillError + '），请到微信支付商户平台下载对账单核对');
   if (alerts.wechatBillAnomalies) parts.push('微信对账单核对 ' + alerts.wechatBillAnomalies + ' 项差异');
   if (alerts.reconcileAnomalies) parts.push(alerts.reconcileDay + ' 对账 ' + alerts.reconcileAnomalies + ' 项差异');
@@ -1596,4 +1596,5 @@ module.exports = { wechatBillReconcile,
   changeConsumption, ensurePayment, ensureLegacyPayment, markPaymentPaid, verifyPayment, payRecord, payOrder,
   wallet, createTopup, payTopup, confirmTopup, reserveRefund, processRefund, refundOrder, returnRefundStock, resolveRefund, refundIssues,
   refundTopup, financeLedger, adjustBalance, walletReconcile, fundsReconcile, fundsAlerts, orderFinance, maintenance, hasStarted, publicPayment,
-  refundMergedShipping, shippingRefundBatch, processShippingRefundBatch, backoff };
+  refundMergedShipping, shippingRefundBatch, processShippingRefundBatch, backoff,
+  latePaymentLedger, refundLatePayment, completeAllocation, finishRefund }; // 后四个供 payment-issues 店主结案复用（评审3 P2-3）

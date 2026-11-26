@@ -1,6 +1,7 @@
 const api = require('../../utils/api');
 const { money, parseYuan, time, ledgerLabel, refundLabel, cnTs } = require('../../utils/util');
 const refundResolve = require('../../utils/refund-resolve');
+const paymentResolve = require('../../utils/payment-resolve');
 const privacy = require('../../utils/privacy');
 const ANOMALY = { payment_missing_ledger: '付款没有入账流水', payment_amount_mismatch: '付款与流水金额不符', refund_missing_ledger: '退款没有流水',
   refund_amount_mismatch: '退款与流水金额不符', refund_allocation_mismatch: '退款分配合计不符', ledger_without_payment: '现金流水找不到付款', ledger_without_refund: '退款流水找不到退款',
@@ -11,7 +12,7 @@ const ANOMALY = { payment_missing_ledger: '付款没有入账流水', payment_am
 const requestId = () => 'finance-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 const ask = (options) => new Promise((resolve) => wx.showModal({ ...options, success: resolve, fail: () => resolve({ confirm: false }) }));
 Page({
-  data: { rows: [], users: [{ _id: '', label: '全部顾客' }], userIndex: 0, topups: [], fromDate: '', toDate: '', summary: { cash: 0, wallet: 0, sales: 0 }, busy: false, reconcile: null, includeMock: false, error: '', hasMore: false, loadingMore: false, issues: [], funds: null, wxBill: null },
+  data: { rows: [], users: [{ _id: '', label: '全部顾客' }], userIndex: 0, topups: [], fromDate: '', toDate: '', summary: { cash: 0, wallet: 0, sales: 0 }, busy: false, reconcile: null, includeMock: false, error: '', hasMore: false, loadingMore: false, issues: [], payIssues: [], funds: null, wxBill: null },
   onLoad(q) { this.target = q.openid || ''; }, onShow() { this.load(); },
   onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
   // 流水按时间段分页（每页 50 条），汇总由后端按整个时间段计算
@@ -23,6 +24,7 @@ Page({
       this.page = 0;
       const [r, issues] = await Promise.all([api.call('financeLedger', this.query(openid, 0), { loading: '读取流水' }), this.target ? null : api.call('refundIssues', {}, { silent: true }).catch(() => null)]);
       if (issues) this.setData({ issues: (issues.refunds || []).map((x) => ({ ...refundResolve.decorate(x), label: refundLabel(x.status), timeText: time(x.createdAt, true) })) });
+      if (!this.target) await this.loadPayIssues();
       const users = [{ _id: '', label: '全部顾客' }].concat((r.users || []).map((u, i) => ({ ...u, label: `${u.nickname || '顾客 ' + (i + 1)} · 余额¥${money(u.balance)}` })));
       const map = new Map(users.map((u) => [u._id, u.label]));
       this.rawRows = r.ledger || []; this.openid = openid || '';
@@ -77,6 +79,19 @@ Page({
     const r = this.data.issues.find((x) => x._id === id); if (!r) return;
     this.setData({ busy: true });
     try { const done = await refundResolve.resolve(r, resolution); if (done) { wx.showToast({ title: refundLabel(done.status), icon: 'none' }); await this.load(); } } catch (err) {} finally { this.setData({ busy: false }); }
+  },
+  // 评审3 P2-3：需要核实的付款（核验不一致、超时取消多次失败、付款人待核实），读取失败不影响流水
+  async loadPayIssues() {
+    try {
+      const r = await api.call('paymentIssues', {}, { silent: true });
+      this.setData({ payIssues: (r.issues || []).map((x) => ({ ...paymentResolve.decorate(x), timeText: time(x.createdAt, true) })) });
+    } catch (e) { this.setData({ payIssues: [] }); }
+  },
+  async resolvePayment(e) {
+    if (this.data.busy) return; const { id, resolution } = e.currentTarget.dataset;
+    const x = this.data.payIssues.find((i) => i.id === id); if (!x) return;
+    this.setData({ busy: true });
+    try { const done = await paymentResolve.resolve(x, resolution); if (done) { wx.showToast({ title: paymentResolve.RESULT_TEXT[done.result] || '已处理', icon: 'none' }); await this.load(); } } catch (err) {} finally { this.setData({ busy: false }); }
   },
   openOrder(e) { if (e.currentTarget.dataset.id) wx.navigateTo({ url: '/admin/order/order?id=' + e.currentTarget.dataset.id }); },
   // 逐笔资金核对（默认昨天，北京时间）：付款↔入账流水、退款分配↔退款流水、现金流水↔付款/退款

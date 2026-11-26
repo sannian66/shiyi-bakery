@@ -782,6 +782,36 @@
       ],
       "for": "微信对账单按充值单找退款（wxbill，R2 P2-2）",
       "source": "money3"
+    },
+    {
+      "collection": "payments",
+      "fields": [
+        {
+          "name": "verifyErrorAt",
+          "order": "desc"
+        }
+      ],
+      "for": "付款核验不一致待结案列表（payment-issues.paymentIssues，评审3 P2-3）",
+      "source": "money4"
+    },
+    {
+      "collection": "payments",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "reviewRequired",
+          "order": "asc"
+        },
+        {
+          "name": "paidAt",
+          "order": "desc"
+        }
+      ],
+      "for": "降级入账、付款人待核实列表与告警（payment-issues，评审3 P2-4）",
+      "source": "money4"
     }
   ]
 }

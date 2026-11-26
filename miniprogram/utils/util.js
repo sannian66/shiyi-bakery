@@ -101,7 +101,7 @@ function decorateOrder(o) {
     addressText: o.address ? `${o.address.province || ''}${o.address.city || ''}${o.address.district || ''} ${o.address.detail || ''}` : '',
   };
 }
-const LEDGER_LABELS = { topup: '充值到账', recharge: '充值到账', topup_payment: '充值到账', order_payment: '订单支付', payment: '订单支付', sale: '订单收款', consume: '余额消费', balance_payment: '余额消费', balance_consume: '余额消费', refund: '订单退款', order_refund: '订单退款', balance_refund: '退款回余额', topup_refund: '充值本金退款', adjustment: '余额调整', adjust: '余额调整', change_payment: '改单补款', change_refund: '改单退款', sale_adjustment: '商品退款' };
+const LEDGER_LABELS = { topup: '充值到账', recharge: '充值到账', topup_payment: '充值到账', order_payment: '订单支付', payment: '订单支付', sale: '订单收款', consume: '余额消费', balance_payment: '余额消费', balance_consume: '余额消费', refund: '订单退款', order_refund: '订单退款', balance_refund: '退款回余额', topup_refund: '充值本金退款', adjustment: '余额调整', adjust: '余额调整', change_payment: '改单补款', change_refund: '改单退款', sale_adjustment: '商品退款', payment_resolution: '付款结案' };
 const ledgerLabel = (type) => LEDGER_LABELS[type] || '资金记录';
 const refundLabel = (status) => ({ pending: '待处理', processing: '退款处理中', pending_query: '待核对', succeeded: '退款成功', success: '退款成功', completed: '退款成功', failed: '退款失败', reserved: '已申请', cancelled: '已取消' }[status] || '处理中');
 
