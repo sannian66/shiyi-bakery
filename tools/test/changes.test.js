@@ -1,17 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Module = require('module');
-const mock = require('./mock-sdk');
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (req, ...rest) {
-  return req === 'wx-server-sdk' ? require.resolve('./mock-sdk') : resolve.call(this, req, ...rest);
-};
-const load = Module._load;
-Module._load = function (req, parent, ...rest) {
-  if (req === './fulfillment' && parent && /lib\/orders\.js$/.test(parent.filename))
-    return { providerReady: async () => ({ ready: true }) };
-  return load.call(this, req, parent, ...rest);
-};
+const { mock, stubProviderReady } = require('./helpers');
+stubProviderReady(); // orders 下单只用到 fulfillment.providerReady：用例里一律视为已配置
 const shop = require('../../cloudfunctions/api/shop.config');
 const { C } = require('../../cloudfunctions/api/lib/common');
 const orders = require('../../cloudfunctions/api/lib/orders');

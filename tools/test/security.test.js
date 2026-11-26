@@ -1,12 +1,7 @@
 // 评审2（代码与权限）安全修复的回归测试：内存SDK，不连接任何云端、支付或物流平台。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Module = require('module');
-const mock = require('./mock-sdk');
-const originalResolve = Module._resolveFilename;
-Module._resolveFilename = function (request, ...args) {
-  return request === 'wx-server-sdk' ? require.resolve('./mock-sdk') : originalResolve.call(this, request, ...args);
-};
+const { mock } = require('./helpers');
 const shop = require('../../cloudfunctions/api/shop.config');
 const api = require('../../cloudfunctions/api');
 const payNotify = require('../../cloudfunctions/payNotify');

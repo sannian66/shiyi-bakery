@@ -2,12 +2,7 @@
 // 先提交者胜，并能注入写冲突、让并发事务交错执行。用它补邀请码 / 开店码并发核销、库存扣减并发、退款并发预留等测试。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Module = require('module');
-const mock = require('./mock-sdk');
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (req, ...rest) {
-  return req === 'wx-server-sdk' ? require.resolve('./mock-sdk') : resolve.call(this, req, ...rest);
-};
+const { mock } = require('./helpers');
 const shop = require('../../cloudfunctions/api/shop.config');
 const api = require('../../cloudfunctions/api');
 const common = require('../../cloudfunctions/api/lib/common');

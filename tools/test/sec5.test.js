@@ -1,12 +1,7 @@
 // 评审4 · 权限安全 P3 加固回归（由 docs/审计/评审4-sec-复现/sec4-repro.test.js 转成，断言改为“已修复”）。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Module = require('module');
-const mock = require('./mock-sdk');
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (req, ...rest) {
-  return req === 'wx-server-sdk' ? require.resolve('./mock-sdk') : resolve.call(this, req, ...rest);
-};
+const { mock } = require('./helpers');
 const kuaidi = require('../../cloudfunctions/api/lib/integrations/kuaidi100');
 const shop = require('../../cloudfunctions/api/shop.config');
 const api = require('../../cloudfunctions/api');

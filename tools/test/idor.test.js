@@ -6,12 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const Module = require('module');
-const mock = require('./mock-sdk');
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (req, ...rest) {
-  return req === 'wx-server-sdk' ? require.resolve('./mock-sdk') : resolve.call(this, req, ...rest);
-};
+const { mock } = require('./helpers');
 const shop = require('../../cloudfunctions/api/shop.config');
 const api = require('../../cloudfunctions/api');
 const orders = require('../../cloudfunctions/api/lib/orders');

@@ -1,12 +1,7 @@
 // 履约 worker 排队、达达拒单与发货页查询：内存数据库和假物流适配器，不向平台创建真实运单。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Module = require('module');
-const mock = require('./mock-sdk');
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (req, ...rest) {
-  return req === 'wx-server-sdk' ? require.resolve('./mock-sdk') : resolve.call(this, req, ...rest);
-};
+const { mock } = require('./helpers');
 const shop = require('../../cloudfunctions/api/shop.config');
 const { C } = require('../../cloudfunctions/api/lib/common');
 const fulfillment = require('../../cloudfunctions/api/lib/fulfillment');

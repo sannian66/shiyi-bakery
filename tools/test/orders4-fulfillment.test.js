@@ -1,12 +1,7 @@
 // fix/orders4 履约回归：达达平台侧取消提醒与重发、运单状态并发（内存数据库与假物流适配器，不向平台创建真实运单）。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Module = require('module');
-const mock = require('./mock-sdk');
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (req, ...rest) {
-  return req === 'wx-server-sdk' ? require.resolve('./mock-sdk') : resolve.call(this, req, ...rest);
-};
+const { mock } = require('./helpers');
 const shop = require('../../cloudfunctions/api/shop.config');
 const { C } = require('../../cloudfunctions/api/lib/common');
 const fulfillment = require('../../cloudfunctions/api/lib/fulfillment');

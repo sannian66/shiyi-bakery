@@ -2,19 +2,9 @@
 // 评审复现脚本 评审4-money-复现/refund-bill-day.test.js（跨日到账误报）已改写为下面 P2-2 的正式用例。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Module = require('module');
 const path = require('path');
-const mock = require('./mock-sdk');
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (req, ...rest) {
-  return req === 'wx-server-sdk' ? require.resolve('./mock-sdk') : resolve.call(this, req, ...rest);
-};
-const load = Module._load;
-Module._load = function (req, parent, ...rest) {
-  if (req === './fulfillment' && parent && /lib\/orders\.js$/.test(parent.filename))
-    return { providerReady: async () => ({ ready: true }) };
-  return load.call(this, req, parent, ...rest);
-};
+const { mock, stubProviderReady } = require('./helpers');
+stubProviderReady(); // orders 下单只用到 fulfillment.providerReady：用例里一律视为已配置
 const API_DIR = path.resolve(__dirname, '../../cloudfunctions/api');
 const shop = require(path.join(API_DIR, 'shop.config.js'));
 const common = require(path.join(API_DIR, 'lib/common.js'));

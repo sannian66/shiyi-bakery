@@ -1,15 +1,9 @@
 // 运行：node --test tools/test/
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Module = require('module');
 const path = require('path');
 
-const mock = require('./mock-sdk');
-const origResolve = Module._resolveFilename;
-Module._resolveFilename = function (req, ...rest) {
-  if (req === 'wx-server-sdk') return require.resolve('./mock-sdk');
-  return origResolve.call(this, req, ...rest);
-};
+const { mock } = require('./helpers');
 const API_DIR = path.resolve(__dirname, '../../cloudfunctions/api');
 const shop = require(path.join(API_DIR, 'shop.config.js'));
 const api = require(API_DIR);

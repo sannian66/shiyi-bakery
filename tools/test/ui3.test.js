@@ -1,18 +1,8 @@
 // 评审2-UI 第三轮涉及后端的修复：商品编辑重复保存幂等（#1）、改单报价失效错误码（#17）。内存数据库，不产生真实支付。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Module = require('module');
-const mock = require('./mock-sdk');
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (req, ...rest) {
-  return req === 'wx-server-sdk' ? require.resolve('./mock-sdk') : resolve.call(this, req, ...rest);
-};
-const load = Module._load;
-Module._load = function (req, parent, ...rest) {
-  if (req === './fulfillment' && parent && /lib\/orders\.js$/.test(parent.filename))
-    return { providerReady: async () => ({ ready: true }) };
-  return load.call(this, req, parent, ...rest);
-};
+const { mock, stubProviderReady } = require('./helpers');
+stubProviderReady(); // orders 下单只用到 fulfillment.providerReady：用例里一律视为已配置
 const shop = require('../../cloudfunctions/api/shop.config');
 const { C } = require('../../cloudfunctions/api/lib/common');
 const catalog = require('../../cloudfunctions/api/lib/catalog');

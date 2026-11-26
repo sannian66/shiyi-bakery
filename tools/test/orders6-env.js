@@ -1,11 +1,6 @@
 // fix/orders6（评审4-订单）回归用例共用环境：内存SDK、虚拟时钟、快递100测试配置；不产生真实支付或物流费用。
-const Module = require('module');
 const path = require('path');
-const mock = require('./mock-sdk');
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (req, ...rest) {
-  return req === 'wx-server-sdk' ? require.resolve('./mock-sdk') : resolve.call(this, req, ...rest);
-};
+const { mock } = require('./helpers');
 const API = path.resolve(__dirname, '../../cloudfunctions/api');
 const shop = require(path.join(API, 'shop.config.js'));
 const common = require(path.join(API, 'lib/common.js'));

@@ -1,13 +1,8 @@
 // 履约测试均使用内存数据库和假物流适配器，不向平台创建真实运单或叫骑手。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Module = require('module');
 const crypto = require('crypto');
-const mock = require('./mock-sdk');
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (req, ...rest) {
-  return req === 'wx-server-sdk' ? require.resolve('./mock-sdk') : resolve.call(this, req, ...rest);
-};
+const { mock } = require('./helpers');
 const fulfillment = require('../../cloudfunctions/api/lib/fulfillment');
 const kuaidi = require('../../cloudfunctions/api/lib/integrations/kuaidi100');
 const dada = require('../../cloudfunctions/api/lib/integrations/dada');

@@ -2,12 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const Module = require('module');
-const mock = require('./mock-sdk');
-const originalResolve = Module._resolveFilename;
-Module._resolveFilename = function (request, ...args) {
-  return request === 'wx-server-sdk' ? require.resolve('./mock-sdk') : originalResolve.call(this, request, ...args);
-};
+const { mock } = require('./helpers');
 const labels = require('../../cloudfunctions/api/lib/label-printing');
 const api = require('../../cloudfunctions/api');
 const printBridge = require('../../cloudfunctions/printBridge');

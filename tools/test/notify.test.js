@@ -1,11 +1,7 @@
 // 订阅通知文案（C15）：按来源与履约方式生成，不依赖旧 type；只算文案，不调用微信接口。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Module = require('module');
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (req, ...rest) {
-  return req === 'wx-server-sdk' ? require.resolve('./mock-sdk') : resolve.call(this, req, ...rest);
-};
+require('./helpers');
 const notify = require('../../cloudfunctions/api/lib/notify');
 
 const settings = { shopName: '十一的面包', address: '某路1号' };

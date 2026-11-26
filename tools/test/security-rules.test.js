@@ -3,12 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const Module = require('module');
-const mock = require('./mock-sdk');
-const originalResolve = Module._resolveFilename;
-Module._resolveFilename = function (request, ...args) {
-  return request === 'wx-server-sdk' ? require.resolve('./mock-sdk') : originalResolve.call(this, request, ...args);
-};
+const { mock } = require('./helpers');
 const common = require('../../cloudfunctions/api/lib/common');
 
 const ROOT = path.join(__dirname, '../..');

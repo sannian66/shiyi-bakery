@@ -2,11 +2,7 @@
 // 前端列出的每个时刻，后端都接受并换算到同一个时间戳（订单分支 O16 反馈，fix/ui3）。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Module = require('module');
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (req, ...rest) {
-  return req === 'wx-server-sdk' ? require.resolve('./mock-sdk') : resolve.call(this, req, ...rest);
-};
+require('./helpers');
 const rules = require('../../cloudfunctions/api/lib/rules');
 const util = require('../../miniprogram/utils/util');
 const status = require('../../miniprogram/utils/shop-status');

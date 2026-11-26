@@ -1,11 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Module = require('module');
-const mock = require('./mock-sdk');
-const original = Module._resolveFilename;
-Module._resolveFilename = function (name, ...rest) {
-  return name === 'wx-server-sdk' ? require.resolve('./mock-sdk') : original.call(this, name, ...rest);
-};
+const { mock } = require('./helpers');
 const common = require('../../cloudfunctions/api/lib/common');
 const rules = require('../../cloudfunctions/api/lib/rules');
 const catalog = require('../../cloudfunctions/api/lib/catalog');

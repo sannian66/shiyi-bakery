@@ -1,12 +1,7 @@
 // 定时入口诊断：内存数据库验证，不调用任何云端或支付/配送平台。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Module = require('module');
-const mock = require('./mock-sdk');
-const originalResolve = Module._resolveFilename;
-Module._resolveFilename = function (request, ...args) {
-  return request === 'wx-server-sdk' ? require.resolve('./mock-sdk') : originalResolve.call(this, request, ...args);
-};
+const { mock } = require('./helpers');
 const api = require('../../cloudfunctions/api');
 const worker = require('../../cloudfunctions/fulfillmentWorker');
 const orders = require('../../cloudfunctions/api/lib/orders');

@@ -1,12 +1,7 @@
 // 评审3 P2-9：维护任务失败、意外 500 写入 errors 集合；维护子任务连续失败在后台首页提醒“维护任务异常”。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Module = require('module');
-const mock = require('./mock-sdk');
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (req, ...rest) {
-  return req === 'wx-server-sdk' ? require.resolve('./mock-sdk') : resolve.call(this, req, ...rest);
-};
+const { mock } = require('./helpers');
 const shop = require('../../cloudfunctions/api/shop.config');
 const api = require('../../cloudfunctions/api');
 const finance = require('../../cloudfunctions/api/lib/finance');

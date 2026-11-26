@@ -1,12 +1,7 @@
 // payNotify / logisticsNotify 云函数入口的各分支（补覆盖率）：只验证转发与返回格式，业务核对在 api 里。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Module = require('module');
-const mock = require('./mock-sdk');
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (req, ...rest) {
-  return req === 'wx-server-sdk' ? require.resolve('./mock-sdk') : resolve.call(this, req, ...rest);
-};
+const { mock } = require('./helpers');
 const payNotify = require('../../cloudfunctions/payNotify');
 const logisticsNotify = require('../../cloudfunctions/logisticsNotify');
 

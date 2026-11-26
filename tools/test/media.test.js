@@ -3,12 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const https = require('https');
 const { EventEmitter } = require('events');
-const Module = require('module');
-const mock = require('./mock-sdk');
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (req, ...rest) {
-  return req === 'wx-server-sdk' ? require.resolve('./mock-sdk') : resolve.call(this, req, ...rest);
-};
+const { mock } = require('./helpers');
 const shop = require('../../cloudfunctions/api/shop.config');
 const api = require('../../cloudfunctions/api');
 const media = require('../../cloudfunctions/api/lib/media');
