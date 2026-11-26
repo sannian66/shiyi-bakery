@@ -55,7 +55,7 @@
         <view class="sec-title">{{sec.cat.name}}</view>
         <view wx:for="{{sec.products}}" wx:for-item="p" wx:key="_id" class="goods-item" hover-class="tap-hover" hover-stay-time="80" data-id="{{p._id}}" bindtap="openDetail" aria-role="button">
           <view class="pic-wrap">
-            <image class="pic" src="{{f.img(p.images[0])}}" mode="aspectFill" lazy-load />
+            <image class="pic" src="{{f.thumb(p.images[0])}}" mode="aspectFill" lazy-load />
             <view wx:if="{{p.skus.length === 1 && p.skus[0].stock === 0}}" class="soldout"><text class="stamp ink">售罄</text></view>
           </view>
           <view class="info">
@@ -115,7 +115,7 @@
   <sheet show="{{cartOpen}}" title="我的托盘" drawer hide-tab-bar="{{false}}" bind:close="closeCart">
     <view class="cart-head"><text class="muted small">共 {{sum.count}} 件</text><text class="link danger" hover-class="tap-dim" aria-role="button" aria-label="清空托盘" bindtap="clearCart">清空</text></view>
     <view wx:for="{{sum.lines}}" wx:key="skuId" class="cart-line">
-      <image class="cart-thumb" aria-hidden="true" src="{{f.img(item.image)}}" mode="aspectFill" />
+      <image class="cart-thumb" aria-hidden="true" src="{{f.thumb(item.image)}}" mode="aspectFill" />
       <view class="flex1 cart-name">
         <view class="clamp-2">{{item.name}}</view>
         <view wx:if="{{item.skuName !== '默认'}}" class="muted small">{{item.skuName}}</view>

@@ -52,7 +52,7 @@
     </view>
     <view wx:for="{{groups}}" wx:key="_id" class="ticket" hover-class="tap-dim" aria-role="button" data-id="{{item._id}}" bindtap="goGroup">
       <view class="ticket-l">
-        <image class="ticket-img" aria-hidden="true" src="{{f.img(item.cover || item.items[0].image)}}" mode="aspectFill" />
+        <image class="ticket-img" aria-hidden="true" src="{{f.thumb(item.cover || item.items[0].image)}}" mode="aspectFill" />
       </view>
       <view class="ticket-r">
         <view class="ticket-title ellipsis">{{item.title}}</view>
@@ -105,7 +105,7 @@
     <view class="block-head"><text class="block-t hand">今日出炉</text></view>
     <scroll-view scroll-x class="shelf" enable-flex>
       <view wx:for="{{featured}}" wx:key="_id" class="loaf" hover-class="tap-dim" aria-role="button" data-i="{{index}}" bindtap="goProduct">
-        <image class="loaf-img" aria-hidden="true" src="{{f.img(item.images[0])}}" mode="aspectFill" />
+        <image class="loaf-img" aria-hidden="true" src="{{f.thumb(item.images[0])}}" mode="aspectFill" />
         <view class="loaf-name ellipsis">{{item.name}}</view>
         <view class="loaf-price"><price value="{{item.fromPrice}}" tag size="sm" /><text wx:if="{{item.priceVaries}}" class="muted small"> 起</text></view>
       </view>

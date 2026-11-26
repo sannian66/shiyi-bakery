@@ -54,7 +54,7 @@
   <view class="card receipt-edge">
     <view class="between"><text class="chip">{{o.typeText}}</text><text class="small muted">{{o.groupTitle}}</text></view>
     <view wx:for="{{o.items}}" wx:key="lineId" class="line">
-      <image class="thumb" src="{{f.img(item.image)}}" mode="aspectFill" />
+      <image class="thumb" src="{{f.thumb(item.image)}}" mode="aspectFill" />
       <view class="flex1 line-info">
         <view class="clamp-2">{{item.name}}</view>
         <view class="small muted">{{item.skuName === '默认' ? '' : item.skuName}} ×{{item.qty}}<text wx:if="{{item.refundedQty}}"> · 已退{{item.refundedQty}}份</text></view>

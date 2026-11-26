@@ -18,7 +18,7 @@
 <view wx:for="{{groups}}" wx:for-item="g" wx:key="index" wx:if="{{g.items.length}}" class="adm-list">
   <view class="adm-section">{{g.cat.name}}</view>
   <view wx:for="{{g.items}}" wx:key="_id" class="item {{item.onSale ? '' : 'off'}}" hover-class="tap-hover" hover-stay-time="80" data-id="{{item._id}}" bindtap="edit">
-    <image class="thumb" aria-hidden="true" src="{{f.img(item.images[0])}}" mode="aspectFill" />
+    <image class="thumb" aria-hidden="true" src="{{f.thumb(item.images[0])}}" mode="aspectFill" />
     <view class="flex1 info">
       <view class="ellipsis name">{{item.name}}</view>
       <view class="small tags">

@@ -65,7 +65,7 @@
   <view class="card">
     <view class="between"><text class="hand card-title">团购商品</text><text class="op" bindtap="openPick" hover-class="tap-dim">+ 选商品</text></view>
     <view wx:for="{{items}}" wx:key="key" class="gi">
-      <image class="thumb" src="{{f.img(item.image)}}" mode="aspectFill" />
+      <image class="thumb" src="{{f.thumb(item.image)}}" mode="aspectFill" />
       <view class="flex1 gi-body">
         <view class="between">
           <text class="ellipsis">{{item.name}}<text wx:if="{{item.skuName !== '默认'}}" class="muted"> · {{item.skuName}}</text></text>
@@ -114,7 +114,7 @@
     </scroll-view>
     <view wx:for="{{visibleCandidates}}" wx:key="key" class="cand {{item.on ? 'on' : ''}}" aria-role="checkbox" aria-checked="{{!!item.on}}" hover-class="tap-hover" data-key="{{item.key}}" bindtap="toggleCand">
       <view class="check" aria-hidden="true">{{item.on ? '✓' : ''}}</view>
-      <image class="thumb" aria-hidden="true" src="{{f.img(item.image)}}" mode="aspectFill" />
+      <image class="thumb" aria-hidden="true" src="{{f.thumb(item.image)}}" mode="aspectFill" />
       <text class="flex1">{{item.name}}<text wx:if="{{item.skuName !== '默认'}}" class="muted"> · {{item.skuName}}</text></text>
       <text class="muted">¥{{f.money(item.originPrice)}}</text>
     </view>

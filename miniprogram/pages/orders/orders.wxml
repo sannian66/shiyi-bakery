@@ -15,7 +15,7 @@
       <text class="st st-{{item.status}}">{{item.statusText}}</text>
     </view>
     <view class="pics">
-      <image wx:for="{{item.items}}" wx:for-item="it" wx:key="skuId" wx:if="{{index < 3}}" class="thumb" src="{{f.img(it.image)}}" mode="aspectFill" />
+      <image wx:for="{{item.items}}" wx:for-item="it" wx:key="skuId" wx:if="{{index < 3}}" class="thumb" src="{{f.thumb(it.image)}}" mode="aspectFill" />
       <view class="flex1 names">
         <text class="ellipsis">{{item.items[0].name}}{{item.items.length > 1 ? ' 等 ' + item.items.length + ' 款' : ''}}</text>
       </view>

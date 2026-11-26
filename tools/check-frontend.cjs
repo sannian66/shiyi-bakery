@@ -789,6 +789,30 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   o.calls.length = 0; list.onShow(); await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r));
   assert.equal(list.data.list.length, 45, '返回时不截回第 1 页'); assert.deepEqual(o.calls.map((c) => c.params.page).sort(), [0, 1, 2]); assert.equal(list.page, 3);
  });
+ await test('评审2-UI #11 列表缩略图：商品/团购图上传时另存 360px 小图，列表按文件名取小图，旧图与大图预览仍用原图', async () => {
+  const fmt = { exports: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'utils/fmt.wxs'), 'utf8'), { module: fmt, getRegExp: (p, f) => new RegExp(p, f) });
+  const f = fmt.exports;
+  assert.equal(f.thumb('cloud://env/products/1-ab_t.jpg'), 'cloud://env/products/1-ab_t_s.jpg');
+  assert.equal(f.thumb('cloud://env/products/1-ab.jpg'), 'cloud://env/products/1-ab.jpg', '旧图没有小图，用原图');
+  assert.equal(f.thumb(''), '/images/bread.png'); assert.equal(f.thumb(undefined, '/images/hero-logo.png'), '/images/hero-logo.png');
+  const h = harness(); const uploaded = []; let failThumb = false;
+  h.wx.compressImage = (r) => r.success({ tempFilePath: r.src + '@' + r.compressedWidth + '.jpg' });
+  h.wx.cloud = { uploadFile: async ({ cloudPath }) => { if (failThumb && /_t_s\./.test(cloudPath)) throw new Error('net'); uploaded.push(cloudPath); return { fileID: 'cloud://env/' + cloudPath }; } };
+  const up = h.load(path.join(ROOT, 'utils/upload.js'));
+  const [id] = await up.uploadImages(['a.jpg'], 'products');
+  assert.equal(uploaded.length, 2); assert.match(uploaded[0], /_t_s\.jpg$/, '小图先传'); assert.match(id, /_t\.jpg$/);
+  assert.equal(f.thumb(id), 'cloud://env/' + uploaded[0], '前端推出的小图就是上传的小图');
+  uploaded.length = 0; failThumb = true; const [plain] = await up.uploadImages(['b.jpg'], 'groups');
+  assert.ok(!/_t\./.test(plain), '小图失败时原图不带标记，列表不会去取不存在的小图');
+  uploaded.length = 0; await up.uploadImages(['c.jpg'], 'shop'); assert.equal(uploaded.length, 1, '店招/二维码不需要小图');
+  // 列表与托盘用小图，详情大图与预览仍用原图
+  const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+  for (const [rel, cls] of [['pages/menu/menu.wxml', 'pic'], ['pages/menu/menu.wxml', 'cart-thumb'], ['pages/orders/orders.wxml', 'thumb'], ['pages/order/order.wxml', 'thumb'], ['pages/checkout/checkout.wxml', 'thumb'], ['pages/index/index.wxml', 'loaf-img'], ['pages/index/index.wxml', 'ticket-img'], ['admin/products/products.wxml', 'thumb']]) {
+   assert.ok(new RegExp('class="' + cls + '"[^>]*src="\\{\\{f\\.thumb\\(').test(read(rel)), rel + ' .' + cls + ' 用小图');
+  }
+  assert.ok(/class="d-img" src="\{\{f\.img\(/.test(read('pages/menu/menu.wxml')) && /class="feature-image" src="\{\{f\.img\(/.test(read('pages/index/index.wxml')), '大图仍用原图');
+ });
  /* UI3_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

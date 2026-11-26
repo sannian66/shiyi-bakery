@@ -112,7 +112,7 @@
   <view class="card receipt receipt-edge">
     <view class="r-title">我的订单</view>
     <view wx:for="{{lines}}" wx:key="skuId" class="line">
-      <image class="thumb" aria-hidden="true" src="{{f.img(item.image)}}" mode="aspectFill" />
+      <image class="thumb" aria-hidden="true" src="{{f.thumb(item.image)}}" mode="aspectFill" />
       <view class="flex1 line-info">
         <view class="clamp-2">{{item.name}}</view>
         <view class="small muted">{{item.skuName === '默认' ? '' : item.skuName}} ×{{item.qty}}</view>
