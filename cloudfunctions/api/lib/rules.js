@@ -1,8 +1,15 @@
 const { bad, cnHM, cnDayStart, isHM, now } = require('./common');
 
+const MAIL_CLOSED = '团购邮寄暂停接单啦，可以选择其他领取方式或稍后再来';
+
 function orderingStatus(settings, { source = 'menu', mode = 'dinein', fulfillment = 'dinein' } = {}, ts = now()) {
   // 团购按开团时间售卖；开团窗口、预约时间由订单模块单独校验。
-  if (source === 'group') return { open: true, reason: '' };
+  // 评审4 P2-1：后台「团购邮寄」开关只管团购快递邮寄（mailOpen=false 时报价不可选、下单拒绝）；
+  // 团购的堂食/自取/跑腿仍按每团的可选方式与领取窗口，不受普通点单的堂食/自取/外卖开关和临时暂停约束（各团各自截团）。
+  if (source === 'group') {
+    if (fulfillment === 'express' && settings.mailOpen === false) return { open: false, reason: MAIL_CLOSED };
+    return { open: true, reason: '' };
+  }
   if (settings.temporarilyClosed && (!settings.pauseUntil || settings.pauseUntil > ts)) {
     return { open: false, reason: settings.pauseReason || '店铺临时暂停接单，请稍后再来' };
   }
@@ -60,4 +67,4 @@ function pickupPlan(settings, hm, ts = now()) {
 }
 const pickupTimeProblem = (settings, hm, ts = now()) => pickupPlan(settings, hm, ts).problem;
 
-module.exports = { orderingStatus, assertOrderingOpen, pickupPlan, pickupTimeProblem };
+module.exports = { MAIL_CLOSED, orderingStatus, assertOrderingOpen, pickupPlan, pickupTimeProblem };

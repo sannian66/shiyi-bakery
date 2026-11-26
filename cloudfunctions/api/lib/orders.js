@@ -331,6 +331,11 @@ async function placeOrder(openid, params, { selection, settings, requested, addr
     if (existing) { if (existing.requestSignature !== signature) bad('同一次下单请求内容不一致'); return customerOrder(existing); }
     const group = selection.source === 'group' ? await groupIn(tx, params.groupId) : null;
     if (group && !(group.allowedFulfillments || ['express']).includes(selection.fulfillment)) bad('该团未开放此交付方式');
+    // 评审4 P2-1：店主关「团购邮寄」与顾客下单并发时，以事务内重读的开关为准（已下的单不受影响）。
+    if (group && selection.fulfillment === 'express') {
+      const shopDoc = await readDoc(tx, 'settings', 'shop');
+      if (shopDoc && shopDoc.mailOpen === false) bad(rules.MAIL_CLOSED);
+    }
     if (group && ['pickup', 'dinein'].includes(selection.fulfillment) && (!group.pickupStartAt || !group.pickupEndAt || group.pickupEndAt < now())) bad('该团领取时间尚未配置或已过期');
     const lines = await snapshotLines(tx, selection, requested, group);
     const policy = pricingPolicy(settings, group); const amounts = bill(lines, policy, selection, addr);
