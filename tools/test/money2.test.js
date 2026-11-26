@@ -140,7 +140,10 @@ test('结案·重试：换新退款号重新提交，旧号记入 previousRefund
   const o = await livePaid(2);
   const r = await failedRefund(o);
   const oldNo = store().refunds[r._id].allocations[0].refundNo;
-  const done = await finance.resolveRefund('boss', { id: r._id, resolution: 'retry' });
+  // 评审3 P3-6：距上次提交满 10 分钟才能换号重试
+  const realNow = Date.now; const base = realNow(); Date.now = () => base + 10 * 60e3 + 1;
+  let done;
+  try { done = await finance.resolveRefund('boss', { id: r._id, resolution: 'retry' }); } finally { Date.now = realNow; }
   assert.equal(done.status, 'success');
   const a = store().refunds[r._id].allocations[0];
   assert.notEqual(a.refundNo, oldNo); assert.deepEqual(a.previousRefundNos, [oldNo]); assert.equal(a.attempt, 1);

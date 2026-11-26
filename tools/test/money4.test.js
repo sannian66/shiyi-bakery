@@ -586,3 +586,54 @@ test('P3-5 逐笔核对订单累计：40 单按批查询付款与退款（查询
   const total = (spy.counts.payments || 0) + (spy.counts.refunds || 0);
   assert.ok(total <= 12, '付款/退款查询 ' + JSON.stringify(spy.counts));
 });
+
+// ---------- P3-6：失败退款「重试」换号前的冷却与旧号复查 ----------
+async function rejectedRefund() {
+  const o = await livePaid(2);
+  const accepted = new Set(); const queried = [];
+  wxPay.refund = async (p) => {
+    mock.__state.payCalls.push({ refund: p });
+    if (!accepted.size && !p.outRefundNo.includes('ok')) {
+      accepted.add('rejected-once');
+      return { returnCode: 'SUCCESS', resultCode: 'FAIL', errCode: 'USER_ACCOUNT_ABNORMAL', errCodeDes: '退款请求失败，用户账户异常' };
+    }
+    accepted.add(p.outRefundNo); return { returnCode: 'SUCCESS', resultCode: 'SUCCESS' };
+  };
+  wxPay.queryRefund = async (p) => {
+    queried.push(p.outRefundNo);
+    return accepted.has(p.outRefundNo) ? { returnCode: 'SUCCESS', resultCode: 'SUCCESS', refund_status_0: 'SUCCESS', refund_fee_0: 1200 }
+      : { returnCode: 'SUCCESS', resultCode: 'FAIL', errCode: 'REFUNDNOTEXIST', errCodeDes: '退款不存在' };
+  };
+  wxPay.refundQuery = (p) => wxPay.queryRefund(p);
+  const r = await finance.refundOrder('boss', { id: o._id, items: [{ lineId: o.items[0].lineId, qty: 1 }], requestId: 'p36' });
+  assert.equal(store().refunds[r._id].status, 'failed');
+  return { o, r, accepted, queried };
+}
+test('P3-6 失败退款距上次提交不足 10 分钟不能「重试」换号；过了冷却先复查旧号再换号提交', async () => {
+  const { o, r, queried } = await rejectedRefund();
+  const oldNo = store().refunds[r._id].allocations[0].refundNo;
+  const calls = mock.__state.payCalls.filter((c) => c.refund).length;
+  await assert.rejects(finance.resolveRefund('boss', { id: r._id, resolution: 'retry' }), /10 分钟/);
+  assert.equal(store().refunds[r._id].allocations[0].refundNo, oldNo, '冷却期内不换号');
+  assert.equal(mock.__state.payCalls.filter((c) => c.refund).length, calls, '冷却期内不向微信提交');
+  assert.equal(store().refunds[r._id].processingUntil, 0, '租约已交还');
+  const base = Date.now(); Date.now = () => base + 10 * 60e3 + 1;
+  queried.length = 0;
+  const done = await finance.resolveRefund('boss', { id: r._id, resolution: 'retry' });
+  assert.equal(done.status, 'success');
+  assert.equal(queried[0], oldNo, '换号前先查旧号');
+  assert.notEqual(store().refunds[r._id].allocations[0].refundNo, oldNo);
+  assert.equal(store().payments[o._id].refundedAmount, 1200);
+});
+test('P3-6 冷却后复查发现旧号其实已退款成功：直接按成功落账，不换号、不再提交', async () => {
+  const { o, r, accepted } = await rejectedRefund();
+  const oldNo = store().refunds[r._id].allocations[0].refundNo;
+  accepted.add(oldNo); // 微信侧旧号事后被受理（最终一致性延迟）
+  const base = Date.now(); Date.now = () => base + 11 * 60e3;
+  const calls = mock.__state.payCalls.filter((c) => c.refund).length;
+  const done = await finance.resolveRefund('boss', { id: r._id, resolution: 'retry' });
+  assert.equal(done.status, 'success');
+  assert.equal(store().refunds[r._id].allocations[0].refundNo, oldNo);
+  assert.equal(mock.__state.payCalls.filter((c) => c.refund).length, calls, '不再提交新号');
+  assert.equal(store().payments[o._id].refundedAmount, 1200, '只退一次');
+});

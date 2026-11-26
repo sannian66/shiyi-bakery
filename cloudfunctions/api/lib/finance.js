@@ -1103,7 +1103,12 @@ async function releaseRefundLease(refundId, token) {
     if (r && r.processingToken === token && r.processingUntil) await tx.collection('refunds').doc(refundId).update({ data: { processingUntil: 0 } });
   });
 }
+// 评审3 P3-6：微信「确定性失败」后旧号可能因最终一致性延迟其实已受理。换新号重提前要求距上次提交满 10 分钟，
+// 且结案前 confirmNoWechatRefund 已重新查过旧号（成功则直接落账、不换号）。
+const RETRY_COOLDOWN_MS = 10 * 60e3;
 async function retryRefund(r) {
+  const recent = r.allocations.find((a) => a.status === 'failed' && a.submittedAt && now() - a.submittedAt < RETRY_COOLDOWN_MS);
+  if (recent) bad('上次提交微信退款不到 10 分钟，微信结果可能还没同步，请 10 分钟后再重试（不影响选择线下已退或撤销）');
   for (let i = 0; i < r.allocations.length; i++) {
     const a = r.allocations[i];
     if (a.status === 'failed') {
