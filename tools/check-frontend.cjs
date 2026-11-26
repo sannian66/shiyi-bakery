@@ -1414,6 +1414,21 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const h = harness(), p = h.page('pages/menu/menu'); let previews = 0; h.wx.previewImage = () => previews++;
   p.setData({ detail: { images: [] } }); p.previewImg(ev({ src: '' })); assert.equal(previews, 0, '空图不打开预览');
  });
+ await test('UI5 P3-1/2/3 文案统一：余额整单支付同一叫法；顾客端统一“联系店家”；负数金额写“-¥”，余额增减写“+¥/-¥”', async () => {
+  const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+  for (const rel of ['pages/checkout/checkout.wxml', 'pages/order/order.wxml']) { assert.ok(read(rel).includes('余额支付（整单）'), rel); assert.ok(!/余额支付整单|足额余额支付/.test(read(rel)), rel); }
+  for (const file of files(ROOT).filter((f) => /\.(wxml|js)$/.test(f))) assert.ok(!/联系店铺/.test(fs.readFileSync(file, 'utf8')), path.relative(ROOT, file) + ': 统一写“联系店家”');
+  const fmt = { exports: {} }; vm.runInNewContext(read('utils/fmt.wxs'), { module: fmt, getRegExp: (p, f) => new RegExp(p, f) });
+  const h = harness(), util = h.load(path.join(ROOT, 'utils/util.js'));
+  for (const [fen, yuan, signed] of [[-1250, '-¥12.5', '-¥12.5'], [1250, '¥12.5', '+¥12.5'], [0, '¥0', '¥0'], [-1, '-¥0.01', '-¥0.01']]) {
+   assert.equal(fmt.exports.yuan(fen), yuan); assert.equal(util.yuan(fen), yuan); assert.equal(fmt.exports.signed(fen), signed); assert.equal(util.signedYuan(fen), signed);
+  }
+  const fin = read('admin/finance/finance.wxml');
+  for (const k of ['summary.cash', 'summary.sales', 'summary.wallet']) assert.ok(fin.includes('{{f.yuan(' + k + ')}}') && !fin.includes('¥{{f.money(' + k + ')}}'), k);
+  const p = h.page('admin/finance/finance'); p.rawRows = [{ type: 'adjust', walletDelta: -500, createdAt: 1 }, { type: 'adjust', walletDelta: 300, createdAt: 2 }]; p.renderRows();
+  eq(p.data.rows.map((r) => r.walletText), ['-¥5', '+¥3']);
+  assert.ok(/deltaText: signedYuan\(/.test(read('pages/member/member.js')));
+ });
  /* UI5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

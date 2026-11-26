@@ -4,6 +4,9 @@ function money(fen) {
   const y = (fen || 0) / 100;
   return Number.isInteger(y) ? String(y) : y.toFixed(2).replace(/0$/, '');
 }
+/** 带符号金额（评审3-UI P3-3），与 fmt.wxs 的 yuan/signed 一致：-¥12.5、+¥12.5 */
+const yuan = (fen) => (fen < 0 ? '-¥' : '¥') + money(fen < 0 ? -fen : fen);
+const signedYuan = (fen) => (fen > 0 ? '+' : '') + yuan(fen);
 /**
  * 店员输入的“元”→ 分（金额格式统一）：只接受数字，最多两位小数，可带 ¥ 和空格；
  * 格式不对返回 NaN（调用方提示），不再像 parseFloat 那样把「12元」「1.234」悄悄当成 12、1.23。
@@ -139,4 +142,7 @@ function navigate(url) {
   wx.navigateTo({ url, fail: () => wx.redirectTo({ url, fail: () => wx.reLaunch({ url }) }) });
 }
 
-module.exports = { cnParts, cnDate, cnHM, cnTs, shipmentState, requestId, navigate, money, parseYuan, yuanInput, time, countdown, statusText, decorateOrder, parseScene, TYPE, pad, fulfillmentOf, ledgerLabel, refundLabel };
+module.exports = {
+  cnParts, cnDate, cnHM, cnTs, shipmentState, requestId, navigate, money, yuan, signedYuan, parseYuan, yuanInput,
+  time, countdown, statusText, decorateOrder, parseScene, TYPE, pad, fulfillmentOf, ledgerLabel, refundLabel,
+};

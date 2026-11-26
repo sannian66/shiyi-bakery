@@ -53,7 +53,7 @@
     <view class="verification-code" aria-label="核销码 {{o.verificationCode}}，点按复制" hover-class="tap-dim" data-v="{{o.verificationCode}}" bindtap="copy" aria-role="button">{{o.verificationCode}}</view>
     <image wx:if="{{qr}}" src="{{qr}}" mode="aspectFit" class="verification-qr" aria-label="到店核销二维码，请出示给店员扫码" />
     <view wx:else class="btn ghost small" hover-class="btn-hover" bindtap="showQr" aria-role="button">显示核销二维码</view>
-    <view class="small muted">向店员出示，按约定时间领取；错过时间请联系店铺。</view>
+    <view class="small muted">向店员出示，按约定时间领取；错过时间请联系店家。</view>
   </view>
   <view wx:if="{{o.verifiedAt || o.verificationAt}}" class="card small muted">已到店核销，请按店铺安排取餐。</view>
   <view wx:if="{{o.address}}" class="card"><view>{{o.address.name}} {{o.address.phone}}</view><view class="small">{{o.addressText}}</view></view>
@@ -113,10 +113,10 @@
       hover-class="tap-hover"
       data-method="balance"
       bindtap="balanceTap"
-    >足额余额支付<text wx:if="{{insufficient}}" class="small link-text"> · 余额不足，去充值 ›</text></view>
+    >余额支付（整单）<text wx:if="{{insufficient}}" class="small link-text"> · 余额不足，去充值 ›</text></view>
     <view class="link" hover-class="tap-dim" bindtap="goRecharge" aria-role="button">查看余额 / 充值 ›</view>
   </view>
-  <view wx:if="{{o.status !== 'unpaid' && o.status !== 'cancelled'}}" class="tip small muted">已付款订单不能自行修改；需要修改请联系店铺。</view>
+  <view wx:if="{{o.status !== 'unpaid' && o.status !== 'cancelled'}}" class="tip small muted">已付款订单不能自行修改；需要修改请联系店家。</view>
   <view class="bottom-bar-space"></view>
   <view class="bottom-bar">
     <view class="link contact-link" hover-class="tap-dim" bindtap="contact" aria-role="button">联系店家</view><view class="flex1"></view>

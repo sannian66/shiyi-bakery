@@ -9,7 +9,6 @@ const { lowest } = require('../../utils/price-range');
 /** 回到点单页时超过这么久就重新拉菜单（库存、售罄、上下架），评审2-UI #4 */
 const STALE_MS = 60e3;
 
-const MODES = ['dinein', 'takeout'];
 /** 老链接里的 mode=mail 已经改成外卖；未知值回退堂食 */
 const normalMode = (m) => (['pickup', 'delivery', 'mail', 'takeout'].includes(m) ? 'takeout' : 'dinein');
 

@@ -154,11 +154,11 @@
         hover-class="tap-hover"
         data-method="balance"
         bindtap="{{insufficient && method !== 'balance' ? 'goRecharge' : 'chooseMethod'}}"
-      >余额支付整单<text wx:if="{{insufficient}}" class="small link-text"> · 余额不足，去充值 ›</text></view>
+      >余额支付（整单）<text wx:if="{{insufficient}}" class="small link-text"> · 余额不足，去充值 ›</text></view>
     </view>
     <view class="link recharge-link" hover-class="tap-dim" bindtap="goRecharge" aria-role="button">查看余额 / 先充值 ›</view>
   </view>
-  <view class="tip small muted">付款后不能自行修改订单，需要修改请联系店铺。</view>
+  <view class="tip small muted">付款后不能自行修改订单，需要修改请联系店家。</view>
   <view class="bottom-bar-space"></view>
   <view class="bottom-bar">
     <view class="total">

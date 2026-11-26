@@ -100,7 +100,8 @@ Page({
     const currentId = (this.data.heroProducts[this.data.heroIndex] || {})._id;
     const t = Date.now();
     // 团列表只在加载时整体提交一次，之后每秒只改变化的倒计时字段
-    this.setData({ homeError: false, homeLoaded: true, featured, heroProducts, heroIndex: Math.max(0, heroProducts.findIndex((p) => p._id === currentId)), groups: this.groupsRaw.map((g) => ({ ...g, ...groupClock(g, t) })) });
+    const heroIndex = Math.max(0, heroProducts.findIndex((p) => p._id === currentId));
+    this.setData({ homeError: false, homeLoaded: true, featured, heroProducts, heroIndex, groups: this.groupsRaw.map((g) => ({ ...g, ...groupClock(g, t) })) });
   },
 
   /** 顾客触摸轮播后不再自动轮换（评审3-UI P3-6） */

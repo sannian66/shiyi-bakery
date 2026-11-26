@@ -208,7 +208,10 @@ Page({
   onRemark(e) { this.setData({ remark: e.detail.value }); },
   chooseMethod(e) { const method = e.currentTarget.dataset.method; if (method === 'balance' && !this.data.wallet) { wx.showToast({ title: '余额还没拿到，请点“重试”或选微信', icon: 'none' }); return; } this.setData({ method }); },
   goRecharge() { navigate('/pages/member/member'); },
-  openMap() { const s = this.data.settings; if (s.latitude && s.longitude) wx.openLocation({ latitude: s.latitude, longitude: s.longitude, name: s.shopName, address: s.address }); },
+  openMap() {
+    const s = this.data.settings;
+    if (s.latitude && s.longitude) wx.openLocation({ latitude: s.latitude, longitude: s.longitude, name: s.shopName, address: s.address });
+  },
   scanTable() { wx.scanCode({ success: async (r) => { const m = (r.path || r.result || '').match(/scene=([^&]+)/); const scene = m ? parseScene(m[1]) : parseScene(r.result); if (!scene.t) return wx.showToast({ title: '请扫本店桌码', icon: 'none' }); try { const table = await api.call('table', { id: scene.t }); app.globalData.tableId = table._id; app.globalData.tableName = table.name; this.setData({ tableName: table.name }); this.refreshQuote(); } catch (e) { console.error('table', e); } }, fail: (err) => privacy.explainFail(err, '扫码') }); },
   /** 托盘在别处被改或已下单清空：先同步，不用旧明细下单 */
   staleCart() {

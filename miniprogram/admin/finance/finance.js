@@ -1,5 +1,5 @@
 const api = require('../../utils/api');
-const { money, parseYuan, time, ledgerLabel, refundLabel, cnTs, navigate } = require('../../utils/util');
+const { money, parseYuan, time, ledgerLabel, refundLabel, cnTs, navigate, signedYuan } = require('../../utils/util');
 const refundResolve = require('../../utils/refund-resolve');
 const privacy = require('../../utils/privacy');
 const ANOMALY = { payment_missing_ledger: '付款没有入账流水', payment_amount_mismatch: '付款与流水金额不符', refund_missing_ledger: '退款没有流水',
@@ -47,7 +47,7 @@ Page({
   renderRows() {
     const rows = (this.rawRows || []).filter((r) => this.data.includeMock || !r.mock);
     this.setData({ topups: (this.rawTopups || []).filter((t) => this.data.includeMock || !t.mock) });
-    this.setData({ rows: rows.map((r) => ({ ...r, label: ledgerLabel(r.type), timeText: time(r.createdAt, true), channelText: r.paymentMethod === 'balance' ? '余额' : r.paymentMethod === 'wechat' ? '微信' : r.paymentMethod === 'offline' ? '线下' : '', walletText: (r.walletDelta > 0 ? '+' : '') + money(r.walletDelta || r.balanceDelta || 0) })) });
+    this.setData({ rows: rows.map((r) => ({ ...r, label: ledgerLabel(r.type), timeText: time(r.createdAt, true), channelText: r.paymentMethod === 'balance' ? '余额' : r.paymentMethod === 'wechat' ? '微信' : r.paymentMethod === 'offline' ? '线下' : '', walletText: signedYuan(r.walletDelta || r.balanceDelta || 0) })) });
   },
   onUser(e) { this.target = ''; this.setData({ userIndex: Number(e.detail.value) }); this.load(); },
   onDate(e) { this.setData({ [e.currentTarget.dataset.k]: e.detail.value }); this.load(); },
