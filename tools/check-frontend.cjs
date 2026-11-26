@@ -897,6 +897,18 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
    assert.ok(/loadError|!loaded|\berror\b/.test(wxml), r + ' 缺少加载中/失败状态');
   }
  });
+ await test('长文本与小屏：全局可断长串，订单号/运单号在两端对齐行里可收缩换行，动态名字单行处有省略', async () => {
+  const css = fs.readFileSync(path.join(ROOT, 'app.wxss'), 'utf8');
+  assert.match(css, /page \{[^}]*overflow-wrap: break-word/, '全局长串可断行');
+  assert.match(css, /\.break-all \{[^}]*word-break: break-all;[^}]*min-width: 0/);
+  for (const rel of ['pages/order/order.wxml', 'admin/order/order.wxml']) assert.match(fs.readFileSync(path.join(ROOT, rel), 'utf8'), /class="break-all" data-v="\{\{o\.orderNo\}\}"/, rel + ' 订单号可换行');
+  // 所有 white-space: nowrap 的规则要么带省略，要么是固定文案/滚动容器/装饰（登记在此）
+  const allowed = /\.(shop|en|tick|xlabel|hval|t|price|pick-cats|group-cats|shelf|sr-only|ellipsis|hero-product-name)\b/;
+  for (const f of files(ROOT).filter((x) => x.endsWith('.wxss'))) {
+   const code = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+   for (const m of code.matchAll(/([^{}]+)\{([^}]*white-space:\s*nowrap[^}]*)\}/g)) assert.ok(/text-overflow:\s*ellipsis/.test(m[2]) || allowed.test(m[1]), path.relative(ROOT, f) + ' ' + m[1].trim() + ' 不换行却没有省略，长文本会撑破小屏');
+  }
+ });
  /* UI3_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

@@ -83,6 +83,10 @@ page {
   font-size: var(--fs-body);
   line-height: 1.5;
   font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
+  /* 长文本不撑破小屏（评审2-UI 收尾）：订单号、运单号、英文/数字地址、备注里的长串在任何位置可断行；
+     要单行省略的地方仍用 .ellipsis / .clamp-2 */
+  word-wrap: break-word;
+  overflow-wrap: break-word;
 }
 
 /* 手写字体（字库是按页面上固定文字裁剪的子集，商品名等动态文字不要用） */
@@ -178,6 +182,7 @@ textarea.field-input { height: 140rpx; width: 100%; }
 .warn-text { color: var(--stamp-ink); }
 .link-text { color: var(--sky-ink); }
 .ok-text { color: var(--leaf); }
+.break-all { word-break: break-all; min-width: 0; } /* 行内长串（订单号/运单号）在 .between 里可收缩换行 */
 .clamp-2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; word-break: break-all; }
 
 /* —— 文字链接：热区 ≥72rpx，颜色达 AA（U10/U38） —— */

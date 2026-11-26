@@ -85,7 +85,7 @@
     </view>
   </view>
   <view class="card small info">
-    <view class="between"><text class="muted">订单号</text><text data-v="{{o.orderNo}}" hover-class="tap-dim" aria-label="订单号 {{o.orderNo}}，点按复制" bindtap="copy" aria-role="button">{{o.orderNo}}</text></view>
+    <view class="between"><text class="muted">订单号</text><text class="break-all" data-v="{{o.orderNo}}" hover-class="tap-dim" aria-label="订单号 {{o.orderNo}}，点按复制" bindtap="copy" aria-role="button">{{o.orderNo}}</text></view>
     <view class="between"><text class="muted">下单时间</text><text>{{o.createdText}}</text></view>
     <view wx:if="{{o.paidAt}}" class="between"><text class="muted">付款时间</text><text>{{o.paidText}}</text></view>
     <view wx:if="{{o.remark}}">备注：{{o.remark}}</view>

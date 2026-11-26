@@ -186,7 +186,7 @@
     </view>
     <view class="small muted">{{item.createdText}} · {{item.orderIds.length}}笔原单</view>
     <view wx:for="{{item.orderIds}}" wx:for-item="oid" wx:key="*this" class="order-ref" hover-class="tap-dim" data-id="{{oid}}" bindtap="openOrder" aria-role="button">原单 {{oid}} ›</view>
-    <view wx:if="{{item.waybill}}" class="small">{{item.carrierName || item.carrier}} · {{item.waybill}}</view>
+    <view wx:if="{{item.waybill}}" class="small break-all">{{item.carrierName || item.carrier}} · {{item.waybill}}</view>
     <view wx:if="{{item.riderName}}" class="small">骑手：{{item.riderName}} {{item.riderPhone}}</view>
     <view wx:if="{{item.fulfillment === 'courier' && item.actualFee}}" class="small muted">平台实际费：¥{{item.feeText}}</view>
     <view wx:if="{{item.error}}" class="error small">{{item.error}}</view>
