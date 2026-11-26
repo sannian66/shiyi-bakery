@@ -77,3 +77,15 @@ test('P2-3 notify.deliver 结果：无 openid 跳过、微信返回 errCode 记�
   const v = notify.valuesOf('changePayment', { orderNo: 'n', items: [{ name: '卷', qty: 1 }], total: 100, changeDifference: 250 }, { shopName: '十一' });
   assert.equal(v.amount, '2.50元'); assert.equal(v.deadline, ''); assert.match(v.tip, /到订单页补款/);
 });
+
+test('P3-1 通知商品件数只算剩余、首行跳过已全退；金额取净实收', () => {
+  const o = { orderNo: 'n1', items: [{ name: '已退的蛋糕', qty: 2, refundedQty: 2 }, { name: '海盐卷', qty: 3, refundedQty: 1 }], total: 3000, paidAmount: 3200, refundAmount: 1200, address: E.address };
+  const v = notify.valuesOf('ready', { ...o, source: 'menu', fulfillment: 'pickup' }, { shopName: '十一' });
+  assert.equal(v.items, '海盐卷等2件');
+  assert.equal(v.amount, '20.00元');
+  const legacy = notify.valuesOf('shipped', { orderNo: 'n2', items: [{ name: '卷', qty: 1 }], total: 1500, fulfillment: 'express' }, { shopName: '十一' });
+  assert.equal(legacy.items, '卷'); assert.equal(legacy.amount, '15.00元');
+  const allRefunded = notify.valuesOf('ready', { orderNo: 'n3', items: [{ name: '卷', qty: 2, refundedQty: 2 }], total: 100, refundAmount: 100 }, { shopName: '十一' });
+  assert.equal(allRefunded.items, '卷等2件'); assert.equal(allRefunded.amount, '0.00元');
+  assert.equal(notify.valuesOf('ready', { orderNo: 'n4', items: [], total: 0 }, { shopName: '十一' }).items, '-');
+});
