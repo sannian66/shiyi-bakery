@@ -115,11 +115,17 @@ async function changeConsumption(tx, openid, delta, levels, mockMode = pay.isMoc
   if (reached && (!u[levelKey] || reached.threshold > u[levelKey].threshold)) u[levelKey] = { ...reached };
   await saveUser(tx, u);
 }
+/** 余额不足的提示按实际原因区分（评审4-code P3-4）：只有正式订单而另一种余额够付时才提示模拟余额不能用于正式订单。 */
+function walletShortMessage(u, amount) {
+  const other = u.walletLots.filter((l) => !!l.mock !== pay.isMock() && !l.legacy).reduce((sum, l) => sum + (l.available || 0), 0);
+  if (!pay.isMock() && other >= amount) return '余额不足：模拟余额不能用于正式订单，请微信全额支付或先充值';
+  return '余额不足，请微信全额支付或先充值';
+}
 async function consumeWallet(tx, u, amount, { includeLegacy = false } = {}) {
   // 店主调减余额（includeLegacy）可以扣旧格式余额，用于把核对过的旧余额转成正式余额。
   const eligible = u.walletLots.filter((l) => !!l.mock === pay.isMock() || includeLegacy && l.legacy);
   if (includeLegacy) eligible.sort((a, b) => (b.legacy ? 1 : 0) - (a.legacy ? 1 : 0)); // 先扣待核对的旧格式余额
-  if (eligible.reduce((sum, l) => sum + (l.available || 0), 0) < amount) bad('余额不足，模拟余额不能用于正式订单，请微信全额支付或先充值');
+  if (eligible.reduce((sum, l) => sum + (l.available || 0), 0) < amount) bad(walletShortMessage(u, amount));
   let left = amount; const allocations = [];
   for (const l of eligible) {
     const n = Math.min(left, l.available || 0); if (!n) continue;
@@ -635,12 +641,12 @@ async function refundOrder(operator, params) {
 const FINAL_ALLOC = ['success', 'offline'];
 const allocDone = (a) => FINAL_ALLOC.includes(a.status);
 const isWechatAlloc = (a, p) => a.method !== 'balance' && !!p && p.transactionId !== 'MOCK' && isLivePayment(p);
-/** 一笔分配落账：成功（微信/余额原路）或店主确认线下已退（offline）。幂等。 */
 /** 查退款得到的微信成功时间与实际退款金额（供微信对账单核对），没有就不写。 */
 function wxRefundFacts(wx) {
   if (!wx) return {};
   return { ...(wx.successAt ? { wxSuccessAt: wx.successAt } : {}), ...(wx.amount !== null && wx.amount !== undefined ? { wxRefundFee: wx.amount } : {}) };
 }
+/** 一笔分配落账：成功（微信/余额原路）或店主确认线下已退（offline）。幂等。 */
 async function completeAllocation(refundId, index, offline, wx) {
   const closed = await txn(async (tx) => {
     const r = await read(tx, 'refunds', refundId); const a = r && r.allocations[index];

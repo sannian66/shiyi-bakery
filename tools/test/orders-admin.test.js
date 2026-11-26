@@ -91,3 +91,15 @@ test('C17 统计页资金流水优先用聚合一次求和，不可用时分页�
   assert.equal((await admin.stats({ days: 1 })).cashFlow, 1200);
   assert.equal(aggregated, 1);
 });
+
+test('评审4-code P3-5 资金流水分页读到上限时标 cashFlowTruncated，不悄悄少算', async () => {
+  const start = cnDayStart();
+  const s = mock.__store(); s.ledger = {};
+  for (let i = 0; i < 5001; i++) s.ledger['l' + String(i).padStart(5, '0')] = { _id: 'l' + String(i).padStart(5, '0'), createdAt: start + 1000 + i, cashDelta: 1 };
+  let r = await admin.stats({ days: 1 });
+  assert.equal(r.cashFlowTruncated, true);
+  assert.equal(r.cashFlow, 5000);
+  delete s.ledger.l05000;
+  r = await admin.stats({ days: 1 });
+  assert.equal(r.cashFlowTruncated, false);
+});

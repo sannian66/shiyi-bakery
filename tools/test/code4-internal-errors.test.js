@@ -58,7 +58,10 @@ for (const [action, mod, name, fallback] of CASES) {
     assert.match(rows[0].msg, /boom-unexpected/);
     if (action === '__payNotify') assert.equal(rows[0].refId, 'O-1', '支付回调按单号记，便于排查');
     assert.ok(!JSON.stringify(rows).includes(KEY), 'errors 不含内部密钥');
-    assert.ok(logged.some((l) => /boom-unexpected/.test(l)), '同时 console.error');
+    assert.ok(
+      logged.some((l) => /boom-unexpected/.test(l)),
+      '同时 console.error',
+    );
     assert.ok(!logged.some((l) => l.includes(KEY)), '日志不含内部密钥');
   });
 

@@ -20,7 +20,7 @@ npm ci && npm run lint   # ESLint：error 即失败；warning 按规则不得超
 npm run check:cycles     # 循环依赖（madge）：只允许 tools/check-cycles.cjs 登记的存量循环
 npm run test:coverage    # 云函数覆盖率门槛（需 Node 22.8+，CI 执行）
 npm run format:check     # Prettier 格式检查（存量代码暂未纳入，见 .prettierignore）
-npm run verify           # 依次运行测试、前端检查、lint 和循环依赖检查
+npm run verify           # 依次运行测试、前端检查、lint、循环依赖检查、格式检查和覆盖率门槛（与 CI 一致）
 ```
 
 - 测试数量以 `npm test` 的输出为准，文档里不写死。
@@ -41,7 +41,7 @@ node tools/build-hero-logo.mjs             # 从店主原图 hero.png 派生首�
 微信云开发项目，共 5 个云函数：`api`（业务）、`payNotify`（支付回调）、`fulfillmentWorker`（履约续跑）、`logisticsNotify`（物流回调）、`printBridge`（店内商品标签打印）。物流回调和标签打印按首发范围开通相应 HTTPS 入口并实测。
 
 ```sh
-sh tools/deploy.sh          # 先跑测试、前端检查和 lint，检查工作区与分支，显示目标环境和收款配置，输入 yes 后部署全部 5 个云函数
+sh tools/deploy.sh          # 先跑测试、前端检查、lint、循环依赖检查和覆盖率门槛，检查工作区与分支，显示目标环境和收款配置，输入 yes 后部署全部 5 个云函数
 sh tools/deploy.sh api      # 只部署指定云函数
 ```
 

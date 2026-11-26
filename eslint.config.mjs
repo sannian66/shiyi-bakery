@@ -46,14 +46,7 @@ const shared = {
 
 export default [
   {
-    ignores: [
-      '**/node_modules/**',
-      'miniprogram/miniprogram_npm/**',
-      'tools/fonts-src/**',
-      'outputs/**',
-      '.answer-me-with-html/**',
-      'server/**',
-    ],
+    ignores: ['**/node_modules/**', 'miniprogram/miniprogram_npm/**', 'tools/fonts-src/**'],
   },
   {
     linterOptions: { reportUnusedDisableDirectives: 'warn' },

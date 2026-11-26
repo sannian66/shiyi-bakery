@@ -27,6 +27,7 @@
     <view class="between"><text>退款金额</text><text>¥{{f.money(s.refundAmount)}}</text></view>
     <view class="between"><text>微信净收支</text><text>¥{{f.money(s.cashFlow)}}</text></view>
     <view class="small muted">充值不算商品销售，微信净收支按流水发生时间统计。</view>
+    <view wx:if="{{s.cashFlowTruncated}}" class="small">流水较多，微信净收支只统计了前 5000 条，请缩小日期范围。</view>
   </view>
   <view wx:if="{{s.truncated}}" class="card small">当前范围订单较多，请缩小日期范围查看完整数据。</view>
   <view wx:if="{{s.testCount}}" class="card small muted">另有 {{s.testCount}} 笔测试单，未计入收入。</view>
