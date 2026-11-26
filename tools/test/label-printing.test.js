@@ -135,6 +135,15 @@ test('未付款、已退、归档、资金锁或无剩余商品不可创建标�
   assert.equal(Object.keys(mock.__store().label_print_jobs || {}).length, 0);
 });
 
+test('评审3 P3-13：领取时订单已不能打印（如退成待付款），任务取消并写明原因，不吞掉', async () => {
+  const device = await pair();
+  await put('orders', 'why-1', order()); const j = await create(device, 'why-request-1', 'why-1');
+  await db.collection('orders').doc('why-1').update({ data: { status: 'unpaid' } });
+  assert.deepEqual(await claim(device), { job: null });
+  const job = await read('label_print_jobs', j.id);
+  assert.equal(job.status, 'cancelled'); assert.match(job.error, /付款/, job.error);
+});
+
 test('电脑领取前重新核对退款数量、规格和资金锁，变化则取消旧快照', async () => {
   const device = await pair();
   for (const [i, patch] of [{ pendingRefundId: 'R1' }, { items: [{ name: '海盐黄油卷', skuName: '改规格', qty: 1 }] }, { items: [{ name: '海盐黄油卷', skuName: '小份', qty: 3, refundedQty: 2 }] }].entries()) {

@@ -1,7 +1,7 @@
 // 身份与内部调用鉴权（评审2 P2-1、P2-8）：店员/店主判断和内部入口共享密钥都只在这里实现一份。
 // 只依赖 common 和 pay（模拟环境判断），不依赖任何业务模块，admin / finance / fulfillment / label-printing 都从这里取。
 const crypto = require('crypto');
-const { C, bad, now, getDoc, getAll, txn, txGet, cnHM } = require('./common');
+const { C, bad, now, getDoc, getAll, txn, txGet, cnHM, logError } = require('./common');
 const pay = require('./pay');
 
 // ---------- 店员 / 店主 ----------
@@ -62,7 +62,7 @@ async function recordInternalAlert(action, reason) {
       await tx.collection('counters').doc('internal-auth-alert').set({ data: { ...entry, sources } });
     });
   } catch (e) {
-    console.error('internal auth alert write failed', e && e.message);
+    await logError('internal-auth', action, e, { reason, source }); // 评审3 P3-13：告警写失败也落库，不只打日志
   }
 }
 /**

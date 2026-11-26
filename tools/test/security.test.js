@@ -41,6 +41,16 @@ test('P2-1：配置 INTERNAL_KEY 后，内部入口不带密钥、密钥错误�
   assert.equal(w.ok, true);
 });
 
+test('评审3 P3-13：内部鉴权告警写失败时落 errors，不只打日志', async () => {
+  process.env.INTERNAL_KEY = KEY;
+  mock.__state.getHook = (coll, id) => coll === 'counters' && id === 'internal-auth-alert' ? new Error('db down') : null;
+  as('');
+  assert.equal((await call('__payNotify', { internalKey: KEY + 'x' })).code, 403);
+  mock.__state.getHook = null;
+  const rows = Object.values(mock.__store().errors || {});
+  assert.ok(rows.some((r) => r.scope === 'internal-auth' && /db down/.test(r.msg)), JSON.stringify(rows));
+});
+
 test('P2-1：正式环境（非模拟）没配 INTERNAL_KEY 时拒绝内部调用，写清楚日志并在后台首页提醒', async () => {
   shop.MOCK_PAY = false; shop.MCH_ID = '1900000109';
   as('');
@@ -348,7 +358,7 @@ test('评审3 P2-2：正式环境 api 没配密钥也按来源记录（unconfigu
   // 写告警失败不影响拒绝结果
   mock.__state.getHook = (coll, id) => (coll === 'counters' && id === 'internal-auth-alert' ? new Error('network') : null);
   assert.equal((await call('__payNotify', { orderNo: 'X' })).code, 403);
-  assert.ok(errors.some((e) => /internal auth alert write failed/.test(e)));
+  assert.ok(errors.some((e) => /\[internal-auth\].*network/.test(e)), '写失败落 errors（logError 同时打日志）');
 });
 
 test('评审3 P3-1：模拟环境没配密钥时，内部入口也要过模拟二次确认；未确认按正式环境拒绝、记告警、首页提醒', async () => {
