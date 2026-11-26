@@ -872,6 +872,27 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   sp.setData({ s: {}, shippingFee: '8.888', freeShippingOver: '', reduces: [], tiers: [], deliveryMaxKm: '5', deliveryFreeYuan: '', levels: [], topups: [], openingDays: [], isOwner: false });
   await sp.save(); assert.ok(st.events.some((x) => x[0] === 'toast' && /邮费格式不对/.test(x[1].title))); assert.ok(!st.calls.some((c) => c.action === 'saveSettings'));
  });
+ await test('三态完整：后台团购/桌台/店员/标签页加载中不显示假空态，失败有说明和重试；所有有 load() 的页面都有加载中与失败分支', async () => {
+  for (const [rel, action, empty] of [['admin/groups/groups', 'adminGroups', /还没开过团/], ['admin/tables/tables', 'tables', /还没有桌台/]]) {
+   const h = harness(); let fail = true; h.api(async (a) => { if (a === action && fail) throw new Error('网络不太好'); return []; });
+   const p = h.page(rel); await p.load();
+   assert.equal(p.data.loaded, false); assert.equal(p.data.loadError, '网络不太好', rel + ' 失败要有说明');
+   const wxml = fs.readFileSync(path.join(ROOT, rel + '.wxml'), 'utf8');
+   assert.ok(/wx:if="\{\{!loaded && !loadError\}\}"/.test(wxml) && /bindtap="load"/.test(wxml), rel + ' 有骨架与重试');
+   const emptyTag = wxml.match(/<empty wx:if="([^"]*)"[^>]*>/g).find((x) => empty.test(x)); assert.match(emptyTag, /loaded &&/, rel + ' 空态只在加载成功后显示');
+   fail = false; await p.load(); assert.equal(p.data.loaded, true); assert.equal(p.data.loadError, '');
+  }
+  assert.match(fs.readFileSync(path.join(ROOT, 'admin/staff/staff.wxml'), 'utf8'), /wx:if="\{\{!loaded\}\}"[\s\S]*bindtap="load"/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'admin/label-printer/label-printer.wxml'), 'utf8'), /loadError[^>]*bindtap="refresh"|bindtap="refresh"[^>]*>\{\{loadError\}\}/);
+  // 静态：后台页面凡有 load() 且调接口的，WXML 都要有失败或未加载分支
+  const app = JSON.parse(fs.readFileSync(path.join(ROOT, 'app.json'), 'utf8'));
+  const routes = app.subPackages.flatMap((sp) => sp.pages.map((pg) => sp.root + '/' + pg));
+  for (const r of routes) {
+   const js = fs.readFileSync(path.join(ROOT, r + '.js'), 'utf8'), wxml = fs.readFileSync(path.join(ROOT, r + '.wxml'), 'utf8');
+   if (!/async load\(/.test(js) || !/api\.call\(/.test(js)) continue;
+   assert.ok(/loadError|!loaded|\berror\b/.test(wxml), r + ' 缺少加载中/失败状态');
+  }
+ });
  /* UI3_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

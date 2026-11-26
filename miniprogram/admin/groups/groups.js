@@ -5,17 +5,19 @@ const privacy = require('../../utils/privacy');
 const STATE = { active: '进行中', upcoming: '未开始', ended: '已截团' };
 
 Page({
-  data: { list: [], loaded: false },
+  data: { list: [], loaded: false, loadError: '' },
   onShow() { this.load(); },
   onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
   async load() {
     try {
       const r = await api.call('adminGroups');
       this.setData({
-        loaded: true,
+        loaded: true, loadError: '',
         list: r.map((g) => ({ ...g, stateText: STATE[g.state], range: `${time(g.startAt)} ~ ${time(g.endAt)}`, sold: g.items.reduce((n, i) => n + (i.sold || 0), 0) })),
       });
-    } catch (e) {}
+    } catch (e) {
+      this.setData({ loadError: (e && e.message) || '网络不太好' });
+    }
   },
   add() { wx.navigateTo({ url: '/admin/group-edit/group-edit' }); },
   edit(e) { wx.navigateTo({ url: '/admin/group-edit/group-edit?id=' + e.currentTarget.dataset.id }); },

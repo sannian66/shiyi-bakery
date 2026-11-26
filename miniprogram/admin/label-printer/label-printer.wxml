@@ -2,7 +2,7 @@
 <view class="page adm-page">
   <view class="between heading"><text class="hand">商品标签</text><text class="op" bindtap="refresh" hover-class="tap-dim">刷新</text></view>
   <view class="card small guide">芯烨 XP-246B · USB · 40×30mm 标签纸。店内 Windows 电脑打开打印客户端并连接打印机后，即可接收这里的标签任务。</view>
-  <view wx:if="{{loadError}}" class="card error">{{loadError}}</view>
+  <view wx:if="{{loadError}}" class="card error" bindtap="refresh" hover-class="tap-dim" aria-role="button">{{loadError}} · 点这里重试</view>
   <view wx:if="{{order}}" class="card">
     <view class="between"><text>本单 {{order.count}} 张标签</text><text wx:if="{{order.mock}}" class="stamp">测试订单</text></view>
     <view class="small muted order-no">{{order.orderNo}}</view>

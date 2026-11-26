@@ -1,4 +1,13 @@
 <mock-banner />
+<!-- 加载中 / 失败 / 空 三态分开（评审2-UI 收尾）：数据到达前不显示「还没有…」的假空态 -->
+<view wx:if="{{!loaded && !loadError}}" class="state-loading" aria-label="正在加载">
+  <view class="skel skel-card short"></view>
+  <view class="skel skel-card short"></view>
+</view>
+<empty wx:elif="{{!loaded}}" plain="{{true}}" text="团购列表没拿到：{{loadError}}">
+  <view class="btn small" bindtap="load" hover-class="btn-hover" aria-role="button">重新加载</view>
+</empty>
+<view wx:elif="{{loadError}}" class="state-error" bindtap="load" hover-class="tap-dim" aria-role="button">列表可能不是最新的 · 点这里刷新</view>
 <view class="adm-list pt-2h">
   <view wx:for="{{list}}" wx:key="_id" class="g">
     <view class="between" data-id="{{item._id}}" bindtap="summary" hover-class="tap-dim">
