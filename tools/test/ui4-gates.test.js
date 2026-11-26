@@ -58,3 +58,28 @@ test('P3-9 手写字体覆盖门禁：读 WOFF2 cmap，新增文案缺字被拦�
   assert.ok(!gates.handFontChars(dir).has('鑫') && !gates.handFontChars(dir).has('鬣') && !gates.handFontChars(dir).has('麤'));
   assert.deepEqual(gates.missingHandGlyphs(), []);
 });
+
+test('P3-11 包体预算门禁：按分包与 packOptions.ignore 计算，超预算的主包/分包/单图被拦下；当前代码在预算内', () => {
+  const big = 'x'.repeat(3000);
+  const dir = tmp({
+    'project.config.json': JSON.stringify({ packOptions: { ignore: [{ type: 'file', value: 'images/raw.jpg' }] } }),
+    'mp/app.json': JSON.stringify({ pages: ['p/p'], subPackages: [{ root: 'admin', pages: ['a/a'] }] }),
+    'mp/p/p.js': big, 'mp/images/raw.jpg': big + big, 'mp/images/a.png': big, 'mp/admin/a/a.js': big + big,
+  });
+  const s = gates.packageSizes(path.join(dir, 'mp'));
+  assert.equal(s.subs.admin, 6000);
+  assert.ok(!s.images.some(([r]) => r === 'images/raw.jpg'), '排除的原图不计入');
+  assert.deepEqual(gates.packageIssues(path.join(dir, 'mp'), { main: 1000, sub: 5000, image: 2000 }).map((x) => x.split(' ')[0]), ['主包', '分包', 'images/a.png']);
+  assert.deepEqual(gates.packageIssues(path.join(dir, 'mp'), { main: 1e6, sub: 1e6, image: 1e6 }), []);
+  assert.deepEqual(gates.packageIssues(), []);
+});
+
+test('P3-11 品牌故事默认图换成包内压缩图，云端默认值/旧设置里的原图路径也映射过去', async () => {
+  const { harness } = require('./mp-harness');
+  const h = harness();
+  h.app.refreshSettings = async () => ({ brandStoryImage: '/images/story.jpg' });
+  const p = h.page('pages/story/story'); await p.onLoad();
+  assert.equal(p.data.image, '/images/story-750.jpg'); assert.equal(p.data.canPreview, false);
+  h.app.refreshSettings = async () => ({ brandStoryImage: 'cloud://env/s.jpg' }); await p.onLoad();
+  assert.equal(p.data.image, 'cloud://env/s.jpg');
+});

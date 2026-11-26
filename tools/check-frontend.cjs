@@ -1676,6 +1676,12 @@ await test('资金异常提醒（评审3 P2-2）：配置了模板时店主首�
  await test('UI6 P3-9 手写字体子集覆盖代码里的全部固定文案（缺字就运行 node tools/build-assets.mjs --fonts-only）', () => {
   assert.deepEqual(gates.missingHandGlyphs(), [], '手写字体子集过期，缺这些字');
  });
+ await test('UI6 P3-11 包体预算：主包 ≤1.2MB、分包 ≤0.5MB、包内单图 ≤100KB；故事原图与后台专用图不在主包', () => {
+  assert.deepEqual(gates.packageIssues(), [], '包体超预算');
+  const s = gates.packageSizes();
+  assert.ok(!s.images.some(([rel]) => rel === 'images/story.jpg' || rel === 'images/stats.png' || rel === 'images/upload.png'));
+  assert.ok(fs.existsSync(path.join(ROOT, 'images/story-750.jpg')) && fs.existsSync(path.join(ROOT, 'admin/images/stats.png')) && fs.existsSync(path.join(ROOT, 'admin/images/upload.png')));
+ });
  /* UI6_TESTS_END */
  /* UI5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}

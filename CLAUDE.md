@@ -56,6 +56,7 @@
 - 无底栏页（结算、订单、团购、所有后台及新增会员/故事）放 `<home-btn />`；托盘明细用drawer弹层，保留底栏。
 - `.hand` 是龙藏体固定文案子集，动态商品名不使用。新增文案后运行 `node tools/build-assets.mjs --fonts-only`，只更新字体，保留店主素材；收字口径（wxml/js 去注释后的全角字符）在 `tools/frontend-gates.cjs`，`check-frontend` 发现子集缺字即失败（评审4-UI P3-9）。字体子集写入 `styles/hand-font.js`，由 `utils/font.js` 启动时 `wx.loadFontFace` 全局加载一次（可选 `config.HAND_FONT_URL` https 优先，包内 Data URL 需基础库 3.7.9+，否则楷体回退），不内联进 app.wxss。
 - `hero.png`、`story.jpg` 与 `tools/logo-src/` 是已有素材；不要通过素材生成工具覆盖。其他SVG/PNG由 `tools/art/*.mjs` 生成。
+- 包体（评审4-UI P3-11）：品牌故事页默认图用 `node tools/build-story-image.mjs` 从 `story.jpg` 派生的 `/images/story-750.jpg`（原图不改，在 packOptions.ignore 中排除；云端默认值 `/images/story.jpg` 在前端映射过去）；只给后台用的 `stats.png`、`upload.png` 在 `admin/images/`。`check-frontend` 有包体预算（主包1.2MB、分包0.5MB、包内单图100KB，`tools/frontend-gates.cjs` 的 `BUDGET`，只许收紧）。
 
 ## 验证与文档
 

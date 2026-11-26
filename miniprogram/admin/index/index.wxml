@@ -92,7 +92,7 @@
       <text class="hand">资金流水</text>
     </view>
     <view class="m" hover-class="tap-hover" data-url="/admin/product-edit/product-edit" bindtap="go" aria-role="button">
-      <image aria-hidden="true" src="/images/upload.png" mode="aspectFit" />
+      <image aria-hidden="true" src="/admin/images/upload.png" mode="aspectFit" />
       <text class="hand">上新面包</text>
     </view>
     <view class="m" hover-class="tap-hover" data-url="/admin/products/products" bindtap="go" aria-role="button"><image aria-hidden="true" src="/images/bread.png" mode="aspectFit" /><text class="hand">商品管理</text></view>
@@ -101,7 +101,7 @@
     <view class="m" hover-class="tap-hover" data-url="/admin/tables/tables" bindtap="go" aria-role="button"><image aria-hidden="true" src="/images/dinein.png" mode="aspectFit" /><text class="hand">桌码</text></view>
     <view class="m" hover-class="tap-hover" data-url="/admin/settings/settings" bindtap="go" aria-role="button"><image aria-hidden="true" src="/images/shop.png" mode="aspectFit" /><text class="hand">店铺设置</text></view>
     <view class="m" hover-class="tap-hover" data-url="/admin/staff/staff" bindtap="go" aria-role="button"><image aria-hidden="true" src="/images/manage.png" mode="aspectFit" /><text class="hand">店员</text></view>
-    <view class="m" hover-class="tap-hover" data-url="/admin/stats/stats" bindtap="go" aria-role="button"><image aria-hidden="true" src="/images/stats.png" mode="aspectFit" /><text class="hand">营业数据</text></view>
+    <view class="m" hover-class="tap-hover" data-url="/admin/stats/stats" bindtap="go" aria-role="button"><image aria-hidden="true" src="/admin/images/stats.png" mode="aspectFit" /><text class="hand">营业数据</text></view>
   </view>
 </view>
 <home-btn />

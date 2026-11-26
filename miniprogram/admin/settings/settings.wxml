@@ -52,7 +52,7 @@
     <view wx:else class="small muted hero-tip">{{products.length ? '所有在售商品均已添加。' : '暂无可选的在售商品，请先上架商品。'}}</view>
     <view class="field" bindtap="chooseStoryImage" hover-class="tap-dim" aria-role="button">
       <text class="field-label">故事整图</text>
-      <image src="{{s.brandStoryImage || '/images/story.jpg'}}" class="story-thumb" mode="aspectFit" aria-label="品牌故事配图" />
+      <image src="{{s.brandStoryImage && s.brandStoryImage !== '/images/story.jpg' ? s.brandStoryImage : '/images/story-750.jpg'}}" class="story-thumb" mode="aspectFit" aria-label="品牌故事配图" />
       <text class="op">替换</text>
     </view>
     <view class="small muted">也可编辑图文故事；没有图文块时展示整图。</view>

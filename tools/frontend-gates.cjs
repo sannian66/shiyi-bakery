@@ -113,4 +113,34 @@ function missingHandGlyphs(root = ROOT) {
   return [...handFontChars(root)].filter((c) => c.trim() && !cps.has(c.codePointAt(0)) && !lacks.includes(c));
 }
 
-module.exports = { ROOT, files, unlabeledInputs, copyIssues, handFontChars, woff2Codepoints, missingHandGlyphs };
+/**
+ * P3-11：包体预算。按 app.json 分包与 project.config.json 的 packOptions.ignore 估算主包、各分包大小（源码字节，未压缩、未编译，
+ * 与开发者工具上传后的实际大小有出入，只作上限守门）。微信上限：主包 2MB、单个分包 2MB。
+ * 预算按 2026-11 实测留出余量，只许收紧：主包 1.2MB、分包 0.5MB；包内单张图片 100KB（大图放云存储或先压缩）。
+ */
+const BUDGET = { main: 1200 * 1024, sub: 500 * 1024, image: 100 * 1024 };
+function packageSizes(root = ROOT) {
+  const app = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8'));
+  const subs = (app.subPackages || app.subpackages || []).map((p) => p.root.replace(/\/$/, ''));
+  const cfgPath = path.join(root, '..', 'project.config.json');
+  const ignore = fs.existsSync(cfgPath) ? ((JSON.parse(fs.readFileSync(cfgPath, 'utf8')).packOptions || {}).ignore || []).filter((x) => x.type === 'file').map((x) => x.value) : [];
+  const out = { main: 0, subs: Object.fromEntries(subs.map((s) => [s, 0])), images: [] };
+  for (const file of files(root)) {
+    const rel = path.relative(root, file).split(path.sep).join('/');
+    if (ignore.includes(rel)) continue;
+    const size = fs.statSync(file).size, sub = subs.find((s) => rel.startsWith(s + '/'));
+    if (sub) out.subs[sub] += size;
+    else out.main += size;
+    if (/\.(png|jpe?g|gif|webp|svg)$/i.test(rel)) out.images.push([rel, size]);
+  }
+  return out;
+}
+function packageIssues(root = ROOT, budget = BUDGET) {
+  const s = packageSizes(root), kb = (n) => (n / 1024).toFixed(0) + 'KB', out = [];
+  if (s.main > budget.main) out.push('主包 ' + kb(s.main) + ' 超过预算 ' + kb(budget.main));
+  for (const [k, v] of Object.entries(s.subs)) if (v > budget.sub) out.push('分包 ' + k + ' ' + kb(v) + ' 超过预算 ' + kb(budget.sub));
+  for (const [rel, v] of s.images) if (v > budget.image) out.push(rel + ' ' + kb(v) + ' 超过单图预算 ' + kb(budget.image));
+  return out;
+}
+
+module.exports = { ROOT, files, unlabeledInputs, copyIssues, handFontChars, woff2Codepoints, missingHandGlyphs, BUDGET, packageSizes, packageIssues };

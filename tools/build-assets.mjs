@@ -12,10 +12,13 @@ import subsetFont from 'subset-font';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const img = path.join(root, 'miniprogram/images');
+const adminImg = path.join(root, 'miniprogram/admin/images');
+const ADMIN_ONLY = ['upload', 'stats'];
 const tmp = path.join(root, 'tmp/svg');
 const fontsOnly = process.argv.includes('--fonts-only');
 if (!fontsOnly) {
   fs.mkdirSync(img, { recursive: true });
+  fs.mkdirSync(adminImg, { recursive: true });
   fs.mkdirSync(tmp, { recursive: true });
 }
 
@@ -51,7 +54,9 @@ for (const name of fontsOnly
       'home',
       'stats',
     ]) {
-  await png(path.join(tmp, name + '.svg'), path.join(img, name + '.png'), 160 * 2);
+  // 只给后台用的图放进 admin 分包（评审4-UI P3-11），不占主包
+  const dir = ADMIN_ONLY.includes(name) ? adminImg : img;
+  await png(path.join(tmp, name + '.svg'), path.join(dir, name + '.png'), 160 * 2);
 }
 
 async function png(src, out, width) {
