@@ -419,9 +419,35 @@ function customerOrder(order) {
   return Object.assign(out, { financialLock: hasFinancialLock(order), shipmentStatus: full.shipmentStatus, mock: full.mock,
     paidAmount: full.paidAmount, netPaidAmount: full.netPaidAmount });
 }
+// 评审4 P3-5：顾客看到的退款记录与改单也走白名单。店主结案说明 resolutionNote、微信错误原文 error/errCode、
+// 核对次数、需要关注、返库错误、改单生效失败 commitError 等内部字段不给顾客；改单后的商品行复用 CUSTOMER_LINE_FIELDS。
+// 店员接口（enrichOrder / createOrderChange 等）保持原样。
+const CUSTOMER_REFUND_FIELDS = ['_id', 'status', 'purpose', 'amount', 'goodsAmount', 'shippingAmount', 'orderId', 'changeId', 'reason', 'requiresReturn',
+  'createdAt', 'finishedAt', 'failedAt'];
+const CUSTOMER_REFUND_LINE_FIELDS = ['lineId', 'productId', 'skuId', 'qty', 'amount'];
+const CUSTOMER_CHANGE_FIELDS = ['_id', 'id', 'orderId', 'status', 'difference', 'total', 'nextAddress', 'nextRemark', 'expireAt', 'paymentId',
+  'createdAt', 'appliedAt'];
+const RESOLUTIONS = ['retry', 'offline', 'cancel'];
+function customerRefund(r) {
+  const out = pick(r || {}, CUSTOMER_REFUND_FIELDS);
+  out.items = (r && Array.isArray(r.items) ? r.items : []).map((l) => pick(l || {}, CUSTOMER_REFUND_LINE_FIELDS));
+  // 只给结案方式（重试/线下已退/撤销），不给店主写的说明
+  out.resolution = r && RESOLUTIONS.includes(r.resolution) ? r.resolution : '';
+  return out;
+}
+function customerChange(c) {
+  if (!c || typeof c !== 'object') return c;
+  const out = pick(c, CUSTOMER_CHANGE_FIELDS);
+  out.nextItems = (Array.isArray(c.nextItems) ? c.nextItems : []).map((l) => pick(l || {}, CUSTOMER_LINE_FIELDS));
+  return out;
+}
+function customerFinance(f) {
+  return { paymentRecords: f.paymentRecords || [], refunds: (f.refunds || []).map(customerRefund),
+    pendingChange: f.pendingChange ? customerChange(f.pendingChange) : null };
+}
 async function orderDetail(openid, { id }) {
   const o = await getDoc('orders', id); if (!o || o.openid !== openid) bad('订单不存在');
-  return { ...customerOrder(o), ...await finance().orderFinance(o) };
+  return { ...customerOrder(o), ...customerFinance(await finance().orderFinance(o)) };
 }
 const TAB_FILTERS = { all: {}, unpaid: { status: 'unpaid' }, ongoing: { status: _.in(['paid', 'shipped']) }, done: { status: _.in(['completed', 'cancelled', 'refunded']) } };
 async function myOrders(openid, { tab = 'all', page = 0 }) {
@@ -480,5 +506,6 @@ async function autoCompleteJob({ deadline } = {}) {
 }
 module.exports = { PAID_STATES, LABELS, QUOTE_TTL_MS, orderShape, selectionOf, cleanAddress, normalizeItems, pricingPolicy, bill,
   snapshotLines, groupIn, adjustStock, createOrder, checkoutQuote, quoteSend, cancelUnpaid, releaseStock,
-  verifyAndMarkPaid, payOrder, confirmPay, cancelOrder, confirmReceive, myOrders, orderDetail, stripOrder, customerOrder, CUSTOMER_ORDER_FIELDS, enrichOrder,
+  verifyAndMarkPaid, payOrder, confirmPay, cancelOrder, confirmReceive, myOrders, orderDetail, stripOrder, customerOrder, customerRefund, customerChange,
+  CUSTOMER_ORDER_FIELDS, enrichOrder,
   expireJob, statusAfterUnlock, unpaidSlotId };

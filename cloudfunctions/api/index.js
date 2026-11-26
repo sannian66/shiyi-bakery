@@ -41,7 +41,7 @@ const PUBLIC = routeTable({
   payTopup: (p, u, ctx) => finance().payTopup(u, p, ctx),
   confirmTopup: (p, u) => finance().confirmTopup(u, p),
   payChange: (p, u, ctx) => changes().payChange(u, p, ctx),
-  confirmChange: (p, u) => changes().confirmChange(u, p),
+  confirmChange: (p, u) => changes().confirmChange(u, p).then(orders.customerChange), // 评审4 P3-5：顾客侧白名单
   verificationQrcode: (p, u) => fulfillment().verificationQrcode(u, p),
 });
 

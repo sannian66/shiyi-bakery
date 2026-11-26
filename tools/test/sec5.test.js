@@ -153,3 +153,40 @@ test('评审4 P3-6：DNS 解析到内网/回环/链路本地地址时拒绝连�
     assert.match((await look({}))[0].message, /ENOTFOUND/);
   } finally { dns.lookup = real; }
 });
+
+test('评审4 P3-5：顾客订单详情的退款记录与改单只走白名单，不给结案说明、微信错误原文与内部字段', async () => {
+  const orders = require('../../cloudfunctions/api/lib/orders');
+  await put('products', 'p', { name: '卷', onSale: true, dinein: true, pickup: true, skus: [{ id: 's', name: '单个', price: 1200, stock: 30 }] });
+  const sel = { source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty: 1 }] };
+  const o = await orders.createOrder('custB', { ...sel, quoteToken: (await orders.checkoutQuote('custB', sel)).quoteToken });
+  await require('../../cloudfunctions/api/lib/finance').payOrder('custB', { id: o._id });
+  await put('refunds', 'R1', { orderId: o._id, status: 'success', amount: 1200, resolution: 'offline', resolutionNote: '微信转账 凭证 4200001234',
+    error: 'NOTENOUGH 商户余额不足', lastError: { code: 'NOTENOUGH' }, checkFails: 3, needsAttention: true, stockReturnError: 'x',
+    items: [{ lineId: 'L1', productId: 'p', skuId: 's', qty: 1, amount: 1200, returnedQty: 1, cost: 9 }], createdAt: Date.now() });
+  await put('refunds', 'R2', { orderId: o._id, status: 'failed', amount: 100, resolution: '<script>', createdAt: Date.now() });
+  await put('order_changes', 'CH1', { orderId: o._id, openid: 'custB', status: 'awaiting_payment', difference: 300, expireAt: Date.now() + 6e5,
+    nextBill: { total: 1500, items: [{ lineId: 'L1', productId: 'p', skuId: 's', name: '卷', qty: 1, price: 1200, inventorySource: 'sku', reservations: [{ at: 1, qty: 1 }], openid: 'custB' }] },
+    commitError: 'tx failed', refundId: 'RX', reservedItems: [{ productId: 'p', qty: 1 }], createdAt: Date.now() });
+  await C('orders').doc(o._id).update({ data: { pendingChangeId: 'CH1' } });
+  as('custB');
+  const r = await call('order', { id: o._id });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  const r1 = r.data.refunds.find((x) => x._id === 'R1');
+  for (const k of ['resolutionNote', 'error', 'errCode', 'checkFails', 'needsAttention', 'stockReturnError', 'lastError', 'nextCheckAt']) assert.equal(k in r1, false, k);
+  assert.equal(r1.resolution, 'offline'); assert.equal(r1.amount, 1200); assert.equal(r1.status, 'success');
+  assert.deepEqual(r1.items, [{ lineId: 'L1', productId: 'p', skuId: 's', qty: 1, amount: 1200 }]);
+  assert.equal(r.data.refunds.find((x) => x._id === 'R2').resolution, '', '未知结案方式不原样透出');
+  const c = r.data.pendingChange;
+  for (const k of ['commitError', 'refundId', 'reservedItems', 'nextBill']) assert.equal(k in c, false, k);
+  assert.equal(c.total, 1500); assert.equal(c.difference, 300);
+  assert.equal(c.nextItems[0].name, '卷'); assert.equal('reservations' in c.nextItems[0], false); assert.equal('openid' in c.nextItems[0], false);
+  assert.ok(!JSON.stringify(r.data).includes('凭证'));
+  // 顾客 confirmChange 同样走白名单
+  const cc = await call('confirmChange', { id: 'CH1' });
+  assert.equal(cc.ok, true); assert.equal('commitError' in cc.data, false); assert.equal(cc.data.status, 'awaiting_payment');
+  assert.equal(orders.customerChange(null), null);
+  // 店员接口保持完整字段（店主结案要看说明）
+  await put('users', 'boss', { role: 'admin', owner: true, createdAt: 1 });
+  as('boss'); const a = await call('adminOrder', { id: o._id });
+  assert.equal(a.ok, true); assert.match(a.data.refunds.find((x) => x._id === 'R1').resolutionNote, /凭证/);
+});
