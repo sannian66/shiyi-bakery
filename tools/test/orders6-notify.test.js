@@ -1,0 +1,79 @@
+// 评审4 P2-3 / P3-1 / P3-2：改单补款推送、通知文案按剩余商品与净实收、发送失败落库。
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const E = require('./orders6-env');
+const orders = E.lib('orders'), finance = E.lib('finance'), changes = E.lib('changes'), notify = E.lib('notify'), admin = E.lib('admin');
+const TEMPLATE = { id: 'TPL-CHANGE', fields: { character_string1: 'orderNo', amount2: 'amount', time3: 'deadline', thing4: 'tip' } };
+
+async function paidOrder(qty = 2) {
+  const params = { source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty }] };
+  const q = await orders.checkoutQuote('alice', params);
+  const o = await orders.createOrder('alice', { ...params, quoteToken: q.quoteToken, requestId: 'r' + qty });
+  await finance.payOrder('alice', { id: o._id });
+  return o;
+}
+async function addOne(o, requestId = 'chg') {
+  const params = { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 3 }] };
+  const preview = await changes.previewOrderChange('boss', params);
+  const c = await changes.createOrderChange('boss', { ...params, quoteToken: preview.quoteToken, requestId });
+  c.retry = () => changes.createOrderChange('boss', { ...params, quoteToken: preview.quoteToken, requestId });
+  return c;
+}
+test.beforeEach(async () => {
+  await E.reset();
+  await E.put('users', 'alice', { role: 'customer' });
+  await E.put('settings', 'shop', { shopName: '十一' });
+  await E.put('products', 'p', { name: '卷', onSale: true, dinein: true, pickup: true, skus: [{ id: 's', name: '单个', price: 1200, stock: 30 }] });
+});
+test.afterEach(E.restore);
+
+test('P2-3 补款单生成时给顾客推送补款提醒，改单记 sent；首页列出等顾客补款', async () => {
+  E.shop.NOTIFY = { ...E.shop.NOTIFY, changePayment: TEMPLATE };
+  assert.equal(notify.tmplIds().changePayment, 'TPL-CHANGE');
+  const o = await paidOrder();
+  const c = await addOne(o);
+  assert.equal(c.status, 'awaiting_payment'); assert.equal(c.notifyStatus, 'sent');
+  const msg = E.mock.__state.msgCalls.find((m) => m.templateId === 'TPL-CHANGE');
+  assert.ok(msg, '已推送');
+  assert.equal(msg.touser, 'alice');
+  assert.equal(msg.data.amount2.value, '12.00元');
+  assert.match(msg.data.thing4.value, /^订单已修改，请在\d\d:\d\d前补款$/);
+  assert.match(msg.page, new RegExp(o._id));
+  // 同一请求号重试不重复推送
+  const again = await c.retry();
+  assert.equal(again._id, c._id);
+  assert.equal(E.mock.__state.msgCalls.filter((m) => m.templateId === 'TPL-CHANGE').length, 1);
+  const d = await admin.dashboard();
+  assert.equal(d.awaitingChangePayments.length, 1);
+  assert.equal(d.awaitingChangePayments[0].notified, true); assert.equal(d.awaitingChangePayments[0].difference, 1200);
+  // 顾客订单页能看到待补款与推送状态
+  const view = await orders.orderDetail('alice', { id: o._id });
+  assert.equal(view.pendingChange.status, 'awaiting_payment');
+});
+
+test('P2-3 未配置模板降级：不推送、记 skipped，首页注明未能推送；推送失败记 failed 并写 errors', async () => {
+  E.shop.NOTIFY = { ...E.shop.NOTIFY, changePayment: { id: '', fields: {} } };
+  const o = await paidOrder();
+  const c = await addOne(o);
+  assert.equal(c.notifyStatus, 'skipped'); assert.equal(E.mock.__state.msgCalls.length, 0);
+  const d = await admin.dashboard();
+  assert.equal(d.awaitingChangePayments[0].notified, false);
+  // 超时后不再列出
+  E.env.clock += 16 * 60e3;
+  assert.equal((await changes.awaitingChangePayments()).length, 0);
+
+  E.env.clock -= 16 * 60e3;
+  await changes.cancelOrderChange('boss', { id: c._id });
+  E.shop.NOTIFY = { ...E.shop.NOTIFY, changePayment: TEMPLATE }; E.mock.__state.msgFail = true;
+  const c2 = await addOne(o, 'chg2');
+  assert.equal(c2.notifyStatus, 'failed'); assert.match(c2.notifyError, /43101/);
+  assert.equal(c2.status, 'awaiting_payment', '通知失败不影响改单');
+  assert.ok(E.all('errors').some((e) => e.scope === 'notify' && e.refId === c2._id && e.action === 'notify:changePayment'));
+});
+
+test('P2-3 notify.deliver 结果：无 openid 跳过、微信返回 errCode 记失败', async () => {
+  E.shop.NOTIFY = { ...E.shop.NOTIFY, changePayment: TEMPLATE };
+  assert.deepEqual(await notify.deliver('changePayment', { orderNo: 'x', items: [] }), { skipped: 'no_openid' });
+  const v = notify.valuesOf('changePayment', { orderNo: 'n', items: [{ name: '卷', qty: 1 }], total: 100, changeDifference: 250 }, { shopName: '十一' });
+  assert.equal(v.amount, '2.50元'); assert.equal(v.deadline, ''); assert.match(v.tip, /到订单页补款/);
+});

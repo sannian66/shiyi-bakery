@@ -230,7 +230,7 @@ Page({
     this.setData({ submitting: true });
     try {
       const kind = ['dinein', 'pickup'].includes(this.data.fulfillment) ? 'ready' : 'shipped';
-      await notify.ask(kind);
+      await notify.ask([kind, 'changePayment']); // 评审4 P2-3：顺带授权改单补款提醒（未配置模板时自动略过）
       const order = await this.placeOrder();
       if (!order) return;
       await this.payAndOpen(order);

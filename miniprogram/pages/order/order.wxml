@@ -10,6 +10,7 @@
 <view wx:else class="page">
   <view class="head">
     <view class="h-t">{{o.statusText}}</view>
+    <view wx:if="{{canSupplement && !changeExpired && !confirming}}" class="warn-text" aria-role="alert">店家修改了订单，需补 ¥{{f.money(o.pendingChange.difference)}}，请在 {{changeLeft}} 内到下方确认补款，超时将撤销修改</view>
     <view wx:if="{{o.status === 'unpaid' && confirming}}" class="warn-text" aria-role="alert">支付确认中，请勿重复付款；页面会自动刷新</view>
     <view wx:elif="{{o.status === 'unpaid' && expired}}" class="warn-text" aria-role="alert">已超时，等待关单{{waitGaveUp ? '' : '；页面会自动刷新'}}</view>
     <view wx:elif="{{o.status === 'unpaid'}}" class="warn-text">{{left}} 后自动取消</view>

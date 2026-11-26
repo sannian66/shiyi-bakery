@@ -77,6 +77,7 @@ function shipmentState(o) {
 }
 function statusText(o) {
   if (o.pendingRefundId) return '退款处理中 · 履约暂停';
+  if (o.pendingChange && o.pendingChange.difference > 0 && o.pendingChange.status === 'awaiting_payment') return '待补款 · 店家修改了订单'; // 评审4 P2-3
   if (o.pendingChangeId || o.changeLock || o.activeChangeId || (o.pendingChange && !['applied', 'completed', 'cancelled', 'expired', 'rejected'].includes(o.pendingChange.status))) return '改单处理中 · 履约暂停';
   // 评审4 P2-2：物流异常 / 退回待重发，后端 shipmentStatus 已换算
   if (o.status === 'shipped' && o.shipmentStatus === 'exception') return '物流异常 · 店家正在处理';

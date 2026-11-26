@@ -6,11 +6,13 @@ const { requireAdmin, isOwner } = require('./auth');
 const orders = require('./orders');
 const model = require('./order-model');
 const pay = require('./pay');
+const notify = require('./notify');
 const shop = require('../shop.config');
 function publicChange(c) {
   return { _id: c._id, id: c._id, orderId: c.orderId, status: c.status, difference: c.difference, total: c.nextBill.total,
     nextItems: c.nextBill.items, nextAddress: c.nextAddress, nextRemark: c.nextRemark, expireAt: c.expireAt,
-    paymentId: c.paymentId || '', refundId: c.refundId || '', createdAt: c.createdAt, appliedAt: c.appliedAt || 0, commitError: c.commitError || '' };
+    paymentId: c.paymentId || '', refundId: c.refundId || '', createdAt: c.createdAt, appliedAt: c.appliedAt || 0, commitError: c.commitError || '',
+    notifyStatus: c.notifyStatus || '', notifyError: c.notifyError || '' };
 }
 function assertEditable(o) {
   if (!o || o.status !== 'paid' || o.paidAfterCancel || o.stockReturned) bad('此单不可修改，请走售后退款');
@@ -187,9 +189,34 @@ async function createOrderChange(operator, params) {
     return { _id: id, ...data };
   });
   if (c.status === 'refunding') await finance.processRefund(c.refundId);
+  if (c.status === 'awaiting_payment' && !c.notifyStatus) await notifyChangePayment(c);
   // 无差价（或重复请求时已付/已退）直接生效；失败记录并交给维护重试，不把已完成的资金步骤报成失败。
   if (COMMITTABLE.includes(c.status)) await commitOrDefer(c._id);
   return publicChange(await getDoc('order_changes', c._id));
+}
+/**
+ * 评审4 P2-3：补款单建立后给顾客发订阅消息（模板 NOTIFY.changePayment）。结果记在改单上（sent / skipped / failed），
+ * 后台改单后据此提示“已通知 / 未能通知顾客”；失败另写 errors（scope=notify）。没配模板或推送失败时，
+ * 后台首页“等顾客补款”逐条列出、顾客订单页顶部醒目提示补款。通知失败不影响改单本身。
+ */
+async function notifyChangePayment(c) {
+  try {
+    const o = await getDoc('orders', c.orderId);
+    const r = await notify.deliver('changePayment', { ...(o || {}), openid: c.openid, orderNo: o && o.orderNo || c.orderId, items: c.nextBill.items.length ? c.nextBill.items : (o && o.items || []),
+      total: c.nextBill.total, changeDifference: c.difference, changeExpireAt: c.expireAt });
+    const status = r.sent ? 'sent' : r.skipped ? 'skipped' : 'failed';
+    const data = { notifyStatus: status, notifyError: r.error ? String(r.errCode || '') + ' ' + r.error : r.skipped || '', notifiedAt: now() };
+    await C('order_changes').doc(c._id).update({ data });
+    Object.assign(c, data);
+    if (status === 'failed') await logError('notify', c._id, { code: r.errCode, message: r.error }, { action: 'notify:changePayment', orderId: c.orderId });
+  } catch (e) {
+    await logError('notify', c._id, e, { action: 'notify:changePayment', orderId: c.orderId });
+  }
+}
+/** 后台首页（评审4 P2-3）：等顾客补款、还没超时的改单（最多列 10 笔），注明是否已推送通知。 */
+async function awaitingChangePayments() {
+  const r = await C('order_changes').where({ status: 'awaiting_payment', expireAt: _.gt(now()) }).orderBy('expireAt', 'asc').limit(10).get();
+  return r.data.map((c) => ({ _id: c._id, orderId: c.orderId, difference: c.difference, expireAt: c.expireAt, notified: c.notifyStatus === 'sent' }));
 }
 /**
  * 可以生效的改单状态：ready（无差价）、paid（补款已入账）、refunded（退差价已到账）；
@@ -345,5 +372,5 @@ async function maintenance({ deadline } = {}) {
   }
   return { changesCancelled: cancelled, changesDeferred: deferred, changesCommitted: committed };
 }
-module.exports = { publicChange, previewOrderChange, createOrderChange, commitChange, commitOrDefer, markRefundedIn,
+module.exports = { publicChange, awaitingChangePayments, previewOrderChange, createOrderChange, commitChange, commitOrDefer, markRefundedIn,
   payChange, confirmChange, cancelOrderChange, maintenance };

@@ -35,7 +35,8 @@ const enabled = (kind) => !!(conf(kind).id && Object.keys(conf(kind).fields || {
 function tmplIds() {
   const out = {};
   // fundsAlert：店主资金提醒（评审3 P2-2），店主在后台首页授权
-  for (const kind of ['ready', 'shipped', 'fundsAlert']) if (enabled(kind)) out[kind] = conf(kind).id;
+  // changePayment：改单补款提醒（评审4 P2-3），顾客下单时与 ready/shipped 一起授权
+  for (const kind of ['ready', 'shipped', 'fundsAlert', 'changePayment']) if (enabled(kind)) out[kind] = conf(kind).id;
   return out;
 }
 
@@ -64,6 +65,11 @@ function valuesOf(kind, order, settings) {
     type: typeName(shape),
     time: cnTime(now()),
   };
+  if (kind === 'changePayment') {
+    const deadline = order.changeExpireAt ? cnTime(order.changeExpireAt) : '';
+    return { ...common, amount: (Math.max(0, order.changeDifference || 0) / 100).toFixed(2) + '元', deadline,
+      tip: deadline ? '订单已修改，请在' + deadline.slice(-5) + '前补款' : '订单已修改，请到订单页补款' };
+  }
   if (kind === 'shipped') {
     return {
       ...common,
@@ -89,9 +95,13 @@ function fit(key, value) {
   return max ? v.slice(0, max) : v;
 }
 
-/** 发送一条通知。返回 true 表示微信已接收 */
-async function send(kind, order) {
-  if (!enabled(kind) || !order || !order.openid) return false;
+/**
+ * 发送一条订单通知，返回 { sent } / { skipped: 'no_template' | 'no_openid' } / { error, errCode }；从不抛错。
+ * 评审4 P2-3：改单补款按结果记录推送状态，失败落库。
+ */
+async function deliver(kind, order) {
+  if (!enabled(kind)) return { skipped: 'no_template' };
+  if (!order || !order.openid) return { skipped: 'no_openid' };
   try {
     const values = valuesOf(kind, order, await getSettings());
     const data = {};
@@ -104,13 +114,16 @@ async function send(kind, order) {
       lang: 'zh_CN',
       data,
     });
-    return !r || !r.errCode;
+    if (r && r.errCode) return { error: String(r.errMsg || '发送失败').slice(0, 100), errCode: r.errCode };
+    return { sent: true };
   } catch (e) {
     // 43101 = 顾客没有允许通知，属于正常情况
     console.warn('notify fail', kind, order.orderNo, e.errCode || '', e.errMsg || e.message);
-    return false;
+    return { error: String(e && (e.errMsg || e.message) || '发送失败').slice(0, 100), errCode: e && e.errCode || '' };
   }
 }
+/** 发送一条通知。返回 true 表示微信已接收 */
+async function send(kind, order) { return !!(await deliver(kind, order)).sent; }
 
 /**
  * 评审3 P2-2：给指定用户（店主）发一条与订单无关的通知，values 为「字段名 → 值」，按 NOTIFY[kind].fields 映射到模板。
@@ -132,4 +145,4 @@ async function sendTo(kind, openid, values, page) {
   }
 }
 
-module.exports = { tmplIds, send, sendTo, enabled, valuesOf, shapeOf, cnTime };
+module.exports = { tmplIds, send, deliver, sendTo, enabled, valuesOf, shapeOf, cnTime };
