@@ -120,6 +120,25 @@ test('核销码需唯一，顾客不能生成其他人的小程序核销码或�
   await assert.rejects(fulfillment.verificationPreview('staff', { code: o.verificationCode }), /唯一/);
 });
 
+test('P3-5：核销小程序码按核销码+版本缓存，重复请求不再调用 getUnlimited 和上传；换版本才重新生成', async () => {
+  const o = await seedOrder('qr-cache', { fulfillment: 'pickup', readyAt: clock - 1000 });
+  const raw = mock.openapi.wxacode.getUnlimited, rawUp = mock.uploadFile; let gen = 0, ups = 0;
+  mock.openapi.wxacode.getUnlimited = async (...a) => { gen++; return raw(...a); };
+  mock.uploadFile = async (...a) => { ups++; return rawUp(...a); };
+  const savedEnv = shop.QRCODE_ENV;
+  try {
+    const a = await fulfillment.verificationQrcode('customer', { id: o._id });
+    const b = await fulfillment.verificationQrcode('customer', { id: o._id });
+    const c = await fulfillment.verificationQrcode('staff', { id: o._id });
+    assert.equal(gen, 1); assert.equal(ups, 1);
+    assert.equal(b.fileID, a.fileID); assert.equal(c.fileID, a.fileID); assert.equal(b.code, a.code);
+    shop.QRCODE_ENV = shop.QRCODE_ENV === 'trial' ? 'release' : 'trial';
+    await fulfillment.verificationQrcode('customer', { id: o._id });
+    assert.equal(gen, 2, '换版本重新生成');
+    await assert.rejects(fulfillment.verificationQrcode('other', { id: o._id }), /权限/, '缓存不绕过归属检查');
+  } finally { mock.openapi.wxacode.getUnlimited = raw; mock.uploadFile = rawUp; shop.QRCODE_ENV = savedEnv; }
+});
+
 test('并发核销只成功一次', async () => {
   const o = await seedOrder('race-pickup', { fulfillment: 'pickup', readyAt: clock - 1000 });
   const results = await Promise.allSettled([fulfillment.verifyOrder('staff', { code: o.verificationCode }), fulfillment.verifyOrder('owner', { code: o.verificationCode })]);

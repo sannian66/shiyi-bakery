@@ -222,9 +222,14 @@ async function verificationQrcode(openid, { id }) {
     });
   }
   if (String(code).length > 28) bad('核销码过长，请联系店铺');
+  // 评审2 P3-5：同一核销码、同一版本（正式/体验/开发）只生成并上传一次，之后直接复用，避免公开接口被刷小程序码配额和存储。
+  const qrFor = code + ':' + (shop.QRCODE_ENV || '');
+  if (old.verificationQr && old.verificationQr.for === qrFor && old.verificationQr.fileID) return { fileID: old.verificationQr.fileID, code, orderId: id };
   const r = await cloud.openapi.wxacode.getUnlimited({ scene: 'v=' + code, page: 'pages/order/order', checkPath: false, envVersion: shop.QRCODE_ENV, width: 600, lineColor: { r: 47, g: 42, b: 38 } });
   if (!r.buffer) bad('生成核销码失败，请确认小程序已发布');
-  const up = await cloud.uploadFile({ cloudPath: 'qrcodes/verify-' + id + '-' + crypto.randomBytes(3).toString('hex') + '.png', fileContent: r.buffer });
+  // 文件名由订单号和核销码决定：并发两次请求覆盖同一个文件，不会越传越多。
+  const up = await cloud.uploadFile({ cloudPath: 'qrcodes/verify-' + id + '-' + hash(qrFor).slice(0, 12) + '.png', fileContent: r.buffer });
+  await C('orders').doc(id).update({ data: { verificationQr: { for: qrFor, fileID: up.fileID, at: now() } } });
   return { fileID: up.fileID, code, orderId: id };
 }
 async function extendPickup(openid, { id, until }) {
