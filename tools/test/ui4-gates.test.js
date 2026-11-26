@@ -46,3 +46,15 @@ test('P3-14 文案统一门禁：旧写法被拦下，当前代码全部通过',
   assert.deepEqual(gates.copyIssues(dir).map((x) => x.split(' ')[0]), ['a/a.wxml:1', 'a/a.wxml:2', 'a/a.wxml:3', 'a/a.wxml:5', 'a/a.wxml:6', 'a/a.wxml:7']);
   assert.deepEqual(gates.copyIssues(), []);
 });
+
+test('P3-9 手写字体覆盖门禁：读 WOFF2 cmap，新增文案缺字被拦下；原字体没有的符号按文件头豁免；注释里的字不收', () => {
+  const font = fs.readFileSync(path.join(gates.ROOT, 'styles/hand-font.js'), 'utf8');
+  const cps = gates.woff2Codepoints(Buffer.from(font.match(/base64,([A-Za-z0-9+/=]+)/)[1], 'base64'));
+  assert.ok(cps.has('私'.codePointAt(0)), '“隐私保护提示”的“私”已收进子集');
+  assert.ok(cps.size > 500);
+  assert.throws(() => gates.woff2Codepoints(Buffer.from('nope')), /WOFF2/);
+  const dir = tmp({ 'styles/hand-font.js': font, 'a/a.wxml': '<view class="hand">隐私</view><!-- 注释里的字不收：鑫 -->', 'a/a.js': "const t = '饕'; // 注释：鬣\n/* 块注释：麤 */" });
+  assert.deepEqual(gates.missingHandGlyphs(dir), ['饕']);
+  assert.ok(!gates.handFontChars(dir).has('鑫') && !gates.handFontChars(dir).has('鬣') && !gates.handFontChars(dir).has('麤'));
+  assert.deepEqual(gates.missingHandGlyphs(), []);
+});

@@ -54,7 +54,7 @@
 - 团购图文用受控块（标题、段落、加粗、图片、排序），不存任意HTML；分类沿用商品分类。分享和接龙按钮紧凑并列；费用仍在结算展示。
 - 联系店家统一 `contact-sheet`，含电话和企业微信二维码。
 - 无底栏页（结算、订单、团购、所有后台及新增会员/故事）放 `<home-btn />`；托盘明细用drawer弹层，保留底栏。
-- `.hand` 是龙藏体固定文案子集，动态商品名不使用。新增文案后运行 `node tools/build-assets.mjs --fonts-only`，只更新字体，保留店主素材。字体子集写入 `styles/hand-font.js`，由 `utils/font.js` 启动时 `wx.loadFontFace` 全局加载一次（可选 `config.HAND_FONT_URL` https 优先，包内 Data URL 需基础库 3.7.9+，否则楷体回退），不内联进 app.wxss。
+- `.hand` 是龙藏体固定文案子集，动态商品名不使用。新增文案后运行 `node tools/build-assets.mjs --fonts-only`，只更新字体，保留店主素材；收字口径（wxml/js 去注释后的全角字符）在 `tools/frontend-gates.cjs`，`check-frontend` 发现子集缺字即失败（评审4-UI P3-9）。字体子集写入 `styles/hand-font.js`，由 `utils/font.js` 启动时 `wx.loadFontFace` 全局加载一次（可选 `config.HAND_FONT_URL` https 优先，包内 Data URL 需基础库 3.7.9+，否则楷体回退），不内联进 app.wxss。
 - `hero.png`、`story.jpg` 与 `tools/logo-src/` 是已有素材；不要通过素材生成工具覆盖。其他SVG/PNG由 `tools/art/*.mjs` 生成。
 
 ## 验证与文档

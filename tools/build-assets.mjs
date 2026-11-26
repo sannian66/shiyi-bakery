@@ -2,6 +2,7 @@
 //   node tools/build-assets.mjs
 //   node tools/build-assets.mjs --fonts-only（只更新固定文案字体，保留现有图片）
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,24 +66,21 @@ const fontSrc = path.join(here, 'fonts-src/LongCang-Regular.ttf');
 if (!fs.existsSync(fontSrc)) {
   console.warn('⚠ 没有找到 tools/fonts-src/LongCang-Regular.ttf，跳过字体子集。先运行 sh tools/fetch-fonts.sh');
 } else {
-  // 扫描所有 wxml/js 里的中文 + 常用字符（手写体只用于固定标题，动态商品名不使用手写体）
-  const chars = new Set('0123456789¥.:-–—~·×+→›«»%/ ,，。！？、（）()「」');
-  const walk = (d) =>
-    fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
-      const p = path.join(d, e.name);
-      if (e.isDirectory()) walk(p);
-      else if (/\.(wxml|js)$/.test(e.name))
-        for (const c of fs.readFileSync(p, 'utf8')) if (/[　-鿿＀-￯]/.test(c)) chars.add(c);
-    });
-  walk(path.join(root, 'miniprogram'));
-  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'.split('').forEach((c) => chars.add(c));
+  // 收字口径与 check-frontend 的字形覆盖门禁共用 tools/frontend-gates.cjs（评审4-UI P3-9）：
+  // wxml/js 去注释后的全角字符 + 数字、常用符号与英文字母（手写体只用于固定标题，动态商品名不使用手写体）
+  const gates = createRequire(import.meta.url)('./frontend-gates.cjs');
+  const chars = gates.handFontChars();
   const text = [...chars].join('');
   const woff2 = await subsetFont(fs.readFileSync(fontSrc), text, { targetFormat: 'woff2' });
   const b64 = woff2.toString('base64');
+  // 原字体本身没有的字（多为符号）记在文件头，门禁据此不把它们算作“子集过期”
+  const got = gates.woff2Codepoints(woff2);
+  const lacks = [...chars].filter((c) => c.trim() && !got.has(c.codePointAt(0))).join('');
   // 不再内联进 app.wxss（评审2-UI #10）：写成 JS 模块，由 utils/font.js 启动时 wx.loadFontFace 全局加载一次
   fs.writeFileSync(
     path.join(root, 'miniprogram/styles/hand-font.js'),
     `// 自动生成：tools/build-assets.mjs —— 龙藏体 Long Cang（SIL OFL 1.1）子集，${chars.size} 字。\n` +
+      `// 原字体没有的字（回退楷体）：${lacks}\n` +
       `// 由 utils/font.js 在启动时用 wx.loadFontFace 全局加载一次，不再内联进 app.wxss（评审2-UI #10）\n` +
       `module.exports = 'data:font/woff2;base64,${b64}';\n`,
   );

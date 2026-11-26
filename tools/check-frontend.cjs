@@ -1673,6 +1673,9 @@ await test('资金异常提醒（评审3 P2-2）：配置了模板时店主首�
  await test('UI6 P3-14 重试/接龙/倒计时/“没拿到：”文案统一', () => {
   assert.deepEqual(gates.copyIssues(), [], '这些文案不统一');
  });
+ await test('UI6 P3-9 手写字体子集覆盖代码里的全部固定文案（缺字就运行 node tools/build-assets.mjs --fonts-only）', () => {
+  assert.deepEqual(gates.missingHandGlyphs(), [], '手写字体子集过期，缺这些字');
+ });
  /* UI6_TESTS_END */
  /* UI5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
