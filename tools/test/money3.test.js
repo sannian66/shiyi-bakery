@@ -51,9 +51,6 @@ async function livePaid(qty = 1) {
   const o = await create(qty); await finance.payOrder('alice', { id: o._id });
   mock.__state.paidOrders.add(o._id); await finance.verifyPayment(o._id); return store().orders[o._id];
 }
-/** 把 Date.now 往后拨 ms（common.now 读 Date.now）。 */
-// eslint-disable-next-line no-unused-vars -- 供后续用例使用
-function travel(ms) { const base = Date.now(); Date.now = () => base + ms; }
 
 // ---------- P3-5：满减分摊封顶（复现：docs/审计/repro/discount-negative-line.js） ----------
 test('P3-5 满减接近全额时，每行分摊不超过行金额，行实付不为负，合计不变', () => {
@@ -107,4 +104,23 @@ test('P3-3 STAFF_REFUND_LIMIT=0（单笔不限）时 STAFF_DAILY_REFUND_LIMIT �
   const c = await livePaid(2);
   const r3 = await finance.refundOrder('staff', { id: c._id, items: [{ lineId: c.items[0].lineId, qty: 2 }], requestId: 'd4' });
   assert.equal(r3.status, 'success', '两项都为 0 时不限');
+});
+
+// ---------- P3-7：正式付款强制校验付款人 ----------
+test('P3-7 微信查单缺少付款人或付款人不一致时不入账，落库 verifyError 并进首页告警；sub_openid 一致则正常入账', async () => {
+  live(); mock.__state.openid = 'alice';
+  const o = await create(); await finance.payOrder('alice', { id: o._id });
+  mock.__state.paidOrders.add(o._id);
+  mock.__state.payerOf = () => ({});
+  await assert.rejects(finance.verifyPayment(o._id), /不一致/);
+  assert.equal(store().payments[o._id].status, 'unpaid');
+  assert.match(store().payments[o._id].verifyError, /缺少付款人/);
+  mock.__state.payerOf = () => ({ openid: 'mallory' });
+  await assert.rejects(finance.verifyPayment(o._id), /不一致/);
+  assert.match(store().payments[o._id].verifyError, /付款人与下单人不一致/);
+  const alerts = await finance.fundsAlerts();
+  assert.equal(alerts.verifyErrors, 1);
+  mock.__state.payerOf = () => ({ sub_openid: 'alice', openid: 'service-provider-openid' });
+  assert.deepEqual(await finance.verifyPayment(o._id), { ok: true });
+  assert.equal(store().orders[o._id].status, 'paid');
 });

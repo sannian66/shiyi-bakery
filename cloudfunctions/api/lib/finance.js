@@ -225,7 +225,7 @@ async function markPaymentPaid(paymentNo, transactionId, verified) {
   const result = await txn(async (tx) => {
     const p = await read(tx, 'payments', paymentNo); if (!p) bad('付款记录不存在');
     if (p.status === 'paid') return { changed: false, payment: p };
-    if (verified && (verified.amount !== p.amount || verified.openid && verified.openid !== p.openid)) bad('付款金额或付款人不一致，请核对');
+    if (verified && (verified.amount !== p.amount || verified.openid !== p.openid)) bad('付款金额或付款人不一致，请核对'); // R2 P3-7：正式付款必须有付款人
     const data = { status: 'paid', paidAt: now(), transactionId, method: p.method || 'wechat', mock: p.environment === 'mock' || transactionId === 'MOCK' };
     await tx.collection('payments').doc(paymentNo).update({ data }); Object.assign(p, data);
     if (p.purpose === 'order') {
@@ -292,9 +292,11 @@ async function verifyPayment(paymentNo) {
   // 模拟付款记录从不向微信查单；正式付款记录无论当前是否切到模拟模式都必须查单，不能吞掉真实付款。
   if (!isLivePayment(p)) return { ok: false };
   const q = await pay.query(p.paymentNo || paymentNo); if (!q.paid) return { ok: false, state: q.state };
-  if (!Number.isSafeInteger(q.amount) || q.amount !== p.amount || q.paymentNo !== p.paymentNo || q.openid && q.openid !== p.openid) {
+  // R2 P3-7：查单结果必须带付款人（服务商模式 sub_openid / 普通商户 openid）且与下单人一致；缺失按不一致处理，不入账并告警。
+  if (!Number.isSafeInteger(q.amount) || q.amount !== p.amount || q.paymentNo !== p.paymentNo || !q.openid || q.openid !== p.openid) {
     // RM14：落库告警（首页资金告警读取 verifyErrorAt），再抛错等下一次核对。
-    await C('payments').doc(p._id).update({ data: { verifyErrorAt: now(), verifyError: '微信金额 ' + q.amount + ' / 记录 ' + p.amount } })
+    const why = q.amount !== p.amount ? '微信金额 ' + q.amount + ' / 记录 ' + p.amount : !q.openid ? '微信查单缺少付款人' : q.openid !== p.openid ? '付款人与下单人不一致' : '单号不一致';
+    await C('payments').doc(p._id).update({ data: { verifyErrorAt: now(), verifyError: why } })
       .catch(logFail('verify-mismatch', p._id));
     bad('微信付款金额或归属不一致，请核对');
   }

@@ -3,7 +3,7 @@ let store = {};
 let idSeq = 1;
 let transactionTail = Promise.resolve();
 const state = { openid: 'user_A', payCalls: [], paidOrders: new Set(), paidAmounts: new Map(), refundStatuses: new Map(), msgCalls: [], msgFail: false, functionCalls: [],
-  // 可选注入：payHooks.unifiedOrder/queryOrder/closeOrder(p) 返回对象即替代默认响应（如 ORDERNOTEXIST）；getHook(coll, id) 返回 Error 即让 doc().get() 抛出。
+  // 可选注入：payerOf(outTradeNo, record) 返回查单里的付款人字段（默认取付款记录 openid，模拟微信返回付款人）；payHooks.unifiedOrder/queryOrder/closeOrder(p) 返回对象即替代默认响应（如 ORDERNOTEXIST）；getHook(coll, id) 返回 Error 即让 doc().get() 抛出。
   payHooks: {}, closeCalls: [], queryCalls: [], getHook: null, env: TEST_ENV_DEFAULT(), source: undefined };
 function TEST_ENV_DEFAULT() { return 'test-env'; }
 // 内存测试环境 test-env 视同店主在 shop.config.js 的 MOCK_ENVS 中登记的测试环境；
@@ -124,7 +124,7 @@ module.exports = {
       const request = state.payCalls.find((x) => x.outTradeNo === p.outTradeNo);
       const record = (store.payments || {})[p.outTradeNo] || (store.orders || {})[p.outTradeNo] || {};
       const amount = state.paidAmounts.has(p.outTradeNo) ? state.paidAmounts.get(p.outTradeNo) : request ? request.totalFee : record.amount || record.total;
-      return state.paidOrders.has(p.outTradeNo) ? { returnCode: 'SUCCESS', trade_state: 'SUCCESS', transaction_id: 'TX' + p.outTradeNo, total_fee: amount, out_trade_no: p.outTradeNo }
+      return state.paidOrders.has(p.outTradeNo) ? { returnCode: 'SUCCESS', trade_state: 'SUCCESS', transaction_id: 'TX' + p.outTradeNo, total_fee: amount, out_trade_no: p.outTradeNo, ...(state.payerOf ? state.payerOf(p.outTradeNo, record) : record.openid ? { openid: record.openid } : {}) }
         : { returnCode: 'SUCCESS', trade_state: 'NOTPAY' };
     },
     async closeOrder(p) { state.closeCalls.push(p && p.outTradeNo); const hooked = state.payHooks.closeOrder && state.payHooks.closeOrder(p); return hooked || {}; },
@@ -147,6 +147,6 @@ module.exports = {
   async callFunction(p) { state.functionCalls.push(p); return state.functionHandler ? state.functionHandler(p) : {}; },
   __state: state,
   __reset() { store = {}; idSeq = 1; transactionTail = Promise.resolve(); state.payCalls = []; state.paidOrders = new Set(); state.paidAmounts = new Map(); state.refundStatuses = new Map(); state.msgCalls = []; state.msgFail = false; state.functionCalls = []; delete state.functionHandler;
-    state.payHooks = {}; state.closeCalls = []; state.queryCalls = []; state.getHook = null; state.env = TEST_ENV_DEFAULT(); state.source = undefined; },
+    state.payHooks = {}; state.payerOf = null; state.closeCalls = []; state.queryCalls = []; state.getHook = null; state.env = TEST_ENV_DEFAULT(); state.source = undefined; },
   __store: () => store,
 };
