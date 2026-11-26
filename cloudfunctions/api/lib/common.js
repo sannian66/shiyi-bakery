@@ -251,7 +251,9 @@ async function alertClientWrite(coll, id) {
   await logError(
     'client-write',
     k,
-    new Error('发现小程序端写入的数据（带 _openid），已按不可信忽略；请检查该集合的数据库权限是否为 read:false / write:false'),
+    new Error(
+      '发现小程序端写入的数据（带 _openid），已按不可信忽略；请检查该集合的数据库权限是否为 read:false / write:false',
+    ),
     { collection: coll, id },
   );
 }
@@ -292,9 +294,14 @@ async function quoteSecret() {
   if (env && !weakSecret(env)) return env;
   if (env && !weakQuoteWarned) {
     weakQuoteWarned = true;
-    await logError('quote-secret', 'QUOTE_SECRET', new Error('环境变量 QUOTE_SECRET 太弱，已忽略并改用自动生成的密钥'), {
-      length: String(env).length,
-    });
+    await logError(
+      'quote-secret',
+      'QUOTE_SECRET',
+      new Error('环境变量 QUOTE_SECRET 太弱，已忽略并改用自动生成的密钥'),
+      {
+        length: String(env).length,
+      },
+    );
   }
   if (quoteSecretCache) return quoteSecretCache;
   // 评审5 P2-1：小程序端写入的 settings/secret（带 _openid）不可信，里面的 quoteSecret 不用，重新生成并整文档覆盖。

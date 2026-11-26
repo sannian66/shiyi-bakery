@@ -499,7 +499,8 @@ test('P3-2：quoteToken 是服务端密钥 HMAC：改签发时间、换顾客、
     '改签发时间',
   );
   await assert.rejects(orders.createOrder('bob', { ...sel, quoteToken }), (e) => e.code === 'QUOTE_CHANGED', '换顾客');
-  process.env.QUOTE_SECRET = 'another-secret';
+  // 评审5 P3-7：弱 QUOTE_SECRET 会被忽略，这里换成满足强度的值
+  process.env.QUOTE_SECRET = 'Another-Strong-Quote-Secret-7f3K9qWz2';
   try {
     await assert.rejects(
       orders.createOrder('alice', { ...sel, quoteToken }),

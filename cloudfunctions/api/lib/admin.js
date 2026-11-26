@@ -920,8 +920,8 @@ async function saveSettings({ settings }, openid) {
   const data = cleanSettings(settings || {}, storedImages(IMAGE_KEYS.map((k) => old[k])));
   // 店主专属（评审2 P2-3）：联系方式、地址、运费满减、充值会员等，店员原样提交（值没变）不拦，改了才要店主。
   const changed = OWNER_SETTINGS.filter((k) => k in data && JSON.stringify(data[k]) !== JSON.stringify(old[k]));
-  if (changed.length && !(await auth.isOwner(openid)))
-    bad('联系电话、二维码、地址、运费满减、充值会员等设置只有店主可以修改', 403);
+  const ownerAtStart = await auth.isOwner(openid);
+  if (changed.length && !ownerAtStart) bad('联系电话、二维码、地址、运费满减、充值会员等设置只有店主可以修改', 403);
   const next = { ...old, ...data };
   if (next.rechargeOpen && !next.topupTiers.length) bad('开启充值前请先设置充值档位');
   if (next.scheduleEnabled && !next.openingHours.some((d) => d.slots.length)) bad('开启自动营业接单前请先设置营业时段');
@@ -935,18 +935,33 @@ async function saveSettings({ settings }, openid) {
     if (products.some((p) => !p || p.archived || !p.onSale)) bad('特色商品必须是正在售卖的商品');
   }
   // 评审3 P3-11：只写这次提交的项（事务内按当前文档 update），并发保存不同项不会用旧值互相覆盖。
+  // 评审5 P3-1：店主字段的检查与写入放在同一事务：事务内重读设置和本人身份，店员只写自己可改的字段，
+  // 原样带回的店主字段直接丢掉，不会把店主刚改的新值覆盖回旧值；期间店主已转交给别人也按店员处理。
   await txn(async (tx) => {
     const cur = await txGet(tx, 'settings', 'shop');
+    const me = trustedDoc(await txGet(tx, 'users', openid));
+    const ownerNow = ownerAtStart && !!me && me.role === 'admin' && me.owner !== false;
+    const write = { ...data };
+    if (!ownerNow) {
+      const base = { ...old, ...(cur || {}) };
+      for (const k of OWNER_SETTINGS) {
+        if (!(k in write)) continue;
+        const same = (v) => JSON.stringify(write[k]) === JSON.stringify(v);
+        if (!same(old[k]) && !same(base[k]))
+          bad('联系电话、二维码、地址、运费满减、充值会员等设置只有店主可以修改', 403);
+        delete write[k];
+      }
+    }
     if (cur)
       await tx
         .collection('settings')
         .doc('shop')
-        .update({ data: { ...data, updatedAt: now() } });
+        .update({ data: { ...write, updatedAt: now() } });
     else
       await tx
         .collection('settings')
         .doc('shop')
-        .set({ data: { ...old, ...data, updatedAt: now() } });
+        .set({ data: { ...old, ...write, updatedAt: now() } });
   });
   // 新设的自动补货时间如果今天已经过了，就从明天开始：不然一保存就会立刻补一次，把今天卖掉的库存又加回来
   const at = data.autoRestockTime;

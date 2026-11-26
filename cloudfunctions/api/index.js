@@ -315,9 +315,11 @@ const INTERNAL = {
   __payNotify: async (event, trusted, source) => {
     const orderNo = String(event.orderNo || '').slice(0, 64);
     if (!orderNo) return { ok: false, msg: 'missing orderNo' };
-    // 评审3 P2-1：回调带的微信付款时间 time_end 作为查单缺字段时的补充（以查单结果为准）。
-    const timeEnd = String(event.timeEnd || '').slice(0, 40);
-    await markNotified(orderNo, event.callbackVia, source);
+    // 评审5 P3-2：识别方式按平台注入的调用链判断，不信事件里的 callbackVia。只有微信支付回调链（wx_paycallback）
+    // 才用回调带的 time_end 作为查单缺字段时的补充、才写送达标记；其他（带密钥的旧形态/手工补发）以查单为准。
+    const via = auth.isPayCallbackChain(source) ? 'source' : 'legacy';
+    const timeEnd = via === 'source' ? String(event.timeEnd || '').slice(0, 40) : '';
+    await markNotified(orderNo, via, source);
     try {
       return await finance().verifyPayment(orderNo, { timeEnd });
     } catch (e) {
@@ -339,16 +341,18 @@ const INTERNAL = {
  * counters/pay-notify 记最近一次（时间、单号、识别方式、来源链）。写失败不影响核实入账。
  */
 async function markNotified(orderNo, via, source) {
-  const v = via === 'source' || via === 'legacy' ? via : 'unknown';
+  const v = via === 'source' ? 'source' : 'legacy';
   // 早期订单没有独立付款记录（文档不存在）不算失败；其他错误落库，不影响入账。
-  await C('payments')
-    .doc(orderNo)
-    .update({ data: { notifiedAt: now(), notifyVia: v } })
-    .catch((e) =>
-      /not exist|不存在|-502005/i.test(String(e && (e.errMsg || e.message)))
-        ? null
-        : logError('pay-notify', orderNo, e),
-    );
+  // 评审5 P3-2：只有真实支付回调链写 notifiedAt，旧形态/手工补发不能掩盖「已入账却没收到回调」告警。
+  if (v === 'source')
+    await C('payments')
+      .doc(orderNo)
+      .update({ data: { notifiedAt: now(), notifyVia: v } })
+      .catch((e) =>
+        /not exist|不存在|-502005/i.test(String(e && (e.errMsg || e.message)))
+          ? null
+          : logError('pay-notify', orderNo, e),
+      );
   await C('counters')
     .doc('pay-notify')
     .set({ data: { at: now(), orderNo, via: v, source } })

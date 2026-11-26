@@ -85,7 +85,10 @@ Page({
     this.setData({ dbCheck: '检查中…', dbCheckWarn: false });
     try {
       const r = await dbCheck.checkDirectAccess();
-      this.setData({ dbCheck: dbCheck.summary(r), dbCheckWarn: r.open.length > 0 || r.writable.length > 0 || r.unknown.length > 0 });
+      this.setData({
+        dbCheck: dbCheck.summary(r),
+        dbCheckWarn: r.open.length > 0 || r.writable.length > 0 || r.unknown.length > 0,
+      });
     } catch (e) {
       this.setData({ dbCheck: '检查没能完成，请稍后再试', dbCheckWarn: true });
     } finally {
