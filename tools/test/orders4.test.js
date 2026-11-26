@@ -267,11 +267,19 @@ test('O4-P2 改团领取时间：同步到该团未付款/已付款订单并标�
 test('O4-P2 改团不传截团开关时以事务内当前值为准，不回滚并发的截团', async () => {
   const g = await catalog.saveGroup({ group: { title: '团', startAt: clock - 1000, endAt: clock + 3600e3, items: [{ productId: 'p', skuId: 's', price: 1000 }] }, requestId: 'g2' });
   const form = { ...store().groups[g._id], _id: g._id }; delete form.closed;
-  // 编辑页保存时：事务外读到的是未截团，事务开始前店员在列表上截了团
-  let reads = 0;
-  mock.__state.getHook = (coll, id) => { if (coll === 'groups' && id === g._id && ++reads === 2) store().groups[g._id].closed = true; return null; };
+  // 编辑页保存时：表单是截团前打开的；保存事务读到团之后、提交之前，店员在列表上用写接口截了团（真实并发写）。
+  // 评审4-code P2-2：不再直接改 store、也不依赖“第几次读”；按真实云数据库语义，保存事务提交冲突、重跑后读到已截团。
+  Object.assign(mock.__state, { txMode: 'optimistic', txYield: true, txRetries: 2 }); // 依赖真实并发语义（SHIYI_TX=serial 对照时也按乐观跑）
+  let closedOnce = false, closing = null;
+  mock.__state.getHook = (coll, id, { inTx }) => {
+    if (coll === 'groups' && id === g._id && inTx && !closedOnce) { closedOnce = true; closing = catalog.closeGroup({ id: g._id, closed: true }); }
+    return null;
+  };
+  const before = mock.__txStats().conflicts;
   await catalog.saveGroup({ group: form });
-  mock.__state.getHook = null;
+  mock.__state.getHook = null; await closing;
+  assert.ok(closedOnce, '并发截团发生在保存事务读团之后');
+  assert.ok(mock.__txStats().conflicts > before, '保存事务因并发截团冲突重跑');
   assert.equal(store().groups[g._id].closed, true);
 });
 
