@@ -79,10 +79,10 @@ function query(name, q = null, ord = [], sk = 0, lim = 100) {
     },
     async get() { return { data: clone(self._list().slice(sk, sk + lim)) }; },
     async count() { return { total: self._list().length }; },
-    async update({ data }) { const l = self._list(); l.forEach((d) => patchDoc(d, data)); return { stats: { updated: l.length } }; },
-    async remove() { const l = self._list(); l.forEach((d) => delete coll(name)[d._id]); return { stats: { removed: l.length } }; },
+    async update({ data }) { const l = self._list(); l.forEach((d) => { patchDoc(d, data); bump(name, d._id); }); return { stats: { updated: l.length } }; },
+    async remove() { const l = self._list(); l.forEach((d) => { delete coll(name)[d._id]; bump(name, d._id); }); return { stats: { removed: l.length } }; },
     doc: (id) => docRef(name, id),
-    async add({ data }) { const id = 'id' + idSeq++; coll(name)[id] = { _id: id, ...clone(data) }; return { _id: id }; },
+    async add({ data }) { const id = 'id' + idSeq++; coll(name)[id] = { _id: id, ...clone(data) }; bump(name, id); return { _id: id }; },
   };
   return self;
 }
@@ -92,16 +92,62 @@ function docRef(name, id) {
       const injected = state.getHook && state.getHook(name, id); if (injected) throw injected;
       const d = coll(name)[id]; if (!d) throw new Error('document not exists'); return { data: clone(d) };
     },
-    async set({ data }) { coll(name)[id] = { _id: id, ...clone(data) }; return {}; },
-    async update({ data }) { const d = coll(name)[id]; if (!d) throw new Error('not exists'); patchDoc(d, data); return { stats: { updated: 1 } }; },
-    async remove() { delete coll(name)[id]; return {}; },
+    async set({ data }) { coll(name)[id] = { _id: id, ...clone(data) }; bump(name, id); return {}; },
+    async update({ data }) { const d = coll(name)[id]; if (!d) throw new Error('not exists'); patchDoc(d, data); bump(name, id); return { stats: { updated: 1 } }; },
+    async remove() { delete coll(name)[id]; bump(name, id); return {}; },
   };
+}
+// 评审3 P3-4：乐观并发事务（state.txMode = 'optimistic' 时启用，默认仍是全局串行）。
+// 模拟真实云数据库：事务内读取的是首次读到的快照，写入先缓存、提交时才落库；提交前发现读过或写过的文档
+// 已被别的事务或事务外写入改过就冲突。与 wx-server-sdk runTransaction(callback) 一样冲突自动重跑（最多 3 次），仍冲突抛错。
+// 每次读写都让出一次事件循环，使两个并发请求真正交错执行。state.txStats 记录提交、冲突与重跑次数。
+const versions = new Map();
+const vkey = (n, id) => n + '/' + id;
+function bump(n, id) { versions.set(vkey(n, id), (versions.get(vkey(n, id)) || 0) + 1); }
+const yieldTurn = () => new Promise((r) => setImmediate(r));
+async function optimisticTransaction(fn) {
+  const stats = state.txStats ||= { commits: 0, conflicts: 0, retries: 0 };
+  for (let attempt = 0; ; attempt++) {
+    const seen = new Map(); const snap = new Map(); const writes = new Map();
+    const touch = (n, id) => {
+      const k = vkey(n, id);
+      if (!seen.has(k)) { seen.set(k, versions.get(k) || 0); snap.set(k, coll(n)[id] ? clone(coll(n)[id]) : null); }
+      return k;
+    };
+    const current = (n, id) => { const k = touch(n, id); return writes.has(k) ? writes.get(k).doc : snap.get(k); };
+    const docOf = (n, id) => ({
+      async get() {
+        await yieldTurn();
+        const injected = state.getHook && state.getHook(n, id); if (injected) throw injected;
+        const d = current(n, id); if (!d) throw new Error('document not exists'); return { data: clone(d) };
+      },
+      async set({ data }) { await yieldTurn(); const k = touch(n, id); writes.set(k, { n, id, doc: { _id: id, ...clone(data) } }); return {}; },
+      async update({ data }) {
+        await yieldTurn(); const d = current(n, id); if (!d) throw new Error('not exists');
+        const next = clone(d); patchDoc(next, data); writes.set(vkey(n, id), { n, id, doc: next }); return { stats: { updated: 1 } };
+      },
+      async remove() { await yieldTurn(); const k = touch(n, id); writes.set(k, { n, id, doc: null }); return {}; },
+    });
+    const tx = { collection: (n) => ({ ...query(n), doc: (id) => docOf(n, String(id)) }) };
+    const result = await fn(tx);
+    await yieldTurn();
+    const conflict = [...seen].some(([k, v]) => (versions.get(k) || 0) !== v);
+    if (!conflict) {
+      for (const [k, w] of writes) { if (w.doc) coll(w.n)[w.id] = w.doc; else delete coll(w.n)[w.id]; versions.set(k, (versions.get(k) || 0) + 1); }
+      stats.commits++;
+      return result;
+    }
+    stats.conflicts++;
+    if (attempt >= 2) throw Object.assign(new Error('Transaction conflict (mock optimistic)'), { errCode: -502001 });
+    stats.retries++;
+  }
 }
 const db = {
   command,
   collection: (n) => query(n),
   async createCollection(n) { if (state.createCollectionHook) { const e = state.createCollectionHook(n); if (e) throw e; } if (store[n]) throw Object.assign(new Error('createCollection:fail -501001 resource system error. [ResourceUnavailable] Table exist.'), { errCode: -501001 }); store[n] = {}; },
   runTransaction(fn) {
+    if (state.txMode === 'optimistic') return optimisticTransaction(fn);
     const run = transactionTail.then(async () => {
       const snap = clone(store);
       try { return await fn({ collection: (n) => query(n) }); }
@@ -167,6 +213,7 @@ module.exports = {
     state.payHooks = {}; state.payerOf = null; state.paidTimes = new Map();
     state.closeCalls = []; state.queryCalls = []; state.getHook = null; state.env = TEST_ENV_DEFAULT(); state.source = undefined;
     state.createCollectionHook = null;
+    state.txMode = ''; state.txStats = null; versions.clear();
     if (shopRef) Object.assign(shopRef, shopLimits); },
   __store: () => store,
 };
