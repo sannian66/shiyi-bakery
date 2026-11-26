@@ -991,6 +991,20 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   p.confirmPick();const keys=p.data.items.map(i=>i.key);
   assert.deepEqual(keys,['old|x','p|s','q|s']);assert.equal(p.data.items[1].price,'9','已选条目保留原团购价');
  });
+ /* UI4_TESTS_START */
+ await test('第三轮UI P1 发货页加载失败显示失败态和重试，不显示“没有待安排”假空态',async()=>{
+  const h=harness(),p=h.page('admin/fulfillment/fulfillment');p.selected=new Set();
+  h.api(async()=>{throw new Error('网络断了')});await p.load();
+  assert.equal(p.data.loaded,false);assert.equal(p.data.loading,false);assert.match(p.data.loadError,/网络断了/);
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/fulfillment/fulfillment.wxml'),'utf8');
+  assert.ok(/<empty wx:if="\{\{loaded && !groups\.length\}\}" text="没有待安排的配送订单"/.test(wxml),'空态只在加载成功后出现');
+  assert.ok(/wx:elif="\{\{loadError && !loaded\}\}"[^>]*text="待发货订单没拿到/.test(wxml)&&/bindtap="load"[^>]*>重新加载/.test(wxml),'失败态带重新加载');
+  h.api(async()=>({groups:[{id:'g1',fulfillment:'express',orderIds:['o1'],orders:[],totalShipping:0,receiver:{}}],shipments:[],availability:{}}));await p.load();
+  assert.equal(p.data.loaded,true);assert.equal(p.data.loadError,'');assert.equal(p.data.groups.length,1);
+  h.api(async()=>{throw new Error('又断了')});await p.load();
+  assert.equal(p.data.groups.length,1,'刷新失败保留原列表');assert.match(p.data.loadError,/又断了/);
+ });
+ /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
 })().catch(e=>{console.error(e);process.exitCode=1});

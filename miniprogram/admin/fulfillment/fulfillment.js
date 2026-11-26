@@ -10,7 +10,7 @@ const requestId = () => Date.now().toString(36) + Math.random().toString(36).sli
 const ask = (title, content) => new Promise((resolve) => wx.showModal({ title, content, success: (r) => resolve(r.confirm), fail: () => resolve(false) }));
 
 Page({
-  data: { kind: 'express', groups: [], shipments: [], batches: [], carriers: [{ code: '', name: '使用各团默认快递' }], carrierIndex: 0, selectedCount: 0, loading: true, busy: false, isOwner: false, configOpen: false, config: DEFAULT_CONFIG, activeBatch: null, availability: {}, environments: ['正式商户', '测试商户'], manualCancelId: '', manualReason: '', manualFee: '' },
+  data: { kind: 'express', groups: [], shipments: [], batches: [], carriers: [{ code: '', name: '使用各团默认快递' }], carrierIndex: 0, selectedCount: 0, loading: true, loaded: false, loadError: '', busy: false, isOwner: false, configOpen: false, config: DEFAULT_CONFIG, activeBatch: null, availability: {}, environments: ['正式商户', '测试商户'], manualCancelId: '', manualReason: '', manualFee: '' },
   async onLoad(o) {
     this.groupId = o.groupId || ''; this.preselectId = o.orderId || ''; this.selected = new Set(); this.alive = true;
     await app.ensureLogin();
@@ -30,9 +30,12 @@ Page({
         this.preselectId = '';
       }
       const carriers = [{ code: '', name: '使用各团默认快递' }, ...(r.carriers || [])];
-      this.setData({ shipments: (r.shipments || []).map((s) => ({ ...s, createdText: time(s.createdAt), feeText: money(s.actualFee || 0), canReprint: s.fulfillment === 'express' && s.taskId && s.state !== 'cancelled', canCancel: !['in_transit', 'completed', 'cancelled'].includes(s.state), canHandover: s.fulfillment === 'express' && s.waybill && !['in_transit', 'completed', 'cancelled', 'exception', 'cancellation_check'].includes(s.state) })), batches: r.batches || [], availability: r.availability, carriers, carrierIndex: this.data.carrierIndex < carriers.length ? this.data.carrierIndex : 0, loading: false });
+      this.setData({ shipments: (r.shipments || []).map((s) => ({ ...s, createdText: time(s.createdAt), feeText: money(s.actualFee || 0), canReprint: s.fulfillment === 'express' && s.taskId && s.state !== 'cancelled', canCancel: !['in_transit', 'completed', 'cancelled'].includes(s.state), canHandover: s.fulfillment === 'express' && s.waybill && !['in_transit', 'completed', 'cancelled', 'exception', 'cancellation_check'].includes(s.state) })), batches: r.batches || [], availability: r.availability, carriers, carrierIndex: this.data.carrierIndex < carriers.length ? this.data.carrierIndex : 0, loading: false, loaded: true, loadError: '' });
       this.applyGroups(); this.loaded = true;
-    } catch (_) { this.setData({ loading: false }); }
+    } catch (e) {
+      // P1：加载失败不能落到“没有待安排”的空态；已有数据时保留原列表并提示可能不是最新的
+      this.setData({ loading: false, loadError: (e && e.message) || '网络不太好' });
+    }
   },
   applyGroups() {
     const groups = (this.allGroups || []).filter((g) => g.fulfillment === this.data.kind).map((g) => ({ ...g, selected: !g.blockedReason && this.selected.has(g.id), shippingText: money(g.totalShipping), orders: g.orders.map(decorateOrder) }));
