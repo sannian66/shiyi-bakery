@@ -20,13 +20,13 @@
   </view>
   <view wx:if="{{o.inStore}}" class="card">
     <view>{{o.pickupTimeText || '到店交付'}}</view>
-    <view wx:if="{{o.pickupPhone}}" class="op" hover-class="tap-dim" aria-label="拨打顾客电话 {{o.pickupPhone}}" bindtap="callPickup" aria-role="button">{{o.pickupPhone}} ☎</view>
+    <view wx:if="{{o.pickupPhone}}" class="op" hover-class="tap-dim" aria-label="拨打顾客电话 {{o.pickupPhone}}" bindtap="callPickup" aria-role="button">{{o.pickupPhone}} · 拨打</view>
     <view wx:if="{{o.readyAt}}" class="small muted">{{o.readyText}} 已备好</view>
     <view wx:if="{{o.verificationCode}}" class="small muted">核销凭证 {{o.verificationCode}}</view>
   </view>
   <view wx:if="{{o.address}}" class="card">
     <view class="between">
-      <view>{{o.address.name}} <text class="op" hover-class="tap-dim" aria-label="拨打收件人电话 {{o.address.phone}}" bindtap="callBuyer" aria-role="button">{{o.address.phone}} ☎</text></view>
+      <view>{{o.address.name}} <text class="op" hover-class="tap-dim" aria-label="拨打收件人电话 {{o.address.phone}}" bindtap="callBuyer" aria-role="button">{{o.address.phone}} · 拨打</text></view>
       <text class="op" hover-class="tap-dim" aria-label="复制收件地址" bindtap="copyAddress" aria-role="button">复制</text>
     </view>
     <view class="small">{{o.addressText}}</view>
@@ -175,7 +175,8 @@
         <view class="flex1">{{item.name}}<view class="small muted">{{item.skuName}}</view></view>
         <text>¥{{f.money(item.price)}} +</text>
       </view>
-      <empty wx:if="{{!candidates.length}}" text="没有可选商品" />
+      <view wx:if="{{candidatesError}}" class="state-error" hover-class="tap-dim" aria-role="button" bindtap="retryCandidates">商品没加载出来：{{candidatesError}} · 点这里重试</view>
+      <empty wx:elif="{{!candidates.length}}" text="没有可选商品" />
     </view>
   </sheet>
   <sheet show="{{stockOpen}}" title="验收可再售商品" bind:close="closeStock">

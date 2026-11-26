@@ -41,6 +41,11 @@
         <text class="ro-val">¥{{f.money(bars[sel].income)}}</text>
         <text class="muted small">{{bars[sel].count}} 单</text>
       </view>
+      <!-- 近 30 天每根柱子很细：用前一天/后一天逐日切换（评审3-UI P3-7） -->
+      <view class="between steps">
+        <view class="op step{{sel <= 0 ? ' is-busy' : ''}}" aria-role="button" aria-disabled="{{sel <= 0}}" hover-class="tap-dim" data-d="-1" bindtap="step">‹ 前一天</view>
+        <view class="op step{{sel >= bars.length - 1 ? ' is-busy' : ''}}" aria-role="button" aria-disabled="{{sel >= bars.length - 1}}" hover-class="tap-dim" data-d="1" bindtap="step">后一天 ›</view>
+      </view>
       <view class="chart">
         <view class="yaxis">
           <text wx:for="{{ticks}}" wx:key="*this" class="tick" style="top: {{index * 50}}%">¥{{f.money(item)}}</text>

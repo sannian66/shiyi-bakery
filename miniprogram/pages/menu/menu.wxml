@@ -51,7 +51,7 @@
       bindscroll="onGoodsScroll"
     >
       <view id="top"></view>
-      <view wx:for="{{sections}}" wx:for-item="sec" wx:for-index="si" wx:key="si" class="section" id="sec-{{si}}">
+      <view wx:for="{{sections}}" wx:for-item="sec" wx:for-index="si" wx:key="key" class="section" id="sec-{{si}}">
         <view class="sec-title">{{sec.cat.name}}</view>
         <view wx:for="{{sec.products}}" wx:for-item="p" wx:key="_id" class="goods-item" hover-class="tap-hover" hover-stay-time="80" data-id="{{p._id}}" bindtap="openDetail" aria-role="button">
           <view class="pic-wrap">
@@ -131,7 +131,8 @@
     <block wx:if="{{detail}}">
       <swiper class="d-swiper" indicator-dots="{{detail.images.length > 1}}" indicator-color="{{ui.lineUi}}" indicator-active-color="{{ui.ink}}" circular>
         <swiper-item wx:for="{{detail.images.length ? detail.images : ['']}}" wx:key="*this">
-          <image class="d-img" src="{{f.img(item)}}" mode="aspectFill" data-src="{{item}}" bindtap="previewImg" aria-role="button" aria-label="查看大图" />
+          <image wx:if="{{item}}" class="d-img" src="{{f.img(item)}}" mode="aspectFill" data-src="{{item}}" bindtap="previewImg" aria-role="button" aria-label="{{detail.name}}，查看大图" />
+          <image wx:else class="d-img" src="/images/bread.png" mode="aspectFill" aria-hidden="true" />
         </swiper-item>
       </swiper>
       <view class="d-body">

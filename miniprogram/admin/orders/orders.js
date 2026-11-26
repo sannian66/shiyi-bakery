@@ -15,7 +15,9 @@ Page({
 
   onLoad(q) { if (q.tab) this.setData({ tab: q.tab }); },
   onShow() {
-    this.reload();
+    // 从详情返回：按已加载页数整体刷新，保留分页位置（评审3-UI P3-16，同顾客端订单列表）
+    if ((this.page || 0) > 1 && this.listKey === this.data.tab + '|' + this.data.includeArchived && this.data.list.length) this.refreshLoaded();
+    else this.reload();
     // 待出餐 / 待配送页面每 20 秒自动刷新，有新单就震动提醒
     clearInterval(this.timer);
     this.timer = setInterval(() => (this.data.tab === 'dinein' || this.data.tab === 'delivery') && this.checkNew(), 20000);
@@ -48,6 +50,17 @@ Page({
       // 同一条件下刷新失败保留旧列表；条件已切换时旧列表属于别的 tab，清掉
       const sameKey = this.listKey === tab + '|' + includeArchived;
       this.setData(reset && !sameKey ? { list: [], loading: false, stale: false, loadError } : { loading: false, stale: false, loadError });
+    }
+  },
+  async refreshLoaded() {
+    const seq = this.fetchSeq = (this.fetchSeq || 0) + 1, tab = this.data.tab, includeArchived = this.data.includeArchived, pages = this.page;
+    try {
+      const all = await Promise.all(Array.from({ length: pages }, (_, page) => api.call('adminOrders', { tab, page, includeArchived }, { silent: true })));
+      if (seq !== this.fetchSeq || tab !== this.data.tab || includeArchived !== this.data.includeArchived) return;
+      const last = all[all.length - 1] || [];
+      this.setData({ list: [].concat(...all).map(decorateOrder), noMore: last.length < 20, loadError: '' });
+    } catch (e) {
+      if (seq === this.fetchSeq) this.setData({ loadError: (e && e.message) || '网络不太好' }); // 保留旧列表，显示失败条
     }
   },
   retry() { if (!this.data.loading) this.reload(); },

@@ -8,7 +8,7 @@
 </view>
 <empty wx:elif="{{!g}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" bindtap="load" hover-class="btn-hover" aria-role="button">重新加载</view></empty>
 <view wx:else class="page">
-  <image wx:if="{{g.cover}}" class="cover" src="{{g.cover}}" mode="aspectFill" aria-label="{{g.title}}封面" />
+  <image wx:if="{{g.cover}}" class="cover" src="{{f.cover(g.cover)}}" mode="aspectFill" aria-label="{{g.title}}封面" />
   <view class="head">
     <view class="title">{{g.title}}</view>
     <view class="clock">
@@ -38,7 +38,9 @@
   </scroll-view>
   <view class="items">
     <view wx:for="{{visibleItems}}" wx:key="skuId" class="it">
-      <image class="it-img" src="{{f.img(item.image)}}" mode="aspectFill" data-src="{{item.image}}" bindtap="preview" aria-role="button" aria-label="查看大图" />
+      <!-- 列表用 360px 小图并懒加载（评审3-UI P2-5），点按预览仍传原图；无图只放占位、不可点 -->
+      <image wx:if="{{item.image}}" class="it-img" src="{{f.thumb(item.image)}}" mode="aspectFill" lazy-load data-src="{{item.image}}" bindtap="preview" aria-role="button" aria-label="{{item.name}}，查看大图" />
+      <image wx:else class="it-img" src="/images/bread.png" mode="aspectFill" aria-hidden="true" />
       <view class="it-body">
         <view class="it-name">{{item.name}}</view>
         <view wx:if="{{item.skuName !== '默认'}}" class="small muted">{{item.skuName}}</view>

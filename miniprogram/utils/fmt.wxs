@@ -5,6 +5,14 @@ function money(fen) {
   var s = y.toFixed(2);
   return s.charAt(s.length - 1) === '0' ? s.substring(0, s.length - 1) : s;
 }
+// 带符号金额（评审3-UI P3-3）：负数写“-¥12.5”，不再是“¥-12.5”
+function yuan(fen) {
+  return (fen < 0 ? '-¥' : '¥') + money(fen < 0 ? -fen : fen);
+}
+// 增减：“+¥12.5 / -¥12.5”，0 写“¥0”
+function signed(fen) {
+  return (fen > 0 ? '+' : '') + yuan(fen);
+}
 function img(src, fallback) {
   return src ? src : fallback || '/images/bread.png';
 }
@@ -30,4 +38,4 @@ function pct(stock, sold) {
   var p = Math.round(((sold || 0) / stock) * 100);
   return p > 100 ? 100 : p;
 }
-module.exports = { money: money, img: img, thumb: thumb, cover: cover, left: left, pct: pct };
+module.exports = { money: money, yuan: yuan, signed: signed, img: img, thumb: thumb, cover: cover, left: left, pct: pct };

@@ -9,6 +9,7 @@ const { pickupOptions } = require('../../utils/shop-status');
 const LABELS = { dinein: '堂食', pickup: '到店自取', courier: '跑腿配送', express: '快递邮寄' };
 const requestId = () => 'order-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 const QUOTE_CHANGED = 'QUOTE_CHANGED';
+const cartSig = (ls) => ls.map((l) => l.productId + '|' + l.skuId + '|' + l.qty).join(',');
 /** QUOTE_CHANGED 错误里取新报价：约定 e.data.quote，兼容直接放在 e.data */
 const changedQuoteOf = (e) => { const d = e && e.data; if (!d) return null; if (d.quote && typeof d.quote === 'object') return d.quote; return d.total != null ? d : null; };
 /**
@@ -29,7 +30,7 @@ Page({
     source: 'menu', mode: 'dinein', fulfillment: 'dinein', groupId: '', group: null, groupError: '', canDinein: true, canTakeout: true,
     lines: [], goods: 0, quote: null, quoteReady: false, quoteError: '', quoting: false, options: [],
     tableName: '', address: null, ship: null, pickupTime: '', pickupLabel: '', pickupOptions: [], pickupLabels: [], pickupIndex: 0, pickupPhone: '', nowTime: '', remark: '',
-    settings: {}, wallet: null, walletError: '', method: 'wechat', submitting: false, pickupWindow: '', missingHint: '', insufficient: false,
+    settings: {}, wallet: null, walletError: '', method: 'wechat', submitting: false, pickupWindow: '', missingHint: '正在核对费用…', insufficient: false,
   },
   async onLoad(o) {
     const source = o.source === 'group' || o.type === 'group' ? 'group' : 'menu';
@@ -39,7 +40,8 @@ Page({
     this.token = requestId();
     this.setData({ source, mode, fulfillment, groupId: o.groupId || '', address: postalAddress(wx.getStorageSync('last_address')), ship: normalizeShip(wx.getStorageSync('last_ship') || null), pickupPhone: wx.getStorageSync('pickup_phone') || '' });
     const sum = cart.summary(this.scope); // 本地托盘先读，空托盘立即显示空态
-    this.setData({ lines: sum.lines, goods: sum.total });
+    this.cartSig = cartSig(sum.lines); // 记下打开时的托盘（字符串快照，不受托盘对象原地修改影响）
+    this.setData({ lines: sum.lines.map((l) => ({ ...l })), goods: sum.total });
     await app.ensureLogin();
     this.setData({ settings: app.globalData.settings || {}, tableName: app.globalData.tableName || '' });
     this.updateClock();
@@ -84,7 +86,29 @@ Page({
     if (this.data.source === 'group' && this.data.groupId) return wx.redirectTo({ url: '/pages/group/group?id=' + this.data.groupId });
     wx.switchTab({ url: '/pages/menu/menu' });
   },
-  onShow() { this.updateClock(); if (this.loaded) { this.loadWallet().then(() => this.updateHint()); this.refreshQuote(); } },
+  onShow() {
+    this.updateClock();
+    if (!this.loaded || !this.syncCart()) return;
+    this.loadWallet().then(() => this.updateHint());
+    this.refreshQuote();
+  },
+  /**
+   * 回到前台时核对本地托盘（评审3-UI P2-2）：另一个结算页已下单清空托盘时转空态、不再报价下单；
+   * 托盘数量变了就按最新托盘重新报价。返回托盘是否仍有商品。
+   */
+  syncCart() {
+    const sum = cart.summary(this.scope);
+    if (cartSig(sum.lines) === this.cartSig && sum.lines.length === this.data.lines.length) return true;
+    this.cartSig = cartSig(sum.lines);
+    if (!sum.lines.length) {
+      this.loaded = false; this.quoteSeq = (this.quoteSeq || 0) + 1; clearTimeout(this.quoteTimer);
+      this.setData({ lines: [], goods: 0, quote: null, quoteReady: false, quoting: false });
+      return false;
+    }
+    this.token = requestId(); // 明细变了是新的下单内容
+    this.setData({ lines: sum.lines.map((l) => ({ ...l })), goods: sum.total });
+    return true;
+  },
   /** 余额读取失败时显示“没拿到 · 重试”，不显示 ¥0，也不当成余额不足（第三轮 UI P2）；已有余额时刷新失败保留原值 */
   async loadWallet() {
     try { this.setData({ wallet: await api.call('wallet', {}, { silent: true }), walletError: '' }); }
@@ -184,11 +208,23 @@ Page({
   onRemark(e) { this.setData({ remark: e.detail.value }); },
   chooseMethod(e) { const method = e.currentTarget.dataset.method; if (method === 'balance' && !this.data.wallet) { wx.showToast({ title: '余额还没拿到，请点“重试”或选微信', icon: 'none' }); return; } this.setData({ method }); },
   goRecharge() { navigate('/pages/member/member'); },
-  openMap() { const s = this.data.settings; if (s.latitude && s.longitude) wx.openLocation({ latitude: s.latitude, longitude: s.longitude, name: s.shopName, address: s.address }); },
+  openMap() {
+    const s = this.data.settings;
+    if (s.latitude && s.longitude) wx.openLocation({ latitude: s.latitude, longitude: s.longitude, name: s.shopName, address: s.address });
+  },
   scanTable() { wx.scanCode({ success: async (r) => { const m = (r.path || r.result || '').match(/scene=([^&]+)/); const scene = m ? parseScene(m[1]) : parseScene(r.result); if (!scene.t) return wx.showToast({ title: '请扫本店桌码', icon: 'none' }); try { const table = await api.call('table', { id: scene.t }); app.globalData.tableId = table._id; app.globalData.tableName = table.name; this.setData({ tableName: table.name }); this.refreshQuote(); } catch (e) { console.error('table', e); } }, fail: (err) => privacy.explainFail(err, '扫码') }); },
+  /** 托盘在别处被改或已下单清空：先同步，不用旧明细下单 */
+  staleCart() {
+    const left = this.syncCart() && this.data.lines.length > 0;
+    if (left && this.loaded) this.refreshQuote();
+    wx.showToast({ title: left ? '托盘有变化，已按最新托盘重新核对费用' : '托盘已经下单或清空，请回去重新挑选', icon: 'none' });
+  },
   async submit() {
     if (this.data.submitting) return;
+    if (this.cartSig != null && (cartSig(cart.summary(this.scope).lines) !== this.cartSig || !this.data.lines.length)) return this.staleCart();
     if (!this.data.quoteReady) return this.explainNotReady();
+    const phone = this.data.fulfillment === 'pickup' ? String(this.data.pickupPhone || '') : '';
+    if (phone && phone.length !== 11) return wx.showToast({ title: '联系电话需11位，或清空不填', icon: 'none' });
     if (this.data.method === 'balance' && !this.data.wallet) return wx.showToast({ title: '余额还没拿到，请点“重试”或选微信', icon: 'none' });
     if (this.data.method === 'balance' && this.data.wallet.availableBalance < this.data.quote.total) return wx.showToast({ title: '余额不足，请选微信或先充值', icon: 'none' });
     this.setData({ submitting: true });
@@ -206,15 +242,17 @@ Page({
    */
   async payAndOpen(order) {
     const id = order._id || order.id || order.orderNo;
-    let paid = false;
+    let paid = false, confirming = false;
     try {
       cart.clear(this.scope); wx.setStorageSync('pickup_phone', this.data.pickupPhone);
       // 兜底：服务端建单金额与顾客确认的金额不一致时，先确认再付款（余额支付不会再弹微信金额）
       const confirmed = this.data.quote && this.data.quote.total;
-      if (order.total != null && confirmed != null && order.total !== confirmed && !(await this.confirmAmount(confirmed, order.total))) return;
-      paid = await pay.payOrder(id, this.data.method);
+      if (order.total != null && confirmed != null && order.total !== confirmed && !(await this.confirmAmount(confirmed, order.total, true))) return;
+      const hooks = { onConfirming: () => { confirming = true; } };
+      paid = await pay.payOrder(id, this.data.method, hooks);
     } catch (e) { console.error('payAndOpen', e); wx.showToast({ title: '订单已保存，可在订单里继续付款', icon: 'none', duration: 2500 }); } finally {
-      wx.redirectTo({ url: '/pages/order/order?id=' + id + (paid ? '&fresh=1' : '') });
+      // 微信已付但还没确认到：带 paying=1，详情页显示“支付确认中”并轮询（评审3-UI P2-1）
+      wx.redirectTo({ url: '/pages/order/order?id=' + id + (paid ? '&fresh=1' : confirming ? '&paying=1' : '') });
     }
   },
   /**
@@ -251,11 +289,14 @@ Page({
     wx.showToast({ title: this.data.missingHint || '请完善取货信息', icon: 'none' });
     if (this.firstMissing && wx.pageScrollTo) wx.pageScrollTo({ selector: '#need-' + this.firstMissing, offsetTop: -80, duration: 250 });
   },
-  confirmAmount(prev, next) {
+  /** created=true：订单已经建好，只是金额与报价不同（评审3-UI P3-13），文案改为“继续付款 / 稍后再付” */
+  confirmAmount(prev, next, created) {
+    const was = prev != null ? '原应付 ¥' + money(prev) + '，' : '';
     return new Promise((resolve) => wx.showModal({
-      title: '费用有更新',
-      content: (prev != null ? '原应付 ¥' + money(prev) + '，' : '') + '现应付 ¥' + money(next) + '（运费、优惠或价格刚有调整）。按新金额继续下单吗？',
-      confirmText: '继续下单', cancelText: '再看看',
+      title: created ? '订单金额已更新' : '费用有更新',
+      content: created ? `订单已保存，金额已更新为 ¥${money(next)}（${was}运费、优惠或价格刚有调整）。继续付款吗？不付款可稍后在订单里付。`
+        : was + '现应付 ¥' + money(next) + '（运费、优惠或价格刚有调整）。按新金额继续下单吗？',
+      confirmText: created ? '继续付款' : '继续下单', cancelText: created ? '稍后再付' : '再看看',
       success: (r) => resolve(!!r.confirm), fail: () => resolve(false),
     }));
   },

@@ -16,6 +16,8 @@
 .op.danger { color: var(--stamp-ink); }
 /* 处理中（评审2-UI #27）：变灰虚化，不再响应 */
 .op.is-busy { color: var(--muted); pointer-events: none; }
+/* 提示行开头的“注意”小印章，替代 ⚠ emoji（评审3-UI P3-24），颜色随所在提示行 */
+.warn-mark { display: inline-block; margin-right: var(--sp-1); padding: 0 var(--sp-1); border: 2rpx solid currentColor; border-radius: var(--r-xs); font-size: var(--fs-cap); line-height: 1.5; transform: rotate(-3deg); }
 /* 后台「整页流式」页面统一外边距，避开左侧首页书签（U1） */
 .adm-page { padding: var(--sp-3) var(--sp-4) calc(var(--sp-5) + env(safe-area-inset-bottom)); }
 .adm-page .card { margin-left: 0; margin-right: 0; margin-top: var(--sp-3); margin-bottom: var(--sp-3); }

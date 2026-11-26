@@ -17,19 +17,22 @@
   <!-- 主视觉：特色商品轮播 -->
   <view class="hero-wrap {{heroProducts.length ? 'has-hero' : ''}}">
     <view class="date hand">{{dateText}}</view>
+    <!-- 首次加载占与轮播同高的骨架（评审3-UI P2-4），数据到达后没有特色商品才收起，门不再被推下去 -->
+    <view wx:if="{{!homeLoaded}}" class="feature-skel" aria-hidden="true"><view class="skel feature-skel-head"></view><view class="skel feature-skel-card"></view></view>
     <block wx:if="{{heroProducts.length}}">
       <view class="feature-head"><text class="feature-title hand">特色商品</text></view>
       <swiper
         class="feature-swiper {{heroProducts.length > 1 ? 'multi' : ''}}"
         current="{{heroIndex}}"
         circular="{{heroProducts.length > 1}}"
-        autoplay="{{heroProducts.length > 1}}"
+        autoplay="{{heroAutoplay && heroProducts.length > 1}}"
         indicator-dots="{{heroProducts.length > 1}}"
         indicator-color="{{ui.lineUi}}"
         indicator-active-color="{{ui.skyInk}}"
         interval="5000"
         duration="450"
         bindchange="onHeroChange"
+        bindtouchstart="pauseHero"
       >
         <swiper-item wx:for="{{heroProducts}}" wx:key="_id">
           <view class="feature-card" hover-class="tap-dim" aria-role="button" data-shelf="hero" data-i="{{index}}" bindtap="goProduct">

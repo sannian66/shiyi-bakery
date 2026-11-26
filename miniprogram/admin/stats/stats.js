@@ -1,5 +1,6 @@
 // 营业数据：近 7 天 / 近 30 天每天的收入和单数，以及卖得最好的面包
 const api = require('../../utils/api');
+const { back } = require('../../utils/util');
 
 const RANGES = [{ days: 7, name: '近 7 天' }, { days: 30, name: '近 30 天' }];
 
@@ -60,12 +61,16 @@ Page({
         loadError: '',
       });
     } catch (e) {
-      if (e.code === 403) return wx.navigateBack();
+      if (e.code === 403) return back('/admin/index/index');
       this.setData({ loadError: (e && e.message) || '网络不太好' });
     }
     this.setData({ loading: false });
   },
 
   pick(e) { this.setData({ sel: e.currentTarget.dataset.i }); },
+  step(e) {
+    const sel = Math.max(0, Math.min(this.data.bars.length - 1, this.data.sel + Number(e.currentTarget.dataset.d)));
+    if (sel !== this.data.sel) this.setData({ sel });
+  },
   toggleTable() { this.setData({ showTable: !this.data.showTable }); },
 });

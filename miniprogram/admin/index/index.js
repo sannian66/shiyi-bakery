@@ -1,4 +1,5 @@
 const api = require('../../utils/api');
+const { navigate, back } = require('../../utils/util');
 const alert = require('../../utils/order-alert');
 const notify = require('../../utils/notify');
 
@@ -51,14 +52,14 @@ Page({
         try { this.setData({ fundsAlert: await api.call('fundsAlerts', {}, { silent: true }), alertSubscribable: notify.available('fundsAlert') }); } catch (err) { this.setData({ fundsAlert: null }); }
       } else this.setData({ fundsAlert: null });
     } catch (e) {
-      if (e.code === 403) return wx.navigateBack();
+      if (e.code === 403) return back('/pages/mine/mine');
       const msg = (e && e.message) || '网络不太好';
       // 已有数据（下拉刷新失败）保留旧数据，只轻提示
       if (this.data.d) wx.showToast({ title: msg, icon: 'none' });
       else this.setData({ loadError: msg });
     }
   },
-  go(e) { wx.navigateTo({ url: e.currentTarget.dataset.url }); },
+  go(e) { navigate(e.currentTarget.dataset.url); },
   // 评审3 P2-2：资金异常推送用订阅消息，每点一次「允许」可收一条提醒；必须在点击事件里直接调用
   async subscribeFundsAlert() {
     const ok = await notify.ask('fundsAlert');

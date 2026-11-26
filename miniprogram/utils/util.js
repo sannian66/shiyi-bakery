@@ -4,6 +4,9 @@ function money(fen) {
   const y = (fen || 0) / 100;
   return Number.isInteger(y) ? String(y) : y.toFixed(2).replace(/0$/, '');
 }
+/** 带符号金额（评审3-UI P3-3），与 fmt.wxs 的 yuan/signed 一致：-¥12.5、+¥12.5 */
+const yuan = (fen) => (fen < 0 ? '-¥' : '¥') + money(fen < 0 ? -fen : fen);
+const signedYuan = (fen) => (fen > 0 ? '+' : '') + yuan(fen);
 /**
  * 店员输入的“元”→ 分（金额格式统一）：只接受数字，最多两位小数，可带 ¥ 和空格；
  * 格式不对返回 NaN（调用方提示），不再像 parseFloat 那样把「12元」「1.234」悄悄当成 12、1.23。
@@ -127,10 +130,25 @@ const requestId = (prefix = 'req') => prefix + '-' + Date.now().toString(36) + M
 
 /** 页面栈上限 10 层：快满时改用 redirectTo，避免 navigateTo 静默失败 */
 const MAX_STACK = 10;
+/** 防连点（评审3-UI P2-2）：同一页面地址 800ms 内重复跳转只打开一次，避免双击“去结算”开出两个结算页 */
+const NAV_GAP = 800;
+let lastNav = { url: '', at: 0 };
 function navigate(url) {
+  const now = Date.now();
+  if (url === lastNav.url && now - lastNav.at < NAV_GAP) return;
+  lastNav = { url, at: now };
   const depth = typeof getCurrentPages === 'function' ? getCurrentPages().length : 0;
   if (depth >= MAX_STACK - 1) return wx.redirectTo({ url });
   wx.navigateTo({ url, fail: () => wx.redirectTo({ url, fail: () => wx.reLaunch({ url }) }) });
 }
 
-module.exports = { cnParts, cnDate, cnHM, cnTs, shipmentState, requestId, navigate, money, parseYuan, yuanInput, time, countdown, statusText, decorateOrder, parseScene, TYPE, pad, fulfillmentOf, ledgerLabel, refundLabel };
+/** 返回上一页；没有上一页（分享、扫码、通知直接进入）时改开 fallback（自查同评审3-UI P3-18） */
+function back(fallback) {
+  wx.navigateBack({ fail: () => wx.reLaunch({ url: fallback || '/pages/index/index' }) });
+}
+
+module.exports = {
+  back,
+  cnParts, cnDate, cnHM, cnTs, shipmentState, requestId, navigate, money, yuan, signedYuan, parseYuan, yuanInput,
+  time, countdown, statusText, decorateOrder, parseScene, TYPE, pad, fulfillmentOf, ledgerLabel, refundLabel,
+};

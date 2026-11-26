@@ -52,9 +52,9 @@
     </view>
   </view>
   <view wx:if="{{loaded}}" class="card summary">
-    <view class="between"><text>微信净收支（本程序）</text><text>¥{{f.money(summary.cash)}}</text></view>
-    <view class="between"><text>商品净销售</text><text>¥{{f.money(summary.sales)}}</text></view>
-    <view class="between"><text>余额净变动</text><text>¥{{f.money(summary.wallet)}}</text></view>
+    <view class="between"><text>微信净收支（本程序）</text><text>{{f.yuan(summary.cash)}}</text></view>
+    <view class="between"><text>商品净销售</text><text>{{f.yuan(summary.sales)}}</text></view>
+    <view class="between"><text>余额净变动</text><text>{{f.yuan(summary.wallet)}}</text></view>
     <view wx:if="{{truncated}}" class="small muted">时间段内流水过多，汇总只统计了一部分，请缩短日期范围。</view>
     <view class="small muted">充值不是商品销售。微信商户结算余额请在微信支付商家助手的资金管理中查看。</view>
   </view>
@@ -66,7 +66,7 @@
       <text wx:else>账户余额 ¥{{f.money(item.balance)}} / 流水余额 ¥{{f.money(item.ledgerBalance)}}</text>
     </view>
     <view wx:if="{{reconcile.legacyText}}" class="small warn-text">{{reconcile.legacyText}}</view>
-    <view class="op" bindtap="adjust" hover-class="tap-dim" aria-role="button">调整所选顾客余额并记流水</view>
+    <view class="op{{busy ? ' is-busy' : ''}}" bindtap="adjust" hover-class="tap-dim" aria-role="button" aria-disabled="{{busy}}">调整所选顾客余额并记流水</view>
   </view>
   <view class="card">
     <view class="between"><text class="card-title">逐笔资金核对</text><text class="op" bindtap="checkFunds" hover-class="tap-dim" aria-role="button">核对昨天</text></view>

@@ -5,7 +5,7 @@
   <view wx:for="{{tabs}}" wx:key="key" class="tab {{tab === item.key ? 'on' : ''}}" aria-role="tab" aria-selected="{{tab === item.key}}" hover-class="tap-dim" data-k="{{item.key}}" bindtap="switchTab">{{item.name}}</view>
 </view>
 <view class="card switch-row"><text>显示已归档订单</text><switch color="{{ui.ink}}" checked="{{includeArchived}}" bindchange="toggleArchived" /></view>
-<view wx:if="{{tab === 'dinein'}}" class="center small muted auto-tip">每 20 秒自动刷新，新单会震动提醒</view>
+<view wx:if="{{tab === 'dinein' || tab === 'delivery'}}" class="center small muted auto-tip">每 20 秒自动刷新，新单会震动提醒</view>
 
 <view class="list {{stale ? 'dim' : ''}}">
   <block wx:if="{{loading && !list.length}}"><view wx:for="{{[1, 2, 3]}}" wx:key="*this" class="skel skel-card skel-list"></view></block>
@@ -35,7 +35,7 @@
       </view>
     </view>
     <view wx:if="{{item.remark}}" class="remark small">备注：{{item.remark}}</view>
-    <view wx:if="{{item.paidAfterCancel}}" class="remark small">⚠ 这单超时取消后又付款成功了，请核对库存</view>
+    <view wx:if="{{item.paidAfterCancel}}" class="remark small"><text class="warn-mark">注意</text>这单超时取消后又付款成功了，请核对库存</view>
     <view class="between foot">
       <text class="small muted">{{item.statusText}} · ¥{{f.money(item.total)}}<text wx:if="{{item.groupTitle}}"> · {{item.groupTitle}}</text></text>
       <view

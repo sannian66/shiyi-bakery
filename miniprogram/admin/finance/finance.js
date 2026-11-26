@@ -1,5 +1,5 @@
 const api = require('../../utils/api');
-const { money, parseYuan, time, ledgerLabel, refundLabel, cnTs } = require('../../utils/util');
+const { money, parseYuan, time, ledgerLabel, refundLabel, cnTs, navigate, signedYuan, back } = require('../../utils/util');
 const refundResolve = require('../../utils/refund-resolve');
 const paymentResolve = require('../../utils/payment-resolve');
 const privacy = require('../../utils/privacy');
@@ -19,13 +19,17 @@ Page({
   onReachBottom() { this.loadMore(); },
   async load() {
     try {
-      const login = await getApp().login(); if (!login || !login.isOwner) { wx.showToast({ title: '资金功能仅店主可用', icon: 'none' }); wx.navigateBack(); return; }
+      // 店主身份只查一次；之后从详情等页返回静默刷新，不再全屏遮罩（评审3-UI P3-20）
+      if (!this.ownerChecked) {
+        const login = await getApp().login(); if (!login || !login.isOwner) { wx.showToast({ title: '资金功能仅店主可用', icon: 'none' }); back('/admin/index/index'); return; }
+        this.ownerChecked = true;
+      }
       const openid = this.target || (this.data.users[this.data.userIndex] || {})._id;
       this.page = 0;
-      const [r, issues] = await Promise.all([api.call('financeLedger', this.query(openid, 0), { loading: '读取流水' }), this.target ? null : api.call('refundIssues', {}, { silent: true }).catch(() => null)]);
+      const [r, issues] = await Promise.all([api.call('financeLedger', this.query(openid, 0), this.data.loaded ? {} : { loading: '读取流水' }), this.target ? null : api.call('refundIssues', {}, { silent: true }).catch(() => null)]);
       if (issues) this.setData({ issues: (issues.refunds || []).map((x) => ({ ...refundResolve.decorate(x), label: refundLabel(x.status), timeText: time(x.createdAt, true) })) });
       if (!this.target) await this.loadPayIssues();
-      const users = [{ _id: '', label: '全部顾客' }].concat((r.users || []).map((u, i) => ({ ...u, label: `${u.nickname || '顾客 ' + (i + 1)} · 余额¥${money(u.balance)}` })));
+      const users = [{ _id: '', label: '全部顾客' }].concat((r.users || []).map((u, i) => ({ ...u, name: u.nickname || '顾客 ' + (i + 1), label: `${u.nickname || '顾客 ' + (i + 1)} · 余额¥${money(u.balance)}` })));
       const map = new Map(users.map((u) => [u._id, u.label]));
       this.rawRows = r.ledger || []; this.openid = openid || '';
       this.rawTopups = (r.topups || []).map((t) => ({ ...t, name: map.get(t.openid) || '顾客', timeText: time(t.createdAt, true), remaining: Math.max(0, t.amount - (t.consumedAmount || 0) - (t.refundedAmount || 0) - (t.pendingRefundAmount || 0)) }));
@@ -49,7 +53,7 @@ Page({
   renderRows() {
     const rows = (this.rawRows || []).filter((r) => this.data.includeMock || !r.mock);
     this.setData({ topups: (this.rawTopups || []).filter((t) => this.data.includeMock || !t.mock) });
-    this.setData({ rows: rows.map((r) => ({ ...r, label: ledgerLabel(r.type), timeText: time(r.createdAt, true), channelText: r.paymentMethod === 'balance' ? '余额' : r.paymentMethod === 'wechat' ? '微信' : r.paymentMethod === 'offline' ? '线下' : '', walletText: (r.walletDelta > 0 ? '+' : '') + money(r.walletDelta || r.balanceDelta || 0) })) });
+    this.setData({ rows: rows.map((r) => ({ ...r, label: ledgerLabel(r.type), timeText: time(r.createdAt, true), channelText: r.paymentMethod === 'balance' ? '余额' : r.paymentMethod === 'wechat' ? '微信' : r.paymentMethod === 'offline' ? '线下' : '', walletText: signedYuan(r.walletDelta || r.balanceDelta || 0) })) });
   },
   onUser(e) { this.target = ''; this.setData({ userIndex: Number(e.detail.value) }); this.load(); },
   onDate(e) { this.setData({ [e.currentTarget.dataset.k]: e.detail.value }); this.load(); },
@@ -66,13 +70,22 @@ Page({
     this.setData({ busy: true });
     try { const refund = await api.call('refundTopup', { id: t._id, amount, requestId: refundRequest, reason: '店主审核退未消费充值本金' }, { loading: '退款中' }); wx.showToast({ title: refundLabel(refund.status), icon: 'none' }); delete this.refundTokens[tokenKey]; await this.load(); } catch (e) {} finally { this.setData({ busy: false }); }
   },
+  /** 调整余额（评审3-UI P2-3）：金额、原因之后再整句确认“给谁增加/扣减多少”，警示色；处理中防连点 */
   async adjust() {
+    if (this.data.busy) return;
     const user = this.data.users[this.data.userIndex]; if (!user || !user._id) return wx.showToast({ title: '请先选择一位顾客', icon: 'none' });
+    this.setData({ busy: true });
+    try { await this.adjustFor(user); } catch (e) {} finally { this.setData({ busy: false }); }
+  },
+  async adjustFor(user) {
     const r = await ask({ title: '调整余额（元）', editable: true, placeholderText: '增加填正数，减少填负数' }); if (!r.confirm) return;
     const delta = parseYuan(r.content, { allowNegative: true }); if (!Number.isFinite(delta) || !delta) return wx.showToast({ title: '金额格式不对：增加填正数、减少填负数，最多两位小数', icon: 'none' });
     const why = await ask({ title: '调整原因', editable: true, placeholderText: '说明这笔修正的原因' }); if (!why.confirm || !why.content.trim()) return;
+    const name = user.name || String(user.label || '').split(' · ')[0] || '该顾客';
+    const sure = await ask({ title: `给「${name}」${delta > 0 ? '增加' : '扣减'} ¥${money(Math.abs(delta))}？`, content: `原因：${why.content.trim()}\n确认后立即${delta > 0 ? '增加' : '扣减'}该顾客余额并记流水。`, confirmText: delta > 0 ? '确认增加' : '确认扣减', confirmColor: '#c9573d' });
+    if (!sure.confirm) return;
     this.adjustTokens = this.adjustTokens || {}; const adjustmentKey = user._id + ':' + delta + ':' + why.content; const adjustmentRequest = this.adjustTokens[adjustmentKey] || (this.adjustTokens[adjustmentKey] = requestId());
-    try { await api.call('adjustBalance', { openid: user._id, delta, reason: why.content, requestId: adjustmentRequest }, { loading: true }); delete this.adjustTokens[adjustmentKey]; await this.load(); } catch (e) {}
+    await api.call('adjustBalance', { openid: user._id, delta, reason: why.content, requestId: adjustmentRequest }, { loading: true }); delete this.adjustTokens[adjustmentKey]; await this.load();
   },
   async resolveRefund(e) {
     if (this.data.busy) return; const { id, resolution } = e.currentTarget.dataset;
@@ -93,7 +106,7 @@ Page({
     this.setData({ busy: true });
     try { const done = await paymentResolve.resolve(x, resolution); if (done) { wx.showToast({ title: paymentResolve.RESULT_TEXT[done.result] || '已处理', icon: 'none' }); await this.load(); } } catch (err) {} finally { this.setData({ busy: false }); }
   },
-  openOrder(e) { if (e.currentTarget.dataset.id) wx.navigateTo({ url: '/admin/order/order?id=' + e.currentTarget.dataset.id }); },
+  openOrder(e) { if (e.currentTarget.dataset.id) navigate('/admin/order/order?id=' + e.currentTarget.dataset.id); },
   // 逐笔资金核对（默认昨天，北京时间）：付款↔入账流水、退款分配↔退款流水、现金流水↔付款/退款
   async checkFunds() {
     if (this.data.busy) return; this.setData({ busy: true });

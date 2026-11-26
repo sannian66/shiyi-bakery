@@ -7,7 +7,7 @@ const EXPRESS = ['顺丰速运', '京东快递', '中通快递', '圆通速递',
 const token = (prefix) => prefix + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 const ask = (options) => new Promise((resolve) => wx.showModal({ ...options, success: resolve, fail: () => resolve({ confirm: false }) }));
 Page({
-  data: { o: null, loadError: '', isOwner: false, express: EXPRESS, expIndex: 0, expressNo: '', shipOpen: false, busy: false, refunds: [], refundOpen: false, refundLines: [], shippingAmount: '', refundReason: '', refundEstimate: 0, changeOpen: false, changeLines: [], changeAddress: null, changeRemark: '', changePreview: null, candidates: [], pickOpen: false, stockOpen: false, stockLines: [], stockRefundId: '', },
+  data: { o: null, loadError: '', isOwner: false, express: EXPRESS, expIndex: 0, expressNo: '', shipOpen: false, busy: false, refunds: [], refundOpen: false, refundLines: [], shippingAmount: '', refundReason: '', refundEstimate: 0, changeOpen: false, changeLines: [], changeAddress: null, changeRemark: '', changePreview: null, candidates: [], candidatesError: '', pickOpen: false, stockOpen: false, stockLines: [], stockRefundId: '', },
   // 首次打开只在 onShow 加载一次（原 onLoad + onShow 会请求两次，C28）
   onLoad(q) { this.id = q.id; this.includeArchived = q.includeArchived === '1'; },
   onShow() { if (this.id) this.load(); },
@@ -49,7 +49,8 @@ Page({
   onExp(e) { this.setData({ expIndex: Number(e.detail.value) }); }, onNo(e) { this.setData({ expressNo: e.detail.value.trim() }); },
   scanNo() { wx.scanCode({ scanType: ['barCode'], success: (r) => this.setData({ expressNo: r.result }), fail: (err) => privacy.explainFail(err, '扫码') }); },
   async ship() {
-    if (!this.data.expressNo || this.data.busy) return;
+    if (this.data.busy) return;
+    if (!this.data.expressNo) return wx.showToast({ title: '请先填写快递单号', icon: 'none' });
     const yes = await ask({ title: '确认已经交寄？', content: '填写单号后会标记实际发货并通知顾客。尚未交寄请使用发货管理创建运单。' }); if (!yes.confirm) return;
     this.setData({ busy: true });
     try { await api.call('shipOrder', { id: this.id, expressCompany: EXPRESS[this.data.expIndex], expressNo: this.data.expressNo }, { loading: true }); this.setData({ shipOpen: false }); await this.load(); } catch (e) {} finally { this.setData({ busy: false }); }
@@ -90,12 +91,18 @@ Page({
     const o = this.data.o; if (!o.editable) return;
     this.changeToken = null;
     this.setData({ changeOpen: true, changeLines: o.items.map((l) => ({ ...l, qty: Math.max(0, l.qty - (l.refundedQty || 0)) })), changeAddress: o.address ? { ...o.address } : null, changeRemark: o.remark || '', changePreview: null });
+    await this.loadCandidates(o);
+  },
+  async retryCandidates() { await this.loadCandidates(this.data.o); },
+  /** 改单候选商品：读取失败显示错误和重试，不显示成“没有可选商品”（评审3-UI P3-19） */
+  async loadCandidates(o) {
+    this.setData({ candidatesError: '' });
     try {
       let candidates;
       if (o.source === 'group') { const groups = await api.call('adminGroups'); const g = groups.find((g) => g._id === o.groupId); candidates = g ? g.items.map((l) => ({ ...l, key: l.productId + ':' + l.skuId })) : []; }
       else { const { products } = await api.call('products'); candidates = products.filter((p) => !p.archived && !p.deleted && p.onSale).flatMap((p) => p.skus.map((s) => ({ key: p._id + ':' + s.id, productId: p._id, skuId: s.id, name: p.name, skuName: s.name, price: s.price, image: p.images[0] || '' }))); }
       this.setData({ candidates });
-    } catch (e) {}
+    } catch (e) { this.setData({ candidatesError: (e && e.message) || '网络不太好' }); }
   },
   closeChange() { if (!this.data.busy) this.setData({ changeOpen: false, pickOpen: false }); },
   changeQty(e) { const i = Number(e.currentTarget.dataset.i); this.setData({ [`changeLines[${i}].qty`]: Math.max(0, Math.min(99, Math.floor(Number(e.detail.value) || 0))), changePreview: null }); this.changeToken = null; },
@@ -139,7 +146,11 @@ Page({
   async remove() {
     if (this.data.busy) return;
     const yes = await ask({ title: '归档这个订单？', content: '订单从日常列表隐藏，付款、退款、流水和统计保留，可在归档列表恢复。' }); if (!yes.confirm) return;
-    await this.busyRun(async () => { await api.call('deleteOrder', { id: this.id }, { loading: true }); wx.navigateBack(); });
+    await this.busyRun(async () => { await api.call('deleteOrder', { id: this.id }, { loading: true }); this.leave(); });
+  },
+  /** 返回上一页；从分享或扫码直接进入时没有上一页，改回订单列表（评审3-UI P3-18） */
+  leave() {
+    wx.navigateBack({ fail: () => wx.redirectTo({ url: '/admin/orders/orders' }) });
   },
   async restore() { await this.busyRun(async () => { await api.call('restoreOrder', { id: this.id }, { loading: true }); await this.load(); }); },
 });

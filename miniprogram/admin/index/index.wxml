@@ -1,12 +1,12 @@
 <wxs src="/utils/fmt.wxs" module="f" />
 <wxs src="/utils/theme.wxs" module="ui" />
 <view class="page">
-  <view wx:if="{{d.mockPay}}" class="warn small">⚠ 当前是「模拟支付」测试模式，顾客付款不会真的扣钱。正式营业前请按部署指南开通微信支付。</view>
+  <view wx:if="{{d.mockPay}}" class="warn small"><text class="warn-mark">注意</text>当前是「模拟支付」测试模式，顾客付款不会真的扣钱。正式营业前请按部署指南开通微信支付。</view>
 
-  <view wx:if="{{d.weakInviteCode}}" class="warn small" hover-class="tap-dim" aria-role="button" data-url="/admin/staff/staff" bindtap="go">⚠ 店员邀请码太弱，容易被猜到。请店主到「店员」里换一个随机的。</view>
+  <view wx:if="{{d.weakInviteCode}}" class="warn small" hover-class="tap-dim" aria-role="button" data-url="/admin/staff/staff" bindtap="go"><text class="warn-mark">注意</text>店员邀请码太弱，容易被猜到。请店主到「店员」里换一个随机的。</view>
 
   <view wx:if="{{isOwner && fundsAlert && fundsAlert.count}}" class="warn small" hover-class="tap-dim" aria-role="button" data-url="/admin/finance/finance" bindtap="go">
-    <view>⚠ 资金需要处理（{{fundsAlert.count}} 项，点此到资金页查看）</view>
+    <view><text class="warn-mark">注意</text>资金需要处理（{{fundsAlert.count}} 项，点此到资金页查看）</view>
     <view wx:for="{{fundsAlert.items}}" wx:key="*this">· {{item}}</view>
     <view wx:if="{{!fundsAlert.items}}">{{fundsAlert.text}}</view>
   </view>
@@ -19,22 +19,22 @@
   </view>
 
   <view wx:if="{{d.courierCancelled}}" class="warn small" hover-class="tap-dim" aria-role="button" data-url="/admin/fulfillment/fulfillment?kind=courier" bindtap="go">
-    <view>⚠ {{d.courierCancelled}} 单跑腿被配送平台取消（店里没有发起），订单已退回待配送：点此到发货管理重新发单，或联系顾客改自取/退款。</view>
+    <view><text class="warn-mark">注意</text>{{d.courierCancelled}} 单跑腿被配送平台取消（店里没有发起），订单已退回待配送：点此到发货管理重新发单，或联系顾客改自取/退款。</view>
     <view wx:for="{{d.courierCancelledOrders}}" wx:key="_id">· 订单 {{item.orderNo}}</view>
   </view>
   <view wx:if="{{d.transportException}}" class="warn small">
-    <view>⚠ {{d.transportException}} 单运单异常（退签、退回、拒签、疑难或骑手返回中），顾客可能没收到货，不会自动确认收货：请联系顾客重发、退款，或核对后手动完成。点订单查看：</view>
+    <view><text class="warn-mark">注意</text>{{d.transportException}} 单运单异常（退签、退回、拒签、疑难或骑手返回中），顾客可能没收到货，不会自动确认收货：请联系顾客重发、退款，或核对后手动完成。点订单查看：</view>
     <view wx:for="{{d.transportExceptionOrders}}" wx:key="_id" hover-class="tap-dim" aria-role="button" data-url="/admin/order/order?id={{item._id}}" bindtap="go">· 订单 {{item.orderNo}} ›</view>
   </view>
-  <view wx:if="{{d.internalKeyMissing}}" class="warn small">⚠ 云函数环境变量 INTERNAL_KEY 没有配置：支付回调、物流回调和打印电脑会被拒绝。请按上线指南给5个云函数配置同一个值。</view>
+  <view wx:if="{{d.internalKeyMissing}}" class="warn small"><text class="warn-mark">注意</text>云函数环境变量 INTERNAL_KEY 没有配置：支付回调、物流回调和打印电脑会被拒绝。请按上线指南给5个云函数配置同一个值。</view>
   <view wx:if="{{d.internalAuthAlerts && d.internalAuthAlerts.length}}" class="warn small">
-    <view>⚠ 近24小时有云函数内部调用被拒绝，支付回调、运单推进或打印可能停摆：</view>
+    <view><text class="warn-mark">注意</text>近24小时有云函数内部调用被拒绝，支付回调、运单推进或打印可能停摆：</view>
     <view wx:for="{{d.internalAuthAlerts}}" wx:key="source">· {{item.text}}</view>
     <view>请按上线指南给5个云函数配置同一个 INTERNAL_KEY 并重新部署。</view>
   </view>
-  <view wx:if="{{d && d.timerOk === false}}" class="warn small">⚠ 近30分钟未收到定时任务心跳，请检查api触发器和云函数日志。当前打开后台时会兜底执行订单维护与自动补货。</view>
+  <view wx:if="{{d && d.timerOk === false}}" class="warn small"><text class="warn-mark">注意</text>近30分钟未收到定时任务心跳，请检查api触发器和云函数日志。当前打开后台时会兜底执行订单维护与自动补货。</view>
   <view wx:if="{{d.maintenanceAlerts && d.maintenanceAlerts.length}}" class="warn small">
-    <view>⚠ 维护任务异常（定时任务在跑，但下面的子任务一直失败）：</view>
+    <view><text class="warn-mark">注意</text>维护任务异常（定时任务在跑，但下面的子任务一直失败）：</view>
     <view wx:for="{{d.maintenanceAlerts}}" wx:key="task">· {{item.text}}</view>
     <view>详细错误已记入数据库 errors 集合（scope=maintenance），请把截图发给开发处理。</view>
   </view>

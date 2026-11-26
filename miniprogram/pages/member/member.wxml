@@ -42,8 +42,8 @@
       <view wx:if="{{!wallet.topupTiers.length}}" class="small muted">店铺尚未设置充值档位</view>
       <button wx:else class="btn block" loading="{{busy}}" disabled="{{busy || !amount}}" bindtap="recharge">微信充值 ¥{{f.money(amount)}}</button>
     </block>
-    <view class="small muted mt-16">等额充值，余额用于本店消费，不能转账。未消费充值本金退款请联系店铺审核。</view>
-    <view class="link" hover-class="tap-dim" bindtap="contact" aria-role="button">联系店铺 →</view>
+    <view class="small muted mt-16">等额充值，余额用于本店消费，不能转账。未消费充值本金退款请联系店家审核。</view>
+    <view class="link" hover-class="tap-dim" bindtap="contact" aria-role="button">联系店家 →</view>
   </view>
   <view wx:if="{{topups.length}}" class="card">
     <view class="card-title">充值记录</view>

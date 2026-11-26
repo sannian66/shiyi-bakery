@@ -50,7 +50,7 @@
       <text> — </text>
       <picker mode="time" value="{{pickupEndTime}}" data-k="pickupEndTime" bindchange="onPick"><view class="picker-box">{{pickupEndTime}}</view></picker>
     </view>
-    <view class="field-tip">预约堂食和自取使用这段时间；错过时间联系店铺处理。</view>
+    <view class="field-tip">预约堂食和自取使用这段时间；错过时间联系店家处理。</view>
     <view class="field">
       <text class="field-label">预计交寄</text>
       <picker mode="date" value="{{shipDate}}" data-k="shipDate" bindchange="onPick"><view class="picker-box">{{shipDate}}</view></picker>
