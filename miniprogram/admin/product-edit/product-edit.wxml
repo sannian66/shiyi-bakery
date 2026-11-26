@@ -1,15 +1,20 @@
 <wxs src="/utils/theme.wxs" module="ui" />
 <mock-banner />
-<view class="page">
+<view wx:if="{{!loaded && !loadError}}" class="state-loading" aria-label="加载中"><view class="skel skel-card"></view><view class="skel skel-card short"></view></view>
+<empty wx:elif="{{loadError}}" plain="{{true}}" text="{{loadError}}">
+  <view wx:if="{{missing}}" class="btn small ghost" hover-class="btn-hover" aria-role="button" bindtap="backToList">回商品列表</view>
+  <view wx:else class="btn small ghost" hover-class="btn-hover" aria-role="button" bindtap="load">重新加载</view>
+</empty>
+<view wx:else class="page">
   <!-- 图片 -->
   <view class="card">
     <view class="between"><text class="hand card-title">照片</text><text class="small muted">第一张是封面，最多 9 张</text></view>
     <view class="imgs">
-      <view wx:for="{{p.images}}" wx:key="*this" class="img-cell" data-i="{{index}}" bindtap="imageAction" hover-class="tap-dim">
+      <view wx:for="{{p.images}}" wx:key="*this" class="img-cell" data-i="{{index}}" bindtap="imageAction" hover-class="tap-dim" aria-role="button">
         <image src="{{item}}" mode="aspectFill" class="img" />
         <text wx:if="{{index === 0}}" class="cover-tag">封面</text>
       </view>
-      <view wx:if="{{p.images.length < 9}}" class="img-cell add wobble" bindtap="addImages" hover-class="tap-dim">
+      <view wx:if="{{p.images.length < 9}}" class="img-cell add wobble" bindtap="addImages" hover-class="tap-dim" aria-role="button">
         <text class="plus">+</text><text class="small muted">拍照/相册</text>
       </view>
     </view>
@@ -30,7 +35,7 @@
       <picker class="field-input" range="{{categories}}" range-key="name" value="{{catIndex}}" bindchange="onCat">
         <text wx:if="{{catIndex >= 0}}">{{categories[catIndex].name}}</text><text wx:else class="placeholder">选择分类</text>
       </picker>
-      <text class="op" bindtap="newCategory" hover-class="tap-dim">+ 新分类</text>
+      <text class="op" bindtap="newCategory" hover-class="tap-dim" aria-role="button">+ 新分类</text>
     </view>
     <view class="field desc-field">
       <text class="field-label">介绍</text>
@@ -62,10 +67,10 @@
           <text class="small muted">每日数量</text>
           <input type="number" class="sku-in" value="{{item.dailyStock}}" data-i="{{index}}" data-k="dailyStock" bindinput="onSku" placeholder="不补" placeholder-class="placeholder" />
         </view>
-        <text wx:if="{{multi && skus.length > 1}}" class="op danger" data-i="{{index}}" bindtap="delSku" hover-class="tap-dim">删除</text>
+        <text wx:if="{{multi && skus.length > 1}}" class="op danger" data-i="{{index}}" bindtap="delSku" hover-class="tap-dim" aria-role="button">删除</text>
       </view>
     </view>
-    <view wx:if="{{multi}}" class="add-sku" bindtap="addSku" hover-class="tap-dim">+ 再加一个规格</view>
+    <view wx:if="{{multi}}" class="add-sku" bindtap="addSku" hover-class="tap-dim" aria-role="button">+ 再加一个规格</view>
     <view class="field-tip">今日库存：今天还能卖几个，留空 = 不限量，卖完自动显示售罄。</view>
     <view class="field-tip">每日数量：每天出炉几个。填了之后，每天在商品管理点一下「一键补货」，今日库存就恢复成这个数；留空 = 不参与补货。</view>
   </view>
@@ -98,10 +103,11 @@
     </view>
   </view>
 
-  <view wx:if="{{id}}" class="center" style="padding: 20rpx 0 40rpx"><text class="op danger" bindtap="remove" hover-class="tap-dim">归档这个商品</text></view>
+  <view wx:if="{{id}}" class="center pad-foot"><text class="op danger" bindtap="remove" hover-class="tap-dim" aria-role="button">归档这个商品</text></view>
   <view class="bottom-bar-space"></view>
   <view class="bottom-bar">
-    <button class="btn block" hover-class="btn-hover" disabled="{{saving || uploading}}" bindtap="save">{{id ? '保存' : '上架'}}</button>
+    <button class="btn block" hover-class="btn-hover" disabled="{{saving || saved || uploading}}" bindtap="save">{{id ? '保存' : '上架'}}</button>
   </view>
 </view>
 <home-btn />
+<privacy-sheet />

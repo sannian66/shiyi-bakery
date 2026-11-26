@@ -1,7 +1,12 @@
 <wxs src="/utils/theme.wxs" module="ui" />
 <wxs src="/utils/fmt.wxs" module="f" />
 <mock-banner />
-<view class="page">
+<view wx:if="{{!loaded && !loadError}}" class="state-loading" aria-label="加载中"><view class="skel skel-card"></view><view class="skel skel-card short"></view></view>
+<empty wx:elif="{{loadError}}" plain="{{true}}" text="{{loadError}}">
+  <view wx:if="{{missing}}" class="btn small ghost" hover-class="btn-hover" aria-role="button" bindtap="backToList">回团购列表</view>
+  <view wx:else class="btn small ghost" hover-class="btn-hover" aria-role="button" bindtap="reload">重新加载</view>
+</empty>
+<view wx:else class="page">
   <view class="card">
     <view class="field">
       <text class="field-label">团名<text class="req">*</text></text>
@@ -58,13 +63,13 @@
     <view wx:if="{{!carriers.length}}" class="field-tip">快递授权由店主在发货管理中配置；发货批次可更换快递。</view>
   </view>
   <view class="card">
-    <view class="between"><text class="hand card-title">团购商品</text><text class="op" bindtap="openPick" hover-class="tap-dim">+ 选商品</text></view>
+    <view class="between"><text class="hand card-title">团购商品</text><text class="op" bindtap="openPick" hover-class="tap-dim" aria-role="button">+ 选商品</text></view>
     <view wx:for="{{items}}" wx:key="key" class="gi">
-      <image class="thumb" src="{{f.img(item.image)}}" mode="aspectFill" />
+      <image class="thumb" src="{{f.thumb(item.image)}}" mode="aspectFill" />
       <view class="flex1 gi-body">
         <view class="between">
           <text class="ellipsis">{{item.name}}<text wx:if="{{item.skuName !== '默认'}}" class="muted"> · {{item.skuName}}</text></text>
-          <text class="op danger" data-i="{{index}}" bindtap="delItem" hover-class="tap-dim">移除</text>
+          <text class="op danger" data-i="{{index}}" bindtap="delItem" hover-class="tap-dim" aria-role="button">移除</text>
         </view>
         <view class="gi-row">
           <view class="gi-col">
@@ -79,13 +84,13 @@
         <view wx:if="{{item.sold}}" class="small muted">已接龙 {{item.sold}} 份</view>
       </view>
     </view>
-    <view wx:if="{{!items.length}}" class="center muted small" style="padding: 30rpx" bindtap="openPick" hover-class="tap-dim">还没选商品，点这里选</view>
+    <view wx:if="{{!items.length}}" class="center muted small pad-4" bindtap="openPick" hover-class="tap-dim" aria-role="button">还没选商品，点这里选</view>
   </view>
 
   <view class="card">
     <view class="between"><text class="hand card-title">封面</text><text class="small muted">不传就用第一个商品的图</text></view>
-    <image wx:if="{{g.cover}}" class="cover" src="{{g.cover}}" mode="aspectFill" bindtap="pickCover" />
-    <view wx:else class="cover add wobble" bindtap="pickCover" hover-class="tap-dim"><text class="muted">+ 上传封面</text></view>
+    <image wx:if="{{g.cover}}" class="cover" src="{{g.cover}}" mode="aspectFill" bindtap="pickCover" aria-role="button" />
+    <view wx:else class="cover add wobble" bindtap="pickCover" hover-class="tap-dim" aria-role="button"><text class="muted">+ 上传封面</text></view>
     <block-editor value="{{blocks}}" folder="groups" bind:change="onBlocks" />
   </view>
 
@@ -109,13 +114,14 @@
     </scroll-view>
     <view wx:for="{{visibleCandidates}}" wx:key="key" class="cand {{item.on ? 'on' : ''}}" aria-role="checkbox" aria-checked="{{!!item.on}}" hover-class="tap-hover" data-key="{{item.key}}" bindtap="toggleCand">
       <view class="check" aria-hidden="true">{{item.on ? '✓' : ''}}</view>
-      <image class="thumb" aria-hidden="true" src="{{f.img(item.image)}}" mode="aspectFill" />
+      <image class="thumb" aria-hidden="true" src="{{f.thumb(item.image)}}" mode="aspectFill" />
       <text class="flex1">{{item.name}}<text wx:if="{{item.skuName !== '默认'}}" class="muted"> · {{item.skuName}}</text></text>
       <text class="muted">¥{{f.money(item.originPrice)}}</text>
     </view>
     <empty wx:if="{{!candidates.length}}" text="先去上新几个商品吧" />
-    <view style="height: 40rpx"></view>
-    <view slot="footer" class="pick-foot"><view class="btn block" hover-class="btn-hover" bindtap="confirmPick">选好了</view></view>
+    <view class="spacer-40"></view>
+    <view slot="footer" class="pick-foot"><view class="btn block" hover-class="btn-hover" bindtap="confirmPick" aria-role="button">选好了</view></view>
   </sheet>
 </view>
 <home-btn />
+<privacy-sheet />

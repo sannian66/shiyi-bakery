@@ -1,5 +1,6 @@
 @import "../admin.wxss";
-.tabs { display: flex; gap: var(--sp-2h); margin-bottom: var(--sp-3); }
+.tabs { display: flex; margin-bottom: var(--sp-3); }
+.tabs > view + view { margin-left: var(--sp-2h); } /* flex gap 在 iOS 14.5 以下不生效，改用相邻兄弟 margin（评审2-UI #12） */
 .tabs .btn { flex: 1; text-align: center; }
 .group { margin-bottom: var(--sp-3); }
 .check { width: 40rpx; height: 40rpx; border: 2rpx solid var(--ink); text-align: center; margin-right: var(--sp-2h); border-radius: var(--r-xs); }
@@ -7,7 +8,8 @@
 .group-title { font-weight: 600; }
 .item-row { padding: var(--sp-1) 0; }
 .order-ref { display: flex; align-items: center; min-height: 72rpx; padding: var(--sp-1h) 0; color: var(--sky-ink); font-size: var(--fs-sm); }
-.tools { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-2); }
+.tools { display: flex; flex-wrap: wrap; }
+.tools > view { margin: var(--sp-2) var(--sp-2) 0 0; } /* flex gap 在 iOS 14.5 以下不生效，改用相邻兄弟 margin（评审2-UI #12） */
 .tools .btn { padding: var(--sp-1h) var(--sp-2h); }
 .error { color: var(--stamp-ink); padding-top: var(--sp-1h); }
 .status { font-size: var(--fs-body); font-weight: 600; }

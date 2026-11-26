@@ -1,0 +1,12 @@
+<!-- 自有隐私弹窗：同意按钮必须是 open-type="agreePrivacyAuthorization" 的 button（评审2-UI #9） -->
+<sheet show="{{show}}" title="隐私保护提示" bind:close="onDisagree">
+  <view class="pv-body">
+    <text>为了{{purpose}}，需要你先阅读并同意</text>
+    <text class="pv-link" aria-role="link" hover-class="tap-dim" bindtap="openContract">《隐私保护指引》</text>
+    <text>。不同意也可以继续逛，只是这一步暂时用不了。</text>
+  </view>
+  <view slot="footer" class="pv-foot">
+    <view class="btn ghost pv-no" aria-role="button" hover-class="btn-hover" bindtap="onDisagree">不同意</view>
+    <button id="privacy-agree" class="btn pv-yes" hover-class="btn-hover" open-type="agreePrivacyAuthorization" bindagreeprivacyauthorization="onAgree">同意并继续</button>
+  </view>
+</sheet>

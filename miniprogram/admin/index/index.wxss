@@ -2,11 +2,15 @@
 .warn { margin: var(--sp-2h) var(--sp-4) 0; padding: var(--sp-2h) var(--sp-3); background: var(--stamp-a10); color: var(--stamp-ink); border-radius: var(--r-sm); }
 .today { margin: var(--sp-4) var(--sp-4) 0; padding: var(--sp-4) var(--sp-4); background: var(--sky-a45); border-radius: 60rpx 16rpx 60rpx 16rpx / 16rpx 60rpx 16rpx 60rpx; }
 .today-t { font-size: var(--fs-h3); }
-.stats { display: flex; gap: var(--sp-6); margin-top: var(--sp-1); }
-.stat { display: flex; align-items: baseline; gap: var(--sp-1); }
+.stats { display: flex; margin-top: var(--sp-1); }
+.stats > view + view { margin-left: var(--sp-6); } /* flex gap 在 iOS 14.5 以下不生效，改用相邻兄弟 margin（评审2-UI #12） */
+.stat { display: flex; align-items: baseline; }
+.stat > text + text { margin-left: var(--sp-1); }
 .big { font-size: var(--fs-display); }
-.todo { display: flex; gap: var(--sp-3); margin: var(--sp-3) var(--sp-4) 0; }
-.todo-i { flex: 1; display: flex; align-items: baseline; justify-content: center; gap: var(--sp-1h); padding: var(--sp-3) 0; background: var(--card); border-radius: var(--r-sm); font-size: var(--fs-lead); }
+.todo { display: flex; margin: var(--sp-3) var(--sp-4) 0; }
+.todo > view + view { margin-left: var(--sp-3); }
+.todo-i > text + text { margin-left: var(--sp-1h); }
+.todo-i { flex: 1; display: flex; align-items: baseline; justify-content: center; padding: var(--sp-3) 0; background: var(--card); border-radius: var(--r-sm); font-size: var(--fs-lead); }
 .todo-n { font-size: var(--fs-h1); color: var(--muted); }
 .todo-n.hot { color: var(--stamp-ink); }
 .menu { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-xs) 0; margin: var(--sp-1) var(--sp-4) var(--sp-6); padding: var(--sp-4) 0; background: var(--card); border-radius: var(--r-sm); }

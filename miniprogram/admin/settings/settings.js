@@ -3,10 +3,12 @@ const api = require('../../utils/api');
 const OWNER_PRICING_KEYS = ['shippingFee', 'freeShippingOver', 'fullReduceTiers', 'deliveryTiers', 'deliveryFreeOver'];
 const { chooseImages, uploadImages, uploadFailed } = require('../../utils/upload');
 const { cnDate, cnHM, cnTs, navigate } = require('../../utils/util');
+const privacy = require('../../utils/privacy');
 
 const MAX_TIERS = 10;
 const MAX_HERO_PRODUCTS = 10;
-const yuan = (fen) => String((Number(fen) || 0) / 100);
+const { money, parseYuan } = require('../../utils/util'); // 金额格式统一
+const yuan = (fen) => money(Number(fen) || 0); // 金额格式统一：与 util.money 同一写法
 const weekNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 // 临时暂停截止时间按北京时间显示与保存（F14）
 const dateOf = cnDate;
@@ -110,6 +112,7 @@ Page({
   chooseLocation() {
     wx.chooseLocation({
       success: (r) => this.setData({ 's.address': r.address + (r.name ? ' ' + r.name : ''), 's.latitude': r.latitude, 's.longitude': r.longitude }),
+      fail: (err) => privacy.explainFail(err, '在地图上选择位置'),
     });
   },
 
@@ -170,7 +173,14 @@ Page({
   async save() {
     if (this.saving) return;
     const { s, shippingFee, freeShippingOver, reduces, tiers, deliveryMaxKm, deliveryFreeYuan } = this.data;
-    const fen = (v) => Math.round((parseFloat(v) || 0) * 100);
+    // 金额格式统一：留空 = 0；填了但不是“最多两位小数的数字”就提示，不再被 parseFloat 悄悄截成别的数
+    const moneyFields = [['邮费', shippingFee], ['满额包邮', freeShippingOver], ['满额免配送', deliveryFreeYuan]]
+      .concat(reduces.flatMap((r, i) => [[`满减第 ${i + 1} 档门槛`, r.over], [`满减第 ${i + 1} 档减免`, r.off]]))
+      .concat(tiers.map((t, i) => [`跑腿第 ${i + 1} 档费用`, t.fee]))
+      .concat(this.data.isOwner ? this.data.levels.map((l) => [`会员「${l.name}」门槛`, l.thresholdYuan]).concat(this.data.topups.map((t, i) => [`第 ${i + 1} 档充值`, t.yuan])) : []);
+    const bad = moneyFields.find(([, v]) => String(v == null ? '' : v).trim() && !Number.isFinite(parseYuan(v)));
+    if (bad) return wx.showToast({ title: `${bad[0]}格式不对，最多两位小数`, icon: 'none' });
+    const fen = (v) => (String(v == null ? '' : v).trim() ? parseYuan(v) : 0);
     const hero = heroSelection(s.heroProductIds, this.data.products);
     const settings = {
       ...s, brandStoryBlocks: this.data.storyBlocks, openingHours: this.data.openingDays.map(({ day, slots }) => ({ day, slots })),

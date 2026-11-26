@@ -20,6 +20,8 @@ const orders = require(path.join(API_DIR, 'lib/orders.js'));
 const finance = require(path.join(API_DIR, 'lib/finance.js'));
 const changes = require(path.join(API_DIR, 'lib/changes.js'));
 const admin = require(path.join(API_DIR, 'lib/admin.js'));
+// 改单必须先预览取报价凭证（fix/orders3）：用例里按店员流程先预览再确认
+const createChange = async (op, p) => changes.createOrderChange(op, { ...p, quoteToken: (await changes.previewOrderChange(op, p)).quoteToken });
 const pricing = require(path.join(API_DIR, 'lib/pricing.js'));
 
 const wxPay = mock.cloudPay;
@@ -179,7 +181,7 @@ test('P3-1 顾客取消时付款单在事务外读取后才被发起微信支付
 
 test('P3-1 撤销改单补款时补款单在事务外读取后才被发起微信支付：拒绝撤销，保留补款单与暂占库存', async () => {
   const o = await livePaid(1);
-  const c = await changes.createOrderChange('boss', { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 2 }], requestId: 'chg' });
+  const c = await createChange('boss', { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 2 }], requestId: 'chg' });
   assert.equal(c.status, 'awaiting_payment');
   const raw = finance.closeWechatPayment;
   finance.closeWechatPayment = async (p) => {
@@ -200,7 +202,7 @@ test('P3-1 撤销改单补款时补款单在事务外读取后才被发起微信
 // ---------- P3-6：退款租约续租、超时取消按最坏耗时预留 ----------
 test('P3-6 一笔退款分到多笔付款且每次微信调用很慢：每笔分配前续租，处理中租约始终有效', async () => {
   const o = await livePaid(1);
-  const c = await changes.createOrderChange('boss', { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 2 }], requestId: 'chg2' });
+  const c = await createChange('boss', { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 2 }], requestId: 'chg2' });
   await changes.payChange('alice', { id: c._id });
   mock.__state.paidOrders.add(c.paymentId); await changes.confirmChange('alice', { id: c._id });
   const ord = store().orders[o._id];
@@ -300,7 +302,7 @@ test('P2-1 充值发起后没付款：过期后维护向微信关单，充值单
 // ---------- P2-3：「已收钱但卡住」进首页告警 ----------
 test('P2-3 改单补款已付但生效一直失败：落库 commitError，超过 30 分钟进首页告警', async () => {
   const o = await livePaid(1);
-  const c = await changes.createOrderChange('boss', { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 2 }], requestId: 'stuck' });
+  const c = await createChange('boss', { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 2 }], requestId: 'stuck' });
   await C('orders').doc(o._id).update({ data: { version: 99 } }); // 让生效时版本校验失败
   await changes.payChange('alice', { id: c._id });
   mock.__state.paidOrders.add(c.paymentId);

@@ -4,6 +4,24 @@ function money(fen) {
   const y = (fen || 0) / 100;
   return Number.isInteger(y) ? String(y) : y.toFixed(2).replace(/0$/, '');
 }
+/**
+ * 店员输入的“元”→ 分（金额格式统一）：只接受数字，最多两位小数，可带 ¥ 和空格；
+ * 格式不对返回 NaN（调用方提示），不再像 parseFloat 那样把「12元」「1.234」悄悄当成 12、1.23。
+ * allowNegative 只给余额调整这类允许负数的场景。
+ */
+function parseYuan(input, { allowNegative = false } = {}) {
+  const s = String(input == null ? '' : input).replace(/[\s¥￥]/g, '');
+  const re = allowNegative ? /^-?\d+(?:\.\d{1,2})?$/ : /^\d+(?:\.\d{1,2})?$/;
+  if (!re.test(s)) return NaN;
+  const neg = s[0] === '-';
+  const [int, dec = ''] = s.replace('-', '').split('.');
+  const fen = Number(int) * 100 + Number((dec + '00').slice(0, 2));
+  return neg ? -fen : fen;
+}
+/** 分 → 输入框里的“元”字符串；空值留空 */
+function yuanInput(fen) {
+  return fen == null || fen === '' ? '' : money(fen);
+}
 
 // —— 北京时间：店铺营业、开团、截团都按 Asia/Shanghai（UTC+8，无夏令时），不随店员手机时区漂移 ——
 const CN_OFFSET = 8 * 3600e3;
@@ -108,4 +126,4 @@ function navigate(url) {
   wx.navigateTo({ url, fail: () => wx.redirectTo({ url, fail: () => wx.reLaunch({ url }) }) });
 }
 
-module.exports = { cnParts, cnDate, cnHM, cnTs, shipmentState, requestId, navigate, money, time, countdown, statusText, decorateOrder, parseScene, TYPE, pad, fulfillmentOf, ledgerLabel, refundLabel };
+module.exports = { cnParts, cnDate, cnHM, cnTs, shipmentState, requestId, navigate, money, parseYuan, yuanInput, time, countdown, statusText, decorateOrder, parseScene, TYPE, pad, fulfillmentOf, ledgerLabel, refundLabel };

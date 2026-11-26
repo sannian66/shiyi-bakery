@@ -1,5 +1,6 @@
 const api = require('../../utils/api');
 const { decorateOrder, time, navigate } = require('../../utils/util');
+const privacy = require('../../utils/privacy');
 const STATUS = { queued: '等待电脑打印', printing: '电脑正在处理', spooled: '已提交电脑打印队列', uncertain: '打印结果待现场核对', failed: '提交失败', cancelled: '已取消' };
 const ask = (options) => new Promise((resolve) => wx.showModal({ ...options, success: resolve, fail: () => resolve({ confirm: false }) }));
 const token = () => 'label-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
@@ -64,8 +65,8 @@ Page({
       this.setData({ pairing: { ...pairing, expiresText: time(pairing.expiresAt) } });
     } catch (e) {} finally { this.setData({ busy: false }); }
   },
-  copyCode() { if (this.data.pairing) wx.setClipboardData({ data: this.data.pairing.code }); },
-  copyServiceUrl() { if (this.data.serviceUrl) wx.setClipboardData({ data: this.data.serviceUrl }); },
+  copyCode() { if (this.data.pairing) wx.setClipboardData({ data: this.data.pairing.code, fail: (err) => privacy.explainFail(err, '复制') }); },
+  copyServiceUrl() { if (this.data.serviceUrl) wx.setClipboardData({ data: this.data.serviceUrl, fail: (err) => privacy.explainFail(err, '复制') }); },
   async revoke(e) {
     if (!this.data.isOwner || this.data.busy) return;
     const device = this.data.devices.find((d) => d.id === e.currentTarget.dataset.id);

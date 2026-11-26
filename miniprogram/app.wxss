@@ -1,7 +1,7 @@
 /* ============ 十一的面包 · 设计系统 ============
    纸：米白纸张底  墨：深棕黑钢笔线  水彩：天空蓝 / 面包皮色
    手绘感来自：不规则圆角描边（.wobble）、牛皮纸价签、小票锯齿边、手写字 */
-@import "/styles/font.wxss";
+/* 手写字体不再内联在这里：由 utils/font.js 启动时 wx.loadFontFace 全局加载（评审2-UI #10），加载前/失败时按楷体回退 */
 
 /* 设计令牌：色相与手绘风不变，只把「用作文字」的颜色压到 WCAG AA（≥4.5:1），原浅色留给线条与水彩装饰。
    字号 --fs-*、间距 --sp-*、布局 --tabbar-h/--tray-h 等为唯一档位：新代码只用令牌，不再写散值。 */
@@ -83,6 +83,10 @@ page {
   font-size: var(--fs-body);
   line-height: 1.5;
   font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
+  /* 长文本不撑破小屏（评审2-UI 收尾）：订单号、运单号、英文/数字地址、备注里的长串在任何位置可断行；
+     要单行省略的地方仍用 .ellipsis / .clamp-2 */
+  word-wrap: break-word;
+  overflow-wrap: break-word;
 }
 
 /* 手写字体（字库是按页面上固定文字裁剪的子集，商品名等动态文字不要用） */
@@ -178,6 +182,7 @@ textarea.field-input { height: 140rpx; width: 100%; }
 .warn-text { color: var(--stamp-ink); }
 .link-text { color: var(--sky-ink); }
 .ok-text { color: var(--leaf); }
+.break-all { word-break: break-all; min-width: 0; } /* 行内长串（订单号/运单号）在 .between 里可收缩换行 */
 .clamp-2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; word-break: break-all; }
 
 /* —— 文字链接：热区 ≥72rpx，颜色达 AA（U10/U38） —— */
@@ -214,10 +219,12 @@ textarea.field-input { height: 140rpx; width: 100%; }
 /* —— 底部操作条 —— */
 .bottom-bar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
-  display: flex; align-items: center; gap: var(--sp-2h);
+  display: flex; align-items: center;
   padding: var(--sp-2h) var(--sp-4) calc(env(safe-area-inset-bottom) + var(--sp-2h));
   background: var(--paper); border-top: 2rpx solid var(--line);
 }
+/* 子项间距用相邻兄弟 margin，不用 flex gap（iOS 14.5 以下不支持，评审2-UI #12） */
+.bottom-bar > view + view, .bottom-bar > view + button, .bottom-bar > button + button, .bottom-bar > button + view, .bottom-bar > text + view, .bottom-bar > text + button { margin-left: var(--sp-2h); }
 .bottom-bar .total { flex: 1; min-width: 0; }
 /* 缺项提示允许两行，不再单行省略（RU7） */
 .bottom-bar .hint { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
@@ -259,3 +266,20 @@ textarea.field-input { height: 140rpx; width: 100%; }
 
 /* —— 读屏专用文字：视觉隐藏 —— */
 .sr-only { position: absolute; width: 1rpx; height: 1rpx; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* —— 间距工具类（评审2-UI #30）：替代后台页面里的内联 style，数值走间距令牌 —— */
+.spacer-100 { height: 100rpx; }
+.mb-3 { margin-bottom: var(--sp-3); }
+.mt-2 { margin-top: var(--sp-2); }
+.mt-3 { margin-top: var(--sp-3); }
+.pad-4 { padding: var(--sp-4); }
+.spacer-40 { height: var(--sp-4h); }
+.mt-xs { margin-top: var(--sp-xs); }
+.pt-2h { padding-top: var(--sp-2h); }
+.mt-1 { margin-top: var(--sp-1); }
+.spacer-200 { height: 200rpx; }
+.pad-foot { padding: var(--sp-2h) 0 var(--sp-4h); }
+.label-inline { width: auto; margin: 0 var(--sp-1h); }
+.tip-loose { margin-top: var(--sp-1h); line-height: 1.7; }
+.qr-thumb { width: 120rpx; height: 120rpx; }
+.mb-0 { margin-bottom: 0; }

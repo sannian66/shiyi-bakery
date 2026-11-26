@@ -1,7 +1,13 @@
 const app = getApp();
 const api = require('../../utils/api');
 const cart = require('../../utils/cart');
+const privacy = require('../../utils/privacy');
 const { parseScene, navigate } = require('../../utils/util');
+const { menuStatus } = require('../../utils/shop-status');
+const { lowest } = require('../../utils/price-range');
+
+/** 回到点单页时超过这么久就重新拉菜单（库存、售罄、上下架），评审2-UI #4 */
+const STALE_MS = 60e3;
 
 const MODES = ['dinein', 'takeout'];
 /** 老链接里的 mode=mail 已经改成外卖；未知值回退堂食 */
@@ -15,6 +21,9 @@ Page({
     settings: null,
     loading: true,
     loadError: '',     // 菜单加载失败的原因（与「没上架」区分，U4）
+    refreshError: '',  // 已有菜单时刷新失败：保留菜单并显示失败条（评审2-UI #2）
+    refreshing: false, // 商品栏下拉刷新
+    status: { open: true, text: '' }, // 当前模式的营业状态（评审2-UI #3）
     categories: [],
     sections: [],      // [{ cat, products }]
     activeCat: 0,
@@ -38,11 +47,19 @@ Page({
     const g = app.globalData;
     g.menuMode = normalMode(g.menuMode);
     const modeChanged = g.menuMode !== this.data.mode || !this.loaded;
-    this.setData({ mode: g.menuMode, tableId: g.tableId, settings: g.settings });
+    const stale = !this.loadedAt || Date.now() - this.loadedAt > STALE_MS;
+    if (modeChanged && this.loaded) this.resetMenu(); // 首页门进来换了模式：先清掉旧模式的菜单
+    this.setData({ mode: g.menuMode, tableId: g.tableId, settings: g.settings, status: menuStatus(g.settings, g.menuMode) });
     if (g.tableId && !g.tableName) this.loadTable(g.tableId);
     else this.setData({ tableName: g.tableName });
-    if (modeChanged) this.loadMenu();
-    else this.refreshCart();
+    if (modeChanged || stale) {
+      this.loadMenu();
+      if (!modeChanged && app.refreshSettings) {
+        app.refreshSettings()
+          .then((s) => s && this.setData({ settings: s, status: menuStatus(s, this.data.mode) }))
+          .catch((e) => console.error('refreshSettings', e)); // 设置刷新失败不影响点单，沿用旧设置
+      }
+    } else this.refreshCart();
   },
 
   onHide() {
@@ -50,7 +67,14 @@ Page({
     if (this.data.cartOpen || this.data.trayLift) this.setData({ cartOpen: false, trayLift: false });
   },
   onUnload() { clearTimeout(this.liftTimer); clearTimeout(this.bumpTimer); },
-  onPullDownRefresh() { this.loadMenu().then(() => wx.stopPullDownRefresh()); },
+  /** 商品栏下拉刷新（页面 disableScroll，用 scroll-view 的 refresher） */
+  async onRefresh() {
+    this.setData({ refreshing: true });
+    const settings = app.refreshSettings ? app.refreshSettings().catch(() => null) : null;
+    await this.loadMenu();
+    const s = await settings;
+    this.setData({ refreshing: false, ...(s ? { settings: s, status: menuStatus(s, this.data.mode) } : {}) });
+  },
 
   async loadTable(id) {
     try {
@@ -67,20 +91,36 @@ Page({
   async loadMenu() {
     const mode = this.data.mode, seq = this.menuSeq = (this.menuSeq || 0) + 1;
     this.loaded = true;
-    this.setData({ loading: true, loadError: '' });
+    this.setData({ loading: true, loadError: '', refreshError: '' });
     try {
-      const { categories, products } = await api.call('menu', { mode }, { silent: true });
+      const { categories, products: raw } = await api.call('menu', { mode }, { silent: true });
       if (seq !== this.menuSeq || mode !== this.data.mode) return;
+      // “起”价取可售规格最低价（评审2-UI #5）
+      const products = raw.map((p) => { const r = lowest(p.skus); return { ...p, fromPrice: r.price, priceVaries: r.varies }; });
       const sections = categories.map((c) => ({ cat: c, products: products.filter((p) => (p.categoryId || '') === c._id || (!c._id && !categories.find((x) => x._id && x._id === p.categoryId))) }))
         .filter((s) => s.products.length);
       this.products = products;
-      cart.sync(mode, products);
+      this.loadedAt = Date.now();
+      const notice = cart.syncNotice(cart.sync(mode, products));
       this.setData({ categories: sections.map((s) => s.cat), sections, activeCat: 0, loading: false });
       this.refreshCart();
+      cart.notifyChange(notice); // 托盘被同步修改时告诉顾客（评审2-UI #18）
       wx.nextTick(() => this.measure());
     } catch (e) {
-      if (seq === this.menuSeq) this.setData({ loading: false, loadError: e.message || '网络不太好' });
+      if (seq !== this.menuSeq) return;
+      const msg = e.message || '网络不太好';
+      // 已有本模式菜单：保留并显示失败条；没有（首次或刚切换模式）：显示错误态和重试（评审2-UI #2）
+      this.setData(this.data.sections.length ? { loading: false, refreshError: msg } : { loading: false, loadError: msg });
     }
+  },
+
+  /** 切换模式前清掉旧模式的菜单，旧商品不能再加进新模式的托盘（评审2-UI #2） */
+  resetMenu() {
+    this.menuSeq = (this.menuSeq || 0) + 1;
+    this.products = [];
+    this.tops = null;
+    this.loadedAt = 0;
+    this.setData({ sections: [], categories: [], activeCat: 0, detail: null, cartOpen: false, trayLift: false, loadError: '', refreshError: '' });
   },
 
   // 记录每个分类区块的位置，用于右侧滚动时联动左侧
@@ -111,7 +151,8 @@ Page({
     const mode = e.currentTarget.dataset.mode;
     if (mode === this.data.mode) return;
     app.globalData.menuMode = mode;
-    this.setData({ mode, cartOpen: false, scrollInto: 'top' });
+    this.resetMenu();
+    this.setData({ mode, scrollInto: 'top', status: menuStatus(this.data.settings, mode) });
     this.loadMenu();
   },
 
@@ -129,7 +170,7 @@ Page({
             this.setData({ tableId: t._id, tableName: t.name });
           },
         });
-      }).catch(() => {});
+      }).catch((e) => console.error('tableList', e)); // api.call 已弹出失败提示
       return;
     }
     wx.scanCode({
@@ -144,6 +185,7 @@ Page({
         this.setData({ tableId: s.t });
         this.loadTable(s.t);
       },
+      fail: (err) => privacy.explainFail(err, '扫码'),
     });
   },
 
@@ -160,11 +202,13 @@ Page({
     return { productId: p._id, skuId: sku.id, name: p.name, skuName: sku.name, price: sku.price, image: p.images[0] || '', max: sku.stock };
   },
 
-  findProduct(id) { return this.products.find((p) => p._id === id); },
+  /** 菜单加载中（含切换模式）或找不到商品时返回 undefined，调用方不再操作托盘 */
+  findProduct(id) { return (this.products || []).find((p) => p._id === id); },
 
   // 列表上的 +/-：单规格直接加，多规格打开详情选规格
   quickChange(e) {
     const p = this.findProduct(e.currentTarget.dataset.id);
+    if (!p) return;
     const { delta } = e.detail;
     if (p.skus.length > 1) {
       if (delta > 0) this.openDetail({ currentTarget: { dataset: { id: p._id } } });
@@ -207,6 +251,7 @@ Page({
   // ---------- 商品详情 ----------
   openDetail(e) {
     const p = this.findProduct(e.currentTarget.dataset.id);
+    if (!p) return;
     const i = Math.max(0, p.skus.findIndex((s) => s.stock == null || s.stock > 0));
     this.setData({ detail: p, detailSku: i, detailQty: 1 });
   },
@@ -228,8 +273,9 @@ Page({
   },
 
   checkout() {
-    const { mode, sum, tableId } = this.data;
+    const { mode, sum, tableId, status } = this.data;
     if (!sum.count) return;
+    if (status && !status.open) return wx.showToast({ title: status.text || '现在不接单', icon: 'none' });
     if (mode === 'dinein' && !tableId) {
       wx.showModal({ title: '先扫一下桌码', content: '扫码后我们才知道把餐点送到哪张桌子', confirmText: '去扫码', success: (r) => r.confirm && this.scanTable() });
       return;

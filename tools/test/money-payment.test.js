@@ -18,6 +18,9 @@ const orders = require('../../cloudfunctions/api/lib/orders');
 const place = async (openid, p) => orders.createOrder(openid, { ...p, quoteToken: (await orders.checkoutQuote(openid, p)).quoteToken });
 const finance = require('../../cloudfunctions/api/lib/finance');
 const changes = require('../../cloudfunctions/api/lib/changes');
+const rawCreateChange = changes.createOrderChange; // O14：改单必须带预览报价凭证，测试按前端流程先预览再提交
+const previewToken = async (op, p) => (await changes.previewOrderChange(op, p).catch(() => ({}))).quoteToken || '';
+changes.createOrderChange = async (op, p = {}) => rawCreateChange(op, p.quoteToken !== undefined ? p : { ...p, quoteToken: await previewToken(op, p) });
 const api = require('../../cloudfunctions/api');
 
 const NOTEXIST = { returnCode: 'SUCCESS', result_code: 'FAIL', err_code: 'ORDERNOTEXIST', err_code_des: '此交易订单号不存在' };
@@ -80,6 +83,7 @@ test('M1：已关过单的订单第二轮关单返回 ORDERCLOSED 也能完成�
 });
 
 test('M1/O2：超时任务按到期排序，失败的单推迟重查，100笔卡死单堵不住后来的超时单', async () => {
+  shop.UNPAID_ORDER_LIMIT = 0; shop.MAX_QTY_PER_SKU = 0; // 批量造数据，不测下单上限（P1-1 另有用例）
   live(); store().products.p.skus[0].stock = 1000;
   const zombies = [];
   for (let i = 0; i < 100; i++) {

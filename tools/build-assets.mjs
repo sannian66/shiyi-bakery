@@ -79,10 +79,12 @@ if (!fs.existsSync(fontSrc)) {
   const text = [...chars].join('');
   const woff2 = await subsetFont(fs.readFileSync(fontSrc), text, { targetFormat: 'woff2' });
   const b64 = woff2.toString('base64');
+  // 不再内联进 app.wxss（评审2-UI #10）：写成 JS 模块，由 utils/font.js 启动时 wx.loadFontFace 全局加载一次
   fs.writeFileSync(
-    path.join(root, 'miniprogram/styles/font.wxss'),
-    `/* 自动生成：tools/build-assets.mjs —— 龙藏体 Long Cang（SIL OFL 1.1）子集，${chars.size} 字 */\n` +
-      `@font-face { font-family: "ShiyiHand"; src: url("data:font/woff2;base64,${b64}") format("woff2"); font-display: swap; }\n`,
+    path.join(root, 'miniprogram/styles/hand-font.js'),
+    `// 自动生成：tools/build-assets.mjs —— 龙藏体 Long Cang（SIL OFL 1.1）子集，${chars.size} 字。\n` +
+      `// 由 utils/font.js 在启动时用 wx.loadFontFace 全局加载一次，不再内联进 app.wxss（评审2-UI #10）\n` +
+      `module.exports = 'data:font/woff2;base64,${b64}';\n`,
   );
   console.log(`字体子集：${chars.size} 字，${(woff2.length / 1024).toFixed(1)} KB`);
 }
