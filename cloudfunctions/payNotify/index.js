@@ -19,32 +19,68 @@ function callbackVia(ctx) {
 }
 // 每次回调落库 payment_callbacks（被拒的调用见下方 counters/pay-notify-rejected；只记排障需要的：时间、来源、结果、单号、回调里的字段名与状态字段；不记 openid、签名等）。
 // 写库失败不影响应答微信；集合由 api 首次调用时自动创建。
-const STATUS_FIELDS = ['returnCode', 'return_code', 'resultCode', 'result_code', 'tradeType', 'trade_type', 'totalFee', 'total_fee', 'cashFee', 'cash_fee', 'timeEnd', 'time_end'];
+const STATUS_FIELDS = [
+  'returnCode',
+  'return_code',
+  'resultCode',
+  'result_code',
+  'tradeType',
+  'trade_type',
+  'totalFee',
+  'total_fee',
+  'cashFee',
+  'cash_fee',
+  'timeEnd',
+  'time_end',
+];
 const SECRET = /openid|sign|nonce|key|appid|mch/i;
 async function record(event, ctx, via, result) {
   const e = event && typeof event === 'object' ? event : {};
   const fields = {};
-  for (const k of STATUS_FIELDS) if (e[k] !== undefined && typeof e[k] !== 'object') fields[k] = String(e[k]).slice(0, 40);
-  const row = { at: Date.now(), orderNo: String(e.outTradeNo || e.out_trade_no || '').slice(0, 64), result, via: via || 'rejected',
-    source: typeof ctx.SOURCE === 'string' ? ctx.SOURCE.slice(0, 128) : '', hasOpenid: !!ctx.OPENID,
-    eventKeys: Object.keys(e).filter((k) => !SECRET.test(k)).slice(0, 60).join(','), fields };
+  for (const k of STATUS_FIELDS)
+    if (e[k] !== undefined && typeof e[k] !== 'object') fields[k] = String(e[k]).slice(0, 40);
+  const row = {
+    at: Date.now(),
+    orderNo: String(e.outTradeNo || e.out_trade_no || '').slice(0, 64),
+    result,
+    via: via || 'rejected',
+    source: typeof ctx.SOURCE === 'string' ? ctx.SOURCE.slice(0, 128) : '',
+    hasOpenid: !!ctx.OPENID,
+    eventKeys: Object.keys(e)
+      .filter((k) => !SECRET.test(k))
+      .slice(0, 60)
+      .join(','),
+    fields,
+  };
   try {
     // 被拒的调用只覆盖固定文档 counters/pay-notify-rejected（最近一次），顾客反复直接调用也不会刷出大量记录。
-    if (result === 'rejected') await cloud.database().collection('counters').doc('pay-notify-rejected').set({ data: row });
+    if (result === 'rejected')
+      await cloud.database().collection('counters').doc('pay-notify-rejected').set({ data: row });
     else await cloud.database().collection('payment_callbacks').add({ data: row });
-  } catch (err) { console.error('[%s] 回调记录写入失败', NAME, err && err.message); }
+  } catch (err) {
+    console.error('[%s] 回调记录写入失败', NAME, err && err.message);
+  }
 }
 exports.main = async (event) => {
   const ctx = cloud.getWXContext();
   const via = callbackVia(ctx);
-  if (!via) { await record(event, ctx, '', 'rejected'); return { errcode: 403, errmsg: 'forbidden' }; }
+  if (!via) {
+    await record(event, ctx, '', 'rejected');
+    return { errcode: 403, errmsg: 'forbidden' };
+  }
   const orderNo = event && (event.outTradeNo || event.out_trade_no);
-  if (!orderNo) { await record(event, ctx, via, 'no_order'); return { errcode: 0, errmsg: '' }; }
+  if (!orderNo) {
+    await record(event, ctx, via, 'no_order');
+    return { errcode: 0, errmsg: '' };
+  }
   let result = 'retry';
   try {
     // 评审3 P2-1：顺带转发微信付款时间 time_end（对账单按微信时间归日）；api 仍以查单结果为准。
     const timeEnd = String(event.timeEnd || event.time_end || '').slice(0, 40);
-    const r = await cloud.callFunction({ name: 'api', data: { action: '__payNotify', orderNo, timeEnd, callbackVia: via, internalKey: internalKey() } });
+    const r = await cloud.callFunction({
+      name: 'api',
+      data: { action: '__payNotify', orderNo, timeEnd, callbackVia: via, internalKey: internalKey() },
+    });
     if (r.result && r.result.ok === true) result = 'ok';
     else if (r.result && r.result.code === 403) result = 'api_rejected';
   } catch (e) {

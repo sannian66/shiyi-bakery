@@ -1,5 +1,6 @@
 // 测试公用样板（评审4-code P3-2）：把 wx-server-sdk 重定向到内存 SDK，并给出云函数目录路径。
 // 用法：const { mock } = require('./helpers');  —— 必须在 require 任何云函数代码之前。
+// 全部用例文件都经这里接内存 SDK（fix/eng4 迁移完毕），不要再在用例里自己改 Module._resolveFilename。
 'use strict';
 const Module = require('module');
 const path = require('path');
@@ -31,4 +32,19 @@ function captureConsoleError() {
   };
   return lines;
 }
-module.exports = { mock, MOCK_PATH, ROOT, FUNCTIONS, API, fn, lib, captureConsoleError };
+/**
+ * orders 下单要问 fulfillment.providerReady（跑腿/快递接口是否配置）：业务用例里一律视为已配置，
+ * 只替换 orders.js 里的那一次 require('./fulfillment')，其他模块照常加载真实 fulfillment。重复调用只装一次。
+ */
+function stubProviderReady() {
+  if (Module._load.__shiyiProviderStub) return;
+  const load = Module._load;
+  const stubbed = function (req, parent, ...rest) {
+    if (req === './fulfillment' && parent && /lib[\\/]orders\.js$/.test(parent.filename))
+      return { providerReady: async () => ({ ready: true }) };
+    return load.call(this, req, parent, ...rest);
+  };
+  stubbed.__shiyiProviderStub = true;
+  Module._load = stubbed;
+}
+module.exports = { mock, MOCK_PATH, ROOT, FUNCTIONS, API, fn, lib, captureConsoleError, stubProviderReady };

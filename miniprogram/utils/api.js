@@ -5,7 +5,12 @@ function call(action, data = {}, opts = {}) {
     .callFunction({ name: 'api', data: { action, ...data } })
     .then((res) => {
       const r = res.result || {};
-      if (!r.ok) throw Object.assign(new Error(r.msg || '出错了'), { code: r.code || 400, errCode: r.errCode || r.bizCode || (typeof r.code === 'string' ? r.code : ''), data: r.data });
+      if (!r.ok)
+        throw Object.assign(new Error(r.msg || '出错了'), {
+          code: r.code || 400,
+          errCode: r.errCode || r.bizCode || (typeof r.code === 'string' ? r.code : ''),
+          data: r.data,
+        });
       return r.data;
     })
     .catch((e) => {

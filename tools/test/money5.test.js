@@ -2,19 +2,9 @@
 // 评审复现脚本 评审4-money-复现/refund-bill-day.test.js（跨日到账误报）已改写为下面 P2-2 的正式用例。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Module = require('module');
 const path = require('path');
-const mock = require('./mock-sdk');
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (req, ...rest) {
-  return req === 'wx-server-sdk' ? require.resolve('./mock-sdk') : resolve.call(this, req, ...rest);
-};
-const load = Module._load;
-Module._load = function (req, parent, ...rest) {
-  if (req === './fulfillment' && parent && /lib\/orders\.js$/.test(parent.filename))
-    return { providerReady: async () => ({ ready: true }) };
-  return load.call(this, req, parent, ...rest);
-};
+const { mock, stubProviderReady } = require('./helpers');
+stubProviderReady(); // orders 下单只用到 fulfillment.providerReady：用例里一律视为已配置
 const API_DIR = path.resolve(__dirname, '../../cloudfunctions/api');
 const shop = require(path.join(API_DIR, 'shop.config.js'));
 const common = require(path.join(API_DIR, 'lib/common.js'));
@@ -125,7 +115,8 @@ test('P3-3 退款被限频（INVALID_REQ_TOO_MUCH）：不进 failed 终态，ne
 // ---------- P3-1：对账单返回格式认不出时告警，不当作“当天没有账单” ----------
 const wxbill = require(path.join(API_DIR, 'lib/wxbill.js'));
 const TRADE_HEAD =
-  '交易时间,公众账号ID,商户号,特约商户号,设备号,微信订单号,商户订单号,用户标识,交易类型,交易状态,付款银行,货币种类,应结订单金额,代金券金额,商品名称,商户数据包,手续费,费率,订单金额,费率备注';
+  '交易时间,公众账号ID,商户号,特约商户号,设备号,微信订单号,商户订单号,用户标识,交易类型,交易状态,付款银行,货币种类,' +
+  '应结订单金额,代金券金额,商品名称,商户数据包,手续费,费率,订单金额,费率备注';
 test('P3-1 downloadBill：No Bill Exist 才算无账单；账单放在别的键（Buffer/嵌套）也能认出；SUCCESS 但认不出 → 抛错并带键名', async () => {
   live();
   const q = { billDate: '20261125', billType: 'SUCCESS' };
@@ -318,7 +309,8 @@ const DAY = 86400e3;
 const H = 3600e3;
 const y = (f) => '`' + (f / 100).toFixed(2);
 const REFUND_HEAD =
-  '交易时间,公众账号ID,商户号,特约商户号,设备号,微信订单号,商户订单号,用户标识,交易类型,交易状态,付款银行,货币种类,应结订单金额,代金券金额,退款申请时间,退款成功时间,微信退款单号,商户退款单号,退款金额,充值券退款金额,退款类型,退款状态,商品名称,商户数据包,手续费,费率,订单金额,申请退款金额';
+  '交易时间,公众账号ID,商户号,特约商户号,设备号,微信订单号,商户订单号,用户标识,交易类型,交易状态,付款银行,货币种类,' +
+  '应结订单金额,代金券金额,退款申请时间,退款成功时间,微信退款单号,商户退款单号,退款金额,充值券退款金额,退款类型,退款状态,商品名称,商户数据包,手续费,费率,订单金额,申请退款金额';
 const TRADE =
   '交易时间,公众账号ID,商户号,特约商户号,设备号,微信订单号,商户订单号,用户标识,交易类型,交易状态,付款银行,货币种类,订单金额,代金券金额,商品名称,商户数据包,手续费,费率';
 const tradeRow = (no, fen) =>

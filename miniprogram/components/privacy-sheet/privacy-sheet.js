@@ -9,11 +9,17 @@ Component({
       this.entry = { owner: this, active: true, showing: false, open: (purpose) => this.open(purpose) };
       privacy.register(this.entry);
     },
-    detached() { privacy.unregister(this.entry); },
+    detached() {
+      privacy.unregister(this.entry);
+    },
   },
   pageLifetimes: {
-    show() { if (this.entry) this.entry.active = true; },
-    hide() { if (this.entry) this.entry.active = false; },
+    show() {
+      if (this.entry) this.entry.active = true;
+    },
+    hide() {
+      if (this.entry) this.entry.active = false;
+    },
   },
   methods: {
     open(purpose) {
@@ -24,8 +30,16 @@ Component({
       this.entry.showing = false;
       this.setData({ show: false });
     },
-    openContract() { if (wx.openPrivacyContract) wx.openPrivacyContract({}); },
-    onAgree() { this.finish(); privacy.agree('privacy-agree'); },
-    onDisagree() { this.finish(); privacy.disagree(); },
+    openContract() {
+      if (wx.openPrivacyContract) wx.openPrivacyContract({});
+    },
+    onAgree() {
+      this.finish();
+      privacy.agree('privacy-agree');
+    },
+    onDisagree() {
+      this.finish();
+      privacy.disagree();
+    },
   },
 });

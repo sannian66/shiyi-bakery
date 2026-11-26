@@ -1,51 +1,192 @@
-@import "../admin.wxss";
-.dim { opacity: 0.55; }
+@import '../admin.wxss';
+.dim {
+  opacity: 0.55;
+}
 
-.kpis { display: flex; margin: var(--sp-3) var(--sp-4) 0; padding: var(--sp-3) 0; background: var(--sky-a45); border-radius: 60rpx 16rpx 60rpx 16rpx / 16rpx 60rpx 16rpx 60rpx; }
-.kpi { flex: 1; display: flex; flex-direction: column; align-items: center; }
-.big { font-size: var(--fs-h1); line-height: 1.3; }
+.kpis {
+  display: flex;
+  margin: var(--sp-3) var(--sp-4) 0;
+  padding: var(--sp-3) 0;
+  background: var(--sky-a45);
+  border-radius: 60rpx 16rpx 60rpx 16rpx / 16rpx 60rpx 16rpx 60rpx;
+}
+.kpi {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.big {
+  font-size: var(--fs-h1);
+  line-height: 1.3;
+}
 
 /* —— 当前点中的那一天 —— */
-.readout > text + text { margin-left: var(--sp-2); } /* flex gap 在 iOS 14.5 以下不生效，改用相邻兄弟 margin（评审2-UI #12） */
-.readout { display: flex; align-items: baseline; margin: var(--sp-xs) 0 var(--sp-2h); }
-.ro-date { color: var(--ink-2); }
-.steps { margin: calc(-1 * var(--sp-2)) 0 var(--sp-1); }
-.step { min-height: var(--hit); padding: 0 var(--sp-2); }
-.ro-val { font-size: var(--fs-h3); font-weight: 600; }
+.readout > text + text {
+  margin-left: var(--sp-2);
+} /* flex gap 在 iOS 14.5 以下不生效，改用相邻兄弟 margin（评审2-UI #12） */
+.readout {
+  display: flex;
+  align-items: baseline;
+  margin: var(--sp-xs) 0 var(--sp-2h);
+}
+.ro-date {
+  color: var(--ink-2);
+}
+.steps {
+  margin: calc(-1 * var(--sp-2)) 0 var(--sp-1);
+}
+.step {
+  min-height: var(--hit);
+  padding: 0 var(--sp-2);
+}
+.ro-val {
+  font-size: var(--fs-h3);
+  font-weight: 600;
+}
 
 /* —— 柱状图 ——
    柱子只用一种颜色（面包皮色），最宽 48rpx，顶上圆角、底下贴着基线是方的；
    网格线是很淡的实线；文字一律用墨色/灰色，不用柱子的颜色 */
-.chart { display: flex; height: 320rpx; }
-.yaxis { position: relative; width: 84rpx; flex-shrink: 0; }
-.tick { position: absolute; right: 14rpx; transform: translateY(-50%); font-size: var(--fs-cap); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.plot { position: relative; flex: 1; min-width: 0; }
-.grid { position: absolute; left: 0; right: 0; height: 0; border-top: 2rpx solid var(--line); }
-.grid.base { border-top-color: var(--line-strong); }
-.cols { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; }
+.chart {
+  display: flex;
+  height: 320rpx;
+}
+.yaxis {
+  position: relative;
+  width: 84rpx;
+  flex-shrink: 0;
+}
+.tick {
+  position: absolute;
+  right: 14rpx;
+  transform: translateY(-50%);
+  font-size: var(--fs-cap);
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.plot {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.grid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 2rpx solid var(--line);
+}
+.grid.base {
+  border-top-color: var(--line-strong);
+}
+.cols {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+}
 /* 整列都能点，不用正好点在柱子上 */
-.col { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; }
-.col.on { background: var(--sky-a45); }
-.bar { width: calc(100% - 4rpx); max-width: 48rpx; background: var(--crust); border-radius: 8rpx 8rpx 0 0; }
-.col.on .bar { background: var(--crust-deep); }
+.col {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.col.on {
+  background: var(--sky-a45);
+}
+.bar {
+  width: calc(100% - 4rpx);
+  max-width: 48rpx;
+  background: var(--crust);
+  border-radius: 8rpx 8rpx 0 0;
+}
+.col.on .bar {
+  background: var(--crust-deep);
+}
 
-.xaxis { display: flex; height: 44rpx; margin-left: 84rpx; }
-.xslot { position: relative; flex: 1; min-width: 0; }
-.xlabel { position: absolute; left: 50%; top: 10rpx; transform: translateX(-50%); font-size: var(--fs-cap); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.xaxis {
+  display: flex;
+  height: 44rpx;
+  margin-left: 84rpx;
+}
+.xslot {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.xlabel {
+  position: absolute;
+  left: 50%;
+  top: 10rpx;
+  transform: translateX(-50%);
+  font-size: var(--fs-cap);
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 
 /* —— 卖得最好：横条 —— */
-.best { padding: var(--sp-2) 0; border-bottom: 2rpx solid var(--line); }
-.best:last-child { border-bottom: none; padding-bottom: 0; }
+.best {
+  padding: var(--sp-2) 0;
+  border-bottom: 2rpx solid var(--line);
+}
+.best:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
 /* 右边留出 130rpx 给「86 份」这个数字：最长的横条也不会把数字挤出卡片 */
-.hrow { display: flex; align-items: center; margin-top: var(--sp-1); padding-right: 130rpx; }
-.hbar { flex-shrink: 0; height: 16rpx; min-width: 6rpx; background: var(--crust); border-radius: 0 8rpx 8rpx 0; }
-.hval { flex-shrink: 0; margin-left: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-2); white-space: nowrap; }
+.hrow {
+  display: flex;
+  align-items: center;
+  margin-top: var(--sp-1);
+  padding-right: 130rpx;
+}
+.hbar {
+  flex-shrink: 0;
+  height: 16rpx;
+  min-width: 6rpx;
+  background: var(--crust);
+  border-radius: 0 8rpx 8rpx 0;
+}
+.hval {
+  flex-shrink: 0;
+  margin-left: var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
 
 /* —— 每天明细 —— */
-.tr { display: flex; padding: var(--sp-2) 0; border-bottom: 2rpx solid var(--line); font-variant-numeric: tabular-nums; }
-.tr:last-child { border-bottom: none; }
-.th { margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
-.td-d { flex: 1; }
-.td-n { width: 180rpx; text-align: right; }
+.tr {
+  display: flex;
+  padding: var(--sp-2) 0;
+  border-bottom: 2rpx solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.tr:last-child {
+  border-bottom: none;
+}
+.th {
+  margin-top: var(--sp-2);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.td-d {
+  flex: 1;
+}
+.td-n {
+  width: 180rpx;
+  text-align: right;
+}
 
-.note { margin: var(--sp-1) var(--sp-4h) 0; line-height: 1.7; }
+.note {
+  margin: var(--sp-1) var(--sp-4h) 0;
+  line-height: 1.7;
+}

@@ -1,19 +1,85 @@
-.head { padding: var(--sp-6) var(--sp-4h) var(--sp-5); text-align: center; } /* 参考图“云 上 雪”的大留白（RU20） */
-.h-t { font-size: var(--fs-h1); margin-bottom: var(--sp-1); }
-.h-s { margin-top: var(--sp-2h); color: var(--ink-2); }
-.pickup { display: flex; flex-direction: column; align-items: center; position: relative; z-index: 0; }
-.pk-label { font-size: var(--fs-sm); letter-spacing: 16rpx; padding-left: 16rpx; /* 字间距代替空格，读屏不再逐字停顿（RU4） */ margin-top: var(--sp-1); }
-.pk-no { font-size: var(--fs-hero); line-height: 1.1; color: var(--ink); position: relative; }
-.pk-no::after { content: ''; position: absolute; left: -20rpx; right: -20rpx; bottom: 24rpx; height: 36rpx; background: var(--sky-a80); border-radius: 40rpx 10rpx 40rpx 10rpx; z-index: -1; }
-.line { display: flex; align-items: center; padding: var(--sp-2) 0; }
-.line .thumb { width: 90rpx; height: 90rpx; }
-.info > view { padding: var(--sp-1) 0; }
-.line-info { margin: 0 var(--sp-2h); }
-.contact-link { padding-left: 0; }
-.bottom-bar .btn { padding: 0 var(--sp-4); }
-.bottom-bar .btn + .btn { margin-left: var(--sp-2); }
+.head {
+  padding: var(--sp-6) var(--sp-4h) var(--sp-5);
+  text-align: center;
+} /* 参考图“云 上 雪”的大留白（RU20） */
+.h-t {
+  font-size: var(--fs-h1);
+  margin-bottom: var(--sp-1);
+}
+.h-s {
+  margin-top: var(--sp-2h);
+  color: var(--ink-2);
+}
+.pickup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+  z-index: 0;
+}
+.pk-label {
+  font-size: var(--fs-sm);
+  letter-spacing: 16rpx;
+  padding-left: 16rpx; /* 字间距代替空格，读屏不再逐字停顿（RU4） */
+  margin-top: var(--sp-1);
+}
+.pk-no {
+  font-size: var(--fs-hero);
+  line-height: 1.1;
+  color: var(--ink);
+  position: relative;
+}
+.pk-no::after {
+  content: '';
+  position: absolute;
+  left: -20rpx;
+  right: -20rpx;
+  bottom: 24rpx;
+  height: 36rpx;
+  background: var(--sky-a80);
+  border-radius: 40rpx 10rpx 40rpx 10rpx;
+  z-index: -1;
+}
+.line {
+  display: flex;
+  align-items: center;
+  padding: var(--sp-2) 0;
+}
+.line .thumb {
+  width: 90rpx;
+  height: 90rpx;
+}
+.info > view {
+  padding: var(--sp-1) 0;
+}
+.line-info {
+  margin: 0 var(--sp-2h);
+}
+.contact-link {
+  padding-left: 0;
+}
+.bottom-bar .btn {
+  padding: 0 var(--sp-4);
+}
+.bottom-bar .btn + .btn {
+  margin-left: var(--sp-2);
+}
 
-.verification-code { font-size: var(--fs-h2); letter-spacing: 4rpx; margin: var(--sp-3) 0; word-break: break-all; }
-.verification-qr { width: 400rpx; height: 400rpx; max-width: 100%; }
-.refund-record { border-top: 2rpx dashed var(--line); padding: var(--sp-2) 0; }
-.choice { margin-top: var(--sp-2); }
+.verification-code {
+  font-size: var(--fs-h2);
+  letter-spacing: 4rpx;
+  margin: var(--sp-3) 0;
+  word-break: break-all;
+}
+.verification-qr {
+  width: 400rpx;
+  height: 400rpx;
+  max-width: 100%;
+}
+.refund-record {
+  border-top: 2rpx dashed var(--line);
+  padding: var(--sp-2) 0;
+}
+.choice {
+  margin-top: var(--sp-2);
+}

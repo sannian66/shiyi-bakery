@@ -31,7 +31,8 @@ const shared = {
   complexity: ['warn', 25],
   'max-len': [
     'warn',
-    { code: 160, ignoreUrls: true, ignoreStrings: true, ignoreTemplateLiterals: true, ignoreRegExpLiterals: true },
+    // fix/eng4 全仓 Prettier 后去掉 ignoreStrings：超长字符串也要拆行（生成的数据文件用 eslint-disable 单独豁免）。
+    { code: 160, ignoreUrls: true, ignoreTemplateLiterals: true, ignoreRegExpLiterals: true },
   ],
   // 审计 code.md RC7：不许裸吞 Promise 错误，至少记录日志（例如 finance.logFail）。
   'no-restricted-syntax': [
@@ -66,12 +67,15 @@ export default [
         'warn',
         {
           selector:
-            "CallExpression[callee.property.name='catch'] > :matches(ArrowFunctionExpression, FunctionExpression)[body.type='BlockStatement'][body.body.length=0]",
+            "CallExpression[callee.property.name='catch'] > " +
+            ":matches(ArrowFunctionExpression, FunctionExpression)[body.type='BlockStatement'][body.body.length=0]",
           message: '不要用 .catch(() => {}) 吞掉错误：至少 console.error 或写入失败记录',
         },
         {
           selector:
-            "CallExpression[callee.property.name='catch'] > ArrowFunctionExpression:matches([body.type='Literal'], [body.type='Identifier'], [body.type='ObjectExpression'][body.properties.length=0], [body.type='ArrayExpression'][body.elements.length=0])",
+            "CallExpression[callee.property.name='catch'] > ArrowFunctionExpression:matches(" +
+            "[body.type='Literal'], [body.type='Identifier'], " +
+            "[body.type='ObjectExpression'][body.properties.length=0], [body.type='ArrayExpression'][body.elements.length=0])",
           message: '云函数里不要用 .catch(() => 字面量) 静默吞错：先 common.logError / logFail 记录，再返回默认值',
         },
         {

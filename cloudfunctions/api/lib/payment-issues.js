@@ -12,7 +12,13 @@ const orders = () => require('./orders');
 const changes = () => require('./changes');
 
 const RESOLUTIONS = ['confirm', 'refund', 'offline'];
-const LABELS = { confirm: '确认入账', refund: '原路退回', offline: '线下已处理', verified: '核对一致自动入账', reviewed: '确认付款人无误' };
+const LABELS = {
+  confirm: '确认入账',
+  refund: '原路退回',
+  offline: '线下已处理',
+  verified: '核对一致自动入账',
+  reviewed: '确认付款人无误',
+};
 const DAY_MS = 24 * 3600e3;
 const ISSUE_LIMIT = 50;
 const EXPIRE_STUCK_FAILS = 3;
@@ -20,9 +26,22 @@ const lateRefundId = (paymentId) => 'L' + crypto.createHash('sha256').update(pay
 const isWechat = (p) => (p.method || 'wechat') === 'wechat';
 
 function publicIssue(p, extra = {}) {
-  return { id: p._id, paymentId: p._id, orderId: p.orderId || '', purpose: p.purpose || '', amount: p.amount, status: p.status,
-    verifyError: p.verifyError || '', reviewReason: p.reviewReason || '', createdAt: p.createdAt || 0, paidAt: p.paidAt || 0,
-    resolution: p.resolution || '', resolutionNote: p.resolutionNote || '', resolvedAt: p.resolvedAt || 0, ...extra };
+  return {
+    id: p._id,
+    paymentId: p._id,
+    orderId: p.orderId || '',
+    purpose: p.purpose || '',
+    amount: p.amount,
+    status: p.status,
+    verifyError: p.verifyError || '',
+    reviewReason: p.reviewReason || '',
+    createdAt: p.createdAt || 0,
+    paidAt: p.paidAt || 0,
+    resolution: p.resolution || '',
+    resolutionNote: p.resolutionNote || '',
+    resolvedAt: p.resolvedAt || 0,
+    ...extra,
+  };
 }
 
 /** id 可以是付款记录号，也可以是订单号（超时取消卡住的订单）。 */
@@ -39,12 +58,36 @@ async function findPayment(id) {
 /** 结案留痕：付款记录写结案字段（清掉核验告警），ledger 追加一条不影响金额的结案记录。 */
 async function recordResolution(p, { operator, note, resolution, state }) {
   await txn(async (tx) => {
-    await tx.collection('payments').doc(p._id).update({ data: { resolution, resolutionNote: note, resolvedBy: operator, resolvedAt: now(),
-      resolvedWxState: state || '', verifyErrorAt: 0, reviewRequired: false } });
-    await finance.ledger(tx, 'payment-resolve-' + p._id, { type: 'payment_resolution', openid: p.openid, orderId: p.orderId || '',
-      topupId: p.purpose === 'topup' ? p.targetId : '', paymentId: p._id, amount: p.amount, operator, mock: false,
+    await tx
+      .collection('payments')
+      .doc(p._id)
+      .update({
+        data: {
+          resolution,
+          resolutionNote: note,
+          resolvedBy: operator,
+          resolvedAt: now(),
+          resolvedWxState: state || '',
+          verifyErrorAt: 0,
+          reviewRequired: false,
+        },
+      });
+    await finance.ledger(tx, 'payment-resolve-' + p._id, {
+      type: 'payment_resolution',
+      openid: p.openid,
+      orderId: p.orderId || '',
+      topupId: p.purpose === 'topup' ? p.targetId : '',
+      paymentId: p._id,
+      amount: p.amount,
+      operator,
+      mock: false,
       ...(Number.isSafeInteger(p.wxAmount) ? { wxAmount: p.wxAmount } : {}),
-      note: LABELS[resolution] + (state ? '（微信 ' + state + '）' : '') + amountNote(p.amount, Number.isSafeInteger(p.wxAmount) ? p.wxAmount : null) + (note ? '：' + note : '') });
+      note:
+        LABELS[resolution] +
+        (state ? '（微信 ' + state + '）' : '') +
+        amountNote(p.amount, Number.isSafeInteger(p.wxAmount) ? p.wxAmount : null) +
+        (note ? '：' + note : ''),
+    });
   });
 }
 
@@ -52,37 +95,60 @@ async function recordResolution(p, { operator, note, resolution, state }) {
 async function releaseTarget(p, operator) {
   if (p.purpose === 'order') {
     const o = await getDoc('orders', p.orderId || p.targetId);
-    if (o && o.status === 'unpaid' && (o.currentPaymentId || o.orderNo) === p._id) await orders().cancelUnpaid(o._id, 'payment_issue', p._id);
+    if (o && o.status === 'unpaid' && (o.currentPaymentId || o.orderNo) === p._id)
+      await orders().cancelUnpaid(o._id, 'payment_issue', p._id);
   } else if (p.purpose === 'topup') {
     await txn(async (tx) => {
       const t = await finance.read(tx, 'topups', p.targetId);
-      if (t && t.status === 'unpaid') await tx.collection('topups').doc(t._id).update({ data: { status: 'closed', closedAt: now() } });
+      if (t && t.status === 'unpaid')
+        await tx
+          .collection('topups')
+          .doc(t._id)
+          .update({ data: { status: 'closed', closedAt: now() } });
     });
   } else if (p.purpose === 'change') {
     const c = await getDoc('order_changes', p.targetId);
-    if (c && c.status === 'awaiting_payment' && c.paymentId === p._id) await changes().cancelOrderChange(operator, { id: c._id });
+    if (c && c.status === 'awaiting_payment' && c.paymentId === p._id)
+      await changes().cancelOrderChange(operator, { id: c._id });
   }
 }
 
 /** 查单金额是合法整数分且与记录不同：返回微信实收金额，否则 null。 */
-const mismatchedAmount = (q, p) => (q && Number.isSafeInteger(q.amount) && q.amount >= 0 && q.amount !== p.amount ? q.amount : null);
+const mismatchedAmount = (q, p) =>
+  q && Number.isSafeInteger(q.amount) && q.amount >= 0 && q.amount !== p.amount ? q.amount : null;
 const yuan = (fen) => (fen / 100).toFixed(2);
-const amountNote = (local, wx) => (wx === null || wx === undefined ? '' : '（本地记录 ' + yuan(local) + ' 元，微信实收 ' + yuan(wx) + ' 元，按微信实收记账）');
+const amountNote = (local, wx) =>
+  wx === null || wx === undefined
+    ? ''
+    : '（本地记录 ' + yuan(local) + ' 元，微信实收 ' + yuan(wx) + ' 元，按微信实收记账）';
 /** 把微信已收（或已收后在商户平台退回）的钱按「晚到付款」入账：现金流 +金额，订单不受影响，随后原路退回或线下结案。 */
 async function markLate(p, q, { resolution, note }) {
   return txn(async (tx) => {
     const cur = await finance.read(tx, 'payments', p._id);
     if (!cur) bad('付款记录不存在');
-    if (cur.status === 'paid' && !cur.automaticRefundRequired && !cur.lateResolution) bad('这笔付款已经入账，请按订单退款处理');
+    if (cur.status === 'paid' && !cur.automaticRefundRequired && !cur.lateResolution)
+      bad('这笔付款已经入账，请按订单退款处理');
     if (cur.status === 'paid') return cur;
     // 评审4 P3-4：微信实收与本地记录不一致时，现金流水按微信实收（查单 total_fee）记，付款记录原金额不改、另存 wxAmount。
     const wxAmount = mismatchedAmount(q, cur);
-    const data = { status: 'paid', paidAt: now(), transactionId: q.transactionId || cur.transactionId || '', method: 'wechat', mock: false,
-      automaticRefundRequired: resolution === 'refund', lateResolution: resolution, ...(q.wxPaidAt ? { wxPaidAt: q.wxPaidAt } : {}),
-      ...(wxAmount === null ? {} : { wxAmount }) };
+    const data = {
+      status: 'paid',
+      paidAt: now(),
+      transactionId: q.transactionId || cur.transactionId || '',
+      method: 'wechat',
+      mock: false,
+      automaticRefundRequired: resolution === 'refund',
+      lateResolution: resolution,
+      ...(q.wxPaidAt ? { wxPaidAt: q.wxPaidAt } : {}),
+      ...(wxAmount === null ? {} : { wxAmount }),
+    };
     await tx.collection('payments').doc(p._id).update({ data });
-    await finance.latePaymentLedger(tx, { ...cur, ...data, amount: wxAmount === null ? cur.amount : wxAmount }, data.transactionId,
-      '店主结案：' + LABELS[resolution] + amountNote(cur.amount, wxAmount) + '（' + note.slice(0, 60) + '）');
+    await finance.latePaymentLedger(
+      tx,
+      { ...cur, ...data, amount: wxAmount === null ? cur.amount : wxAmount },
+      data.transactionId,
+      '店主结案：' + LABELS[resolution] + amountNote(cur.amount, wxAmount) + '（' + note.slice(0, 60) + '）',
+    );
     return { ...cur, ...data };
   });
 }
@@ -93,14 +159,36 @@ async function offlineLateRefund(p, operator, note) {
   const token = finance.newId('pi');
   // 评审4 P3-4：线下退出的也是微信实收金额（金额不一致结案时 markLate 记下的 wxAmount）。
   const amount = Number.isSafeInteger(p.wxAmount) ? p.wxAmount : p.amount;
-  await txn((tx) => finance.reserveRefund(tx, { id, signature: p._id, amount, purpose: 'late', openid: p.openid, orderId: p.orderId || '',
-    operator, reason: '店主结案线下已处理', items: [], goodsAmount: 0, shippingAmount: 0, mock: false, paymentIds: [p._id],
-    processingUntil: now() + 60e3, processingToken: token, nextCheckAt: now() + 7 * DAY_MS, needsAttention: true, error: '店主线下结案中' }));
+  await txn((tx) =>
+    finance.reserveRefund(tx, {
+      id,
+      signature: p._id,
+      amount,
+      purpose: 'late',
+      openid: p.openid,
+      orderId: p.orderId || '',
+      operator,
+      reason: '店主结案线下已处理',
+      items: [],
+      goodsAmount: 0,
+      shippingAmount: 0,
+      mock: false,
+      paymentIds: [p._id],
+      processingUntil: now() + 60e3,
+      processingToken: token,
+      nextCheckAt: now() + 7 * DAY_MS,
+      needsAttention: true,
+      error: '店主线下结案中',
+    }),
+  );
   const r = await getDoc('refunds', id);
-  if (r.status !== 'processing' || r.processingToken !== token) bad('这笔付款已有退款在处理，请到「需要处理的退款」结案');
+  if (r.status !== 'processing' || r.processingToken !== token)
+    bad('这笔付款已有退款在处理，请到「需要处理的退款」结案');
   for (let i = 0; i < r.allocations.length; i++) await finance.completeAllocation(id, i, { operator, note });
   await finance.finishRefund(id);
-  await C('refunds').doc(id).update({ data: { resolution: 'offline', resolutionNote: note, resolvedBy: operator, resolvedAt: now() } });
+  await C('refunds')
+    .doc(id)
+    .update({ data: { resolution: 'offline', resolutionNote: note, resolvedBy: operator, resolvedAt: now() } });
 }
 
 async function resolvePaid(p, q, ctx) {
@@ -111,7 +199,8 @@ async function resolvePaid(p, q, ctx) {
     await recordResolution(p, { ...ctx, resolution: 'verified', state: q.state });
     return 'verified';
   }
-  if (!amountOk && ctx.resolution !== 'offline') bad('微信金额或单号与记录不一致，只能到商户平台处理后选择「线下已处理」');
+  if (!amountOk && ctx.resolution !== 'offline')
+    bad('微信金额或单号与记录不一致，只能到商户平台处理后选择「线下已处理」');
   if (p.purpose === 'change' && ctx.resolution !== 'confirm') {
     const c = await getDoc('order_changes', p.targetId);
     if (c && c.status === 'awaiting_payment') bad('改单补款尚未撤销：请选择「确认入账」，或等改单撤销后再处理');
@@ -147,11 +236,20 @@ async function resolveRefundedInWechat(p, q, ctx) {
 /** 微信未收款（未支付/已关闭/不存在）：关单后取消订单返库、关闭充值单。 */
 async function resolveUnpaid(p, q, ctx) {
   if (q.state === 'USERPAYING') bad('顾客正在付款，请稍后再结案');
-  if (ctx.resolution !== 'offline') bad('微信显示这笔没有付款（' + (q.state || '未知') + '），请选择「线下已处理」关闭');
+  if (ctx.resolution !== 'offline')
+    bad('微信显示这笔没有付款（' + (q.state || '未知') + '），请选择「线下已处理」关闭');
   const c = await pay.close(p.paymentNo || p._id);
   if (c.paid) bad('微信显示该单已付款，请稍后重新核对');
   await releaseTarget(p, ctx.operator);
-  await C('payments').doc(p._id).update({ data: { sweptAt: now(), wxClosedAt: now(), ...(p.purpose === 'topup' && p.status === 'unpaid' ? { status: 'closed' } : {}) } });
+  await C('payments')
+    .doc(p._id)
+    .update({
+      data: {
+        sweptAt: now(),
+        wxClosedAt: now(),
+        ...(p.purpose === 'topup' && p.status === 'unpaid' ? { status: 'closed' } : {}),
+      },
+    });
   await recordResolution(p, { ...ctx, state: q.state });
   return 'closed';
 }
@@ -176,7 +274,7 @@ async function resolvePaymentIssue(operator, { id, resolution, note } = {}) {
   note = str(note, 200);
   if (resolution !== 'refund' && note.length < 2) bad('请填写结案说明（核对依据、线下处理方式或凭证号）');
   const p = await findPayment(str(id, 64));
-  if (p.resolution && p.resolution !== 'reviewed' || p.lateResolution) return publicIssue(p, { result: 'already' });
+  if ((p.resolution && p.resolution !== 'reviewed') || p.lateResolution) return publicIssue(p, { result: 'already' });
   if (!finance.isLivePayment(p) || !isWechat(p)) bad('只有正式微信付款需要在这里结案');
   const ctx = { operator, note, resolution };
   let result;
@@ -197,19 +295,37 @@ async function resolvePaymentIssue(operator, { id, resolution, note } = {}) {
 async function paymentIssues(operator) {
   await requireOwner(operator);
   const [verify, stuck, review] = await Promise.all([
-    C('payments').where({ verifyErrorAt: _.gt(0), status: _.neq('paid') }).orderBy('verifyErrorAt', 'desc').limit(ISSUE_LIMIT).get(),
-    C('orders').where({ status: 'unpaid', expireCheckFails: _.gte(EXPIRE_STUCK_FAILS) }).limit(ISSUE_LIMIT).get(),
-    C('payments').where({ status: 'paid', reviewRequired: true }).orderBy('paidAt', 'desc').limit(ISSUE_LIMIT).get()]);
+    C('payments')
+      .where({ verifyErrorAt: _.gt(0), status: _.neq('paid') })
+      .orderBy('verifyErrorAt', 'desc')
+      .limit(ISSUE_LIMIT)
+      .get(),
+    C('orders')
+      .where({ status: 'unpaid', expireCheckFails: _.gte(EXPIRE_STUCK_FAILS) })
+      .limit(ISSUE_LIMIT)
+      .get(),
+    C('payments').where({ status: 'paid', reviewRequired: true }).orderBy('paidAt', 'desc').limit(ISSUE_LIMIT).get(),
+  ]);
   const out = new Map();
-  verify.data.forEach((p) => out.set(p._id, publicIssue(p, { kind: 'verify', reason: p.verifyError || '付款核验不一致' })));
+  verify.data.forEach((p) =>
+    out.set(p._id, publicIssue(p, { kind: 'verify', reason: p.verifyError || '付款核验不一致' })),
+  );
   for (const o of stuck.data) {
     const pid = o.currentPaymentId || o.orderNo || o._id;
     if (out.has(pid)) continue;
     const p = await getDoc('payments', pid);
-    out.set(pid, publicIssue(p || { _id: pid, orderId: o._id, purpose: 'order', amount: o.total, status: 'unpaid' },
-      { kind: 'expire', orderId: o._id, reason: '超时取消失败 ' + o.expireCheckFails + ' 次：' + (o.expireCheckError || '查单或关单失败') }));
+    out.set(
+      pid,
+      publicIssue(p || { _id: pid, orderId: o._id, purpose: 'order', amount: o.total, status: 'unpaid' }, {
+        kind: 'expire',
+        orderId: o._id,
+        reason: '超时取消失败 ' + o.expireCheckFails + ' 次：' + (o.expireCheckError || '查单或关单失败'),
+      }),
+    );
   }
-  review.data.forEach((p) => out.set(p._id, publicIssue(p, { kind: 'review', reason: p.reviewReason || '付款人待核实' })));
+  review.data.forEach((p) =>
+    out.set(p._id, publicIssue(p, { kind: 'review', reason: p.reviewReason || '付款人待核实' })),
+  );
   return { issues: [...out.values()] };
 }
 

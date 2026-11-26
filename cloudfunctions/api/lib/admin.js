@@ -1,6 +1,25 @@
 // 店员 / 订单处理 / 统计 / 桌码 / 设置
 const crypto = require('crypto');
-const { cloud, db, C, _, bad, now, txn, cnDate, cnHM, cnDayStart, getDoc, txGet, getAllCapped, getSettings, cleanSettings, storedImages, str, int } = require('./common');
+const {
+  cloud,
+  db,
+  C,
+  _,
+  bad,
+  now,
+  txn,
+  cnDate,
+  cnHM,
+  cnDayStart,
+  getDoc,
+  txGet,
+  getAllCapped,
+  getSettings,
+  cleanSettings,
+  storedImages,
+  str,
+  int,
+} = require('./common');
 const { PAID_STATES, stripOrder } = require('./orders');
 const pay = require('./pay');
 const notify = require('./notify');
@@ -17,7 +36,13 @@ async function login(openid) {
   const settings = await getSettings();
   const staff = auth.isAdminUser(u);
   const owner = staff ? ownerIn(await admins()) : null;
-  return { isAdmin: staff, isOwner: !!owner && owner._id === openid, settings, mockPay: pay.isMock(), tmplIds: notify.tmplIds() };
+  return {
+    isAdmin: staff,
+    isOwner: !!owner && owner._id === openid,
+    settings,
+    mockPay: pay.isMock(),
+    tmplIds: notify.tmplIds(),
+  };
 }
 
 // ---------- 店主 ----------
@@ -33,10 +58,12 @@ const INVITE_ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 /** 含 4 位以上连续递增/递减字符（1234、abcd、9876）。 */
 function hasRun(code, len = 4) {
   const c = code.toLowerCase();
-  let up = 1, down = 1;
+  let up = 1,
+    down = 1;
   for (let i = 1; i < c.length; i++) {
     const d = c.charCodeAt(i) - c.charCodeAt(i - 1);
-    up = d === 1 ? up + 1 : 1; down = d === -1 ? down + 1 : 1;
+    up = d === 1 ? up + 1 : 1;
+    down = d === -1 ? down + 1 : 1;
     if (up >= len || down >= len) return true;
   }
   return false;
@@ -56,7 +83,7 @@ const isWeakCode = (code) => !!inviteWeakness(code);
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
 const sameCode = (a, b) => !!a && !!b && crypto.timingSafeEqual(sha(a), sha(b));
 /** shop.config 的 ADMIN_INVITE_CODE 只在通过模拟二次确认的测试环境生效（评审3 P3-1 余项，与付款、内部入口同口径）。 */
-const configInviteAllowed = async () => !!shop.ADMIN_INVITE_CODE && pay.isMock() && await pay.mockConfirmed();
+const configInviteAllowed = async () => !!shop.ADMIN_INVITE_CODE && pay.isMock() && (await pay.mockConfirmed());
 /**
  * 当前邀请码状态：active=还能用（未使用、未过期）。旧数据没有过期时间的邀请码按已过期处理，需店主重新生成。
  * configOk：调用方先用 configInviteAllowed() 算好（这里保持同步）。
@@ -65,9 +92,16 @@ function inviteState(secret, t = now(), configOk = false) {
   const s = secret || {};
   if (s.inviteCode) {
     const expired = !s.inviteExpiresAt || s.inviteExpiresAt <= t;
-    return { code: String(s.inviteCode), expiresAt: s.inviteExpiresAt || 0, usedAt: s.inviteUsedAt || 0, active: !s.inviteUsedAt && !expired, oneTime: true };
+    return {
+      code: String(s.inviteCode),
+      expiresAt: s.inviteExpiresAt || 0,
+      usedAt: s.inviteUsedAt || 0,
+      active: !s.inviteUsedAt && !expired,
+      oneTime: true,
+    };
   }
-  if (configOk && shop.ADMIN_INVITE_CODE) return { code: String(shop.ADMIN_INVITE_CODE), expiresAt: 0, usedAt: 0, active: true, oneTime: false };
+  if (configOk && shop.ADMIN_INVITE_CODE)
+    return { code: String(shop.ADMIN_INVITE_CODE), expiresAt: 0, usedAt: 0, active: true, oneTime: false };
   return { code: '', expiresAt: 0, usedAt: 0, active: false, oneTime: true };
 }
 
@@ -77,10 +111,19 @@ async function inviteInfo(openid) {
   const t = now();
   const st = inviteState(secret, t, await configInviteAllowed());
   let usedBy = '';
-  if (st.usedAt && secret.inviteUsedBy) usedBy = ((await getDoc('users', secret.inviteUsedBy)) || {}).nickname || '店员';
+  if (st.usedAt && secret.inviteUsedBy)
+    usedBy = ((await getDoc('users', secret.inviteUsedBy)) || {}).nickname || '店员';
   // 评审4 P3-1：全店输错达到阈值进入严格模式时提醒店主「有人在乱试」，可重新生成邀请码
   const probing = !!global && global.lockedUntil > t;
-  return { code: st.code, expiresAt: st.expiresAt, usedAt: st.usedAt, usedBy, active: st.active, oneTime: st.oneTime, probing };
+  return {
+    code: st.code,
+    expiresAt: st.expiresAt,
+    usedAt: st.usedAt,
+    usedBy,
+    active: st.active,
+    oneTime: st.oneTime,
+    probing,
+  };
 }
 /** 10 位随机码，去掉了容易看混的 0/O、1/I/L；生成到通过强度校验为止。 */
 function randomCode() {
@@ -95,14 +138,25 @@ async function setInviteCode(openid, { code, random }) {
   const weak = inviteWeakness(c);
   if (weak) bad(weak);
   const t = now();
-  const data = { inviteCode: c, inviteCreatedAt: t, inviteCreatedBy: openid, inviteExpiresAt: t + INVITE_TTL_MS, inviteUsedAt: 0, inviteUsedBy: '' };
+  const data = {
+    inviteCode: c,
+    inviteCreatedAt: t,
+    inviteCreatedBy: openid,
+    inviteExpiresAt: t + INVITE_TTL_MS,
+    inviteUsedAt: 0,
+    inviteUsedBy: '',
+  };
   // P3-3：只改邀请码字段，保留开店码使用记录等其他字段。
   await txn(async (tx) => {
     const cur = await txGet(tx, 'settings', 'secret');
     if (cur) await tx.collection('settings').doc('secret').update({ data });
     else await tx.collection('settings').doc('secret').set({ data });
     // 评审3 P3-3：店主换了新码，之前别人乱试攒下的全店计数/锁作废（与打印配对一致），新店员不必等一小时。
-    if (await txGet(tx, 'counters', GLOBAL_ID)) await tx.collection('counters').doc(GLOBAL_ID).update({ data: { fails: 0, lockedUntil: 0, windowAt: 0, resetAt: t, resetBy: openid } });
+    if (await txGet(tx, 'counters', GLOBAL_ID))
+      await tx
+        .collection('counters')
+        .doc(GLOBAL_ID)
+        .update({ data: { fails: 0, lockedUntil: 0, windowAt: 0, resetAt: t, resetBy: openid } });
   });
   return { code: c, expiresAt: data.inviteExpiresAt };
 }
@@ -122,7 +176,11 @@ const GLOBAL_ID = 'join-fails-global';
 async function matchJoinCode(tx, { first, input, t, configOk }) {
   const secret = await txGet(tx, 'settings', 'secret');
   if (first) {
-    const bootstrap = String(secret && secret.bootstrapCode || (!(secret && secret.bootstrapUsedAt) && process.env.ADMIN_BOOTSTRAP_CODE) || '');
+    const bootstrap = String(
+      (secret && secret.bootstrapCode) ||
+        (!(secret && secret.bootstrapUsedAt) && process.env.ADMIN_BOOTSTRAP_CODE) ||
+        '',
+    );
     if (!sameCode(input, bootstrap)) return null;
     // 评审3 P3-2：太弱的开店码（1234、纯数字等）一律不生效；只有输入的正是这个码时才告诉对方原因，乱试的人看不到。
     if (inviteWeakness(bootstrap)) return { kind: 'weakBootstrap' };
@@ -148,8 +206,17 @@ async function recordJoinFail(tx, u, ref, t, global, { countGlobal = false, stri
     const gFails = (inWindow ? global.fails || 0 : 0) + 1;
     const gLock = gFails >= GLOBAL_MAX_FAILS;
     const keepLock = global && global.lockedUntil > t ? global.lockedUntil : 0;
-    await tx.collection('counters').doc(GLOBAL_ID).set({ data: { windowAt: inWindow ? global.windowAt : t, fails: gLock ? 0 : gFails,
-      lockedUntil: gLock ? t + JOIN_LOCK_MIN * 60e3 : keepLock, lastLockAt: gLock ? t : global && global.lastLockAt || 0 } });
+    await tx
+      .collection('counters')
+      .doc(GLOBAL_ID)
+      .set({
+        data: {
+          windowAt: inWindow ? global.windowAt : t,
+          fails: gLock ? 0 : gFails,
+          lockedUntil: gLock ? t + JOIN_LOCK_MIN * 60e3 : keepLock,
+          lastLockAt: gLock ? t : (global && global.lastLockAt) || 0,
+        },
+      });
   }
   return { left: JOIN_MAX_FAILS - fails, lockedMin: lock ? JOIN_LOCK_MIN : 0, strict };
 }
@@ -173,23 +240,34 @@ async function joinAdmin(openid, { code, nickname }) {
     // 评审4 P3-1：严格模式不挡输对的人，只让输错的人立刻个人锁定。
     const strict = !first && !!global && global.lockedUntil > t;
     const hit = input ? await matchJoinCode(tx, { first, input, t, configOk }) : null;
-    if (!hit || hit.kind === 'miss') return recordJoinFail(tx, u, ref, t, global, { countGlobal: !!hit && hit.countGlobal, strict });
+    if (!hit || hit.kind === 'miss')
+      return recordJoinFail(tx, u, ref, t, global, { countGlobal: !!hit && hit.countGlobal, strict });
     if (hit.kind === 'weakBootstrap') return { weakBootstrap: true };
     // 已经是店员的人再输一次：只更新称呼，不动加入时间和店主身份，也不消耗一次性邀请码
     const already = auth.isAdminUser(u);
     const secretRef = tx.collection('settings').doc('secret');
     if (hit.kind === 'bootstrap') {
       const patch = { ...hit.patch, bootstrapUsedBy: openid };
-      if (hit.exists) await secretRef.update({ data: patch }); else await secretRef.set({ data: patch });
-    } else if (hit.kind === 'invite' && !already) await secretRef.update({ data: { inviteUsedAt: t, inviteUsedBy: openid } });
-    const data = { role: 'admin', nickname: str(nickname, 20) || (already && u.nickname) || '店员', joinFails: 0, joinLockedUntil: 0 };
+      if (hit.exists) await secretRef.update({ data: patch });
+      else await secretRef.set({ data: patch });
+    } else if (hit.kind === 'invite' && !already)
+      await secretRef.update({ data: { inviteUsedAt: t, inviteUsedBy: openid } });
+    const data = {
+      role: 'admin',
+      nickname: str(nickname, 20) || (already && u.nickname) || '店员',
+      joinFails: 0,
+      joinLockedUntil: 0,
+    };
     if (!already) Object.assign(data, { createdAt: t, owner: first });
     if (u) await ref.update({ data });
     else await ref.set({ data });
     return { ok: true };
   });
   if (r.ok) return { isAdmin: true };
-  if (r.weakBootstrap) bad('开店码太简单，已停用：请到云开发数据库 settings/secret 把 bootstrapCode 换成 8 位以上、字母数字混合、无 1234 这类连续字符的新码（环境变量 ADMIN_BOOTSTRAP_CODE 同理）');
+  if (r.weakBootstrap)
+    bad(
+      '开店码太简单，已停用：请到云开发数据库 settings/secret 把 bootstrapCode 换成 8 位以上、字母数字混合、无 1234 这类连续字符的新码（环境变量 ADMIN_BOOTSTRAP_CODE 同理）',
+    );
   if (r.strict) bad(`最近有人在乱试邀请码，现在每个微信只能试一次：请向店主确认邀请码，${r.lockedMin} 分钟后再试`);
   if (r.lockedMin) bad(`输错太多次了，请 ${r.lockedMin} 分钟后再试`);
   bad(`邀请码不对或已失效，还能试 ${r.left} 次`);
@@ -203,7 +281,13 @@ async function staff(openid) {
   const isOwner = (u) => !!owner && u._id === owner._id;
   return list
     .sort((a, b) => isOwner(b) - isOwner(a) || (a.createdAt || 0) - (b.createdAt || 0)) // 店主排第一，其余按加入先后
-    .map((u) => ({ _id: u._id, nickname: u.nickname || '店员', me: u._id === openid, owner: isOwner(u), createdAt: u.createdAt }));
+    .map((u) => ({
+      _id: u._id,
+      nickname: u.nickname || '店员',
+      me: u._id === openid,
+      owner: isOwner(u),
+      createdAt: u.createdAt,
+    }));
 }
 /** 店主可以移除别的店员；普通店员只能移除自己（不想干了）；店主本人要先把店主交出去 */
 async function removeStaff(openid, { id }) {
@@ -213,7 +297,9 @@ async function removeStaff(openid, { id }) {
   const owner = await ensureOwnerMark(list);
   if (id === owner._id) bad('店主不能被移除，要先把店主交给别的店员');
   if (openid !== owner._id && id !== openid) bad('只有店主可以移除别的店员', 403);
-  await C('users').doc(id).update({ data: { role: 'customer', owner: false } });
+  await C('users')
+    .doc(id)
+    .update({ data: { role: 'customer', owner: false } });
   return { ok: true };
 }
 /** 把店主交给另一位店员（自己变回普通店员）：两处标记在同一个事务里改，中途失败不会出现两个店主或没有店主（P3-4）。 */
@@ -226,13 +312,21 @@ async function transferOwner(openid, { id }) {
     const [me, next] = [await txGet(tx, 'users', openid), await txGet(tx, 'users', id)];
     if (!me || me.role !== 'admin' || !me.owner) bad('只有店主可以操作', 403);
     if (!next || next.role !== 'admin') bad('只能交给店里的其他店员');
-    await tx.collection('users').doc(id).update({ data: { owner: true } });
-    await tx.collection('users').doc(openid).update({ data: { owner: false } });
+    await tx
+      .collection('users')
+      .doc(id)
+      .update({ data: { owner: true } });
+    await tx
+      .collection('users')
+      .doc(openid)
+      .update({ data: { owner: false } });
   });
   return { ok: true };
 }
 async function renameStaff(openid, { nickname }) {
-  await C('users').doc(openid).update({ data: { nickname: str(nickname, 20) || '店员' } });
+  await C('users')
+    .doc(openid)
+    .update({ data: { nickname: str(nickname, 20) || '店员' } });
   return { ok: true };
 }
 
@@ -241,8 +335,11 @@ const IN_STORE = ['dinein', 'pickup'];
 // 来源/履约方式、资金锁判断统一在 order-model（评审2 P2-8）：此前这里的副本不认 local 别名、没有 mode 回退。
 const { fulfillmentOf, sourceOf, hasFinancialLock, isMockOrder } = require('./order-model');
 const netReceived = (o) => Math.max(0, (o.paidAmount == null ? o.total || 0 : o.paidAmount) - (o.refundAmount || 0));
-const netQty = (o, i) => o.status === 'refunded' ? 0 : Math.max(0, i.qty - (i.refundedQty || 0));
-const netItemAmount = (o, i) => o.status === 'refunded' ? 0 : Math.max(0, (i.netAmount == null ? i.price * i.qty : i.netAmount) - (i.refundedAmount || 0));
+const netQty = (o, i) => (o.status === 'refunded' ? 0 : Math.max(0, i.qty - (i.refundedQty || 0)));
+const netItemAmount = (o, i) =>
+  o.status === 'refunded'
+    ? 0
+    : Math.max(0, (i.netAmount == null ? i.price * i.qty : i.netAmount) - (i.refundedAmount || 0));
 function assertNoFinancialLock(o) {
   if (hasFinancialLock(o)) bad('这单有改单或退款正在处理，请先完成');
   if (isMockOrder(o) && !pay.isMock()) bad('测试订单不能在正式营业中交付，请使用真实付款订单');
@@ -261,7 +358,10 @@ const PENDING_KINDS = {
 };
 function pendingWhere(kind) {
   const k = PENDING_KINDS[kind];
-  const conds = [{ status: 'paid', archived: _.neq(true) }, _.or([{ fulfillment: _.in(k.fulfillment) }, { fulfillment: _.exists(false), type: _.in(k.legacy) }])];
+  const conds = [
+    { status: 'paid', archived: _.neq(true) },
+    _.or([{ fulfillment: _.in(k.fulfillment) }, { fulfillment: _.exists(false), type: _.in(k.legacy) }]),
+  ];
   if (!pay.isMock()) conds.push({ mock: _.neq(true), transactionId: _.neq('MOCK') });
   return _.and(conds);
 }
@@ -280,23 +380,69 @@ function inStoreDeadline(o) {
 }
 async function overdueInStore() {
   const t = now();
-  const r = await C('orders').where(_.and([pendingWhere('instore'), { paidAt: _.lt(t - OVERDUE_AFTER_PICKUP_MS) }])).orderBy('paidAt', 'asc').orderBy('_id', 'asc').limit(100).get();
+  const r = await C('orders')
+    .where(_.and([pendingWhere('instore'), { paidAt: _.lt(t - OVERDUE_AFTER_PICKUP_MS) }]))
+    .orderBy('paidAt', 'asc')
+    .orderBy('_id', 'asc')
+    .limit(100)
+    .get();
   const list = r.data.filter((o) => !o.verificationAt && inStoreDeadline(o) < t);
-  return { overdueInStore: list.length, overdueInStoreOrders: list.slice(0, 10).map((o) => ({ _id: o._id, orderNo: o.orderNo || o._id, pickupNo: o.pickupNo || '',
-    deadline: inStoreDeadline(o) })) };
+  return {
+    overdueInStore: list.length,
+    overdueInStoreOrders: list.slice(0, 10).map((o) => ({
+      _id: o._id,
+      orderNo: o.orderNo || o._id,
+      pickupNo: o.pickupNo || '',
+      deadline: inStoreDeadline(o),
+    })),
+  };
 }
 async function dashboard() {
   const start = cnDayStart();
-  const [today, pendingDinein, pendingDelivery, pendingShip, unpaid, secret, beat, testCount,
-    authAlerts, maintenanceState, keyMissing, courier, transport, changePayments, overdue, keyWeak] = await Promise.all([
-    getAllCapped(C('orders').where({ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']), mock: _.neq(true), transactionId: _.neq('MOCK') }).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), Infinity),
+  const [
+    today,
+    pendingDinein,
+    pendingDelivery,
+    pendingShip,
+    unpaid,
+    secret,
+    beat,
+    testCount,
+    authAlerts,
+    maintenanceState,
+    keyMissing,
+    courier,
+    transport,
+    changePayments,
+    overdue,
+    keyWeak,
+  ] = await Promise.all([
+    getAllCapped(
+      C('orders')
+        .where({
+          paidAt: _.gte(start),
+          status: _.in([...PAID_STATES, 'refunded']),
+          mock: _.neq(true),
+          transactionId: _.neq('MOCK'),
+        })
+        .orderBy('paidAt', 'asc')
+        .orderBy('_id', 'asc'),
+      Infinity,
+    ),
     C('orders').where(pendingWhere('instore')).count(),
     C('orders').where(pendingWhere('courier')).count(),
     C('orders').where(pendingWhere('express')).count(),
     C('orders').where({ status: 'unpaid' }).count(),
     getDoc('settings', 'secret'),
     getDoc('counters', 'timer'),
-    C('orders').where(_.and([{ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']) }, _.or([{ mock: true }, { transactionId: 'MOCK' }])])).count(),
+    C('orders')
+      .where(
+        _.and([
+          { paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']) },
+          _.or([{ mock: true }, { transactionId: 'MOCK' }]),
+        ]),
+      )
+      .count(),
     auth.internalAuthAlerts(), // 评审3 P2-2：内部调用被拒（缺密钥 / 不一致）逐条提醒，按来源云函数各一条
     getDoc('counters', 'maintenance-state'),
     auth.internalKeyMissing(),
@@ -336,16 +482,29 @@ async function dashboard() {
 }
 
 const MAINTENANCE_ALERT_FAILS = 3;
-const MAINTENANCE_NAMES = { changes: '撤销超时改单', expire: '超时未付款取消', restock: '每日自动补货', finance: '退款核对与资金对账', labels: '打印任务超时处理' };
+const MAINTENANCE_NAMES = {
+  changes: '撤销超时改单',
+  expire: '超时未付款取消',
+  restock: '每日自动补货',
+  finance: '退款核对与资金对账',
+  labels: '打印任务超时处理',
+};
 /** 维护子任务连续失败 ≥3 轮：逐条给出任务名、次数与最近错误（截断），详细记录在 errors（scope=maintenance）。 */
 function maintenanceAlerts(state) {
   const fails = state && state.fails && typeof state.fails === 'object' ? state.fails : {};
   const last = state && state.lastError && typeof state.lastError === 'object' ? state.lastError : {};
-  return Object.keys(fails).filter((k) => Number(fails[k]) >= MAINTENANCE_ALERT_FAILS).sort().map((task) => {
-    const msg = String((last[task] && last[task].msg) || '').slice(0, 60);
-    return { task, fails: Number(fails[task]), at: Number(last[task] && last[task].at) || 0,
-      text: (MAINTENANCE_NAMES[task] || task) + '连续失败 ' + Number(fails[task]) + ' 轮' + (msg ? '：' + msg : '') };
-  });
+  return Object.keys(fails)
+    .filter((k) => Number(fails[k]) >= MAINTENANCE_ALERT_FAILS)
+    .sort()
+    .map((task) => {
+      const msg = String((last[task] && last[task].msg) || '').slice(0, 60);
+      return {
+        task,
+        fails: Number(fails[task]),
+        at: Number(last[task] && last[task].at) || 0,
+        text: (MAINTENANCE_NAMES[task] || task) + '连续失败 ' + Number(fails[task]) + ' 轮' + (msg ? '：' + msg : ''),
+      };
+    });
 }
 
 /**
@@ -356,10 +515,17 @@ async function cashFlowSince(start) {
   const where = { createdAt: _.gte(start), mock: _.neq(true) };
   const coll = C('ledger');
   if (typeof coll.aggregate === 'function') {
-    const r = await coll.aggregate().match(where).group({ _id: null, sum: db.command.aggregate.sum('$cashDelta') }).end();
+    const r = await coll
+      .aggregate()
+      .match(where)
+      .group({ _id: null, sum: db.command.aggregate.sum('$cashDelta') })
+      .end();
     return { sum: (r.list && r.list[0] && r.list[0].sum) || 0, truncated: false };
   }
-  const { rows, truncated } = await getAllCapped(coll.where(where).orderBy('createdAt', 'asc').orderBy('_id', 'asc'), Infinity);
+  const { rows, truncated } = await getAllCapped(
+    coll.where(where).orderBy('createdAt', 'asc').orderBy('_id', 'asc'),
+    Infinity,
+  );
   return { sum: rows.reduce((s, l) => s + (l.cashDelta || 0), 0), truncated };
 }
 
@@ -367,21 +533,42 @@ async function cashFlowSince(start) {
 async function stats({ days }) {
   const n = Math.min(31, Math.max(1, int(days, 7)));
   const start = cnDayStart() - (n - 1) * DAY;
-  const where = { paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']), mock: _.neq(true), transactionId: _.neq('MOCK') };
+  const where = {
+    paidAt: _.gte(start),
+    status: _.in([...PAID_STATES, 'refunded']),
+    mock: _.neq(true),
+    transactionId: _.neq('MOCK'),
+  };
   // 云函数有运行时长限制：先数一下有多少单，再同时取每一页（一页 100 单），比一页页排队取快得多
   const actualTotal = (await C('orders').where(where).count()).total;
   const total = Math.min(5000, actualTotal);
-  const pages = await Promise.all(Array.from({ length: Math.ceil(total / 100) }, (x, i) =>
-    C('orders').where(where).orderBy('paidAt', 'asc').orderBy('_id', 'asc').skip(i * 100).limit(100).get()));
+  const pages = await Promise.all(
+    Array.from({ length: Math.ceil(total / 100) }, (x, i) =>
+      C('orders')
+        .where(where)
+        .orderBy('paidAt', 'asc')
+        .orderBy('_id', 'asc')
+        .skip(i * 100)
+        .limit(100)
+        .get(),
+    ),
+  );
   const orders = pages.reduce((all, r) => all.concat(r.data), []);
   const list = Array.from({ length: n }, (x, i) => {
     const d = cnDate(start + i * DAY);
     return { date: `${d.slice(4, 6)}-${d.slice(6)}`, income: 0, count: 0 };
   });
-  const top = new Map(), categories = new Map(), channels = new Map(), fulfillments = new Map(), specifications = new Map();
+  const top = new Map(),
+    categories = new Map(),
+    channels = new Map(),
+    fulfillments = new Map(),
+    specifications = new Map();
   const add = (map, id, name, qty, amount) => {
     const x = map.get(id) || { id, name, count: 0, qty: 0, amount: 0 };
-    x.count++; x.qty += qty; x.amount += amount; map.set(id, x);
+    x.count++;
+    x.qty += qty;
+    x.amount += amount;
+    map.set(id, x);
   };
   for (const o of orders) {
     const day = list[Math.floor((o.paidAt - start) / DAY)];
@@ -395,32 +582,52 @@ async function stats({ days }) {
       t.amount += netItemAmount(o, i);
       top.set(i.name, t);
       add(categories, i.categoryId || '', i.categoryName || '其他', netQty(o, i), netItemAmount(o, i));
-      add(specifications, `${i.productId || i.name}:${i.skuId || i.skuName || ''}`,
-        [i.name, i.skuName].filter(Boolean).join(' · '), netQty(o, i), netItemAmount(o, i));
+      add(
+        specifications,
+        `${i.productId || i.name}:${i.skuId || i.skuName || ''}`,
+        [i.name, i.skuName].filter(Boolean).join(' · '),
+        netQty(o, i),
+        netItemAmount(o, i),
+      );
     }
     const qty = o.items.reduce((s, i) => s + netQty(o, i), 0);
     const amount = o.items.reduce((s, i) => s + netItemAmount(o, i), 0);
-    const source = sourceOf(o), f = fulfillmentOf(o);
+    const source = sourceOf(o),
+      f = fulfillmentOf(o);
     add(channels, source, source === 'group' ? '团购' : '普通点单', qty, amount);
-    add(fulfillments, f, ({ dinein: '堂食', pickup: '自取', courier: '跑腿', express: '邮寄' })[f] || f, qty, amount);
+    add(fulfillments, f, { dinein: '堂食', pickup: '自取', courier: '跑腿', express: '邮寄' }[f] || f, qty, amount);
   }
   const netSales = [...top.values()].reduce((s, i) => s + i.amount, 0);
   const refunds = orders.reduce((s, o) => s + (o.refundAmount || 0), 0);
   const [cashFlow, testCount] = await Promise.all([
     cashFlowSince(start),
-    C('orders').where(_.and([{ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']) }, _.or([{ mock: true }, { transactionId: 'MOCK' }])])).count(),
+    C('orders')
+      .where(
+        _.and([
+          { paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']) },
+          _.or([{ mock: true }, { transactionId: 'MOCK' }]),
+        ]),
+      )
+      .count(),
     require('./fulfillment').courierCancelAlert(),
   ]);
   return {
     days: list,
     income: list.reduce((s, d) => s + d.income, 0),
     count: list.reduce((s, d) => s + d.count, 0),
-    top: [...top.values()].filter((i) => i.qty > 0 || i.amount > 0).sort((a, b) => b.qty - a.qty || b.amount - a.amount).slice(0, 8),
-    netSales, refundAmount: refunds,
+    top: [...top.values()]
+      .filter((i) => i.qty > 0 || i.amount > 0)
+      .sort((a, b) => b.qty - a.qty || b.amount - a.amount)
+      .slice(0, 8),
+    netSales,
+    refundAmount: refunds,
     averageOrder: orders.length ? Math.round(netSales / orders.length) : 0,
     categories: [...categories.values()].sort((a, b) => b.qty - a.qty),
-    specifications: [...specifications.values()].filter((i) => i.qty > 0 || i.amount > 0).sort((a, b) => b.qty - a.qty || b.amount - a.amount),
-    channels: [...channels.values()], fulfillments: [...fulfillments.values()],
+    specifications: [...specifications.values()]
+      .filter((i) => i.qty > 0 || i.amount > 0)
+      .sort((a, b) => b.qty - a.qty || b.amount - a.amount),
+    channels: [...channels.values()],
+    fulfillments: [...fulfillments.values()],
     cashFlow: cashFlow.sum,
     cashFlowTruncated: cashFlow.truncated,
     testCount: testCount.total,
@@ -434,24 +641,40 @@ async function adminOrders({ tab = 'dinein', page = 0, groupId, since, includeAr
   if (groupId) base.groupId = str(groupId, 64); // 评审4 P3-7：与其他店员查询一致先转字符串，对象不会变成嵌套字段匹配
   if (since) base.paidAt = _.gt(int(since));
   const meanings = { dinein: ['dinein', 'pickup'], delivery: ['courier', 'delivery'], ship: ['express', 'mail'] };
-  const others = { shipped: { status: 'shipped' }, done: { status: _.in(['completed', 'refunded']) }, all: { status: _.neq('unpaid') } };
+  const others = {
+    shipped: { status: 'shipped' },
+    done: { status: _.in(['completed', 'refunded']) },
+    all: { status: _.neq('unpaid') },
+  };
   const has = (m, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(m, k); // tab='constructor' 等原型键不当成筛选
   let where;
   if (has(meanings, tab)) {
     base.status = 'paid';
-    where = _.and([base, _.or([
-      { fulfillment: _.in(meanings[tab]) },
-      { fulfillment: _.exists(false), type: _.in(tab === 'ship' ? ['mail', 'group'] : tab === 'delivery' ? ['delivery'] : IN_STORE) },
-    ])]);
+    where = _.and([
+      base,
+      _.or([
+        { fulfillment: _.in(meanings[tab]) },
+        {
+          fulfillment: _.exists(false),
+          type: _.in(tab === 'ship' ? ['mail', 'group'] : tab === 'delivery' ? ['delivery'] : IN_STORE),
+        },
+      ]),
+    ]);
   } else where = { ...base, ...(has(others, tab) ? others[tab] : { status: _.neq('unpaid') }) };
   const asc = tab === 'dinein' || tab === 'delivery' || tab === 'ship'; // 待处理按先来后到
-  const r = await C('orders').where(where).orderBy(asc ? 'paidAt' : 'createdAt', asc ? 'asc' : 'desc').orderBy('_id', asc ? 'asc' : 'desc').skip(Math.max(0, int(page)) * 20).limit(20).get();
+  const r = await C('orders')
+    .where(where)
+    .orderBy(asc ? 'paidAt' : 'createdAt', asc ? 'asc' : 'desc')
+    .orderBy('_id', asc ? 'asc' : 'desc')
+    .skip(Math.max(0, int(page)) * 20)
+    .limit(20)
+    .get();
   return r.data.map(stripOrder);
 }
 
 async function adminOrder({ id, includeArchived = false }) {
   const o = await getDoc('orders', id);
-  if (!o || o.archived && !includeArchived) bad('订单不存在');
+  if (!o || (o.archived && !includeArchived)) bad('订单不存在');
   return require('./orders').enrichOrder(o);
 }
 
@@ -467,7 +690,10 @@ async function deleteOrder({ id }, operator = '') {
     if (o.status === 'unpaid') bad('这单还没付款，超时会自动取消，取消后再删');
     if (!DELETABLE.includes(o.status)) bad('这单还没处理完，先出餐或发货，再删除');
     if (o.archived) bad('订单不存在');
-    await tx.collection('orders').doc(o._id).update({ data: { archived: true, archivedAt: now(), archivedBy: String(operator || '') } });
+    await tx
+      .collection('orders')
+      .doc(o._id)
+      .update({ data: { archived: true, archivedAt: now(), archivedBy: String(operator || '') } });
   });
   return { ok: true };
 }
@@ -476,7 +702,10 @@ async function restoreOrder({ id }, operator = '') {
   await txn(async (tx) => {
     const o = await txGet(tx, 'orders', str(id, 64) || '-');
     if (!o || !o.archived) bad('订单未归档');
-    await tx.collection('orders').doc(o._id).update({ data: { archived: false, restoredAt: now(), restoredBy: String(operator || '') } });
+    await tx
+      .collection('orders')
+      .doc(o._id)
+      .update({ data: { archived: false, restoredAt: now(), restoredBy: String(operator || '') } });
   });
   return { ok: true };
 }
@@ -499,12 +728,39 @@ async function serveOrder({ id, reason }, operator) {
     const endAt = Math.max(Number(o.pickupExtendedUntil) || 0, Number(o.pickupEndAt) || 0); // O4-P2：改团同步后取较晚者
     if (endAt && now() > endAt) bad('已经超过约定的领取时间，请先延长领取时间或退款');
     original = o;
-    await tx.collection('orders').doc(id).update({ data: { status: 'completed', finishedAt: now(),
-      preparationStatus: 'ready', readyAt: o.readyAt || now(), verificationAt: o.verificationAt || now(), verificationBy: o.verificationBy || operator || '' } });
+    await tx
+      .collection('orders')
+      .doc(id)
+      .update({
+        data: {
+          status: 'completed',
+          finishedAt: now(),
+          preparationStatus: 'ready',
+          readyAt: o.readyAt || now(),
+          verificationAt: o.verificationAt || now(),
+          verificationBy: o.verificationBy || operator || '',
+        },
+      });
     // P3-5：核销记录与扫码核销同一个键（订单 id），对账按订单查一处即可。
-    if (!o.verificationAt) await tx.collection('verifications').doc(id).set({ data: { orderId: id, code: o.verificationCode || '', verifiedAt: now(),
-      verifiedBy: operator || '', fulfillment: fulfillmentOf(o), via: 'serve', manual: true, reason: why,
-      items: require('./order-model').remaining(o).map((i) => ({ lineId: i.lineId || '', productId: i.productId, skuId: i.skuId, qty: i.qty })) } });
+    if (!o.verificationAt)
+      await tx
+        .collection('verifications')
+        .doc(id)
+        .set({
+          data: {
+            orderId: id,
+            code: o.verificationCode || '',
+            verifiedAt: now(),
+            verifiedBy: operator || '',
+            fulfillment: fulfillmentOf(o),
+            via: 'serve',
+            manual: true,
+            reason: why,
+            items: require('./order-model')
+              .remaining(o)
+              .map((i) => ({ lineId: i.lineId || '', productId: i.productId, skuId: i.skuId, qty: i.qty })),
+          },
+        });
   });
   return { ok: true, notified: fulfillmentOf(original) === 'dinein' ? await notify.send('ready', original) : false };
 }
@@ -514,20 +770,38 @@ async function shipOrder({ id, expressCompany, expressNo }, operator = '') {
   const no = str(expressNo, 40);
   if (!no) bad('请填写快递单号');
   const company = str(expressCompany, 20) || '顺丰速运';
-  let original, first = false;
+  let original,
+    first = false;
   await txn(async (tx) => {
     const o = await txGet(tx, 'orders', id);
     if (!o || fulfillmentOf(o) !== 'express' || !['paid', 'shipped'].includes(o.status)) bad('订单状态不对');
     assertNoFinancialLock(o);
     if (o.shipmentId) bad('这单已有运单，请在发货管理中处理');
-    original = o; first = o.status === 'paid';
+    original = o;
+    first = o.status === 'paid';
     // 评审3 P2-3：手工填单号记操作者；首次发货记 shippedBy，之后改单号记 expressNoBy/expressNoAt。
-    await tx.collection('orders').doc(id).update({ data: { status: 'shipped', expressCompany: company, expressNo: no,
-      shippedAt: o.shippedAt || now(), shippedBy: o.shippedBy || String(operator || ''), shipVia: o.shipVia || 'manual',
-      expressNoBy: String(operator || ''), expressNoAt: now(), deliveryCostIncurred: true,
-      ...(o.awaitingReshipAt ? { awaitingReshipAt: 0, logisticsExceptionAt: 0, logisticsStatus: '' } : {}) } });
+    await tx
+      .collection('orders')
+      .doc(id)
+      .update({
+        data: {
+          status: 'shipped',
+          expressCompany: company,
+          expressNo: no,
+          shippedAt: o.shippedAt || now(),
+          shippedBy: o.shippedBy || String(operator || ''),
+          shipVia: o.shipVia || 'manual',
+          expressNoBy: String(operator || ''),
+          expressNoAt: now(),
+          deliveryCostIncurred: true,
+          ...(o.awaitingReshipAt ? { awaitingReshipAt: 0, logisticsExceptionAt: 0, logisticsStatus: '' } : {}),
+        },
+      });
   });
-  return { ok: true, notified: first ? await notify.send('shipped', { ...original, expressCompany: company, expressNo: no }) : false };
+  return {
+    ok: true,
+    notified: first ? await notify.send('shipped', { ...original, expressCompany: company, expressNo: no }) : false,
+  };
 }
 
 async function completeOrder({ id, reason }, operator) {
@@ -540,10 +814,14 @@ async function completeOrder({ id, reason }, operator) {
     // 配送单由运单状态驱动：已取号或待揽收的包裹未交寄，不能直接完成。
     if (o.shipmentId) {
       const s = await txGet(tx, 'shipments', o.shipmentId);
-      if (!s || !(s.handedOverAt || ['in_transit', 'completed'].includes(s.state))) bad('运单还没有交寄，请先在发货管理确认交寄或取消运单');
+      if (!s || !(s.handedOverAt || ['in_transit', 'completed'].includes(s.state)))
+        bad('运单还没有交寄，请先在发货管理确认交寄或取消运单');
     } else if (o.fulfillmentLocked) bad('配送任务处理中，请在发货管理处理');
     else if (fulfillmentOf(o) === 'express' && o.status !== 'shipped') bad('快递订单请先填写快递单号发货，再完成');
-    await tx.collection('orders').doc(id).update({ data: { status: 'completed', finishedAt: now(), completedBy: operator || '' } });
+    await tx
+      .collection('orders')
+      .doc(id)
+      .update({ data: { status: 'completed', finishedAt: now(), completedBy: operator || '' } });
   });
   return { ok: true };
 }
@@ -554,14 +832,26 @@ async function groupSummary({ id }) {
   if (!g) bad('团不存在');
   const where = { groupId: id, status: _.in(PAID_STATES) };
   if (!pay.isMock()) Object.assign(where, { mock: _.neq(true), transactionId: _.neq('MOCK') });
-  const { rows: orders, truncated } = await getAllCapped(C('orders').where(where).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), Infinity);
-  const totals = new Map(), categories = new Map();
-  for (const o of orders) for (const i of o.items) {
-    const k = `${i.name}｜${i.skuName}`;
-    totals.set(k, (totals.get(k) || 0) + netQty(o, i));
-    const category = categories.get(i.categoryId || '') || { id: i.categoryId || '', name: i.categoryName || '其他', qty: 0, amount: 0 };
-    category.qty += netQty(o, i); category.amount += netItemAmount(o, i); categories.set(category.id, category);
-  }
+  const { rows: orders, truncated } = await getAllCapped(
+    C('orders').where(where).orderBy('paidAt', 'asc').orderBy('_id', 'asc'),
+    Infinity,
+  );
+  const totals = new Map(),
+    categories = new Map();
+  for (const o of orders)
+    for (const i of o.items) {
+      const k = `${i.name}｜${i.skuName}`;
+      totals.set(k, (totals.get(k) || 0) + netQty(o, i));
+      const category = categories.get(i.categoryId || '') || {
+        id: i.categoryId || '',
+        name: i.categoryName || '其他',
+        qty: 0,
+        amount: 0,
+      };
+      category.qty += netQty(o, i);
+      category.amount += netItemAmount(o, i);
+      categories.set(category.id, category);
+    }
   return {
     title: g.title,
     truncated, // 评审3 P3-12：订单超过读取上限时页面提示汇总不完整
@@ -570,7 +860,9 @@ async function groupSummary({ id }) {
     unshipped: orders.filter((o) => o.status === 'paid').length,
     bake: [...totals].filter(([, qty]) => qty > 0).map(([name, qty]) => ({ name, qty })),
     categories: [...categories.values()].filter((c) => c.qty > 0),
-    mergeGroups: require('./fulfillment').buildMergeGroups(orders).map(({ key, orders: grouped, ...g }) => ({ ...g, orders: grouped.map(stripOrder) })),
+    mergeGroups: require('./fulfillment')
+      .buildMergeGroups(orders)
+      .map(({ key, orders: grouped, ...g }) => ({ ...g, orders: grouped.map(stripOrder) })),
     orders: orders.map(stripOrder),
   };
 }
@@ -588,22 +880,41 @@ async function tableQrcode({ id }) {
     lineColor: { r: 47, g: 42, b: 38 },
   });
   if (!r.buffer) bad('生成小程序码失败：' + (r.errMsg || r.errmsg || '请确认小程序已发布'));
-  const up = await cloud.uploadFile({ cloudPath: `qrcodes/table-${id}-${crypto.randomBytes(3).toString('hex')}.png`, fileContent: r.buffer });
+  const up = await cloud.uploadFile({
+    cloudPath: `qrcodes/table-${id}-${crypto.randomBytes(3).toString('hex')}.png`,
+    fileContent: r.buffer,
+  });
   return { fileID: up.fileID };
 }
 
 // ---------- 设置 ----------
 // 顾客联系店家、付款金额和充值本金都依赖这些设置，只有店主能改；营业时间、公告、商品展示等日常设置店员可改。
 const IMAGE_KEYS = ['brandStoryImage', 'contactQrcode', 'brandStoryBlocks']; // 已存图片原样提交不拦（评审3 P3-6）
-const OWNER_SETTINGS = ['shopName', 'phone', 'contactPhone', 'contactQrcode', 'address', 'latitude', 'longitude',
-  'shippingFee', 'freeShippingOver', 'fullReduceTiers', 'deliveryTiers', 'deliveryMaxM', 'deliveryFreeOver',
-  'rechargeOpen', 'topupTiers', 'memberLevels'];
+const OWNER_SETTINGS = [
+  'shopName',
+  'phone',
+  'contactPhone',
+  'contactQrcode',
+  'address',
+  'latitude',
+  'longitude',
+  'shippingFee',
+  'freeShippingOver',
+  'fullReduceTiers',
+  'deliveryTiers',
+  'deliveryMaxM',
+  'deliveryFreeOver',
+  'rechargeOpen',
+  'topupTiers',
+  'memberLevels',
+];
 async function saveSettings({ settings }, openid) {
   const old = await getSettings();
   const data = cleanSettings(settings || {}, storedImages(IMAGE_KEYS.map((k) => old[k])));
   // 店主专属（评审2 P2-3）：联系方式、地址、运费满减、充值会员等，店员原样提交（值没变）不拦，改了才要店主。
   const changed = OWNER_SETTINGS.filter((k) => k in data && JSON.stringify(data[k]) !== JSON.stringify(old[k]));
-  if (changed.length && !(await auth.isOwner(openid))) bad('联系电话、二维码、地址、运费满减、充值会员等设置只有店主可以修改', 403);
+  if (changed.length && !(await auth.isOwner(openid)))
+    bad('联系电话、二维码、地址、运费满减、充值会员等设置只有店主可以修改', 403);
   const next = { ...old, ...data };
   if (next.rechargeOpen && !next.topupTiers.length) bad('开启充值前请先设置充值档位');
   if (next.scheduleEnabled && !next.openingHours.some((d) => d.slots.length)) bad('开启自动营业接单前请先设置营业时段');
@@ -619,19 +930,51 @@ async function saveSettings({ settings }, openid) {
   // 评审3 P3-11：只写这次提交的项（事务内按当前文档 update），并发保存不同项不会用旧值互相覆盖。
   await txn(async (tx) => {
     const cur = await txGet(tx, 'settings', 'shop');
-    if (cur) await tx.collection('settings').doc('shop').update({ data: { ...data, updatedAt: now() } });
-    else await tx.collection('settings').doc('shop').set({ data: { ...old, ...data, updatedAt: now() } });
+    if (cur)
+      await tx
+        .collection('settings')
+        .doc('shop')
+        .update({ data: { ...data, updatedAt: now() } });
+    else
+      await tx
+        .collection('settings')
+        .doc('shop')
+        .set({ data: { ...old, ...data, updatedAt: now() } });
   });
   // 新设的自动补货时间如果今天已经过了，就从明天开始：不然一保存就会立刻补一次，把今天卖掉的库存又加回来
   const at = data.autoRestockTime;
   if (at && at !== old.autoRestockTime && cnHM() >= at) {
-    await C('counters').doc('auto-restock').set({ data: { date: cnDate(), at: now(), skipped: true } });
+    await C('counters')
+      .doc('auto-restock')
+      .set({ data: { date: cnDate(), at: now(), skipped: true } });
   }
   return getSettings();
 }
 
 module.exports = {
-  login, joinAdmin, isAdmin, staff, removeStaff, renameStaff, transferOwner, inviteInfo, setInviteCode, dashboard, stats,
-  adminOrders, adminOrder, serveOrder, shipOrder, completeOrder, deleteOrder, groupSummary, tableQrcode, saveSettings,
-  requireOwner, restoreOrder, inviteWeakness, OWNER_SETTINGS, inStoreDeadline,
+  login,
+  joinAdmin,
+  isAdmin,
+  staff,
+  removeStaff,
+  renameStaff,
+  transferOwner,
+  inviteInfo,
+  setInviteCode,
+  dashboard,
+  stats,
+  adminOrders,
+  adminOrder,
+  serveOrder,
+  shipOrder,
+  completeOrder,
+  deleteOrder,
+  groupSummary,
+  tableQrcode,
+  saveSettings,
+  requireOwner,
+  restoreOrder,
+  inviteWeakness,
+  OWNER_SETTINGS,
+  inStoreDeadline,
 };

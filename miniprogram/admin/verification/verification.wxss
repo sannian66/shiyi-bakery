@@ -1,21 +1,78 @@
-@import "../admin.wxss";
-.title { margin-bottom: var(--sp-2); }
-.scan { margin: var(--sp-4) 0; }
-.code-row { display: flex; align-items: center; }
-.code-row > input + view { margin-left: var(--sp-2); } /* flex gap 在 iOS 14.5 以下不生效，改用相邻兄弟 margin（评审2-UI #12） */
-.code-input { flex: 1; min-width: 0; padding: var(--sp-2h); background: var(--paper-2); border-radius: var(--r-sm); font-size: var(--fs-body); }
-.error { color: var(--stamp-ink); line-height: 1.8; padding-top: var(--sp-2); }
-.preview { margin-top: var(--sp-4); }
-.order-no { font-size: var(--fs-body); }
-.status { font-size: var(--fs-body); }
-.window { padding: var(--sp-2h) 0; border-bottom: 2rpx dashed var(--line); }
-.goods { display: flex; justify-content: space-between; padding: var(--sp-2h) 0; border-bottom: 2rpx dashed var(--line); }
-.confirm { margin-top: var(--sp-3); }
-.detail { text-align: center; padding: var(--sp-3) 0 0; }
-.section { margin: var(--sp-4h) 0 var(--sp-3); }
-.order { margin-bottom: var(--sp-2h); line-height: 1.9; }
-.date-row { display: flex; margin: var(--sp-2h) 0; }
-.date-row > picker + picker { margin-left: var(--sp-2h); }
-.date-row picker { flex: 1; }
-.picker { background: var(--paper); padding: var(--sp-2h); border-radius: var(--r-sm); }
-.extend-panel { padding: var(--sp-3) 0 0; }
+@import '../admin.wxss';
+.title {
+  margin-bottom: var(--sp-2);
+}
+.scan {
+  margin: var(--sp-4) 0;
+}
+.code-row {
+  display: flex;
+  align-items: center;
+}
+.code-row > input + view {
+  margin-left: var(--sp-2);
+} /* flex gap 在 iOS 14.5 以下不生效，改用相邻兄弟 margin（评审2-UI #12） */
+.code-input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--sp-2h);
+  background: var(--paper-2);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-body);
+}
+.error {
+  color: var(--stamp-ink);
+  line-height: 1.8;
+  padding-top: var(--sp-2);
+}
+.preview {
+  margin-top: var(--sp-4);
+}
+.order-no {
+  font-size: var(--fs-body);
+}
+.status {
+  font-size: var(--fs-body);
+}
+.window {
+  padding: var(--sp-2h) 0;
+  border-bottom: 2rpx dashed var(--line);
+}
+.goods {
+  display: flex;
+  justify-content: space-between;
+  padding: var(--sp-2h) 0;
+  border-bottom: 2rpx dashed var(--line);
+}
+.confirm {
+  margin-top: var(--sp-3);
+}
+.detail {
+  text-align: center;
+  padding: var(--sp-3) 0 0;
+}
+.section {
+  margin: var(--sp-4h) 0 var(--sp-3);
+}
+.order {
+  margin-bottom: var(--sp-2h);
+  line-height: 1.9;
+}
+.date-row {
+  display: flex;
+  margin: var(--sp-2h) 0;
+}
+.date-row > picker + picker {
+  margin-left: var(--sp-2h);
+}
+.date-row picker {
+  flex: 1;
+}
+.picker {
+  background: var(--paper);
+  padding: var(--sp-2h);
+  border-radius: var(--r-sm);
+}
+.extend-panel {
+  padding: var(--sp-3) 0 0;
+}

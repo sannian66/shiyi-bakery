@@ -6,15 +6,22 @@ function load() {
   if (!carts) carts = wx.getStorageSync(KEY) || {};
   return carts;
 }
-function save() { wx.setStorageSync(KEY, carts); }
+function save() {
+  wx.setStorageSync(KEY, carts);
+}
 
-function lines(scope) { return (load()[scope] || []).filter((l) => l.qty > 0); }
+function lines(scope) {
+  return (load()[scope] || []).filter((l) => l.qty > 0);
+}
 
 /** 增减数量；line 需含 productId/skuId/name/skuName/price/image，max 为可买上限（null 不限） */
 function change(scope, line, delta) {
   const list = load()[scope] || (carts[scope] = []);
   let l = list.find((x) => x.productId === line.productId && x.skuId === line.skuId);
-  if (!l) { l = { ...line, qty: 0 }; list.push(l); }
+  if (!l) {
+    l = { ...line, qty: 0 };
+    list.push(l);
+  }
   Object.assign(l, { price: line.price, name: line.name, skuName: line.skuName, image: line.image, max: line.max });
   const next = l.qty + delta;
   if (delta > 0 && l.max != null && next > l.max) {
@@ -27,13 +34,18 @@ function change(scope, line, delta) {
   return true;
 }
 
-function clear(scope) { load(); delete carts[scope]; save(); }
+function clear(scope) {
+  load();
+  delete carts[scope];
+  save();
+}
 
 function summary(scope) {
   const ls = lines(scope);
   const byProduct = {};
   const bySku = {};
-  let count = 0, total = 0;
+  let count = 0,
+    total = 0;
   ls.forEach((l) => {
     byProduct[l.productId] = (byProduct[l.productId] || 0) + l.qty;
     bySku[l.productId + '|' + l.skuId] = l.qty;
@@ -54,16 +66,22 @@ function sync(scope, products) {
   const map = {};
   products.forEach((p) => p.skus.forEach((s) => (map[p._id + '|' + s.id] = { p, s })));
   const label = (l) => l.name + (l.skuName && l.skuName !== '默认' ? '（' + l.skuName + '）' : '');
-  carts[scope] = list.filter((l) => l.qty > 0).map((l) => {
-    const hit = map[l.productId + '|' + l.skuId];
-    if (!hit) { changes.removed.push(label(l)); return null; }
-    const { p, s } = hit;
-    const qty = s.stock != null ? Math.min(l.qty, s.stock) : l.qty;
-    const next = { ...l, price: s.price, name: p.name, skuName: s.name, max: s.stock, qty };
-    if (qty <= 0) changes.removed.push(label(next));
-    else if (qty < l.qty) changes.reduced.push({ name: label(next), qty });
-    return next;
-  }).filter((l) => l && l.qty > 0);
+  carts[scope] = list
+    .filter((l) => l.qty > 0)
+    .map((l) => {
+      const hit = map[l.productId + '|' + l.skuId];
+      if (!hit) {
+        changes.removed.push(label(l));
+        return null;
+      }
+      const { p, s } = hit;
+      const qty = s.stock != null ? Math.min(l.qty, s.stock) : l.qty;
+      const next = { ...l, price: s.price, name: p.name, skuName: s.name, max: s.stock, qty };
+      if (qty <= 0) changes.removed.push(label(next));
+      else if (qty < l.qty) changes.reduced.push({ name: label(next), qty });
+      return next;
+    })
+    .filter((l) => l && l.qty > 0);
   save();
   return changes;
 }
@@ -72,8 +90,13 @@ function sync(scope, products) {
 function syncNotice(changes) {
   if (!changes) return '';
   const parts = [];
-  if (changes.removed.length) parts.push(changes.removed.slice(0, 2).join('、') + (changes.removed.length > 2 ? '等' : '') + ' 已售罄或下架，已从托盘移除');
-  changes.reduced.slice(0, 2).forEach((r) => parts.push(r.name + ' 只剩 ' + r.qty + ' 份，托盘已改为 ' + r.qty + ' 份'));
+  if (changes.removed.length)
+    parts.push(
+      changes.removed.slice(0, 2).join('、') + (changes.removed.length > 2 ? '等' : '') + ' 已售罄或下架，已从托盘移除',
+    );
+  changes.reduced
+    .slice(0, 2)
+    .forEach((r) => parts.push(r.name + ' 只剩 ' + r.qty + ' 份，托盘已改为 ' + r.qty + ' 份'));
   return parts.join('；');
 }
 

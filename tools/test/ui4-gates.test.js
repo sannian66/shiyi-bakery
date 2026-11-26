@@ -18,7 +18,8 @@ const tmp = (filesMap) => {
 test('P3-7 输入框读屏名称门禁：没有 aria-label/placeholder 的输入框被拦下，当前代码全部通过', () => {
   const dir = tmp({
     'a/a.wxml':
-      '<view><text class="field-label">邮费</text><input value="{{x}}" bindinput="on" />\n<input aria-label="说明" />\n<textarea placeholder="备注"></textarea><!-- <input /> --></view>',
+      '<view><text class="field-label">邮费</text><input value="{{x}}" bindinput="on" />\n' +
+      '<input aria-label="说明" />\n<textarea placeholder="备注"></textarea><!-- <input /> --></view>',
   });
   assert.deepEqual(gates.unlabeledInputs(dir), ['a/a.wxml:1']);
   assert.deepEqual(gates.unlabeledInputs(), []);
@@ -54,7 +55,9 @@ test('P3-10 动态桌名印章不用手写字体：.stamp.dyn 改系统字体，
 test('P3-14 文案统一门禁：旧写法被拦下，当前代码全部通过', () => {
   const dir = tmp({
     'a/a.wxml':
-      '<view>再试一次</view>\n<view>订单没刷新成功 · 点这里再试</view>\n<text>{{n}} 人接龙</text>\n<text>{{n}} 人已接龙</text>\n<empty text="菜单没拿到，{{e}}"/>\n<text class="chip">还剩 {{item.cd}}</text>\n<text>余额没拿到 · 重试</text>',
+      '<view>再试一次</view>\n<view>订单没刷新成功 · 点这里再试</view>\n' +
+      '<text>{{n}} 人接龙</text>\n<text>{{n}} 人已接龙</text>\n<empty text="菜单没拿到，{{e}}"/>\n' +
+      '<text class="chip">还剩 {{item.cd}}</text>\n<text>余额没拿到 · 重试</text>',
   });
   assert.deepEqual(
     gates.copyIssues(dir).map((x) => x.split(' ')[0]),

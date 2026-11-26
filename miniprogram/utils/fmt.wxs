@@ -38,4 +38,13 @@ function pct(stock, sold) {
   var p = Math.round(((sold || 0) / stock) * 100);
   return p > 100 ? 100 : p;
 }
-module.exports = { money: money, yuan: yuan, signed: signed, img: img, thumb: thumb, cover: cover, left: left, pct: pct };
+module.exports = {
+  money: money,
+  yuan: yuan,
+  signed: signed,
+  img: img,
+  thumb: thumb,
+  cover: cover,
+  left: left,
+  pct: pct
+};

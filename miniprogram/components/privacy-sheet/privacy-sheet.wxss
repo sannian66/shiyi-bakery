@@ -1,5 +1,22 @@
-.pv-body { padding: var(--sp-2) var(--sp-4) var(--sp-4); font-size: var(--fs-body); line-height: 1.7; color: var(--ink); }
-.pv-link { color: var(--sky-ink); text-decoration: underline; }
-.pv-foot { display: flex; padding: var(--sp-2) var(--sp-4) calc(var(--sp-3) + env(safe-area-inset-bottom)); }
-.pv-no { flex: 1; margin-right: var(--sp-2); }
-.pv-yes { flex: 2; margin: 0; }
+.pv-body {
+  padding: var(--sp-2) var(--sp-4) var(--sp-4);
+  font-size: var(--fs-body);
+  line-height: 1.7;
+  color: var(--ink);
+}
+.pv-link {
+  color: var(--sky-ink);
+  text-decoration: underline;
+}
+.pv-foot {
+  display: flex;
+  padding: var(--sp-2) var(--sp-4) calc(var(--sp-3) + env(safe-area-inset-bottom));
+}
+.pv-no {
+  flex: 1;
+  margin-right: var(--sp-2);
+}
+.pv-yes {
+  flex: 2;
+  margin: 0;
+}

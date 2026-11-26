@@ -1,6 +1,11 @@
 /* 系统字体（动态提示不用手写字子集）；对比度用 --stamp-ink 白字 5.91:1 */
 .mock-banner {
-  margin: 0 0 var(--sp-1h, 12rpx); padding: var(--sp-1, 8rpx) var(--sp-3, 24rpx);
-  background: var(--stamp-ink, #a9442e); color: #fff;
-  font-size: var(--fs-sm, 24rpx); line-height: 1.5; text-align: center; letter-spacing: 1rpx;
+  margin: 0 0 var(--sp-1h, 12rpx);
+  padding: var(--sp-1, 8rpx) var(--sp-3, 24rpx);
+  background: var(--stamp-ink, #a9442e);
+  color: #fff;
+  font-size: var(--fs-sm, 24rpx);
+  line-height: 1.5;
+  text-align: center;
+  letter-spacing: 1rpx;
 }

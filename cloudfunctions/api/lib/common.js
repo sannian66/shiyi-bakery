@@ -6,16 +6,45 @@ const db = cloud.database();
 const _ = db.command;
 const C = (name) => db.collection(name);
 
-const COLLECTIONS = ['users', 'categories', 'products', 'tables', 'groups', 'orders', 'settings', 'counters',
-  'payments', 'refunds', 'ledger', 'topups', 'order_changes', 'verifications', 'shipments', 'shipment_batches', 'integration_events', 'shipping_refund_batches',
-  'label_printer_pairs', 'label_printers', 'label_print_jobs', 'errors', 'product_logs', 'payment_callbacks', 'verification_qrcodes'];
+const COLLECTIONS = [
+  'users',
+  'categories',
+  'products',
+  'tables',
+  'groups',
+  'orders',
+  'settings',
+  'counters',
+  'payments',
+  'refunds',
+  'ledger',
+  'topups',
+  'order_changes',
+  'verifications',
+  'shipments',
+  'shipment_batches',
+  'integration_events',
+  'shipping_refund_batches',
+  'label_printer_pairs',
+  'label_printers',
+  'label_print_jobs',
+  'errors',
+  'product_logs',
+  'payment_callbacks',
+  'verification_qrcodes',
+];
 // 集合清单版本：新增集合时改这个数，冷启动只读一次 counters/schema 标记，缺失时才建集合。
 const SCHEMA_VERSION = COLLECTIONS.length + ':2026-11-26';
 
 class BizError extends Error {
-  constructor(msg, code = 400) { super(msg); this.code = code; }
+  constructor(msg, code = 400) {
+    super(msg);
+    this.code = code;
+  }
 }
-const bad = (msg, code) => { throw new BizError(msg, code); };
+const bad = (msg, code) => {
+  throw new BizError(msg, code);
+};
 
 const now = () => Date.now();
 
@@ -54,11 +83,19 @@ function cnDayStart(ts = now()) {
 }
 
 /** SDK 对「文档或集合不存在」会抛错；只有这类错误当作 null，网络、限流、权限等异常继续抛出。 */
-const NOT_FOUND_CODES = [-502004, -502005, 'DATABASE_DOCUMENT_NOT_EXIST', 'DATABASE_COLLECTION_NOT_EXIST', 'RESOURCE_NOT_FOUND'];
+const NOT_FOUND_CODES = [
+  -502004,
+  -502005,
+  'DATABASE_DOCUMENT_NOT_EXIST',
+  'DATABASE_COLLECTION_NOT_EXIST',
+  'RESOURCE_NOT_FOUND',
+];
 function isNotFound(e) {
   if (!e) return false;
   if (NOT_FOUND_CODES.includes(e.errCode) || NOT_FOUND_CODES.includes(e.code)) return true;
-  return /cannot find document|does not exist|not exists?\b|document.*not found|collection.*not (exist|found)|不存在/i.test(String(e.errMsg || e.message || ''));
+  return /cannot find document|does not exist|not exists?\b|document.*not found|collection.*not (exist|found)|不存在/i.test(
+    String(e.errMsg || e.message || ''),
+  );
 }
 // 空 id 的文档不可能存在：直接当“不存在”，不把空 id 交给 SDK（真实 SDK 对空 docId 抛参数错误，会变成 500）。
 const blankId = (id) => id === undefined || id === null || String(id) === '';
@@ -77,12 +114,14 @@ async function txGet(tx, coll, id) {
   if (blankId(id)) return null;
   try {
     const r = await tx.collection(coll).doc(String(id)).get();
-    return r && r.data || null;
+    return (r && r.data) || null;
   } catch (e) {
     if (isNotFound(e)) return null;
     throw e;
   }
 }
+/** 事务内用 txGet，事务外（只读报价等）用 getDoc；两者都只把“不存在”当 null。 */
+const readDoc = (tx, coll, id) => (tx ? txGet(tx, coll, id) : getDoc(coll, id));
 
 /** 读取上限：任何「取全部」都不允许无上限读取（云函数 60 秒、回包 1MB）。 */
 const READ_CAP = 5000;
@@ -112,32 +151,55 @@ async function getAllCapped(query, max = 1000) {
  * 1 分钟后的下一次调用重试，不再静默吞掉。新集合的客户端读写权限按 security-rules/ 与上线指南设置（云函数不受影响）。
  */
 const ALREADY_EXISTS = /table exist|already exist|ALREADY_EXIST|已存在|^exists$/i;
-const isAlreadyExists = (e) => !!e && (ALREADY_EXISTS.test(String(e.errMsg || e.message || '')) || ALREADY_EXISTS.test(String(e.errCode || e.code || '')));
+const isAlreadyExists = (e) =>
+  !!e &&
+  (ALREADY_EXISTS.test(String(e.errMsg || e.message || '')) || ALREADY_EXISTS.test(String(e.errCode || e.code || '')));
 const SCHEMA_RETRY_MS = 60e3;
 let ensured = false;
 let ensuring = null;
 let schemaFailedAt = 0;
 async function createMissingCollections() {
   const failed = [];
-  await Promise.all(COLLECTIONS.map((n) => db.createCollection(n).catch((e) => { if (!isAlreadyExists(e)) failed.push({ name: n, e }); })));
+  await Promise.all(
+    COLLECTIONS.map((n) =>
+      db.createCollection(n).catch((e) => {
+        if (!isAlreadyExists(e)) failed.push({ name: n, e });
+      }),
+    ),
+  );
   return failed;
 }
 async function ensureCollections() {
   if (ensured || now() - schemaFailedAt < SCHEMA_RETRY_MS) return;
-  if (!ensuring) ensuring = (async () => {
-    let mark = null;
-    try { mark = await getDoc('counters', 'schema'); } catch (e) { mark = null; }
-    if (!mark || mark.version !== SCHEMA_VERSION) {
-      const failed = await createMissingCollections();
-      if (failed.length) {
-        schemaFailedAt = now();
-        await logError('schema', failed.map((f) => f.name).join(','), failed[0].e, { failed: failed.map((f) => f.name) });
-        return; // 不写标记，稍后重试
+  if (!ensuring)
+    ensuring = (async () => {
+      let mark = null;
+      try {
+        mark = await getDoc('counters', 'schema');
+      } catch (e) {
+        mark = null;
       }
-      try { await C('counters').doc('schema').set({ data: { version: SCHEMA_VERSION, at: now() } }); } catch (e) { console.error('schema mark', e && e.message); }
-    }
-    ensured = true;
-  })().finally(() => { ensuring = null; });
+      if (!mark || mark.version !== SCHEMA_VERSION) {
+        const failed = await createMissingCollections();
+        if (failed.length) {
+          schemaFailedAt = now();
+          await logError('schema', failed.map((f) => f.name).join(','), failed[0].e, {
+            failed: failed.map((f) => f.name),
+          });
+          return; // 不写标记，稍后重试
+        }
+        try {
+          await C('counters')
+            .doc('schema')
+            .set({ data: { version: SCHEMA_VERSION, at: now() } });
+        } catch (e) {
+          console.error('schema mark', e && e.message);
+        }
+      }
+      ensured = true;
+    })().finally(() => {
+      ensuring = null;
+    });
   return ensuring;
 }
 
@@ -146,13 +208,22 @@ async function ensureCollections() {
  * scope 如 'refund'、'balance'、'late'；refId 为相关单据 id。
  */
 async function logError(scope, refId, e, extra) {
-  const row = { scope: String(scope || '').slice(0, 40), refId: String(refId || '').slice(0, 80),
-    code: String(e && (e.code || e.errCode) || '').slice(0, 60), msg: String(e && (e.message || e.errMsg) || e || '').slice(0, 300), at: now() };
+  const row = {
+    scope: String(scope || '').slice(0, 40),
+    refId: String(refId || '').slice(0, 80),
+    code: String((e && (e.code || e.errCode)) || '').slice(0, 60),
+    msg: String((e && (e.message || e.errMsg)) || e || '').slice(0, 300),
+    at: now(),
+  };
   const safe = (k, v) => (/openid|secret|token|sign|key/i.test(k) ? undefined : v);
   if (extra && typeof extra === 'object') row.extra = String(JSON.stringify(extra, safe) || '').slice(0, 1000);
   if (extra && typeof extra.action === 'string') row.action = extra.action.slice(0, 60); // 评审3 P2-9：维护子任务 / 意外 500 带上 action，便于在 errors 里筛
   console.error('[' + row.scope + ']', row.refId, row.code, row.msg);
-  try { await C('errors').add({ data: row }); } catch (err) { console.error('logError write failed', err && err.message); }
+  try {
+    await C('errors').add({ data: row });
+  } catch (err) {
+    console.error('logError write failed', err && err.message);
+  }
   return row;
 }
 /** 便于 promise.catch(logFail('refund', id)) 的写法 */
@@ -161,7 +232,9 @@ const logFail = (scope, refId, extra) => (e) => logError(scope, refId, e, extra)
 /** 给外部调用（微信支付等）加显式超时：超时抛 code=TIMEOUT，结果视为「不确定」，由调用方按退避重试/核对。 */
 function withTimeout(promise, ms, label = '外部接口') {
   let timer;
-  const t = new Promise((_resolve, reject) => { timer = setTimeout(() => reject(Object.assign(new Error(label + '超时'), { code: 'TIMEOUT' })), ms); });
+  const t = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error(label + '超时'), { code: 'TIMEOUT' })), ms);
+  });
   return Promise.race([promise, t]).finally(() => clearTimeout(timer));
 }
 
@@ -177,8 +250,16 @@ async function quoteSecret() {
     const cur = await txGet(tx, 'settings', 'secret');
     if (cur && cur.quoteSecret) return cur.quoteSecret;
     const secret = crypto.randomBytes(32).toString('hex');
-    if (cur) await tx.collection('settings').doc('secret').update({ data: { quoteSecret: secret } });
-    else await tx.collection('settings').doc('secret').set({ data: { quoteSecret: secret } });
+    if (cur)
+      await tx
+        .collection('settings')
+        .doc('secret')
+        .update({ data: { quoteSecret: secret } });
+    else
+      await tx
+        .collection('settings')
+        .doc('secret')
+        .set({ data: { quoteSecret: secret } });
     return secret;
   });
   return quoteSecretCache;
@@ -186,7 +267,10 @@ async function quoteSecret() {
 const canonical = (data) => (typeof data === 'string' ? data : JSON.stringify(data));
 /** 报价签名：HMAC-SHA256(服务端密钥, data)，data 为字符串或可 JSON 序列化对象，返回 64 位十六进制。 */
 async function quoteSign(data) {
-  return crypto.createHmac('sha256', await quoteSecret()).update(canonical(data)).digest('hex');
+  return crypto
+    .createHmac('sha256', await quoteSecret())
+    .update(canonical(data))
+    .digest('hex');
 }
 /** 校验报价签名（常量时间比较）；签名格式不对直接 false。 */
 async function quoteVerify(data, sig) {
@@ -195,7 +279,11 @@ async function quoteVerify(data, sig) {
   return crypto.timingSafeEqual(expect, Buffer.from(sig, 'hex'));
 }
 /** 测试用：清掉进程内密钥缓存（内存数据库重置后） */
-const resetSecretCache = () => { quoteSecretCache = ''; ensured = false; schemaFailedAt = 0; };
+const resetSecretCache = () => {
+  quoteSecretCache = '';
+  ensured = false;
+  schemaFailedAt = 0;
+};
 
 // ---------- 店铺设置 ----------
 const DEFAULT_SETTINGS = {
@@ -208,47 +296,48 @@ const DEFAULT_SETTINGS = {
   phone: '',
   hours: '10:00 – 19:00',
   dineinOpen: true,
-  pickupOpen: true,         // 到店自取：先下单，晚点来店里拿
+  pickupOpen: true, // 到店自取：先下单，晚点来店里拿
   mailOpen: true,
-  shippingFee: 1200,        // 固定邮费（分）
-  freeShippingOver: 12800,  // 满多少包邮（分），0 = 不包邮
+  shippingFee: 1200, // 固定邮费（分）
+  freeShippingOver: 12800, // 满多少包邮（分），0 = 不包邮
   mailNote: '顺丰冷链，下单后 2–3 天内烤好发出',
-  autoRestockTime: '',      // 每天几点自动补货（HH:mm），空 = 不自动，要手动点「一键补货」
+  autoRestockTime: '', // 每天几点自动补货（HH:mm），空 = 不自动，要手动点「一键补货」
 
   // ---------- 满减 ----------
   // 每张订单单独判断：满 over 减 off（分）。一单只取最高的一档，不叠加；只算商品金额，不含运费
   fullReduceTiers: [],
 
   // ---------- 同城配送（外卖） ----------
-  deliveryOpen: true,       // 外卖接单开关
+  deliveryOpen: true, // 外卖接单开关
   // 按直线距离分档：maxM = 这一档最远多少米（含），fee = 这一档配送费（分）
   deliveryTiers: [],
-  deliveryMaxM: 5000,       // 跑腿最远距离；普通点单超范围不允许邮寄
-  deliveryFreeOver: 0,      // 商品满多少免配送费（分），0 = 不免
+  deliveryMaxM: 5000, // 跑腿最远距离；普通点单超范围不允许邮寄
+  deliveryFreeOver: 0, // 商品满多少免配送费（分），0 = 不免
   deliveryNote: '同城配送，按距离收配送费',
 
   // ---------- 联系店家 ----------
-  contactPhone: '',         // 顾客「联系店家」拨打的电话，空 = 用上面的电话
-  contactQrcode: '',        // 企业微信二维码（云存储 fileID）
+  contactPhone: '', // 顾客「联系店家」拨打的电话，空 = 用上面的电话
+  contactQrcode: '', // 企业微信二维码（云存储 fileID）
   heroProductId: '',
-  heroProductIds: [],       // 首页特色商品轮播，按店铺设置中的顺序
+  heroProductIds: [], // 首页特色商品轮播，按店铺设置中的顺序
   brandStoryImage: '/images/story.jpg',
   brandStoryBlocks: [],
   scheduleEnabled: false,
-  openingHours: [],         // [{ day: 0..6, slots: [{ start: '10:00', end: '19:00' }] }]
+  openingHours: [], // [{ day: 0..6, slots: [{ start: '10:00', end: '19:00' }] }]
   temporarilyClosed: false,
-  pauseUntil: 0,            // 0 = 手动恢复；到期后暂停自动失效
+  pauseUntil: 0, // 0 = 手动恢复；到期后暂停自动失效
   pauseReason: '',
   rechargeOpen: false,
-  topupTiers: [],           // 分；等额充值，不送余额
-  memberLevels: [],         // [{ id, name, threshold: 分 }]
+  topupTiers: [], // 分；等额充值，不送余额
+  memberLevels: [], // [{ id, name, threshold: 分 }]
 };
 
 async function getSettings() {
   const doc = await getDoc('settings', 'shop');
   // 深拷贝：设置里有数组（满减档位、配送阶梯），直接共用默认值会被后续修改带跑
   const s = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
-  if (doc) for (const k of Object.keys(DEFAULT_SETTINGS)) if (doc[k] !== undefined) s[k] = JSON.parse(JSON.stringify(doc[k]));
+  if (doc)
+    for (const k of Object.keys(DEFAULT_SETTINGS)) if (doc[k] !== undefined) s[k] = JSON.parse(JSON.stringify(doc[k]));
   if (doc && doc.heroProductIds === undefined && doc.heroProductId) s.heroProductIds = [doc.heroProductId];
   s.heroProductId = s.heroProductIds[0] || '';
   return s;
@@ -261,7 +350,11 @@ const MAX_TIERS = 10;
  * 外站 https、别的云环境文件不能新写入（防追踪外链和不当内容）；keep 是这条记录原来已存的地址，原样提交不拦（兼容旧数据）。
  */
 const currentEnvId = () => {
-  try { return String(cloud.getWXContext().ENV || ''); } catch (_) { return ''; }
+  try {
+    return String(cloud.getWXContext().ENV || '');
+  } catch (_) {
+    return '';
+  }
 };
 function imageAllowed(image) {
   if (/^\/images\/[\w\-./]+$/.test(image)) return !image.includes('..');
@@ -276,7 +369,11 @@ function cleanImageUrl(v, max = 500, keep = []) {
   return image;
 }
 /** 收集一条记录里已存的图片地址（作 keep）。 */
-const storedImages = (...vals) => vals.flat(Infinity).flatMap((v) => typeof v === 'string' ? [v] : v && typeof v === 'object' ? [v.image, v.src] : []).filter((v) => typeof v === 'string' && v);
+const storedImages = (...vals) =>
+  vals
+    .flat(Infinity)
+    .flatMap((v) => (typeof v === 'string' ? [v] : v && typeof v === 'object' ? [v.image, v.src] : []))
+    .filter((v) => typeof v === 'string' && v);
 const IMAGE_SETTINGS = ['brandStoryImage', 'contactQrcode'];
 
 /** 保存受控图文块，不存任意 HTML；旧纯文本可作为一个段落读取。 */
@@ -284,46 +381,53 @@ function cleanContentBlocks(list, keep = []) {
   if (!Array.isArray(list)) return [];
   if (list.length > 60) bad('图文内容最多60块');
   const seen = new Set();
-  return list.map((b, i) => {
-    const type = ['heading', 'paragraph', 'image'].includes(b && b.type) ? b.type : 'paragraph';
-    const id = str(b && b.id, 40) || 'block-' + i;
-    if (seen.has(id)) bad('图文内容标识重复');
-    seen.add(id);
-    if (type === 'image') {
-      return { id, type, image: cleanImageUrl(b.image || b.src, 500, keep) };
-    }
-    return { id, type, text: str(b && b.text, 4000), bold: !!(b && b.bold) };
-  }).filter((b) => b.type === 'image' ? b.image : b.text);
+  return list
+    .map((b, i) => {
+      const type = ['heading', 'paragraph', 'image'].includes(b && b.type) ? b.type : 'paragraph';
+      const id = str(b && b.id, 40) || 'block-' + i;
+      if (seen.has(id)) bad('图文内容标识重复');
+      seen.add(id);
+      if (type === 'image') {
+        return { id, type, image: cleanImageUrl(b.image || b.src, 500, keep) };
+      }
+      return { id, type, text: str(b && b.text, 4000), bold: !!(b && b.bold) };
+    })
+    .filter((b) => (b.type === 'image' ? b.image : b.text));
 }
 
 function cleanOpeningHours(list) {
   if (!Array.isArray(list)) return [];
   const days = new Set();
-  return list.map((d) => {
-    const day = Number(d && d.day);
-    if (!Number.isInteger(day) || day < 0 || day > 6 || days.has(day)) bad('每周营业日期无效或重复');
-    days.add(day);
-    const slots = (Array.isArray(d.slots) ? d.slots : []).map((s) => {
-      if (!s || !isHM(s.start) || !isHM(s.end) || s.start === s.end) bad('请填写有效的营业起止时间');
-      return { start: String(s.start), end: String(s.end) };
-    });
-    if (slots.length > 4) bad('每天最多设置4段营业时间');
-    return { day, slots };
-  }).sort((a, b) => a.day - b.day);
+  return list
+    .map((d) => {
+      const day = Number(d && d.day);
+      if (!Number.isInteger(day) || day < 0 || day > 6 || days.has(day)) bad('每周营业日期无效或重复');
+      days.add(day);
+      const slots = (Array.isArray(d.slots) ? d.slots : []).map((s) => {
+        if (!s || !isHM(s.start) || !isHM(s.end) || s.start === s.end) bad('请填写有效的营业起止时间');
+        return { start: String(s.start), end: String(s.end) };
+      });
+      if (slots.length > 4) bad('每天最多设置4段营业时间');
+      return { day, slots };
+    })
+    .sort((a, b) => a.day - b.day);
 }
 
 function cleanMemberLevels(list) {
   if (!Array.isArray(list)) return [];
   const ids = new Set();
   if (list.length > 20) bad('会员等级最多20级');
-  return list.map((l, i) => {
-    const id = str(l && l.id, 40) || 'level-' + i;
-    const name = str(l && l.name, 30);
-    const threshold = Number(l && l.threshold);
-    if (!name || !Number.isSafeInteger(threshold) || threshold < 0 || ids.has(id)) bad('请填写有效的会员名称、门槛和独立标识');
-    ids.add(id);
-    return { id, name, threshold };
-  }).sort((a, b) => a.threshold - b.threshold);
+  return list
+    .map((l, i) => {
+      const id = str(l && l.id, 40) || 'level-' + i;
+      const name = str(l && l.name, 30);
+      const threshold = Number(l && l.threshold);
+      if (!name || !Number.isSafeInteger(threshold) || threshold < 0 || ids.has(id))
+        bad('请填写有效的会员名称、门槛和独立标识');
+      ids.add(id);
+      return { id, name, threshold };
+    })
+    .sort((a, b) => a.threshold - b.threshold);
 }
 
 /** 满减档位：只保留 0 < 减免 < 门槛 的档，按门槛从低到高 */
@@ -346,41 +450,91 @@ function cleanDeliveryTiers(list) {
     .slice(0, MAX_TIERS);
 }
 
-function cleanSettings(patch, keep) { // keep：已存图片，见 cleanImageUrl
+/** 有专门清洗规则的设置项：(值, 已存图片) → 清洗后的值。 */
+const SETTING_CLEANERS = {
+  fullReduceTiers: (v) => cleanFullReduce(v),
+  deliveryTiers: (v) => cleanDeliveryTiers(v),
+  openingHours: (v) => cleanOpeningHours(v),
+  brandStoryBlocks: (v, keep) => cleanContentBlocks(v, keep),
+  memberLevels: (v) => cleanMemberLevels(v),
+  heroProductIds: (v) => {
+    if (!Array.isArray(v) || v.length > 10 || v.some((id) => typeof id !== 'string' || !id.trim() || id.length > 100))
+      bad('特色商品最多选择10个有效商品');
+    return [...new Set(v.map((id) => id.trim()))];
+  },
+  topupTiers: (v) => {
+    if (!Array.isArray(v) || v.length > 20 || v.some((n) => !Number.isSafeInteger(Number(n)) || Number(n) <= 0))
+      bad('请填写有效充值档位');
+    return [...new Set(v.map(Number))].sort((a, b) => a - b);
+  },
+};
+/** 普通设置项按默认值的类型清洗（纯函数）。 */
+function cleanPlainSetting(k, def, v) {
+  if (typeof def === 'number')
+    return k === 'latitude' || k === 'longitude' ? Number(v) || 0 : Math.max(0, Math.round(Number(v) || 0));
+  if (typeof def === 'boolean') return !!v;
+  if (k === 'autoRestockTime') return isHM(v) ? String(v) : '';
+  return String(v == null ? '' : v).slice(0, 500);
+}
+function cleanSettings(patch, keep) {
+  // keep：已存图片，见 cleanImageUrl
   const out = {};
   for (const [k, def] of Object.entries(DEFAULT_SETTINGS)) {
     if (!(k in patch)) continue;
     const v = patch[k];
-    if (k === 'fullReduceTiers') { out[k] = cleanFullReduce(v); continue; }
-    if (k === 'deliveryTiers') { out[k] = cleanDeliveryTiers(v); continue; }
-    if (k === 'openingHours') { out[k] = cleanOpeningHours(v); continue; }
-    if (k === 'brandStoryBlocks') { out[k] = cleanContentBlocks(v, keep); continue; }
-    if (k === 'memberLevels') { out[k] = cleanMemberLevels(v); continue; }
-    if (IMAGE_SETTINGS.includes(k)) { out[k] = cleanImageUrl(v, 500, keep); continue; }
-    if (k === 'heroProductIds') {
-      if (!Array.isArray(v) || v.length > 10 || v.some((id) => typeof id !== 'string' || !id.trim() || id.length > 100)) bad('特色商品最多选择10个有效商品');
-      out[k] = [...new Set(v.map((id) => id.trim()))]; continue;
-    }
-    if (k === 'topupTiers') {
-      if (!Array.isArray(v) || v.length > 20 || v.some((n) => !Number.isSafeInteger(Number(n)) || Number(n) <= 0)) bad('请填写有效充值档位');
-      out[k] = [...new Set(v.map(Number))].sort((a, b) => a - b); continue;
-    }
-    if (typeof def === 'number') out[k] = k === 'latitude' || k === 'longitude' ? Number(v) || 0 : Math.max(0, Math.round(Number(v) || 0));
-    else if (typeof def === 'boolean') out[k] = !!v;
-    else if (k === 'autoRestockTime') out[k] = isHM(v) ? String(v) : '';
-    else out[k] = String(v == null ? '' : v).slice(0, 500);
+    if (SETTING_CLEANERS[k]) out[k] = SETTING_CLEANERS[k](v, keep);
+    else if (IMAGE_SETTINGS.includes(k)) out[k] = cleanImageUrl(v, 500, keep);
+    else out[k] = cleanPlainSetting(k, def, v);
   }
   if ('heroProductIds' in out) out.heroProductId = out.heroProductIds[0] || '';
   else if ('heroProductId' in out) out.heroProductIds = out.heroProductId ? [out.heroProductId] : [];
   return out;
 }
 
-const str = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);
+const str = (v, max = 200) =>
+  String(v == null ? '' : v)
+    .trim()
+    .slice(0, max);
 const int = (v, d = 0) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : d);
 
 module.exports = {
-  cloud, db, _, C, BizError, bad, now, txn, cnDate, cnHM, isHM, cnDayStart, getDoc, txGet, isNotFound, getAll, getAllCapped, READ_CAP,
-  ensureCollections, isAlreadyExists, logError, logFail, withTimeout, quoteSecret, quoteSign, quoteVerify, resetSecretCache, COLLECTIONS,
-  getSettings, cleanSettings, DEFAULT_SETTINGS, str, int,
-  cleanContentBlocks, cleanOpeningHours, cleanMemberLevels, cleanImageUrl, storedImages,
+  cloud,
+  db,
+  _,
+  C,
+  BizError,
+  bad,
+  now,
+  txn,
+  cnDate,
+  cnHM,
+  isHM,
+  cnDayStart,
+  getDoc,
+  txGet,
+  readDoc,
+  isNotFound,
+  getAll,
+  getAllCapped,
+  READ_CAP,
+  ensureCollections,
+  isAlreadyExists,
+  logError,
+  logFail,
+  withTimeout,
+  quoteSecret,
+  quoteSign,
+  quoteVerify,
+  resetSecretCache,
+  COLLECTIONS,
+  getSettings,
+  cleanSettings,
+  DEFAULT_SETTINGS,
+  str,
+  int,
+  cleanContentBlocks,
+  cleanOpeningHours,
+  cleanMemberLevels,
+  cleanImageUrl,
+  storedImages,
 };

@@ -1,16 +1,45 @@
 /* 贴着屏幕左边的小书签，宽度 54rpx（后台整页流式页面用 .adm-page 留出边距）；
    层级低于弹层（900），弹层打开时会被遮罩盖住；位置在底部操作条和「+」按钮的上方 */
 .home {
-  position: fixed; left: 0; bottom: calc(env(safe-area-inset-bottom) + var(--bottom-bar-h, 128rpx) + var(--hit, 88rpx) + var(--sp-2h, 20rpx)); z-index: 30;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  width: 54rpx; height: 104rpx; padding-right: 2rpx; box-sizing: border-box;
-  background: var(--card, #fbf8f2); border: 3rpx solid var(--ink, #2f2a26); border-left: none;
+  position: fixed;
+  left: 0;
+  bottom: calc(env(safe-area-inset-bottom) + var(--bottom-bar-h, 128rpx) + var(--hit, 88rpx) + var(--sp-2h, 20rpx));
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 54rpx;
+  height: 104rpx;
+  padding-right: 2rpx;
+  box-sizing: border-box;
+  background: var(--card, #fbf8f2);
+  border: 3rpx solid var(--ink, #2f2a26);
+  border-left: none;
   border-radius: 0 30rpx 36rpx 0 / 0 26rpx 46rpx 0;
   box-shadow: 3rpx 5rpx 0 rgba(47, 42, 38, 0.12);
 }
 /* 可点区域上下各扩 18rpx；向右只扩到卡片内容起点（页边距 + 卡片内边距 = 64rpx），
    不再扩到 88rpx 盖住卡片里的文字和按钮（评审3-UI P3-8）。热区约 64×140rpx */
-.home::after { content: ''; position: absolute; left: 0; right: calc(54rpx - var(--gutter, 32rpx) - var(--sp-4, 32rpx)); top: -18rpx; bottom: -18rpx; }
-.ico { width: 38rpx; height: 38rpx; }
-.t { margin-top: 2rpx; font-size: var(--fs-cap, 22rpx); line-height: 1.2; color: var(--ink-2, #5b524a); white-space: nowrap; }
-.hv { background: var(--paper-2, #efe7d9); }
+.home::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: calc(54rpx - var(--gutter, 32rpx) - var(--sp-4, 32rpx));
+  top: -18rpx;
+  bottom: -18rpx;
+}
+.ico {
+  width: 38rpx;
+  height: 38rpx;
+}
+.t {
+  margin-top: 2rpx;
+  font-size: var(--fs-cap, 22rpx);
+  line-height: 1.2;
+  color: var(--ink-2, #5b524a);
+  white-space: nowrap;
+}
+.hv {
+  background: var(--paper-2, #efe7d9);
+}

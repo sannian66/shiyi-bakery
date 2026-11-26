@@ -4,5 +4,5 @@
 module.exports = {
   ink: '#2f2a26', // --ink
   skyInk: '#3d6a94', // --sky-ink
-  lineUi: '#8f816c', // --line-ui：未激活指示点，纸底 3.38:1
+  lineUi: '#8f816c' // --line-ui：未激活指示点，纸底 3.38:1
 };

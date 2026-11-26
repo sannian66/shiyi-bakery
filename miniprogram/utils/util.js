@@ -30,16 +30,34 @@ function yuanInput(fen) {
 const CN_OFFSET = 8 * 3600e3;
 function cnParts(ts) {
   const d = new Date((ts == null ? Date.now() : Number(ts)) + CN_OFFSET);
-  return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate(), h: d.getUTCHours(), mi: d.getUTCMinutes(), s: d.getUTCSeconds(), wd: d.getUTCDay() };
+  return {
+    y: d.getUTCFullYear(),
+    m: d.getUTCMonth() + 1,
+    d: d.getUTCDate(),
+    h: d.getUTCHours(),
+    mi: d.getUTCMinutes(),
+    s: d.getUTCSeconds(),
+    wd: d.getUTCDay(),
+  };
 }
 /** 'YYYY-MM-DD'（北京时间） */
-function cnDate(ts) { const p = cnParts(ts); return `${p.y}-${pad(p.m)}-${pad(p.d)}`; }
+function cnDate(ts) {
+  const p = cnParts(ts);
+  return `${p.y}-${pad(p.m)}-${pad(p.d)}`;
+}
 /** 'HH:mm'（北京时间） */
-function cnHM(ts) { const p = cnParts(ts); return `${pad(p.h)}:${pad(p.mi)}`; }
+function cnHM(ts) {
+  const p = cnParts(ts);
+  return `${pad(p.h)}:${pad(p.mi)}`;
+}
 /** 北京时间的日期 + 时刻 → 时间戳；date 'YYYY-MM-DD'，hm 'HH:mm' 或 'HH:mm:ss' */
 function cnTs(date, hm = '00:00') {
-  const [y, m, d] = String(date || '').split('-').map(Number);
-  const [h, mi, sec] = String(hm || '00:00').split(':').map(Number);
+  const [y, m, d] = String(date || '')
+    .split('-')
+    .map(Number);
+  const [h, mi, sec] = String(hm || '00:00')
+    .split(':')
+    .map(Number);
   if (!y || !m || !d) return 0;
   return Date.UTC(y, m - 1, d, h || 0, mi || 0, sec || 0) - CN_OFFSET;
 }
@@ -55,19 +73,45 @@ function time(ts, withYear) {
 function countdown(ms) {
   if (ms <= 0) return '00:00';
   const s = Math.floor(ms / 1000);
-  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  const d = Math.floor(s / 86400),
+    h = Math.floor((s % 86400) / 3600),
+    m = Math.floor((s % 3600) / 60),
+    sec = s % 60;
   if (d > 0) return `${d} 天 ${h} 小时`;
   return h > 0 ? `${pad(h)}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
 }
 
 const STATUS = {
-  unpaid: '待付款', paid: '已付款', shipped: '已发货', completed: '已完成', cancelled: '已取消', refunded: '已退款',
+  unpaid: '待付款',
+  paid: '已付款',
+  shipped: '已发货',
+  completed: '已完成',
+  cancelled: '已取消',
+  refunded: '已退款',
 };
 const FULFILLMENT = { dinein: '堂食', pickup: '到店自取', courier: '跑腿配送', express: '快递邮寄' };
 const PREPARATION = { queued: '待制作', preparing: '制作中', ready: '已备好' };
-function fulfillmentOf(o) { return o.fulfillment === 'mail' ? 'express' : o.fulfillment === 'delivery' ? 'courier' : o.fulfillment || ({ group: 'express', mail: 'express', delivery: 'courier', pickup: 'pickup', dinein: 'dinein' }[o.type]) || 'express'; }
+function fulfillmentOf(o) {
+  return o.fulfillment === 'mail'
+    ? 'express'
+    : o.fulfillment === 'delivery'
+      ? 'courier'
+      : o.fulfillment ||
+        { group: 'express', mail: 'express', delivery: 'courier', pickup: 'pickup', dinein: 'dinein' }[o.type] ||
+        'express';
+}
 /** 运单状态兼容读取：后端字段尚在调整（logisticsStatus / shipmentStatus / shipment.status），这里统一归成 created | delivering | exception | reship | '' */
-const SHIP_CREATED = ['created', 'printed', 'printing', 'waiting_pickup', 'awaiting_pickup', 'waybill_created', 'courier_waiting', 'accepted', 'dispatched'];
+const SHIP_CREATED = [
+  'created',
+  'printed',
+  'printing',
+  'waiting_pickup',
+  'awaiting_pickup',
+  'waybill_created',
+  'courier_waiting',
+  'accepted',
+  'dispatched',
+];
 const SHIP_MOVING = ['delivering', 'picked_up', 'in_transit', 'transit', 'shipping'];
 function shipmentState(o) {
   const sh = o && o.shipment && typeof o.shipment === 'object' ? o.shipment : {};
@@ -77,8 +121,15 @@ function shipmentState(o) {
 }
 function statusText(o) {
   if (o.pendingRefundId) return '退款处理中 · 履约暂停';
-  if (o.pendingChange && o.pendingChange.difference > 0 && o.pendingChange.status === 'awaiting_payment') return '待补款 · 店家修改了订单'; // 评审4 P2-3
-  if (o.pendingChangeId || o.changeLock || o.activeChangeId || (o.pendingChange && !['applied', 'completed', 'cancelled', 'expired', 'rejected'].includes(o.pendingChange.status))) return '改单处理中 · 履约暂停';
+  if (o.pendingChange && o.pendingChange.difference > 0 && o.pendingChange.status === 'awaiting_payment')
+    return '待补款 · 店家修改了订单'; // 评审4 P2-3
+  if (
+    o.pendingChangeId ||
+    o.changeLock ||
+    o.activeChangeId ||
+    (o.pendingChange && !['applied', 'completed', 'cancelled', 'expired', 'rejected'].includes(o.pendingChange.status))
+  )
+    return '改单处理中 · 履约暂停';
   // 评审4 P2-2：物流异常 / 退回待重发，后端 shipmentStatus 已换算
   if (o.status === 'shipped' && o.shipmentStatus === 'exception') return '物流异常 · 店家正在处理';
   if (o.status === 'paid' && o.shipmentStatus === 'reship') return '包裹已退回 · 待重新发货';
@@ -88,17 +139,24 @@ function statusText(o) {
     if (ship === 'delivering') return '配送中';
     return PREPARATION[o.preparationStatus] || (o.readyAt ? '已备好' : '待制作');
   }
-  if (o.status === 'completed') { const f = fulfillmentOf(o); return f === 'dinein' ? '已出餐' : f === 'pickup' ? '已取走' : f === 'courier' ? '已送达' : '已完成'; }
+  if (o.status === 'completed') {
+    const f = fulfillmentOf(o);
+    return f === 'dinein' ? '已出餐' : f === 'pickup' ? '已取走' : f === 'courier' ? '已送达' : '已完成';
+  }
   return STATUS[o.status] || '处理中';
 }
 const TYPE = { dinein: '堂食', pickup: '自取', delivery: '外卖', mail: '邮寄', group: '团购' };
 /** O4-P2：有效截止取订单截止（改团会同步）与店员单独延长的较晚者 */
 function pickupTimeText(o, fulfillment) {
-  if (o.pickupStartAt) return time(o.pickupStartAt) + ' — ' + time(Math.max(o.pickupEndAt || 0, o.pickupExtendedUntil || 0));
+  if (o.pickupStartAt)
+    return time(o.pickupStartAt) + ' — ' + time(Math.max(o.pickupEndAt || 0, o.pickupExtendedUntil || 0));
   if (fulfillment !== 'pickup') return '';
   return o.pickupTime ? o.pickupTime + ' 来取' : '尽快来取';
 }
-const timesChangedText = (o) => (o.groupTimesChangedAt && ['unpaid', 'paid'].includes(o.status) ? '店铺在 ' + time(o.groupTimesChangedAt) + ' 调整了领取/发货时间，请以上面的新时间为准' : '');
+const timesChangedText = (o) =>
+  o.groupTimesChangedAt && ['unpaid', 'paid'].includes(o.status)
+    ? '店铺在 ' + time(o.groupTimesChangedAt) + ' 调整了领取/发货时间，请以上面的新时间为准'
+    : '';
 function decorateOrder(o) {
   const items = o.items || [];
   const fulfillment = fulfillmentOf(o);
@@ -106,27 +164,77 @@ function decorateOrder(o) {
   const source = o.source || (o.type === 'group' ? 'group' : 'menu');
   const pending = o.pendingChange;
   return {
-    ...o, items, fulfillment, source, statusText: statusText(o),
+    ...o,
+    items,
+    fulfillment,
+    source,
+    statusText: statusText(o),
     typeText: (source === 'group' ? '团购 · ' : '') + (FULFILLMENT[fulfillment] || '订单'),
     inStore: fulfillment === 'dinein' || fulfillment === 'pickup',
     preparationText: PREPARATION[o.preparationStatus] || (o.readyAt ? '已备好' : '待制作'),
-    locked: !!(o.financialLock || o.pendingRefundId || o.pendingChangeId || o.changeLock || o.activeChangeId || (pending && !['applied', 'completed', 'cancelled', 'expired', 'rejected'].includes(pending.status))),
-    pickupTimeText: pickupTimeText(o, fulfillment), timesChangedText: timesChangedText(o),
-    count, createdText: time(o.createdAt), paidText: time(o.paidAt), shippedText: time(o.shippedAt),
-    addressText: o.address ? `${o.address.province || ''}${o.address.city || ''}${o.address.district || ''} ${o.address.detail || ''}` : '',
+    locked: !!(
+      o.financialLock ||
+      o.pendingRefundId ||
+      o.pendingChangeId ||
+      o.changeLock ||
+      o.activeChangeId ||
+      (pending && !['applied', 'completed', 'cancelled', 'expired', 'rejected'].includes(pending.status))
+    ),
+    pickupTimeText: pickupTimeText(o, fulfillment),
+    timesChangedText: timesChangedText(o),
+    count,
+    createdText: time(o.createdAt),
+    paidText: time(o.paidAt),
+    shippedText: time(o.shippedAt),
+    addressText: o.address
+      ? `${o.address.province || ''}${o.address.city || ''}${o.address.district || ''} ${o.address.detail || ''}`
+      : '',
   };
 }
-const LEDGER_LABELS = { topup: '充值到账', recharge: '充值到账', topup_payment: '充值到账', order_payment: '订单支付', payment: '订单支付', sale: '订单收款', consume: '余额消费', balance_payment: '余额消费', balance_consume: '余额消费', refund: '订单退款', order_refund: '订单退款', balance_refund: '退款回余额', topup_refund: '充值本金退款', adjustment: '余额调整', adjust: '余额调整', change_payment: '改单补款', change_refund: '改单退款', sale_adjustment: '商品退款', payment_resolution: '付款结案' };
+const LEDGER_LABELS = {
+  topup: '充值到账',
+  recharge: '充值到账',
+  topup_payment: '充值到账',
+  order_payment: '订单支付',
+  payment: '订单支付',
+  sale: '订单收款',
+  consume: '余额消费',
+  balance_payment: '余额消费',
+  balance_consume: '余额消费',
+  refund: '订单退款',
+  order_refund: '订单退款',
+  balance_refund: '退款回余额',
+  topup_refund: '充值本金退款',
+  adjustment: '余额调整',
+  adjust: '余额调整',
+  change_payment: '改单补款',
+  change_refund: '改单退款',
+  sale_adjustment: '商品退款',
+  payment_resolution: '付款结案',
+};
 const ledgerLabel = (type) => LEDGER_LABELS[type] || '资金记录';
-const refundLabel = (status) => ({ pending: '待处理', processing: '退款处理中', pending_query: '待核对', succeeded: '退款成功', success: '退款成功', completed: '退款成功', failed: '退款失败', reserved: '已申请', cancelled: '已取消' }[status] || '处理中');
+const refundLabel = (status) =>
+  ({
+    pending: '待处理',
+    processing: '退款处理中',
+    pending_query: '待核对',
+    succeeded: '退款成功',
+    success: '退款成功',
+    completed: '退款成功',
+    failed: '退款失败',
+    reserved: '已申请',
+    cancelled: '已取消',
+  })[status] || '处理中';
 
 /** 从扫码 scene 中解析参数：scene=t%3DT1AB → { t: 'T1AB' } */
 function parseScene(scene) {
   const out = {};
-  decodeURIComponent(scene || '').split('&').forEach((kv) => {
-    const [k, v] = kv.split('=');
-    if (k) out[k] = v || '';
-  });
+  decodeURIComponent(scene || '')
+    .split('&')
+    .forEach((kv) => {
+      const [k, v] = kv.split('=');
+      if (k) out[k] = v || '';
+    });
   return out;
 }
 
@@ -154,6 +262,26 @@ function back(fallback) {
 
 module.exports = {
   back,
-  cnParts, cnDate, cnHM, cnTs, shipmentState, requestId, navigate, money, yuan, signedYuan, parseYuan, yuanInput,
-  time, countdown, statusText, decorateOrder, parseScene, TYPE, pad, fulfillmentOf, ledgerLabel, refundLabel,
+  cnParts,
+  cnDate,
+  cnHM,
+  cnTs,
+  shipmentState,
+  requestId,
+  navigate,
+  money,
+  yuan,
+  signedYuan,
+  parseYuan,
+  yuanInput,
+  time,
+  countdown,
+  statusText,
+  decorateOrder,
+  parseScene,
+  TYPE,
+  pad,
+  fulfillmentOf,
+  ledgerLabel,
+  refundLabel,
 };

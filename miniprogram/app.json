@@ -80,10 +80,7 @@
     "mock-banner": "/components/mock-banner/mock-banner",
     "privacy-sheet": "/components/privacy-sheet/privacy-sheet"
   },
-  "requiredPrivateInfos": [
-    "chooseAddress",
-    "chooseLocation"
-  ],
+  "requiredPrivateInfos": ["chooseAddress", "chooseLocation"],
   "permission": {},
   "style": "v2",
   "componentFramework": "glass-easel",

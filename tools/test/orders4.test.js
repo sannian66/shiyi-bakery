@@ -2,16 +2,9 @@
 // 内存数据库与虚拟时钟，不产生真实支付或物流费用。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Module = require('module');
 const path = require('path');
-const mock = require('./mock-sdk');
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (req, ...rest) { return req === 'wx-server-sdk' ? require.resolve('./mock-sdk') : resolve.call(this, req, ...rest); };
-const load = Module._load;
-Module._load = function (req, parent, ...rest) {
-  if (req === './fulfillment' && parent && /lib\/orders\.js$/.test(parent.filename)) return { providerReady: async () => ({ ready: true }) };
-  return load.call(this, req, parent, ...rest);
-};
+const { mock, stubProviderReady } = require('./helpers');
+stubProviderReady(); // orders 下单只用到 fulfillment.providerReady：用例里一律视为已配置
 const API_DIR = path.resolve(__dirname, '../../cloudfunctions/api');
 const shop = require(path.join(API_DIR, 'shop.config.js'));
 const common = require(path.join(API_DIR, 'lib/common.js'));
@@ -19,24 +12,41 @@ const { C } = common;
 const orders = require(path.join(API_DIR, 'lib/orders.js'));
 const finance = require(path.join(API_DIR, 'lib/finance.js'));
 const changes = require(path.join(API_DIR, 'lib/changes.js'));
-const createChange = async (op, p) => changes.createOrderChange(op, { ...p, quoteToken: (await changes.previewOrderChange(op, p)).quoteToken });
+const createChange = async (op, p) =>
+  changes.createOrderChange(op, { ...p, quoteToken: (await changes.previewOrderChange(op, p)).quoteToken });
 
 const store = () => mock.__store();
 const put = (coll, id, data) => C(coll).doc(id).set({ data });
 const realNow = Date.now;
 const UNPAID_LIMIT = shop.UNPAID_ORDER_LIMIT;
 let clock;
-const tick = (ms) => { clock += ms; };
+const tick = (ms) => {
+  clock += ms;
+};
 test.beforeEach(async () => {
-  mock.__reset(); common.resetSecretCache(); mock.__state.getHook = null;
-  clock = 1800000000000; Date.now = () => clock;
-  shop.MCH_ID = ''; shop.MOCK_PAY = true; shop.UNPAID_ORDER_LIMIT = UNPAID_LIMIT;
+  mock.__reset();
+  common.resetSecretCache();
+  mock.__state.getHook = null;
+  clock = 1800000000000;
+  Date.now = () => clock;
+  shop.MCH_ID = '';
+  shop.MOCK_PAY = true;
+  shop.UNPAID_ORDER_LIMIT = UNPAID_LIMIT;
   await put('users', 'boss', { role: 'admin', owner: true, createdAt: 1 });
   await put('users', 'alice', { role: 'customer' });
   await put('settings', 'shop', { memberLevels: [] });
-  await put('products', 'p', { name: '卷', onSale: true, dinein: true, pickup: true, skus: [{ id: 's', name: '单个', price: 1200, stock: 30 }] });
+  await put('products', 'p', {
+    name: '卷',
+    onSale: true,
+    dinein: true,
+    pickup: true,
+    skus: [{ id: 's', name: '单个', price: 1200, stock: 30 }],
+  });
 });
-test.afterEach(() => { Date.now = realNow; mock.__state.getHook = null; });
+test.afterEach(() => {
+  Date.now = realNow;
+  mock.__state.getHook = null;
+});
 
 async function paidOrder(qty) {
   mock.__state.openid = 'alice';
@@ -47,7 +57,9 @@ async function paidOrder(qty) {
   return store().orders[o._id];
 }
 const stockNow = () => store().products.p.skus[0].stock;
-const failProducts = () => { mock.__state.getHook = (coll) => (coll === 'products' ? new Error('network timeout') : null); };
+const failProducts = () => {
+  mock.__state.getHook = (coll) => (coll === 'products' ? new Error('network timeout') : null);
+};
 
 // ---------- O4-P1 改单退差价：退款成功后生效失败不再永久锁单 ----------
 test('O4-P1 退差价成功但改单生效失败：标记 refunded、记录错误，维护退避重试后生效并解锁，库存只返一次', async () => {
@@ -108,9 +120,16 @@ test('O4-P1 旧数据：退款已成功却停在 refunding 的改单，维护 10
   const c = await createChange('boss', { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 2 }], requestId: 'r3' });
   mock.__state.getHook = null;
   // 模拟修复前的数据：状态仍是 refunding、没有退避字段
-  await C('order_changes').doc(c._id).update({ data: { status: 'refunding', nextCheckAt: 0, commitFails: 0 } });
+  await C('order_changes')
+    .doc(c._id)
+    .update({ data: { status: 'refunding', nextCheckAt: 0, commitFails: 0 } });
   // 另一笔退款仍在处理中的改单
-  await put('order_changes', 'Cwait', { orderId: 'x', status: 'refunding', refundId: 'Fwait', createdAt: clock - 3600e3 });
+  await put('order_changes', 'Cwait', {
+    orderId: 'x',
+    status: 'refunding',
+    refundId: 'Fwait',
+    createdAt: clock - 3600e3,
+  });
   await put('refunds', 'Fwait', { status: 'processing', allocations: [] });
   let r = await changes.maintenance({ deadline: Date.now() + 30e3 });
   assert.equal(r.changesCommitted, 0, '发起不到 10 分钟不去核对');
@@ -128,10 +147,23 @@ test('O4-P1 无差价改单（ready）生效失败：保持 ready 并记录，�
   const o = await paidOrder(1);
   const ver = store().orders[o._id].version || 0;
   // 卡在 ready 的改单（修复前生效失败后只有 paid 会被重试）
-  await put('order_changes', 'Cready', { orderId: o._id, openid: 'alice', status: 'ready', oldVersion: ver, oldGoodsNet: o.total,
-    nextBill: { items: o.items, goodsAmount: o.goodsAmount, discountAmount: 0, shippingFee: 0, total: o.total }, nextAddress: null, nextRemark: '切片',
-    reservedItems: [], returnedItems: [], difference: 0, createdAt: clock });
-  await C('orders').doc(o._id).update({ data: { pendingChangeId: 'Cready', financialLock: true } });
+  await put('order_changes', 'Cready', {
+    orderId: o._id,
+    openid: 'alice',
+    status: 'ready',
+    oldVersion: ver,
+    oldGoodsNet: o.total,
+    nextBill: { items: o.items, goodsAmount: o.goodsAmount, discountAmount: 0, shippingFee: 0, total: o.total },
+    nextAddress: null,
+    nextRemark: '切片',
+    reservedItems: [],
+    returnedItems: [],
+    difference: 0,
+    createdAt: clock,
+  });
+  await C('orders')
+    .doc(o._id)
+    .update({ data: { pendingChangeId: 'Cready', financialLock: true } });
   mock.__state.getHook = (coll, id) => (coll === 'orders' && id === o._id ? new Error('db busy') : null);
   await changes.maintenance({ deadline: Date.now() + 30e3 });
   mock.__state.getHook = null;
@@ -155,12 +187,20 @@ async function unpaidOrder(qty, pid = 'p') {
 }
 test('O4-P2 手动补货顺延超出预算：记下游标交给维护续跑，续跑完成后占用全部顺延且重复执行不重复扣', async () => {
   shop.UNPAID_ORDER_LIMIT = 0;
-  await C('products').doc('p').update({ data: { skus: [{ id: 's', name: '单个', price: 1200, stock: 30, dailyStock: 10 }] } });
-  for (let i = 0; i < 4; i++) { await unpaidOrder(1); tick(1000); }
+  await C('products')
+    .doc('p')
+    .update({ data: { skus: [{ id: 's', name: '单个', price: 1200, stock: 30, dailyStock: 10 }] } });
+  for (let i = 0; i < 4; i++) {
+    await unpaidOrder(1);
+    tick(1000);
+  }
   tick(60e3);
   const deadline = clock + 1500;
   // 每读一张订单花 1 秒：第 2 单之后预算用完
-  mock.__state.getHook = (coll) => { if (coll === 'orders') clock += 1000; return null; };
+  mock.__state.getHook = (coll) => {
+    if (coll === 'orders') clock += 1000;
+    return null;
+  };
   const r = await catalog.restock(null, { deadline });
   mock.__state.getHook = null;
   assert.equal(r.products, 1);
@@ -180,11 +220,15 @@ test('O4-P2 手动补货顺延超出预算：记下游标交给维护续跑，�
 
 test('O4-P2 手动补货商品多、预算内没补完：剩余商品由维护补；已补过的商品续跑时不再重置（补货后卖掉的不会被加回）', async () => {
   const skus = [{ id: 's', name: '单个', price: 1200, stock: 0, dailyStock: 10 }];
-  for (let i = 0; i < 15; i++) await put('products', 'q' + String(i).padStart(2, '0'), { name: '面包' + i, onSale: true, pickup: true, skus });
+  for (let i = 0; i < 15; i++)
+    await put('products', 'q' + String(i).padStart(2, '0'), { name: '面包' + i, onSale: true, pickup: true, skus });
   await C('products').doc('p').update({ data: { skus } });
   const deadline = clock + 500;
   let reads = 0;
-  mock.__state.getHook = (coll) => { if (coll === 'products' && ++reads === 10) clock += 1000; return null; };
+  mock.__state.getHook = (coll) => {
+    if (coll === 'products' && ++reads === 10) clock += 1000;
+    return null;
+  };
   const r = await catalog.restock(null, { deadline });
   mock.__state.getHook = null;
   assert.equal(r.products, 10, '第一批 10 个补完后预算用完');
@@ -202,8 +246,16 @@ test('O4-P2 手动补货商品多、预算内没补完：剩余商品由维护�
 });
 
 test('O4-P2 上一次手动补货还持有租约时再点：提示稍后；租约过期后可重新补货，并接上未顺延完的补货时间', async () => {
-  await C('products').doc('p').update({ data: { skus: [{ id: 's', name: '单个', price: 1200, stock: 30, dailyStock: 10 }] } });
-  await put('counters', 'manual-restock', { done: false, leaseUntil: clock + 30e3, pending: [], times: { p: clock - 1000 }, carryCursor: { stage: 'unpaid', at: 1, id: 'x' } });
+  await C('products')
+    .doc('p')
+    .update({ data: { skus: [{ id: 's', name: '单个', price: 1200, stock: 30, dailyStock: 10 }] } });
+  await put('counters', 'manual-restock', {
+    done: false,
+    leaseUntil: clock + 30e3,
+    pending: [],
+    times: { p: clock - 1000 },
+    carryCursor: { stage: 'unpaid', at: 1, id: 'x' },
+  });
   await assert.rejects(catalog.restock(), (e) => e.code === 'RESTOCK_BUSY' && /还在处理中/.test(e.message));
   assert.equal(await catalog.continueManualRestock({ deadline: clock + 40e3 }), null, '维护也不抢正在跑的那一轮');
   tick(31e3);
@@ -215,8 +267,18 @@ test('O4-P2 上一次手动补货还持有租约时再点：提示稍后；租�
 
 test('O4-P2 定时维护在自动补货之后续跑未完成的手动补货', async () => {
   const api = require(path.join(API_DIR, 'index.js'));
-  await C('products').doc('p').update({ data: { skus: [{ id: 's', name: '单个', price: 1200, stock: 3, dailyStock: 10 }] } });
-  await put('counters', 'manual-restock', { done: false, leaseUntil: 0, runId: 'mx', pending: ['p'], failed: [], times: {}, carryCursor: null });
+  await C('products')
+    .doc('p')
+    .update({ data: { skus: [{ id: 's', name: '单个', price: 1200, stock: 3, dailyStock: 10 }] } });
+  await put('counters', 'manual-restock', {
+    done: false,
+    leaseUntil: 0,
+    runId: 'mx',
+    pending: ['p'],
+    failed: [],
+    times: {},
+    carryCursor: null,
+  });
   await put('counters', 'timer', { at: clock });
   mock.__state.openid = '';
   const out = await api.main({ Type: 'Timer' });
@@ -228,11 +290,34 @@ test('O4-P2 定时维护在自动补货之后续跑未完成的手动补货', as
 // ---------- O4-P2 改团领取/发货时间同步到已下单订单 ----------
 test('O4-P2 改团领取时间：同步到该团未付款/已付款订单并标记供顾客提示，已完成的不动；单独延长过的取较晚截止', async () => {
   const fulfillment = require(path.join(API_DIR, 'lib/fulfillment.js'));
-  const H = 3600e3, start = clock + H, end = clock + 3 * H;
-  const g = await catalog.saveGroup({ group: { title: '周末团', startAt: clock - H, endAt: clock + 2 * H, allowedFulfillments: ['pickup', 'express'], pickupStartAt: start, pickupEndAt: end,
-    items: [{ productId: 'p', skuId: 's', price: 1000, stock: 20 }] }, requestId: 'g1' });
+  const H = 3600e3,
+    start = clock + H,
+    end = clock + 3 * H;
+  const g = await catalog.saveGroup({
+    group: {
+      title: '周末团',
+      startAt: clock - H,
+      endAt: clock + 2 * H,
+      allowedFulfillments: ['pickup', 'express'],
+      pickupStartAt: start,
+      pickupEndAt: end,
+      items: [{ productId: 'p', skuId: 's', price: 1000, stock: 20 }],
+    },
+    requestId: 'g1',
+  });
   const line = { lineId: 'p:s', productId: 'p', skuId: 's', name: '卷', price: 1000, qty: 1, refundedQty: 0 };
-  const base = { openid: 'alice', source: 'group', groupId: g._id, fulfillment: 'pickup', mode: 'takeout', items: [line], pickupStartAt: start, pickupEndAt: end, mock: true, transactionId: 'MOCK' };
+  const base = {
+    openid: 'alice',
+    source: 'group',
+    groupId: g._id,
+    fulfillment: 'pickup',
+    mode: 'takeout',
+    items: [line],
+    pickupStartAt: start,
+    pickupEndAt: end,
+    mock: true,
+    transactionId: 'MOCK',
+  };
   await put('orders', 'o1', { ...base, status: 'paid' });
   await put('orders', 'o2', { ...base, status: 'unpaid' });
   await put('orders', 'o3', { ...base, status: 'completed' });
@@ -265,19 +350,33 @@ test('O4-P2 改团领取时间：同步到该团未付款/已付款订单并标�
 });
 
 test('O4-P2 改团不传截团开关时以事务内当前值为准，不回滚并发的截团', async () => {
-  const g = await catalog.saveGroup({ group: { title: '团', startAt: clock - 1000, endAt: clock + 3600e3, items: [{ productId: 'p', skuId: 's', price: 1000 }] }, requestId: 'g2' });
-  const form = { ...store().groups[g._id], _id: g._id }; delete form.closed;
+  const g = await catalog.saveGroup({
+    group: {
+      title: '团',
+      startAt: clock - 1000,
+      endAt: clock + 3600e3,
+      items: [{ productId: 'p', skuId: 's', price: 1000 }],
+    },
+    requestId: 'g2',
+  });
+  const form = { ...store().groups[g._id], _id: g._id };
+  delete form.closed;
   // 编辑页保存时：表单是截团前打开的；保存事务读到团之后、提交之前，店员在列表上用写接口截了团（真实并发写）。
   // 评审4-code P2-2：不再直接改 store、也不依赖“第几次读”；按真实云数据库语义，保存事务提交冲突、重跑后读到已截团。
   Object.assign(mock.__state, { txMode: 'optimistic', txYield: true, txRetries: 2 }); // 依赖真实并发语义（SHIYI_TX=serial 对照时也按乐观跑）
-  let closedOnce = false, closing = null;
+  let closedOnce = false,
+    closing = null;
   mock.__state.getHook = (coll, id, { inTx }) => {
-    if (coll === 'groups' && id === g._id && inTx && !closedOnce) { closedOnce = true; closing = catalog.closeGroup({ id: g._id, closed: true }); }
+    if (coll === 'groups' && id === g._id && inTx && !closedOnce) {
+      closedOnce = true;
+      closing = catalog.closeGroup({ id: g._id, closed: true });
+    }
     return null;
   };
   const before = mock.__txStats().conflicts;
   await catalog.saveGroup({ group: form });
-  mock.__state.getHook = null; await closing;
+  mock.__state.getHook = null;
+  await closing;
   assert.ok(closedOnce, '并发截团发生在保存事务读团之后');
   assert.ok(mock.__txStats().conflicts > before, '保存事务因并发截团冲突重跑');
   assert.equal(store().groups[g._id].closed, true);
@@ -285,10 +384,24 @@ test('O4-P2 改团不传截团开关时以事务内当前值为准，不回滚�
 
 // ---------- O4-P3 补货顺延覆盖所有未生效改单 ----------
 test('O4-P3 退差价已到账但尚未生效（refunded）的改单暂占，补货时同样顺延到今天这一批', async () => {
-  await C('products').doc('p').update({ data: { skus: [{ id: 's', name: '单个', price: 1200, stock: 30, dailyStock: 10 }] } });
-  const reserved = [{ productId: 'p', skuId: 's', name: '卷', qty: 2, price: 1200, batches: [{ qty: 2, at: clock - 5000 }] }];
-  for (const [id, status] of [['Cr', 'refunded'], ['Cz', 'ready'], ['Cx', 'applied']]) {
-    await put('order_changes', id, { orderId: 'o-' + id, status, createdAt: clock - 5000, reservedItems: reserved, nextBill: { items: [{ productId: 'p', skuId: 's', qty: 2 }] } });
+  await C('products')
+    .doc('p')
+    .update({ data: { skus: [{ id: 's', name: '单个', price: 1200, stock: 30, dailyStock: 10 }] } });
+  const reserved = [
+    { productId: 'p', skuId: 's', name: '卷', qty: 2, price: 1200, batches: [{ qty: 2, at: clock - 5000 }] },
+  ];
+  for (const [id, status] of [
+    ['Cr', 'refunded'],
+    ['Cz', 'ready'],
+    ['Cx', 'applied'],
+  ]) {
+    await put('order_changes', id, {
+      orderId: 'o-' + id,
+      status,
+      createdAt: clock - 5000,
+      reservedItems: reserved,
+      nextBill: { items: [{ productId: 'p', skuId: 's', qty: 2 }] },
+    });
   }
   tick(60e3);
   const r = await catalog.restock();
@@ -297,6 +410,7 @@ test('O4-P3 退差价已到账但尚未生效（refunded）的改单暂占，补
   const at = store().products.p.skus[0].restockedAt;
   assert.equal(store().order_changes.Cr.reservedItems[0].batches.at(-1).at, at);
   assert.equal(store().order_changes.Cx.reservedItems[0].batches[0].at, clock - 60e3 - 5000);
-  tick(60e3); await catalog.restock(); // 再补一次：重新顺延同一占用，不叠加
+  tick(60e3);
+  await catalog.restock(); // 再补一次：重新顺延同一占用，不叠加
   assert.equal(stockNow(), 6);
 });

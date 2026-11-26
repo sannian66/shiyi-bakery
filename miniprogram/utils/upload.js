@@ -4,17 +4,29 @@ const api = require('./api');
 function chooseImages(count = 9) {
   return new Promise((resolve, reject) => {
     wx.chooseMedia({
-      count, mediaType: ['image'], sourceType: ['album', 'camera'], sizeType: ['compressed'],
+      count,
+      mediaType: ['image'],
+      sourceType: ['album', 'camera'],
+      sizeType: ['compressed'],
       success: (r) => resolve(r.tempFiles.map((f) => f.tempFilePath)),
       // 隐私未同意 / 拒绝授权 / 打开失败给出提示；取消不提示（评审2-UI #9）。调用方收到 handled 后不再重复提示
-      fail: (err) => { privacy.explainFail(err, '选择照片'); reject(Object.assign(err || {}, { handled: true })); },
+      fail: (err) => {
+        privacy.explainFail(err, '选择照片');
+        reject(Object.assign(err || {}, { handled: true }));
+      },
     });
   });
 }
 
 function compress(src, width = 1280, quality = 80) {
   return new Promise((resolve) => {
-    wx.compressImage({ src, quality, compressedWidth: width, success: (r) => resolve(r.tempFilePath), fail: () => resolve(src) });
+    wx.compressImage({
+      src,
+      quality,
+      compressedWidth: width,
+      success: (r) => resolve(r.tempFilePath),
+      fail: () => resolve(src),
+    });
   });
 }
 
@@ -45,22 +57,35 @@ async function uploadImages(paths, dir = 'products') {
     const file = await compress(p);
     let thumb, medium;
     if (THUMB_DIRS.includes(dir)) {
-      try { thumb = filePayload(await compress(p, THUMB_WIDTH, 70)); } catch (e) {
+      try {
+        thumb = filePayload(await compress(p, THUMB_WIDTH, 70));
+      } catch (e) {
         console.warn('thumb prepare', e && (e.errMsg || e.message)); // 小图准备失败不影响原图，列表退回原图
       }
       if (thumb && COVER_DIRS.includes(dir)) {
-        try { medium = filePayload(await compress(p, COVER_WIDTH, 75)); } catch (e) {
+        try {
+          medium = filePayload(await compress(p, COVER_WIDTH, 75));
+        } catch (e) {
           console.warn('cover prepare', e && (e.errMsg || e.message)); // 中图准备失败：列表封面退回小图
         }
       }
     }
     try {
-      const r = await api.call('uploadImage', { dir, file: filePayload(file), ...(thumb ? { thumb } : {}), ...(medium ? { medium } : {}) }, { silent: true });
+      const r = await api.call(
+        'uploadImage',
+        { dir, file: filePayload(file), ...(thumb ? { thumb } : {}), ...(medium ? { medium } : {}) },
+        { silent: true },
+      );
       out.push(r.fileID);
     } catch (e) {
       console.error('uploadImage', e);
       const reason = e && e.code && e.code !== 500 && e.message ? e.message : '';
-      throw Object.assign(new Error(reason || (out.length ? `第 ${out.length + 1} 张图片上传失败，请重试` : '图片上传失败，请检查网络后重试')), { uploaded: out });
+      throw Object.assign(
+        new Error(
+          reason || (out.length ? `第 ${out.length + 1} 张图片上传失败，请重试` : '图片上传失败，请检查网络后重试'),
+        ),
+        { uploaded: out },
+      );
     }
   }
   return out;
@@ -69,6 +94,9 @@ async function uploadImages(paths, dir = 'products') {
 /** 用户取消选图不算失败，不弹提示 */
 const isCancel = (e) => /cancel/i.test((e && (e.errMsg || e.message)) || '');
 /** 上传失败统一提示（F17） */
-function uploadFailed(e) { if (!isCancel(e) && !(e && e.handled)) wx.showToast({ title: (e && e.message && !e.errMsg && e.message) || '图片上传失败，请重试', icon: 'none' }); }
+function uploadFailed(e) {
+  if (!isCancel(e) && !(e && e.handled))
+    wx.showToast({ title: (e && e.message && !e.errMsg && e.message) || '图片上传失败，请重试', icon: 'none' });
+}
 
 module.exports = { chooseImages, uploadImages, isCancel, uploadFailed };

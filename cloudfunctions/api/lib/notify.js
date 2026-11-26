@@ -7,7 +7,16 @@ const shop = require('../shop.config');
 
 const STATE = { release: 'formal', trial: 'trial', develop: 'developer' };
 // 微信对每种字段的长度限制（超了整条消息会被拒）
-const LIMIT = { thing: 20, character_string: 32, phrase: 5, name: 10, number: 32, letter: 32, phone_number: 17, amount: 12 };
+const LIMIT = {
+  thing: 20,
+  character_string: 32,
+  phrase: 5,
+  name: 10,
+  number: 32,
+  letter: 32,
+  phone_number: 17,
+  amount: 12,
+};
 // 文案按「来源 source + 履约方式 fulfillment」生成（C15），不再依赖旧字段 type：
 // 旧 type=delivery 没有名称、团购 type=group 会被误当成堂食。名称控制在 4 个字内，适配 phrase(5) 字段。
 const FULFILL_NAME = { dinein: '堂食', pickup: '自取', courier: '跑腿', express: '快递' };
@@ -15,7 +24,7 @@ const FULFILL_NAME = { dinein: '堂食', pickup: '自取', courier: '跑腿', ex
 function shapeOf(order) {
   const source = order.source || (order.type === 'group' || order.groupId ? 'group' : 'menu');
   const raw = order.fulfillment || order.type;
-  const fulfillment = ({ delivery: 'courier', mail: 'express', group: 'express', local: 'courier' })[raw] || raw || '';
+  const fulfillment = { delivery: 'courier', mail: 'express', group: 'express', local: 'courier' }[raw] || raw || '';
   return { source, fulfillment };
 }
 function typeName({ source, fulfillment }) {
@@ -23,10 +32,17 @@ function typeName({ source, fulfillment }) {
   return source === 'group' ? '团购' + name : name;
 }
 function readyText({ source, fulfillment }, order) {
-  if (fulfillment === 'pickup') return { table: '到店自取', tip: source === 'group' ? '团购面包备好啦，请到店出示核销码领取' : '面包备好啦，请到店出示订单核销码领取' };
+  if (fulfillment === 'pickup')
+    return {
+      table: '到店自取',
+      tip: source === 'group' ? '团购面包备好啦，请到店出示核销码领取' : '面包备好啦，请到店出示订单核销码领取',
+    };
   if (fulfillment === 'courier') return { table: '跑腿配送', tip: '面包备好啦，骑手取货后尽快送达' };
   if (fulfillment === 'express') return { table: '快递邮寄', tip: '面包备好啦，打包后尽快寄出' };
-  return { table: order.tableName || (source === 'group' ? '团购堂食' : ''), tip: source === 'group' ? '团购面包出炉啦，请留意店员送餐' : '面包出炉啦，马上送到你桌上' };
+  return {
+    table: order.tableName || (source === 'group' ? '团购堂食' : ''),
+    tip: source === 'group' ? '团购面包出炉啦，请留意店员送餐' : '面包出炉啦，马上送到你桌上',
+  };
 }
 
 const conf = (kind) => (shop.NOTIFY && shop.NOTIFY[kind]) || {};
@@ -53,7 +69,8 @@ function cnTime(ts) {
  * 全部退完（极少见，一般不会再发通知）时回退原明细。
  */
 function itemsText(order) {
-  const left = remaining(order), list = left.length ? left : order.items || [];
+  const left = remaining(order),
+    list = left.length ? left : order.items || [];
   if (!list.length) return '-';
   const n = list.reduce((s, i) => s + i.qty, 0);
   const more = n > 1 ? `等${n}件` : '';
@@ -75,8 +92,12 @@ function valuesOf(kind, order, settings) {
   };
   if (kind === 'changePayment') {
     const deadline = order.changeExpireAt ? cnTime(order.changeExpireAt) : '';
-    return { ...common, amount: (Math.max(0, order.changeDifference || 0) / 100).toFixed(2) + '元', deadline,
-      tip: deadline ? '订单已修改，请在' + deadline.slice(-5) + '前补款' : '订单已修改，请到订单页补款' };
+    return {
+      ...common,
+      amount: (Math.max(0, order.changeDifference || 0) / 100).toFixed(2) + '元',
+      deadline,
+      tip: deadline ? '订单已修改，请在' + deadline.slice(-5) + '前补款' : '订单已修改，请到订单页补款',
+    };
   }
   if (kind === 'shipped') {
     return {
@@ -127,7 +148,10 @@ async function deliver(kind, order) {
   } catch (e) {
     // 43101 = 顾客没有允许通知，属于正常情况
     console.warn('notify fail', kind, order.orderNo, e.errCode || '', e.errMsg || e.message);
-    return { error: String(e && (e.errMsg || e.message) || '发送失败').slice(0, 100), errCode: e && e.errCode || '' };
+    return {
+      error: String((e && (e.errMsg || e.message)) || '发送失败').slice(0, 100),
+      errCode: (e && e.errCode) || '',
+    };
   }
 }
 /**
@@ -139,10 +163,22 @@ async function send(kind, order) {
   const r = await deliver(kind, order);
   const id = order && order._id;
   if (r.error && Number(r.errCode) !== 43101) {
-    await logError('notify', id || order && order.orderNo, { code: r.errCode, message: r.error }, { action: 'notify:' + kind, orderNo: order && order.orderNo || '' });
-    if (id) await C('orders').doc(id).update({ data: { notifyIssue: { kind, code: String(r.errCode || ''), msg: r.error, at: now() } } }).catch((e) => console.error('notifyIssue write failed', e && e.message));
+    await logError(
+      'notify',
+      id || (order && order.orderNo),
+      { code: r.errCode, message: r.error },
+      { action: 'notify:' + kind, orderNo: (order && order.orderNo) || '' },
+    );
+    if (id)
+      await C('orders')
+        .doc(id)
+        .update({ data: { notifyIssue: { kind, code: String(r.errCode || ''), msg: r.error, at: now() } } })
+        .catch((e) => console.error('notifyIssue write failed', e && e.message));
   } else if (r.sent && id && order.notifyIssue && order.notifyIssue.kind === kind) {
-    await C('orders').doc(id).update({ data: { notifyIssue: null } }).catch((e) => console.error('notifyIssue clear failed', e && e.message));
+    await C('orders')
+      .doc(id)
+      .update({ data: { notifyIssue: null } })
+      .catch((e) => console.error('notifyIssue clear failed', e && e.message));
   }
   return !!r.sent;
 }
@@ -157,13 +193,22 @@ async function sendTo(kind, openid, values, page) {
   try {
     const data = {};
     for (const [key, name] of Object.entries(conf(kind).fields)) data[key] = { value: fit(key, values[name]) };
-    const r = await cloud.openapi.subscribeMessage.send({ touser: openid, templateId: conf(kind).id, page,
-      miniprogramState: STATE[shop.QRCODE_ENV] || 'formal', lang: 'zh_CN', data });
+    const r = await cloud.openapi.subscribeMessage.send({
+      touser: openid,
+      templateId: conf(kind).id,
+      page,
+      miniprogramState: STATE[shop.QRCODE_ENV] || 'formal',
+      lang: 'zh_CN',
+      data,
+    });
     if (r && r.errCode) return { error: String(r.errMsg || '发送失败').slice(0, 100), errCode: r.errCode };
     return { sent: true };
   } catch (e) {
     // 43101 = 店主没有授权（或授权次数已用完）
-    return { error: String(e && (e.errMsg || e.message) || '发送失败').slice(0, 100), errCode: e && e.errCode || '' };
+    return {
+      error: String((e && (e.errMsg || e.message)) || '发送失败').slice(0, 100),
+      errCode: (e && e.errCode) || '',
+    };
   }
 }
 

@@ -1,3 +1,12 @@
-.contact { padding: 0 var(--sp-4, 32rpx) var(--sp-4h, 40rpx); text-align: center; }
-.contact-qr { width: 420rpx; height: 420rpx; max-width: 100%; }
-.contact .btn { margin-top: var(--sp-4, 32rpx); }
+.contact {
+  padding: 0 var(--sp-4, 32rpx) var(--sp-4h, 40rpx);
+  text-align: center;
+}
+.contact-qr {
+  width: 420rpx;
+  height: 420rpx;
+  max-width: 100%;
+}
+.contact .btn {
+  margin-top: var(--sp-4, 32rpx);
+}

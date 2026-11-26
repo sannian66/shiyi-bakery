@@ -1,10 +1,60 @@
-.block-text { width: 100%; min-height: 100rpx; margin-top: var(--sp-2, 16rpx); font-size: var(--fs-body, 28rpx); line-height: 1.7; }
-.toolbar { text-align: right; color: var(--sky-ink); font-size: var(--fs-body, 28rpx); padding: var(--sp-2, 16rpx) 0; }
-.block { padding: var(--sp-2h, 20rpx) 0; border-bottom: 2rpx dashed var(--line); }
-.bar, .bold { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: var(--fs-sm, 24rpx); }
-.bar-label, .bar-action { margin-right: var(--sp-2, 16rpx); }
-.bar-action { display: inline-flex; align-items: center; min-height: 64rpx; padding: 0 var(--sp-2, 16rpx); margin-right: 0; color: var(--sky-ink); }
-.bar-action.danger { color: var(--stamp-ink); margin-left: var(--sp-2, 16rpx); }
-.image { width: 100%; display: block; margin: var(--sp-2, 16rpx) 0; border-radius: var(--r-xs); }
-.upload { padding: var(--sp-5, 48rpx); text-align: center; background: var(--paper); margin-top: var(--sp-2, 16rpx); }
-.add { display: flex; justify-content: space-between; color: var(--sky-ink); padding: var(--sp-3, 24rpx) 0; font-size: var(--fs-body, 28rpx); }
+.block-text {
+  width: 100%;
+  min-height: 100rpx;
+  margin-top: var(--sp-2, 16rpx);
+  font-size: var(--fs-body, 28rpx);
+  line-height: 1.7;
+}
+.toolbar {
+  text-align: right;
+  color: var(--sky-ink);
+  font-size: var(--fs-body, 28rpx);
+  padding: var(--sp-2, 16rpx) 0;
+}
+.block {
+  padding: var(--sp-2h, 20rpx) 0;
+  border-bottom: 2rpx dashed var(--line);
+}
+.bar,
+.bold {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--muted);
+  font-size: var(--fs-sm, 24rpx);
+}
+.bar-label,
+.bar-action {
+  margin-right: var(--sp-2, 16rpx);
+}
+.bar-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 64rpx;
+  padding: 0 var(--sp-2, 16rpx);
+  margin-right: 0;
+  color: var(--sky-ink);
+}
+.bar-action.danger {
+  color: var(--stamp-ink);
+  margin-left: var(--sp-2, 16rpx);
+}
+.image {
+  width: 100%;
+  display: block;
+  margin: var(--sp-2, 16rpx) 0;
+  border-radius: var(--r-xs);
+}
+.upload {
+  padding: var(--sp-5, 48rpx);
+  text-align: center;
+  background: var(--paper);
+  margin-top: var(--sp-2, 16rpx);
+}
+.add {
+  display: flex;
+  justify-content: space-between;
+  color: var(--sky-ink);
+  padding: var(--sp-3, 24rpx) 0;
+  font-size: var(--fs-body, 28rpx);
+}
