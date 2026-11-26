@@ -5260,7 +5260,7 @@ const defer = () => {
       ),
     );
     assert.ok(
-      fs.existsSync(path.join(ROOT, 'images/story-750.jpg')) &&
+      fs.existsSync(path.join(ROOT, 'images/story-1080.jpg')) &&
         fs.existsSync(path.join(ROOT, 'admin/images/stats.png')) &&
         fs.existsSync(path.join(ROOT, 'admin/images/upload.png')),
     );
