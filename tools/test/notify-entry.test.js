@@ -26,6 +26,9 @@ test('payNotify：带 OPENID 拒绝；没有单号直接应答；两种单号字
   mock.__state.openid = 'someone';
   assert.equal((await payNotify.main({ outTradeNo: 'A' })).errcode, 403);
   mock.__state.openid = '';
+  // 评审5 P3-2：无 OPENID 的非回调来源没带内部密钥一律拒绝；以下按真实支付回调链（wx_paycallback）
+  assert.equal((await payNotify.main({ outTradeNo: 'A' })).errcode, 403);
+  mock.__state.source = 'wx_paycallback';
   assert.deepEqual(await payNotify.main({}), { errcode: 0, errmsg: '' });
   assert.deepEqual(await payNotify.main(null), { errcode: 0, errmsg: '' });
   reply(() => ({ result: { ok: true } }));
