@@ -9,7 +9,7 @@
 
 <view class="list {{stale ? 'dim' : ''}}">
   <block wx:if="{{loading && !list.length}}"><view wx:for="{{[1, 2, 3]}}" wx:key="*this" class="skel skel-card skel-list"></view></block>
-  <view wx:for="{{list}}" wx:key="_id" class="o" hover-class="tap-hover" hover-stay-time="80" data-id="{{item._id}}" bindtap="open">
+  <view wx:for="{{list}}" wx:key="_id" class="o" hover-class="tap-hover" hover-stay-time="80" data-id="{{item._id}}" bindtap="open" aria-role="button">
     <view class="between">
       <view class="row">
         <block wx:if="{{item.fulfillment === 'pickup'}}">
@@ -38,7 +38,7 @@
     <view wx:if="{{item.paidAfterCancel}}" class="remark small">⚠ 这单超时取消后又付款成功了，请核对库存</view>
     <view class="between foot">
       <text class="small muted">{{item.statusText}} · ¥{{f.money(item.total)}}<text wx:if="{{item.groupTitle}}"> · {{item.groupTitle}}</text></text>
-      <view wx:if="{{item.archived}}" class="btn small ghost" hover-class="btn-hover" catchtap="restore" data-id="{{item._id}}">恢复</view>
+      <view wx:if="{{item.archived}}" class="btn small ghost" hover-class="btn-hover" catchtap="restore" data-id="{{item._id}}" aria-role="button">恢复</view>
       <view
         wx:elif="{{item.status === 'paid' && !item.locked && item.preparationStatus === 'queued' && (item.source !== 'group' || item.fulfillment !== 'dinein' || item.verificationAt || item.verifiedAt)}}"
         class="btn act-btn {{busyIds[item._id] ? 'disabled' : ''}}"
@@ -62,13 +62,13 @@
         catchtap="serve"
         data-id="{{item._id}}"
       >已出餐</view>
-      <view wx:elif="{{item.inStore && item.status === 'paid' && !item.locked}}" class="btn small ghost" hover-class="btn-hover" catchtap="verify" data-id="{{item._id}}">核销</view>
+      <view wx:elif="{{item.inStore && item.status === 'paid' && !item.locked}}" class="btn small ghost" hover-class="btn-hover" catchtap="verify" data-id="{{item._id}}" aria-role="button">核销</view>
             <!-- 直接去发货页，不再冒泡进入详情（RU17） -->
-      <view wx:elif="{{item.status === 'paid' && !item.locked}}" class="btn small ghost" hover-class="btn-hover" catchtap="goFulfillment" data-id="{{item._id}}">去发货 ›</view>
+      <view wx:elif="{{item.status === 'paid' && !item.locked}}" class="btn small ghost" hover-class="btn-hover" catchtap="goFulfillment" data-id="{{item._id}}" aria-role="button">去发货 ›</view>
     </view>
   </view>
   <empty wx:if="{{loadError && !list.length}}" plain="{{true}}" text="订单没拿到：{{loadError}}">
-    <view class="btn small ghost" hover-class="btn-hover" bindtap="retry">重新加载</view>
+    <view class="btn small ghost" hover-class="btn-hover" bindtap="retry" aria-role="button">重新加载</view>
   </empty>
   <empty wx:elif="{{!loading && !list.length}}" text="{{tab === 'dinein' ? '没有待出餐的单，歇会儿' : '没有订单'}}" />
 </view>

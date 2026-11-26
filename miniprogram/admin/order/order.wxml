@@ -5,7 +5,7 @@
   <view class="skel skel-card"></view>
   <view class="skel skel-card short"></view>
 </view>
-<empty wx:elif="{{!o}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" hover-class="btn-hover" bindtap="load">重新加载</view></empty>
+<empty wx:elif="{{!o}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" hover-class="btn-hover" bindtap="load" aria-role="button">重新加载</view></empty>
 <view wx:else class="page">
   <view class="head">
     <view class="st">{{o.statusText}}</view>
@@ -20,14 +20,14 @@
   </view>
   <view wx:if="{{o.inStore}}" class="card">
     <view>{{o.pickupTimeText || '到店交付'}}</view>
-    <view wx:if="{{o.pickupPhone}}" class="op" hover-class="tap-dim" aria-label="拨打顾客电话 {{o.pickupPhone}}" bindtap="callPickup">{{o.pickupPhone}} ☎</view>
+    <view wx:if="{{o.pickupPhone}}" class="op" hover-class="tap-dim" aria-label="拨打顾客电话 {{o.pickupPhone}}" bindtap="callPickup" aria-role="button">{{o.pickupPhone}} ☎</view>
     <view wx:if="{{o.readyAt}}" class="small muted">{{o.readyText}} 已备好</view>
     <view wx:if="{{o.verificationCode}}" class="small muted">核销凭证 {{o.verificationCode}}</view>
   </view>
   <view wx:if="{{o.address}}" class="card">
     <view class="between">
-      <view>{{o.address.name}} <text class="op" hover-class="tap-dim" aria-label="拨打收件人电话 {{o.address.phone}}" bindtap="callBuyer">{{o.address.phone}} ☎</text></view>
-      <text class="op" hover-class="tap-dim" aria-label="复制收件地址" bindtap="copyAddress">复制</text>
+      <view>{{o.address.name}} <text class="op" hover-class="tap-dim" aria-label="拨打收件人电话 {{o.address.phone}}" bindtap="callBuyer" aria-role="button">{{o.address.phone}} ☎</text></view>
+      <text class="op" hover-class="tap-dim" aria-label="复制收件地址" bindtap="copyAddress" aria-role="button">复制</text>
     </view>
     <view class="small">{{o.addressText}}</view>
     <view wx:if="{{o.expressNo}}" class="small muted">{{o.expressCompany}} {{o.expressNo}}</view>
@@ -57,16 +57,16 @@
       <view wx:if="{{item.error && item.status !== 'success'}}" class="small warn-text">{{item.error}}</view>
       <view wx:if="{{item.resolution === 'offline'}}" class="small muted">线下已退：{{item.resolutionNote}}</view>
       <view wx:if="{{item.resolvable && isOwner}}" class="resolve-row">
-        <text wx:if="{{item.canRetry}}" class="op" hover-class="tap-dim" data-id="{{item._id}}" data-resolution="retry" bindtap="resolveRefund">重试</text>
-        <text class="op" hover-class="tap-dim" data-id="{{item._id}}" data-resolution="offline" bindtap="resolveRefund">线下已退</text>
-        <text wx:if="{{item.canCancel}}" class="op danger" hover-class="tap-dim" data-id="{{item._id}}" data-resolution="cancel" bindtap="resolveRefund">撤销</text>
+        <text wx:if="{{item.canRetry}}" class="op" hover-class="tap-dim" data-id="{{item._id}}" data-resolution="retry" bindtap="resolveRefund" aria-role="button">重试</text>
+        <text class="op" hover-class="tap-dim" data-id="{{item._id}}" data-resolution="offline" bindtap="resolveRefund" aria-role="button">线下已退</text>
+        <text wx:if="{{item.canCancel}}" class="op danger" hover-class="tap-dim" data-id="{{item._id}}" data-resolution="cancel" bindtap="resolveRefund" aria-role="button">撤销</text>
       </view>
       <view wx:elif="{{item.resolvable}}" class="small muted">退款未完成，订单暂停履约，请店主处理</view>
-      <view wx:if="{{item.canReturn}}" class="op" hover-class="tap-dim" data-id="{{item._id}}" bindtap="openStock">验收退回商品并恢复库存</view>
+      <view wx:if="{{item.canReturn}}" class="op" hover-class="tap-dim" data-id="{{item._id}}" bindtap="openStock" aria-role="button">验收退回商品并恢复库存</view>
     </view>
   </view>
   <view class="card small info">
-    <view class="between"><text>订单号</text><text data-v="{{o.orderNo}}" hover-class="tap-dim" aria-label="订单号 {{o.orderNo}}，点按复制" bindtap="copy">{{o.orderNo}}</text></view>
+    <view class="between"><text>订单号</text><text data-v="{{o.orderNo}}" hover-class="tap-dim" aria-label="订单号 {{o.orderNo}}，点按复制" bindtap="copy" aria-role="button">{{o.orderNo}}</text></view>
     <view class="between"><text>下单</text><text>{{o.createdText}}</text></view>
     <view wx:if="{{o.paidAt}}" class="between"><text>付款</text><text>{{o.paidText}}</text></view>
     <view wx:if="{{o.mock}}" class="small muted">模拟支付测试单</view>
@@ -84,7 +84,7 @@
     <view class="act-title act-money">资金与归档</view>
     <button wx:if="{{(o.status === 'paid' || o.status === 'shipped' || o.status === 'completed') && !o.locked}}" class="btn ghost block danger" hover-class="btn-hover" bindtap="refund">退商品 / 单独退运费</button>
     <view class="between">
-      <text wx:if="{{isOwner}}" class="op" hover-class="tap-dim" bindtap="viewFunds">顾客资金与充值</text>
+      <text wx:if="{{isOwner}}" class="op" hover-class="tap-dim" bindtap="viewFunds" aria-role="button">顾客资金与充值</text>
       <view wx:else></view>
       <text wx:if="{{o.deletable}}" class="op danger {{busy ? 'is-busy' : ''}}" aria-role="button" aria-disabled="{{busy}}" hover-class="tap-dim" bindtap="remove">归档订单</text>
     </view>
@@ -101,7 +101,7 @@
   </view>
   <sheet show="{{refundOpen}}" title="按商品退款" bind:close="closeRefund">
     <view class="editor-body">
-      <view class="between"><text class="small muted">按优惠后的实付退，未制作商品自动返库</text><text class="op" hover-class="tap-dim" bindtap="selectAllRefund">全选</text></view>
+      <view class="between"><text class="small muted">按优惠后的实付退，未制作商品自动返库</text><text class="op" hover-class="tap-dim" bindtap="selectAllRefund" aria-role="button">全选</text></view>
       <!-- 数量用 stepper，自动夹在 0..可退数量（RU15） -->
       <view wx:for="{{refundLines}}" wx:key="lineId" class="field">
         <view class="flex1">{{item.name}}<view class="small muted">{{item.skuName}} · 最多{{item.maxQty}}份</view></view>
@@ -127,7 +127,7 @@
         <view class="flex1">{{item.name}}<view class="small muted">{{item.skuName}}</view></view>
         <stepper value="{{item.qty}}" min="0" max="99" label="{{item.name}}" data-i="{{index}}" bind:change="changeQty" />
       </view>
-      <view class="op" hover-class="tap-dim" bindtap="pickChangeItem">+ 添加或换商品</view>
+      <view class="op" hover-class="tap-dim" bindtap="pickChangeItem" aria-role="button">+ 添加或换商品</view>
       <block wx:if="{{changeAddress}}">
         <view class="field">
           <text class="field-label">收件人</text>
@@ -137,7 +137,7 @@
           <text class="field-label">电话</text>
           <input class="field-input" type="number" maxlength="11" value="{{changeAddress.phone}}" data-k="phone" bindinput="changeAddress" placeholder="11位手机号" placeholder-class="placeholder" />
         </view>
-        <view wx:if="{{o.fulfillment === 'courier'}}" class="op" hover-class="tap-dim" bindtap="chooseChangeLocation">在地图重新选择位置</view>
+        <view wx:if="{{o.fulfillment === 'courier'}}" class="op" hover-class="tap-dim" bindtap="chooseChangeLocation" aria-role="button">在地图重新选择位置</view>
         <view wx:else class="field">
           <text class="field-label">省市区</text>
           <input class="small-field" value="{{changeAddress.province}}" data-k="province" bindinput="changeAddress" placeholder="省" aria-label="省" placeholder-class="placeholder" />
@@ -188,7 +188,7 @@
       <view class="field">
         <text class="field-label">单号</text>
         <input class="field-input" value="{{expressNo}}" bindinput="onNo" placeholder="快递单号" placeholder-class="placeholder" />
-        <text class="op" hover-class="tap-dim" bindtap="scanNo">扫码</text>
+        <text class="op" hover-class="tap-dim" bindtap="scanNo" aria-role="button">扫码</text>
       </view>
       <button class="btn block" loading="{{busy}}" disabled="{{busy}}" bindtap="ship">确认已经交寄</button>
     </view>

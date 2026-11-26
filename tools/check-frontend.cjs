@@ -761,13 +761,17 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.ok(/\.mode-chip \{[^}]*min-height: var\(--hit\)/.test(css('pages/checkout/checkout.wxss')) && /\.fulfill \{[^}]*min-height: var\(--hit\)/.test(css('pages/checkout/checkout.wxss')) && /\.r-row \{[^}]*min-height: var\(--hit\)/.test(css('pages/index/index.wxss')));
   assert.ok(/right: calc\(54rpx - var\(--hit/.test(css('components/home-btn/home-btn.wxss')), '书签热区 88rpx 宽');
   // #20 顾客页与组件：可点的 view/text/image 都有 aria-role
-  for (const f of files(ROOT).filter((x) => x.endsWith('.wxml') && /^(pages|components)/.test(path.relative(ROOT, x)))) {
+  // 后台也纳入（评审2-UI 收尾）；admin/index 的两条资金/邀请码提示与 fix/sec3 改同一行，合并 sec3 后再补，暂列豁免
+  for (const f of files(ROOT).filter((x) => x.endsWith('.wxml') && /^(pages|components|admin)/.test(path.relative(ROOT, x)))) {
    const code = fs.readFileSync(f, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
    for (const m of code.matchAll(/<(?:view|text|image)\b((?:[^<>"']|"[^"]*"|'[^']*')*)>/g)) {
-    if (!/\b(?:bind|catch):?tap=/.test(m[1]) || /aria-hidden="true"/.test(m[1]) || /bindtap="secret"/.test(m[1])) continue;
+    if (!/\b(?:bind|catch):?tap=/.test(m[1]) || /aria-hidden="true"/.test(m[1]) || /bindtap="secret"/.test(m[1]) || /weakInviteCode|fundsAlert\.count/.test(m[1])) continue;
+    if (!/^<image/.test(m[0]) && !/tap="noop"/.test(m[1])) assert.ok(/hover-class=/.test(m[1]), path.relative(ROOT, f) + ' 可点元素缺点按反馈：' + m[1].trim().slice(0, 60));
     assert.ok(/aria-role=/.test(m[1]), path.relative(ROOT, f) + ' 可点元素缺 aria-role：' + m[1].trim().slice(0, 60));
    }
   }
+  for (const [rel, label] of [['admin/groups/groups.wxml', '发起新团购'], ['admin/tables/tables.wxml', '新增桌台'], ['admin/products/products.wxml', '上新商品']]) assert.ok(new RegExp('aria-label="' + label + '"[^>]*class="fab"|class="fab"[^>]*aria-label="' + label + '"').test(fs.readFileSync(path.join(ROOT, rel), 'utf8')), rel + ' 的 + 按钮要有读屏名称');
+  assert.match(fs.readFileSync(path.join(ROOT, 'admin/fulfillment/fulfillment.wxml'), 'utf8'), /aria-role="tablist"[\s\S]*aria-role="tab" aria-selected/);
   assert.ok(/aria-role="tab"[\s\S]*aria-selected="\{\{activeCat === item\._id\}\}"/.test(fs.readFileSync(path.join(ROOT, 'pages/group/group.wxml'), 'utf8')), '团购分类有 tab 语义');
   const sheet = fs.readFileSync(path.join(ROOT, 'components/sheet/sheet.wxml'), 'utf8');
   assert.ok(/class="head"[^>]*catchtouchmove="noop"/.test(sheet) && /foot-wrap" catchtouchmove="noop"/.test(sheet) && !/<scroll-view[^>]*catchtouchmove/.test(sheet), '#25 头尾拦拖动，body 照常滚动');

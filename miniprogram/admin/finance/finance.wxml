@@ -13,7 +13,7 @@
       <picker mode="date" value="{{fromDate}}" data-k="fromDate" bindchange="onDate"><view class="picker-box">{{fromDate || '开始日期'}}</view></picker>
       <text> — </text>
       <picker mode="date" value="{{toDate}}" data-k="toDate" bindchange="onDate"><view class="picker-box">{{toDate || '结束日期'}}</view></picker>
-      <text class="op" bindtap="clearDates" hover-class="tap-dim">全部</text>
+      <text class="op" bindtap="clearDates" hover-class="tap-dim" aria-role="button">全部</text>
     </view>
     <view class="switch-row"><text>包含模拟测试流水</text><switch color="{{ui.ink}}" checked="{{includeMock}}" bindchange="toggleMock" /></view>
   </view>
@@ -23,12 +23,12 @@
     <view class="small muted">微信退款失败或长时间未完成，订单资金锁未解除。结案前会先向微信核对。</view>
     <view wx:for="{{issues}}" wx:key="_id" class="record">
       <view class="between"><text>{{item.label}}<text wx:if="{{item.needsAttention}}" class="small muted"> · 多次未成功</text></text><text>¥{{f.money(item.amount)}}</text></view>
-      <view class="small muted">{{item.timeText}}<text wx:if="{{item.orderId}}" data-id="{{item.orderId}}" hover-class="tap-dim" bindtap="openOrder"> · 查看订单</text></view>
+      <view class="small muted">{{item.timeText}}<text wx:if="{{item.orderId}}" data-id="{{item.orderId}}" hover-class="tap-dim" bindtap="openOrder" aria-role="button"> · 查看订单</text></view>
       <view wx:if="{{item.error}}" class="small warn-text">{{item.error}}</view>
       <view class="resolve-row">
-        <text wx:if="{{item.canRetry}}" class="op" hover-class="tap-dim" data-id="{{item._id}}" data-resolution="retry" bindtap="resolveRefund">重试</text>
-        <text class="op" hover-class="tap-dim" data-id="{{item._id}}" data-resolution="offline" bindtap="resolveRefund">线下已退</text>
-        <text wx:if="{{item.canCancel}}" class="op danger" hover-class="tap-dim" data-id="{{item._id}}" data-resolution="cancel" bindtap="resolveRefund">撤销</text>
+        <text wx:if="{{item.canRetry}}" class="op" hover-class="tap-dim" data-id="{{item._id}}" data-resolution="retry" bindtap="resolveRefund" aria-role="button">重试</text>
+        <text class="op" hover-class="tap-dim" data-id="{{item._id}}" data-resolution="offline" bindtap="resolveRefund" aria-role="button">线下已退</text>
+        <text wx:if="{{item.canCancel}}" class="op danger" hover-class="tap-dim" data-id="{{item._id}}" data-resolution="cancel" bindtap="resolveRefund" aria-role="button">撤销</text>
       </view>
     </view>
   </view>
@@ -40,14 +40,14 @@
     <view class="small muted">充值不是商品销售。微信商户结算余额请在微信支付商家助手的资金管理中查看。</view>
   </view>
   <view class="card">
-    <view class="between"><text class="card-title">余额对账</text><text class="op" bindtap="check" hover-class="tap-dim">{{reconcile && !reconcile.done ? '继续核对' : '立即核对'}}</text></view>
+    <view class="between"><text class="card-title">余额对账</text><text class="op" bindtap="check" hover-class="tap-dim" aria-role="button">{{reconcile && !reconcile.done ? '继续核对' : '立即核对'}}</text></view>
     <view wx:if="{{reconcile}}" class="small {{reconcile.done ? '' : 'muted'}}">{{reconcile.statusText}}</view>
     <view wx:for="{{reconcile.differences}}" wx:key="openid" class="small">账户余额 ¥{{f.money(item.balance)}} / 流水余额 ¥{{f.money(item.ledgerBalance)}}</view>
     <view wx:if="{{reconcile.legacyText}}" class="small warn-text">{{reconcile.legacyText}}</view>
-    <view class="op" bindtap="adjust" hover-class="tap-dim">调整所选顾客余额并记流水</view>
+    <view class="op" bindtap="adjust" hover-class="tap-dim" aria-role="button">调整所选顾客余额并记流水</view>
   </view>
   <view class="card">
-    <view class="between"><text class="card-title">逐笔资金核对</text><text class="op" bindtap="checkFunds" hover-class="tap-dim">核对昨天</text></view>
+    <view class="between"><text class="card-title">逐笔资金核对</text><text class="op" bindtap="checkFunds" hover-class="tap-dim" aria-role="button">核对昨天</text></view>
     <view class="small muted">每天自动核对前一天；有异常会在后台首页提醒。</view>
     <view wx:if="{{funds}}" class="small {{funds.anomalyCount ? 'warn-text' : ''}}">{{funds.statusText}}</view>
     <view wx:for="{{funds.anomalies}}" wx:key="ref" class="small">{{item.text}} · {{item.ref}}</view>
@@ -60,7 +60,8 @@
         <text>充值 ¥{{f.money(item.amount)}}<text wx:if="{{item.mock}}" class="small muted"> · 测试</text></text>
       </view>
       <view class="small muted">{{item.timeText}} · 已消费 ¥{{f.money(item.consumedAmount)}} · 已退 ¥{{f.money(item.refundedAmount)}}</view>
-      <view wx:if="{{item.status === 'paid' && item.remaining > 0 && !item.pendingRefundAmount}}" class="op" data-id="{{item._id}}" bindtap="refundTopup" hover-class="tap-dim">审核退未消费本金（可退¥{{f.money(item.remaining)}}）</view>
+      <view wx:if="{{item.status === 'paid' && item.remaining > 0 && !item.pendingRefundAmount}}" class="op" data-id="{{item._id}}" bindtap="refundTopup" hover-class="tap-dim"
+        aria-role="button">审核退未消费本金（可退¥{{f.money(item.remaining)}}）</view>
       <view wx:elif="{{item.pendingRefundAmount}}" class="small muted">退款处理中</view>
     </view>
     <empty wx:if="{{!topups.length}}" text="没有充值记录" />
@@ -74,7 +75,7 @@
       </view>
       <view class="small muted">{{item.timeText}} {{item.note}}</view>
       <view wx:if="{{item.walletDelta}}" class="small">余额变动 {{item.walletText}}</view>
-      <view wx:if="{{item.orderId}}" class="small muted" data-v="{{item.orderId}}" bindtap="copy" hover-class="tap-dim">订单 {{item.orderId}}</view>
+      <view wx:if="{{item.orderId}}" class="small muted" data-v="{{item.orderId}}" bindtap="copy" hover-class="tap-dim" aria-role="button">订单 {{item.orderId}}</view>
     </view>
     <empty wx:if="{{!rows.length}}" text="没有流水" />
     <view wx:if="{{hasMore}}" class="small muted">{{loadingMore ? '加载中…' : '上滑加载更多记录'}}</view>

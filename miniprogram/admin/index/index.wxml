@@ -16,11 +16,11 @@
     <view class="skel skel-card"></view>
   </view>
   <empty wx:elif="{{!d}}" plain="{{true}}" text="后台数据没拿到：{{loadError}}">
-    <view class="btn small ghost" hover-class="btn-hover" bindtap="load">重新加载</view>
+    <view class="btn small ghost" hover-class="btn-hover" bindtap="load" aria-role="button">重新加载</view>
   </empty>
   <block wx:else>
     <view class="today">
-      <view class="between" hover-class="tap-dim" data-url="/admin/stats/stats" bindtap="go"><text class="hand today-t">今天</text><text class="small muted">近 7 天 / 30 天 ›</text></view>
+      <view class="between" hover-class="tap-dim" data-url="/admin/stats/stats" bindtap="go" aria-role="button"><text class="hand today-t">今天</text><text class="small muted">近 7 天 / 30 天 ›</text></view>
       <view class="stats">
         <view class="stat"><text class="num big">¥{{f.money(d.todayIncome)}}</text><text class="muted small">收入</text></view>
         <view class="stat"><text class="num big">{{d.todayCount || 0}}</text><text class="muted small">单</text></view>
@@ -44,7 +44,7 @@
       <switch color="{{ui.ink}}" checked="{{sound}}" bindchange="toggleSound" aria-label="新单提示音" />
     </view>
 
-    <view wx:if="{{settingsError && !settings}}" class="card state-error" bindtap="load" hover-class="tap-dim">接单开关没读到，不显示开关以免误判 · 点这里重试</view>
+    <view wx:if="{{settingsError && !settings}}" class="card state-error" bindtap="load" hover-class="tap-dim" aria-role="button">接单开关没读到，不显示开关以免误判 · 点这里重试</view>
     <view wx:else class="card">
       <view class="switch-row"><text>堂食接单</text><switch color="{{ui.ink}}" disabled="{{!settings || switching}}" checked="{{settings.dineinOpen}}" data-key="dineinOpen" bindchange="toggle" /></view>
       <view class="switch-row"><text>自取接单</text><switch color="{{ui.ink}}" disabled="{{!settings || switching}}" checked="{{settings.pickupOpen}}" data-key="pickupOpen" bindchange="toggle" /></view>
@@ -54,23 +54,23 @@
   </block>
 
   <view class="menu">
-    <view class="m" hover-class="tap-hover" data-url="/admin/fulfillment/fulfillment" bindtap="go"><image aria-hidden="true" src="/images/mail.png" mode="aspectFit" /><text class="hand">发货管理</text></view>
-    <view class="m" hover-class="tap-hover" data-url="/admin/verification/verification" bindtap="go"><image aria-hidden="true" src="/images/pickup.png" mode="aspectFit" /><text class="hand">核销管理</text></view>
-    <view wx:if="{{isOwner}}" class="m" hover-class="tap-hover" data-url="/admin/finance/finance" bindtap="go">
+    <view class="m" hover-class="tap-hover" data-url="/admin/fulfillment/fulfillment" bindtap="go" aria-role="button"><image aria-hidden="true" src="/images/mail.png" mode="aspectFit" /><text class="hand">发货管理</text></view>
+    <view class="m" hover-class="tap-hover" data-url="/admin/verification/verification" bindtap="go" aria-role="button"><image aria-hidden="true" src="/images/pickup.png" mode="aspectFit" /><text class="hand">核销管理</text></view>
+    <view wx:if="{{isOwner}}" class="m" hover-class="tap-hover" data-url="/admin/finance/finance" bindtap="go" aria-role="button">
       <image aria-hidden="true" src="/images/order.png" mode="aspectFit" />
       <text class="hand">资金流水</text>
     </view>
-    <view class="m" hover-class="tap-hover" data-url="/admin/product-edit/product-edit" bindtap="go">
+    <view class="m" hover-class="tap-hover" data-url="/admin/product-edit/product-edit" bindtap="go" aria-role="button">
       <image aria-hidden="true" src="/images/upload.png" mode="aspectFit" />
       <text class="hand">上新面包</text>
     </view>
-    <view class="m" hover-class="tap-hover" data-url="/admin/products/products" bindtap="go"><image aria-hidden="true" src="/images/bread.png" mode="aspectFit" /><text class="hand">商品管理</text></view>
-    <view class="m" hover-class="tap-hover" data-url="/admin/groups/groups" bindtap="go"><image aria-hidden="true" src="/images/group.png" mode="aspectFit" /><text class="hand">开团</text></view>
-    <view class="m" hover-class="tap-hover" data-url="/admin/orders/orders?tab=all" bindtap="go"><image aria-hidden="true" src="/images/order.png" mode="aspectFit" /><text class="hand">全部订单</text></view>
-    <view class="m" hover-class="tap-hover" data-url="/admin/tables/tables" bindtap="go"><image aria-hidden="true" src="/images/dinein.png" mode="aspectFit" /><text class="hand">桌码</text></view>
-    <view class="m" hover-class="tap-hover" data-url="/admin/settings/settings" bindtap="go"><image aria-hidden="true" src="/images/shop.png" mode="aspectFit" /><text class="hand">店铺设置</text></view>
-    <view class="m" hover-class="tap-hover" data-url="/admin/staff/staff" bindtap="go"><image aria-hidden="true" src="/images/manage.png" mode="aspectFit" /><text class="hand">店员</text></view>
-    <view class="m" hover-class="tap-hover" data-url="/admin/stats/stats" bindtap="go"><image aria-hidden="true" src="/images/stats.png" mode="aspectFit" /><text class="hand">营业数据</text></view>
+    <view class="m" hover-class="tap-hover" data-url="/admin/products/products" bindtap="go" aria-role="button"><image aria-hidden="true" src="/images/bread.png" mode="aspectFit" /><text class="hand">商品管理</text></view>
+    <view class="m" hover-class="tap-hover" data-url="/admin/groups/groups" bindtap="go" aria-role="button"><image aria-hidden="true" src="/images/group.png" mode="aspectFit" /><text class="hand">开团</text></view>
+    <view class="m" hover-class="tap-hover" data-url="/admin/orders/orders?tab=all" bindtap="go" aria-role="button"><image aria-hidden="true" src="/images/order.png" mode="aspectFit" /><text class="hand">全部订单</text></view>
+    <view class="m" hover-class="tap-hover" data-url="/admin/tables/tables" bindtap="go" aria-role="button"><image aria-hidden="true" src="/images/dinein.png" mode="aspectFit" /><text class="hand">桌码</text></view>
+    <view class="m" hover-class="tap-hover" data-url="/admin/settings/settings" bindtap="go" aria-role="button"><image aria-hidden="true" src="/images/shop.png" mode="aspectFit" /><text class="hand">店铺设置</text></view>
+    <view class="m" hover-class="tap-hover" data-url="/admin/staff/staff" bindtap="go" aria-role="button"><image aria-hidden="true" src="/images/manage.png" mode="aspectFit" /><text class="hand">店员</text></view>
+    <view class="m" hover-class="tap-hover" data-url="/admin/stats/stats" bindtap="go" aria-role="button"><image aria-hidden="true" src="/images/stats.png" mode="aspectFit" /><text class="hand">营业数据</text></view>
   </view>
 </view>
 <home-btn />

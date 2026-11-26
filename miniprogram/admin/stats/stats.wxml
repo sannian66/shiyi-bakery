@@ -12,9 +12,9 @@
   <view class="skel skel-card short"></view>
 </view>
 <empty wx:elif="{{!s}}" plain="{{true}}" text="营业数据没拿到：{{loadError}}">
-  <view class="btn small ghost" hover-class="btn-hover" bindtap="load">重新加载</view>
+  <view class="btn small ghost" hover-class="btn-hover" bindtap="load" aria-role="button">重新加载</view>
 </empty>
-<view wx:elif="{{loadError}}" class="state-error" bindtap="load" hover-class="tap-dim">{{loadError}} · 当前显示的是上一次的数据，点这里重试</view>
+<view wx:elif="{{loadError}}" class="state-error" bindtap="load" hover-class="tap-dim" aria-role="button">{{loadError}} · 当前显示的是上一次的数据，点这里重试</view>
 <view wx:if="{{s}}" class="page {{loading ? 'dim' : ''}}">
   <view class="kpis">
     <view class="kpi"><text class="muted small">收入</text><text class="num big">¥{{f.money(s.income)}}</text></view>

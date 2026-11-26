@@ -3,9 +3,9 @@
 
 <!-- 邀请码：只有店主能看到和更换 -->
 <view wx:if="{{isOwner}}" class="card">
-  <view class="between"><text class="hand card-title mb-0">店员邀请码</text><text class="op" hover-class="tap-dim" bindtap="copyCode">复制</text></view>
+  <view class="between"><text class="hand card-title mb-0">店员邀请码</text><text class="op" hover-class="tap-dim" bindtap="copyCode" aria-role="button">复制</text></view>
   <text class="code" user-select>{{code || '…'}}</text>
-  <view class="row"><text class="op first" hover-class="tap-dim" bindtap="randomCode">换一个随机的</text><text class="op" hover-class="tap-dim" bindtap="customCode">自己定一个</text></view>
+  <view class="row"><text class="op first" hover-class="tap-dim" bindtap="randomCode" aria-role="button">换一个随机的</text><text class="op" hover-class="tap-dim" bindtap="customCode" aria-role="button">自己定一个</text></view>
   <!-- 转发店员入口卡片（RU26）：卡片只带入口，不带邀请码；邀请码另外私下告诉新店员 -->
   <button class="btn small ghost share-join" open-type="share" hover-class="btn-hover">把店员入口发给新店员</button>
   <view class="field-tip code-tip">换了之后旧的邀请码立刻失效，已经加入的店员不受影响。只有店主能看到和更换邀请码。</view>
@@ -27,10 +27,10 @@
       </view>
       <view class="small muted">{{item.since}} 加入</view>
     </view>
-    <text wx:if="{{item.me}}" class="op" bindtap="rename" hover-class="tap-dim">改称呼</text>
-    <text wx:if="{{isOwner && !item.me}}" class="op" data-i="{{index}}" bindtap="transfer" hover-class="tap-dim">设为店主</text>
-    <text wx:if="{{isOwner && !item.me}}" class="op danger sep" data-i="{{index}}" bindtap="remove" hover-class="tap-dim">移除</text>
-    <text wx:if="{{!isOwner && item.me}}" class="op danger" data-i="{{index}}" bindtap="remove" hover-class="tap-dim">退出</text>
+    <text wx:if="{{item.me}}" class="op" bindtap="rename" hover-class="tap-dim" aria-role="button">改称呼</text>
+    <text wx:if="{{isOwner && !item.me}}" class="op" data-i="{{index}}" bindtap="transfer" hover-class="tap-dim" aria-role="button">设为店主</text>
+    <text wx:if="{{isOwner && !item.me}}" class="op danger sep" data-i="{{index}}" bindtap="remove" hover-class="tap-dim" aria-role="button">移除</text>
+    <text wx:if="{{!isOwner && item.me}}" class="op danger" data-i="{{index}}" bindtap="remove" hover-class="tap-dim" aria-role="button">退出</text>
   </view>
 </view>
 <home-btn />

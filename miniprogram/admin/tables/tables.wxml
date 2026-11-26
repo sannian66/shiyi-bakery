@@ -12,14 +12,14 @@
 <view wx:elif="{{loadError}}" class="state-error" bindtap="load" hover-class="tap-dim" aria-role="button">列表可能不是最新的 · 点这里刷新</view>
 <view class="adm-list">
   <view wx:for="{{list}}" wx:key="_id" class="item">
-    <text class="flex1 nm dyn-name" data-i="{{index}}" bindtap="rename" hover-class="tap-dim">{{item.name}}</text>
-    <text class="op" data-i="{{index}}" bindtap="qrcode" hover-class="tap-dim">二维码</text>
-    <text class="op danger" data-i="{{index}}" bindtap="del" hover-class="tap-dim">删除</text>
+    <text class="flex1 nm dyn-name" data-i="{{index}}" bindtap="rename" hover-class="tap-dim" aria-role="button">{{item.name}}</text>
+    <text class="op" data-i="{{index}}" bindtap="qrcode" hover-class="tap-dim" aria-role="button">二维码</text>
+    <text class="op danger" data-i="{{index}}" bindtap="del" hover-class="tap-dim" aria-role="button">删除</text>
   </view>
 </view>
 <empty wx:if="{{loaded && !list.length}}" text="还没有桌台，点右下角 + 新增" />
 <view class="spacer-200"></view>
-<view class="fab" bindtap="add" hover-class="tap-dim">+</view>
+<view aria-label="新增桌台" class="fab" bindtap="add" hover-class="tap-dim" aria-role="button">+</view>
 
 <sheet show="{{!!qr}}" title="{{qrName}}" hand-title="{{false}}" bind:close="closeQr">
   <view class="qr-box">
@@ -27,7 +27,7 @@
       <image src="{{qr}}" mode="aspectFit" class="qr" show-menu-by-longpress />
       <view class="qr-t dyn-name">{{qrName}} · 扫码点单</view>
     </view>
-    <view class="btn block" bindtap="saveQr" hover-class="btn-hover">保存到相册</view>
+    <view class="btn block" bindtap="saveQr" hover-class="btn-hover" aria-role="button">保存到相册</view>
   </view>
 </sheet>
 <home-btn />
