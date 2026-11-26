@@ -486,25 +486,30 @@ async function saveGroup({ group, requestId }) {
 
   const productIds = [...new Set(g.items.map((i) => str(i.productId, 64)))];
   const products = new Map();
+  // O19：团里原有的条目即使商品或规格后来被归档也照常保留（已售的本来就不能移除），只拦新加入的归档品；否则改截团时间、改说明都会被卡住。
+  const kept = (i) => oldItems.has(str(i.productId, 64) + '|' + i.skuId);
   for (const id of productIds) {
     const p = await getDoc('products', id);
-    if (!p || p.archived) bad('有商品已被归档，请重新选择');
-    products.set(id, p);
+    if ((!p || p.archived) && !g.items.every((i) => str(i.productId, 64) !== id || kept(i))) bad('有商品已被归档，请重新选择');
+    products.set(id, p && !p.archived ? p : null);
   }
   // 品类快照：截团后按品类汇总要用
   const cats = new Map((await getAll(C('categories').orderBy('_id', 'asc'))).map((c) => [c._id, c.name]));
   const items = g.items.map((i) => {
-    const p = products.get(i.productId);
-    const sku = (p.skus || []).find((s) => s.id === i.skuId);
-    if (!sku || sku.archived) bad(`「${p.name}」的规格已变动，请重新选择`);
+    const prev = oldItems.get(str(i.productId, 64) + '|' + i.skuId);
+    const live = products.get(str(i.productId, 64));
+    const liveSku = live && (live.skus || []).find((s) => s.id === i.skuId && !s.archived);
+    if (!liveSku && !prev) bad(live ? `「${live.name}」的规格已变动，请重新选择` : '有商品已被归档，请重新选择');
+    // 已归档的原条目沿用团内快照（名称、图片、品类、原价），只允许改团购价、限量和单笔上限。
+    const p = liveSku ? live : { _id: prev.productId, name: prev.name, images: prev.image ? [prev.image] : [], categoryId: prev.categoryId };
+    const sku = liveSku || { id: prev.skuId, name: prev.skuName, price: prev.originPrice };
     const price = int(i.price, -1);
     if (price < 1) bad(`「${p.name}」团购价要大于 0`);
-    const prev = oldItems.get(p._id + '|' + sku.id);
     const sold = prev ? prev.sold || 0 : 0;
     const stock = i.stock === '' || i.stock == null ? null : Math.max(sold, int(i.stock));
     return {
       productId: p._id, skuId: sku.id, name: p.name, skuName: sku.name, image: (p.images || [])[0] || '',
-      categoryId: p.categoryId || '', categoryName: cats.get(p.categoryId) || '',
+      categoryId: p.categoryId || '', categoryName: cats.get(p.categoryId) || (prev && prev.categoryName) || '',
       price, originPrice: sku.price, stock, sold,
       maxPerOrder: i.maxPerOrder === undefined ? prev && prev.maxPerOrder || 0 : Math.max(0, int(i.maxPerOrder)),
     };

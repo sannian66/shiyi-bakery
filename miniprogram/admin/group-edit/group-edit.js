@@ -82,7 +82,10 @@ Page({
   onCarrier(e) { const carrier = this.data.carriers[Number(e.detail.value)]; if (carrier) this.setData({ 'g.defaultCarrier': carrier.code }); },
   confirmPick() {
     const old = new Map(this.data.items.map((i) => [i.key, i]));
-    const items = this.data.candidates.filter((c) => c.on).map((c) => old.get(c.key) || { ...c, price: String(c.originPrice / 100), stock: '', sold: 0 });
+    // O19：团里已被归档的商品不在候选列表里，挑选商品时原样保留（要移除用条目上的删除），不会被悄悄丢掉。
+    const known = new Set(this.data.candidates.map((c) => c.key));
+    const archived = this.data.items.filter((i) => !known.has(i.key));
+    const items = archived.concat(this.data.candidates.filter((c) => c.on).map((c) => old.get(c.key) || { ...c, price: String(c.originPrice / 100), stock: '', sold: 0 }));
     this.setData({ items, pickOpen: false });
   },
   onItem(e) {

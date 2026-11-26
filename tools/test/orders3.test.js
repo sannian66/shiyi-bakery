@@ -327,3 +327,27 @@ test('O14 改单必须带预览报价凭证：缺失或过期的凭证都不改�
   const c = await rawCreateChange('boss', { id: o._id, requestId: 'n3', quoteToken, items: [{ productId: 'p', skuId: 's', qty: 3 }] });
   assert.equal(c.difference > 0, true);
 });
+
+test('O19 团内商品或规格被归档后仍能改团（改截团时间、说明），已售量不丢；新加入的归档品仍被拒', async () => {
+  await put('products', 'old', { name: '老面包', onSale: false, archived: true, categoryId: 'c1', skus: [{ id: 'x', name: '原味', price: 800, archived: true }] });
+  await put('groups', 'g', { title: '周末团', startAt: clock - 1, endAt: clock + 3600e3, joined: 3, allowedFulfillments: ['express'],
+    items: [{ productId: 'old', skuId: 'x', name: '老面包', skuName: '原味', image: 'img', categoryId: 'c1', categoryName: '面包', price: 700, originPrice: 800, stock: 20, sold: 3 },
+      { productId: 'p', skuId: 's', name: '可颂', skuName: '单个', price: 1000, stock: 10, sold: 0 }] });
+  // 店员在“已有商品被归档”的团里只改截团时间
+  await catalog.saveGroup({ group: { _id: 'g', title: '周末团', startAt: clock - 1, endAt: clock + 7200e3, description: '延长一小时',
+    items: [{ productId: 'old', skuId: 'x', price: 700, stock: 20 }, { productId: 'p', skuId: 's', price: 1000, stock: 10 }] } });
+  const g = await read('groups', 'g');
+  assert.equal(g.endAt, clock + 7200e3);
+  const kept = g.items.find((i) => i.productId === 'old');
+  assert.equal(kept.sold, 3); assert.equal(kept.name, '老面包'); assert.equal(kept.image, 'img'); assert.equal(kept.originPrice, 800); assert.equal(kept.categoryName, '面包');
+  // 新团或新加入的归档品照样拒绝
+  await put('products', 'gone', { name: '下架品', archived: true, skus: [{ id: 'y', name: '原味', price: 500 }] });
+  await assert.rejects(catalog.saveGroup({ group: { _id: 'g', title: '周末团', startAt: clock - 1, endAt: clock + 7200e3,
+    items: [{ productId: 'old', skuId: 'x', price: 700 }, { productId: 'p', skuId: 's', price: 1000 }, { productId: 'gone', skuId: 'y', price: 400 }] } }), /已被归档/);
+  await assert.rejects(catalog.saveGroup({ group: { title: '新团', startAt: clock, endAt: clock + 3600e3, items: [{ productId: 'old', skuId: 'x', price: 700 }] } }), /已被归档/);
+  // 原商品还在、只有规格被归档：同样沿用快照
+  await put('products', 'p', { ...(await read('products', 'p')), skus: [{ id: 's', name: '单个', price: 1200, archived: true }] });
+  await catalog.saveGroup({ group: { _id: 'g', title: '周末团2', startAt: clock - 1, endAt: clock + 7200e3,
+    items: [{ productId: 'old', skuId: 'x', price: 700 }, { productId: 'p', skuId: 's', price: 900 }] } });
+  assert.equal((await read('groups', 'g')).items.find((i) => i.productId === 'p').price, 900);
+});

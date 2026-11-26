@@ -527,6 +527,13 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const wxml=fs.readFileSync(path.join(ROOT,'pages/checkout/checkout.wxml'),'utf8');assert.ok(wxml.includes("pickupTime || '尽快（点这里选时间）'"),'未选时间显示“尽快”');
   const h=harness(),p=h.page('pages/checkout/checkout');p.refreshQuote=()=>{};p.onPickupTime(ev({}, {value:'15:30'}));assert.equal(p.data.pickupTime,'15:30');p.clearPickupTime();assert.equal(p.data.pickupTime,'');
  });
+ await test('O19 挑选团购商品时保留团里已被归档、不在候选里的原条目',async()=>{
+  const h=harness(),p=h.page('admin/group-edit/group-edit');h.api(()=>({}));
+  p.setData({candidates:[{key:'p|s',productId:'p',skuId:'s',name:'可颂',originPrice:1000,on:true},{key:'q|s',productId:'q',skuId:'s',name:'吐司',originPrice:800,on:true}],
+   items:[{key:'old|x',productId:'old',skuId:'x',name:'老面包',price:'7',stock:'',sold:3},{key:'p|s',productId:'p',skuId:'s',name:'可颂',price:'9',stock:'',sold:0}]});
+  p.confirmPick();const keys=p.data.items.map(i=>i.key);
+  assert.deepEqual(keys,['old|x','p|s','q|s']);assert.equal(p.data.items[1].price,'9','已选条目保留原团购价');
+ });
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
 })().catch(e=>{console.error(e);process.exitCode=1});
