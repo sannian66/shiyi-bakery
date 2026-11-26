@@ -178,3 +178,28 @@ test('O5-P2-2 没退过款时只改地址到更远一档：照常按新地址算
   assert.equal(preview.shippingFee, 800);
   assert.equal(preview.difference, 500);
 });
+
+// ---------- P3-1 团购改单整单换品不应减参团人数 ----------
+async function groupOrder() {
+  await put('products', 'q', { name: '可颂', onSale: true, dinein: true, pickup: true, skus: [{ id: 's', name: '单个', price: 1200, stock: 30 }] });
+  await put('groups', 'g', { title: '周末团', startAt: clock - 1, endAt: clock + H, closed: false, joined: 0, allowedFulfillments: ['pickup'], pickupStartAt: clock, pickupEndAt: clock + 24 * H,
+    items: [{ productId: 'p', skuId: 's', name: '卷', skuName: '单个', price: 1000, stock: 100, sold: 0 }, { productId: 'q', skuId: 's', name: '可颂', skuName: '单个', price: 1000, stock: 100, sold: 0 }] });
+  return paidOrder({ source: 'group', mode: 'takeout', fulfillment: 'pickup', groupId: 'g', items: [{ productId: 'p', skuId: 's', qty: 1 }] });
+}
+test('O5-P3-1 团购改单 A→B（整单换品）生效后参团人数不变，库存/已售按品种调整', async () => {
+  const o = await groupOrder();
+  assert.equal(store().groups.g.joined, 1);
+  const c = await previewAndCreate('boss', { id: o._id, items: [{ productId: 'q', skuId: 's', qty: 1 }], requestId: 'swap' });
+  assert.equal(c.status, 'applied');
+  const g = store().groups.g;
+  assert.equal(g.joined, 1, '订单仍有效，参团人数不能减');
+  assert.deepEqual(g.items.map((i) => i.sold), [0, 1]);
+});
+test('O5-P3-1 团购改单改成空（整单退）生效后参团人数照常减 1', async () => {
+  const o = await groupOrder();
+  const c = await previewAndCreate('boss', { id: o._id, items: [], requestId: 'empty' });
+  assert.equal(store().order_changes[c._id].nextBill.items.length, 0);
+  await changes.maintenance();
+  assert.equal(store().orders[o._id].status, 'refunded');
+  assert.equal(store().groups.g.joined, 0);
+});

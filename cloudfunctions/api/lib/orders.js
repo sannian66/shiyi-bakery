@@ -224,7 +224,7 @@ function returnsWholeOrder(order, lines) {
   const keyOf = (l) => l.lineId || l.productId + ':' + l.skuId;
   return left.every((r) => lines.filter((l) => keyOf(l) === keyOf(r)).reduce((n, l) => n + int(l.qty), 0) === r.qty);
 }
-async function adjustGroupStock(tx, order, lines, direction, join) {
+async function adjustGroupStock(tx, order, lines, direction, join, leave) {
   const sign = direction === 'reserve' ? -1 : 1;
   const g = await readDoc(tx, 'groups', order.groupId); if (!g) bad('原团库存不存在，需要核对');
   const items = g.items.map((x) => ({ ...x }));
@@ -234,11 +234,12 @@ async function adjustGroupStock(tx, order, lines, direction, join) {
     gi.sold = Math.max(0, (gi.sold || 0) - sign * l.qty);
   }
   // P2-5：参团人数与库存合并为对团文档的一次写（下单 +1；整单取消/退完 −1，P3-9），缩短热点文档的冲突窗口。
-  const joined = direction === 'reserve' ? (join ? 1 : 0) : returnsWholeOrder(order, lines) ? -1 : 0;
+  // O5-P3-1：改单生效返还原商品时订单仍有效（换品），由调用方传 leave:false，不减参团人数。
+  const joined = direction === 'reserve' ? (join ? 1 : 0) : leave && returnsWholeOrder(order, lines) ? -1 : 0;
   await tx.collection('groups').doc(g._id).update({ data: { items, ...(joined ? { joined: Math.max(0, (g.joined || 0) + joined) } : {}) } });
 }
-async function adjustStock(tx, order, lines, direction, { join = false } = {}) {
-  if (orderShape(order).source === 'group') return adjustGroupStock(tx, order, lines, direction, join);
+async function adjustStock(tx, order, lines, direction, { join = false, leave = true } = {}) {
+  if (orderShape(order).source === 'group') return adjustGroupStock(tx, order, lines, direction, join, leave);
   const ids = [...new Set(lines.map((l) => l.productId))];
   const times = direction === 'return' ? await reservationTimes(tx, order, lines) : [];
   for (const id of ids) {

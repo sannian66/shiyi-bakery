@@ -174,7 +174,8 @@ async function commitChange(id) {
     } else if (!COMMITTABLE.includes(c.status)) return false;
     const o = await finance.read(tx, 'orders', c.orderId);
     if (!o || o.pendingChangeId !== id || (o.version || 0) !== c.oldVersion) bad('改单版本不一致，请保持暂停并核对');
-    await orders.adjustStock(tx, o, c.returnedItems, 'return');
+    // O5-P3-1：改单后还有商品（如团购 A→B 换品）订单仍有效，返还原商品不减参团人数；改成空单才算退团。
+    await orders.adjustStock(tx, o, c.returnedItems, 'return', { leave: !c.nextBill.items.length });
     const delta = c.nextBill.goodsAmount - c.nextBill.discountAmount - c.oldGoodsNet;
     await finance.changeConsumption(tx, o.openid, delta, settings.memberLevels, !!o.mock);
     await finance.ledger(tx, 'change-sales-' + id, { type: 'sale_adjustment', openid: o.openid, orderId: o._id,
