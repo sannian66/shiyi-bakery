@@ -1,6 +1,6 @@
 // 付款、储值、退款及追加式流水。外部微信调用不放进数据库事务。
 const crypto = require('crypto');
-const { C, _, bad, now, txn, cnDate, cnDayStart, getDoc, txGet, getAllCapped, getSettings, str, logError, logFail } = require('./common');
+const { C, _, bad, BizError, now, txn, cnDate, cnDayStart, getDoc, txGet, getAllCapped, getSettings, str, logError, logFail } = require('./common');
 const pay = require('./pay');
 const wxbill = require('./wxbill');
 const model = require('./order-model'); // 订单形状/锁后补状态只依赖 order-model，不经 orders（减少循环）
@@ -448,24 +448,34 @@ async function payRecord(openid, paymentNo, method, ctx) {
   }
   // 先标记「发起中」并把付款期限补足到微信要求的至少5分钟（每笔最多比原期限多6分钟，不能无限续占库存）；
   // 统一下单成功后才写 initiatedAt，失败不会留下「已发起」的假记录。
+  // 评审4 P3-2：第一次发起前把统一下单的业务参数（含 timeExpire、IP、标题）存进 wxOrderParams；上次超时没拿到结果时
+  // 原样复用（微信要求重入参数一致），不重新计算过期时间。复用的过期时间不足 1 分钟就不再发起。
   const prepared = await txn(async (tx) => {
     const current = await read(tx, 'payments', paymentNo);
     if (!current || current.status !== 'unpaid' || current.expireAt <= now()) bad('付款单已关闭或超时');
     if (current.method && current.method !== 'wechat') bad('请继续使用已选择的付款方式');
     if (current.initiatedAt && current.wxPayment) return { reuse: current.wxPayment };
+    if (current.wxOrderParams) {
+      if (pay.wxTimeMs(current.wxOrderParams.timeExpire) < now() + REENTRY_MIN_MS) bad('付款时间不足，订单即将超时，请重新下单');
+      await tx.collection('payments').doc(paymentNo).update({ data: { method: 'wechat', initiatingAt: now() } });
+      return { payment: { ...current, method: 'wechat' }, reentry: true };
+    }
     const cap = (current.firstCreatedAt || current.createdAt || now()) + shop.UNPAID_TIMEOUT_MIN * 60e3 + pay.MIN_PAY_WINDOW_MS;
     const needed = now() + pay.MIN_PAY_WINDOW_MS;
     if (needed > cap) bad('付款时间不足，订单即将超时，请重新下单');
     const expireAt = Math.max(current.expireAt, needed);
-    await tx.collection('payments').doc(paymentNo).update({ data: { method: 'wechat', initiatingAt: now(), expireAt } });
+    const wxOrderParams = pay.unifiedParams({ ...current, expireAt }, openid, ctx);
+    await tx.collection('payments').doc(paymentNo).update({ data: { method: 'wechat', initiatingAt: now(), expireAt, wxOrderParams } });
     if (expireAt > current.expireAt) await extendTargetExpire(tx, current, expireAt);
-    return { payment: { ...current, method: 'wechat', expireAt } };
+    return { payment: { ...current, method: 'wechat', expireAt, wxOrderParams } };
   });
   if (prepared.reuse) return { payment: prepared.reuse };
   let payment;
   try { payment = await pay.unifiedPayment(prepared.payment, openid, ctx); } catch (e) {
     await C('payments').doc(paymentNo).update({ data: { initiateFailedAt: now(), initiateError: String(e && e.message || '').slice(0, 100) } })
       .catch(logFail('pay-initiate', paymentNo));
+    // 复用的参数被微信明确拒绝（不是超时）：查单确认微信侧没有这笔单，才清掉存的参数，下次按新期限重新发起。
+    if (prepared.reentry && e instanceof BizError) await forgetOrderParams(paymentNo).catch(logFail('pay-reentry', paymentNo));
     throw e;
   }
   const still = await txn(async (tx) => {
@@ -476,6 +486,17 @@ async function payRecord(openid, paymentNo, method, ctx) {
   });
   if (!still) { await pay.close(prepared.payment.paymentNo).catch(logFail('pay-close', paymentNo)); bad('付款单已关闭或超时'); }
   return { payment };
+}
+const REENTRY_MIN_MS = 60e3;
+/** 评审4 P3-2：复用参数仍被拒时，确认微信侧没有这笔单（ORDERNOTEXIST）才清掉 wxOrderParams；查单失败或单已存在就保留（参数必须一致）。 */
+async function forgetOrderParams(paymentNo) {
+  const q = await pay.query(paymentNo);
+  if (q.state !== 'NOTEXIST') return false;
+  await txn(async (tx) => {
+    const current = await read(tx, 'payments', paymentNo);
+    if (current && current.status === 'unpaid' && !current.initiatedAt) await tx.collection('payments').doc(paymentNo).update({ data: { wxOrderParams: null } });
+  });
+  return true;
 }
 async function extendTargetExpire(tx, p, expireAt) {
   const target = p.purpose === 'order' ? ['orders', p.orderId || p.targetId] : p.purpose === 'change' ? ['order_changes', p.targetId] : ['topups', p.targetId];
@@ -558,6 +579,8 @@ async function confirmTopup(openid, { id }) {
   if (t.status === 'unpaid') await verifyPayment(t.paymentId);
   return { ...publicTopup(await getDoc('topups', id)), id }; // 顾客侧白名单（P2-4）
 }
+/** 评审4 P3-4：付款实际进商户号的金额。金额不一致按「线下已处理」结案的晚到付款记了微信实收 wxAmount，其余就是记录金额。 */
+const cashAmount = (p) => (Number.isSafeInteger(p.wxAmount) ? p.wxAmount : p.amount);
 async function reserveRefund(tx, spec) {
   const old = await read(tx, 'refunds', spec.id);
   if (old) { if (old.signature !== spec.signature) bad('同一次退款请求内容不一致'); return old; }
@@ -570,7 +593,7 @@ async function reserveRefund(tx, spec) {
   payments.sort((a, b) => (b.paidAt || 0) - (a.paidAt || 0) || b._id.localeCompare(a._id));
   let left = spec.amount; const allocations = [];
   for (const p of payments) {
-    const n = Math.min(left, p.amount - (p.refundedAmount || 0) - (p.reservedRefundAmount || 0));
+    const n = Math.min(left, cashAmount(p) - (p.refundedAmount || 0) - (p.reservedRefundAmount || 0));
     if (n <= 0) continue;
     const refundNo = 'R' + crypto.createHash('sha256').update(spec.id + p._id).digest('hex').slice(0, 27);
     allocations.push({ paymentId: p._id, amount: n, method: p.method || 'wechat', status: 'pending', refundNo, attempt: 0 });
@@ -835,7 +858,9 @@ async function recordRefundProgress(refundId, results) {
     const data = { allocations, checkFails, pendingPolls: polls, lastCheckedAt: now() };
     if (failure) Object.assign(data, { status: 'failed', failedAt: now(), error: failure.msg, lastError: { ...failure, at: now() }, nextCheckAt: 0 });
     else {
-      data.nextCheckAt = now() + backoff(transient ? checkFails : Math.min(polls, 6));
+      // 评审4 P3-3：限频（INVALID_REQ_TOO_MUCH 等）至少 1 分钟后再提交，不在退避为 0 的第一轮立刻重提。
+      const wait = Math.max(backoff(transient ? checkFails : Math.min(polls, 6)), transient ? pay.retryAfterMs(transient.transient.code) : 0);
+      data.nextCheckAt = now() + wait;
       data.error = transient ? '微信退款暂未成功（' + transient.transient.code + '）：' + transient.transient.msg : '微信退款处理中';
       if (transient) data.lastError = { ...transient.transient, at: now() };
       data.needsAttention = checkFails >= ATTENTION_FAILS;
@@ -1359,7 +1384,7 @@ async function docsByIds(coll, ids) {
   return map;
 }
 const isLiveRecord = (x) => !x.mock && x.transactionId !== 'MOCK' && x.environment !== 'mock';
-const expectedPaymentCash = (p) => ((p.method || 'wechat') === 'wechat' ? p.amount : 0);
+const expectedPaymentCash = (p) => ((p.method || 'wechat') === 'wechat' ? cashAmount(p) : 0);
 async function checkPayments(range, add) {
   const where = _.and([{ status: 'paid' }, { paidAt: _.gte(range.from) }, { paidAt: _.lt(range.to) }]);
   const { rows, truncated } = await getAllCapped(C('payments').where(where).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), FUNDS_CAP);
@@ -1430,7 +1455,7 @@ async function checkCashLedger(range, add) {
   for (const l of cash) {
     if (l.cashDelta > 0) {
       const p = payments.get(l.paymentId);
-      if (!p || p.status !== 'paid' || p.amount !== l.cashDelta) add('ledger_without_payment', l._id, l.cashDelta);
+      if (!p || p.status !== 'paid' || cashAmount(p) !== l.cashDelta) add('ledger_without_payment', l._id, l.cashDelta);
     } else {
       const r = refunds.get(l.refundId);
       const a = r && (r.allocations || []).find((x) => x.paymentId === l.paymentId && allocDone(x));
@@ -1477,9 +1502,38 @@ function reconcileAlert(recon) {
   const total = days.reduce((sum, d) => sum + recent[d], 0);
   return { reconcileDay: days.length > 1 ? days[0] + ' 至 ' + days[days.length - 1] : days[0] || recon.day || '', reconcileAnomalies: total };
 }
+/** 首页资金告警文案：按轻重排序，每类一条。 */
+function alertParts(alerts) {
+  const parts = [];
+  if (alerts.mockSuspicious) parts.push('当前环境正在模拟收款（顾客付款不扣钱）且环境 ID 不像测试环境，若是正式环境请立即从 MOCK_ENVS 删除并填写商户号');
+  if (alerts.stuckChanges) parts.push(alerts.stuckChanges + ' 笔改单补款已付但改单未生效（含差价已退的改单，订单仍锁定）');
+  if (alerts.balanceHeld) parts.push(alerts.balanceHeld + ' 笔余额已扣但订单未落账');
+  if (alerts.expireStuck) parts.push(alerts.expireStuck + ' 笔超时订单多次取消失败（库存仍占用，可能已付款），请到资金页「需要核实的付款」结案');
+  if (alerts.unsettledPayments) parts.push(alerts.unsettledPayments + ' 笔已发起微信付款超时未核对（可能已收款未入账）');
+  if (alerts.orphanRefunds) parts.push(alerts.orphanRefunds + ' 笔已撤销或已结束的退款微信仍显示成功（钱可能已退出），请到商户平台核对');
+  if (alerts.callbackMissing) parts.push('近 24 小时 ' + alerts.callbackMissing + ' 笔微信付款已入账但没收到支付回调（顾客付完直接关小程序时会晚入账），请按上线指南检查 payNotify 云函数与 INTERNAL_KEY');
+  if (alerts.failedRefunds) parts.push(alerts.failedRefunds + ' 笔退款失败待结案');
+  if (alerts.attentionRefunds + alerts.stuckRefunds) parts.push(Math.max(alerts.attentionRefunds, alerts.stuckRefunds) + ' 笔退款长时间未完成');
+  if (alerts.lateRefunds) parts.push(alerts.lateRefunds + ' 笔晚到付款待退回');
+  if (alerts.verifyErrors) parts.push(alerts.verifyErrors + ' 笔付款金额或付款人不一致，请到资金页「需要核实的付款」结案');
+  if (alerts.payerReview) parts.push(alerts.payerReview + ' 笔付款已入账但付款人待核实，请到资金页「需要核实的付款」确认');
+  if (alerts.wechatBillError) parts.push('微信对账单 ' + alerts.wechatBillDay + ' 未能自动核对（' + alerts.wechatBillError + '），请到微信支付商户平台下载对账单核对');
+  if (alerts.wechatBillAnomalies) parts.push('微信对账单核对 ' + alerts.wechatBillAnomalies + ' 项差异');
+  if (alerts.reconcileAnomalies) parts.push(alerts.reconcileDay + ' 对账 ' + alerts.reconcileAnomalies + ' 项差异');
+  if (alerts.walletDifferences) parts.push(alerts.walletDifferences + ' 位顾客余额与流水不一致');
+  if (alerts.legacyBalances) parts.push(alerts.legacyBalances + ' 位顾客有旧格式余额待核对');
+  return parts;
+}
+const CALLBACK_GRACE_MS = 10 * 60e3;
+/** 评审4 P2-1：近 24 小时已入账（付款 10 分钟以上）的正式微信付款里，没收到过支付回调的笔数（只算新版发起、带 wxOrderParams 的付款）。 */
+function callbackMissingCount(t) {
+  return C('payments').where(_.and([{ status: 'paid' }, { paidAt: _.gte(t - 24 * 3600e3) }, { paidAt: _.lt(t - CALLBACK_GRACE_MS) },
+    { environment: 'live' }, { wxOrderParams: _.exists(true) }, { notifiedAt: _.exists(false) }])).count();
+}
 async function fundsAlerts() {
   const t = now();
-  const [failed, attention, stuck, late, verify, recon, wallet, unsettled, paidChanges, held, expireStuck, bill, review, orphan] = await Promise.all([
+  const [failed, attention, stuck, late, verify, recon, wallet, unsettled, paidChanges, held, expireStuck, bill, review, orphan,
+    noCallback] = await Promise.all([
     C('refunds').where({ status: 'failed' }).count(),
     C('refunds').where({ status: 'processing', needsAttention: true }).count(),
     C('refunds').where({ status: 'processing', createdAt: _.lt(t - 6 * 3600e3) }).count(),
@@ -1495,31 +1549,16 @@ async function fundsAlerts() {
       _.and([{ reservedAt: _.exists(false) }, { createdAt: _.lt(t - 10 * 60e3) }])])])).count(),
     C('orders').where({ status: 'unpaid', expireCheckFails: _.gte(3) }).count(), wxbill.alert(),
     C('payments').where({ status: 'paid', reviewRequired: true }).count(),
-    C('refunds').where({ wechatSuccessAfterClose: _.gt(0) }).count()]);
+    C('refunds').where({ wechatSuccessAfterClose: _.gt(0) }).count(),
+    callbackMissingCount(t)]);
   const alerts = { failedRefunds: failed.total, attentionRefunds: attention.total, stuckRefunds: stuck.total, lateRefunds: late.total,
     verifyErrors: verify.total, ...reconcileAlert(recon),
     walletDifferences: wallet && (wallet.differences || []).length || 0, legacyBalances: wallet && (wallet.legacy || []).length || 0,
     unsettledPayments: unsettled.total, stuckChanges: paidChanges.total, balanceHeld: held.total, expireStuck: expireStuck.total, ...bill,
-    payerReview: review.total, orphanRefunds: orphan.total };
+    payerReview: review.total, orphanRefunds: orphan.total, callbackMissing: noCallback.total };
   // R2 P3-9：正在模拟收款、且环境 ID 不像测试环境（只靠 settings/secret 确认）时作为资金告警，提醒店主确认不是正式环境。
   alerts.mockPay = pay.isMock(); alerts.mockSuspicious = alerts.mockPay && !pay.mockEnvLooksTest();
-  const parts = [];
-  if (alerts.mockSuspicious) parts.push('当前环境正在模拟收款（顾客付款不扣钱）且环境 ID 不像测试环境，若是正式环境请立即从 MOCK_ENVS 删除并填写商户号');
-  if (alerts.stuckChanges) parts.push(alerts.stuckChanges + ' 笔改单补款已付但改单未生效（含差价已退的改单，订单仍锁定）');
-  if (alerts.balanceHeld) parts.push(alerts.balanceHeld + ' 笔余额已扣但订单未落账');
-  if (alerts.expireStuck) parts.push(alerts.expireStuck + ' 笔超时订单多次取消失败（库存仍占用，可能已付款），请到资金页「需要核实的付款」结案');
-  if (alerts.unsettledPayments) parts.push(alerts.unsettledPayments + ' 笔已发起微信付款超时未核对（可能已收款未入账）');
-  if (alerts.orphanRefunds) parts.push(alerts.orphanRefunds + ' 笔已撤销或已结束的退款微信仍显示成功（钱可能已退出），请到商户平台核对');
-  if (alerts.failedRefunds) parts.push(alerts.failedRefunds + ' 笔退款失败待结案');
-  if (alerts.attentionRefunds + alerts.stuckRefunds) parts.push(Math.max(alerts.attentionRefunds, alerts.stuckRefunds) + ' 笔退款长时间未完成');
-  if (alerts.lateRefunds) parts.push(alerts.lateRefunds + ' 笔晚到付款待退回');
-  if (alerts.verifyErrors) parts.push(alerts.verifyErrors + ' 笔付款金额或付款人不一致，请到资金页「需要核实的付款」结案');
-  if (alerts.payerReview) parts.push(alerts.payerReview + ' 笔付款已入账但付款人待核实，请到资金页「需要核实的付款」确认');
-  if (alerts.wechatBillError) parts.push('微信对账单 ' + alerts.wechatBillDay + ' 未能自动核对（' + alerts.wechatBillError + '），请到微信支付商户平台下载对账单核对');
-  if (alerts.wechatBillAnomalies) parts.push('微信对账单核对 ' + alerts.wechatBillAnomalies + ' 项差异');
-  if (alerts.reconcileAnomalies) parts.push(alerts.reconcileDay + ' 对账 ' + alerts.reconcileAnomalies + ' 项差异');
-  if (alerts.walletDifferences) parts.push(alerts.walletDifferences + ' 位顾客余额与流水不一致');
-  if (alerts.legacyBalances) parts.push(alerts.legacyBalances + ' 位顾客有旧格式余额待核对');
+  const parts = alertParts(alerts);
   const notices = alerts.wechatBillUnsupported ? ['云支付没有提供对账单下载接口，已降级为定时重试；请每周到微信支付商户平台下载对账单核对'] : [];
   return { ...alerts, count: parts.length, items: parts, text: parts.join('；'), notices };
 }

@@ -43,7 +43,8 @@ async function recordResolution(p, { operator, note, resolution, state }) {
       resolvedWxState: state || '', verifyErrorAt: 0, reviewRequired: false } });
     await finance.ledger(tx, 'payment-resolve-' + p._id, { type: 'payment_resolution', openid: p.openid, orderId: p.orderId || '',
       topupId: p.purpose === 'topup' ? p.targetId : '', paymentId: p._id, amount: p.amount, operator, mock: false,
-      note: LABELS[resolution] + (state ? '（微信 ' + state + '）' : '') + (note ? '：' + note : '') });
+      ...(Number.isSafeInteger(p.wxAmount) ? { wxAmount: p.wxAmount } : {}),
+      note: LABELS[resolution] + (state ? '（微信 ' + state + '）' : '') + amountNote(p.amount, Number.isSafeInteger(p.wxAmount) ? p.wxAmount : null) + (note ? '：' + note : '') });
   });
 }
 
@@ -63,6 +64,10 @@ async function releaseTarget(p, operator) {
   }
 }
 
+/** 查单金额是合法整数分且与记录不同：返回微信实收金额，否则 null。 */
+const mismatchedAmount = (q, p) => (q && Number.isSafeInteger(q.amount) && q.amount >= 0 && q.amount !== p.amount ? q.amount : null);
+const yuan = (fen) => (fen / 100).toFixed(2);
+const amountNote = (local, wx) => (wx === null || wx === undefined ? '' : '（本地记录 ' + yuan(local) + ' 元，微信实收 ' + yuan(wx) + ' 元，按微信实收记账）');
 /** 把微信已收（或已收后在商户平台退回）的钱按「晚到付款」入账：现金流 +金额，订单不受影响，随后原路退回或线下结案。 */
 async function markLate(p, q, { resolution, note }) {
   return txn(async (tx) => {
@@ -70,10 +75,14 @@ async function markLate(p, q, { resolution, note }) {
     if (!cur) bad('付款记录不存在');
     if (cur.status === 'paid' && !cur.automaticRefundRequired && !cur.lateResolution) bad('这笔付款已经入账，请按订单退款处理');
     if (cur.status === 'paid') return cur;
+    // 评审4 P3-4：微信实收与本地记录不一致时，现金流水按微信实收（查单 total_fee）记，付款记录原金额不改、另存 wxAmount。
+    const wxAmount = mismatchedAmount(q, cur);
     const data = { status: 'paid', paidAt: now(), transactionId: q.transactionId || cur.transactionId || '', method: 'wechat', mock: false,
-      automaticRefundRequired: resolution === 'refund', lateResolution: resolution, ...(q.wxPaidAt ? { wxPaidAt: q.wxPaidAt } : {}) };
+      automaticRefundRequired: resolution === 'refund', lateResolution: resolution, ...(q.wxPaidAt ? { wxPaidAt: q.wxPaidAt } : {}),
+      ...(wxAmount === null ? {} : { wxAmount }) };
     await tx.collection('payments').doc(p._id).update({ data });
-    await finance.latePaymentLedger(tx, { ...cur, ...data }, data.transactionId, '店主结案：' + LABELS[resolution] + '（' + note.slice(0, 60) + '）');
+    await finance.latePaymentLedger(tx, { ...cur, ...data, amount: wxAmount === null ? cur.amount : wxAmount }, data.transactionId,
+      '店主结案：' + LABELS[resolution] + amountNote(cur.amount, wxAmount) + '（' + note.slice(0, 60) + '）');
     return { ...cur, ...data };
   });
 }
@@ -82,7 +91,9 @@ async function markLate(p, q, { resolution, note }) {
 async function offlineLateRefund(p, operator, note) {
   const id = lateRefundId(p._id);
   const token = finance.newId('pi');
-  await txn((tx) => finance.reserveRefund(tx, { id, signature: p._id, amount: p.amount, purpose: 'late', openid: p.openid, orderId: p.orderId || '',
+  // 评审4 P3-4：线下退出的也是微信实收金额（金额不一致结案时 markLate 记下的 wxAmount）。
+  const amount = Number.isSafeInteger(p.wxAmount) ? p.wxAmount : p.amount;
+  await txn((tx) => finance.reserveRefund(tx, { id, signature: p._id, amount, purpose: 'late', openid: p.openid, orderId: p.orderId || '',
     operator, reason: '店主结案线下已处理', items: [], goodsAmount: 0, shippingAmount: 0, mock: false, paymentIds: [p._id],
     processingUntil: now() + 60e3, processingToken: token, nextCheckAt: now() + 7 * DAY_MS, needsAttention: true, error: '店主线下结案中' }));
   const r = await getDoc('refunds', id);
@@ -113,7 +124,7 @@ async function resolvePaid(p, q, ctx) {
   }
   await releaseTarget(p, ctx.operator);
   const late = await markLate(p, q, ctx);
-  await recordResolution(p, { ...ctx, state: q.state });
+  await recordResolution(late, { ...ctx, state: q.state });
   if (ctx.resolution === 'refund') await finance.refundLatePayment(late);
   else await offlineLateRefund(late, ctx.operator, ctx.note);
   return ctx.resolution === 'refund' ? 'refunding' : 'offline';
@@ -128,7 +139,7 @@ async function resolveRefundedInWechat(p, q, ctx) {
   }
   await releaseTarget(p, ctx.operator);
   const late = await markLate(p, q, ctx);
-  await recordResolution(p, { ...ctx, state: q.state });
+  await recordResolution(late, { ...ctx, state: q.state });
   await offlineLateRefund(late, ctx.operator, '商户平台已退款：' + ctx.note);
   return 'offline';
 }

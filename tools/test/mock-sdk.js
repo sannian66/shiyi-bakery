@@ -11,6 +11,7 @@ const state = { openid: 'user_A', payCalls: [], paidOrders: new Set(), paidAmoun
   // 可选注入：payerOf(outTradeNo, record) 返回查单里的付款人字段（默认取付款记录 openid）。
   // payHooks.unifiedOrder/queryOrder/closeOrder(p) 返回对象即替代默认响应（如 ORDERNOTEXIST）；getHook(coll, id, { inTx }) 返回 Error 即让 doc().get() 抛出
   // （inTx 区分事务内读与普通读，用例据此在“事务读之后、提交之前”用写接口模拟并发写，不要依赖第几次读这类内部细节）。
+  // updateHook(coll, id, data) 同理作用于事务外 doc().update()（评审4 P2-1 注入写失败）。
   paidTimes: new Map(), payHooks: {}, closeCalls: [], queryCalls: [], getHook: null, env: TEST_ENV_DEFAULT(), source: undefined,
   uploadCalls: [], uploadHook: null,
   // 事务语义（评审4-code P2-2：默认与真实云数据库一致）：txMode 'optimistic'（默认，快照隔离、写先缓冲、先提交者胜）| 'serial'
@@ -112,7 +113,9 @@ function docRef(name, id) {
       const d = store[name] && store[name][id]; if (!d) throw new Error('document not exists'); return { data: clone(d) }; // 读不建集合
     },
     async set({ data }) { coll(name)[id] = { _id: id, ...clone(data) }; bump(name, id); return {}; },
-    async update({ data }) { const d = coll(name)[id]; if (!d) throw new Error('not exists'); patchDoc(d, data); bump(name, id); return { stats: { updated: 1 } }; },
+    async update({ data }) {
+      const injected = state.updateHook && state.updateHook(name, id, data); if (injected) throw injected; // 注入写失败（评审4 P2-1）
+      const d = coll(name)[id]; if (!d) throw new Error('not exists'); patchDoc(d, data); bump(name, id); return { stats: { updated: 1 } }; },
     async remove() { delete coll(name)[id]; bump(name, id); return {}; },
   };
 }
@@ -282,7 +285,7 @@ module.exports = {
   __reset() { store = {}; idSeq = 1; transactionTail = Promise.resolve(); state.payCalls = []; state.paidOrders = new Set(); state.paidAmounts = new Map(); state.refundStatuses = new Map();
     state.refundFees = new Map(); state.msgCalls = []; state.msgFail = false; state.functionCalls = []; delete state.functionHandler;
     state.payHooks = {}; state.payerOf = null; state.paidTimes = new Map();
-    state.closeCalls = []; state.queryCalls = []; state.getHook = null; state.env = TEST_ENV_DEFAULT(); state.source = undefined;
+    state.closeCalls = []; state.queryCalls = []; state.getHook = null; state.updateHook = null; state.env = TEST_ENV_DEFAULT(); state.source = undefined;
     state.createCollectionHook = null; state.uploadCalls = []; state.uploadHook = null; state.paidTimes = new Map();
     Object.assign(state, TX_DEFAULTS()); state.txStats = null; versions = new Map();
     Object.assign(txStats, { started: 0, committed: 0, conflicts: 0, retries: 0 });

@@ -64,14 +64,20 @@ const errCodeOf = (r) => String(field(r, 'errCode') || '').toUpperCase();
 const errMsgOf = (r) => String(field(r, 'errCodeDes') || field(r, 'returnMsg') || field(r, 'errMsg') || '');
 const returnFail = (r) => field(r, 'returnCode') === 'FAIL';
 
+/**
+ * 评审4 P3-2：统一下单的业务参数（不含随机串）。微信要求「订单重入时参数值与原请求一致」，
+ * 第一次发起前由 finance 把它存进付款记录（wxOrderParams），超时重试时原样复用，不重新计算 timeExpire / IP。
+ */
+function unifiedParams(p, openid, ctx) {
+  return { body: String(p.title || '十一的面包订单').slice(0, 40), outTradeNo: p.paymentNo || p._id,
+    spbillCreateIp: ctx && ctx.CLIENTIP || '127.0.0.1', subMchId: shop.MCH_ID, totalFee: p.amount,
+    envId: cloud.getWXContext().ENV, functionName: 'payNotify', tradeType: 'JSAPI',
+    openid, timeExpire: wxTime(Math.max(p.expireAt, Date.now() + MIN_PAY_WINDOW_MS)) };
+}
 async function unifiedPayment(p, openid, ctx) {
   if (unavailable()) bad('小店暂未开通在线收款');
-  const r = await call('unifiedOrder', {
-    body: String(p.title || '十一的面包订单').slice(0, 40), outTradeNo: p.paymentNo || p._id,
-    spbillCreateIp: ctx && ctx.CLIENTIP || '127.0.0.1', subMchId: shop.MCH_ID, totalFee: p.amount,
-    envId: cloud.getWXContext().ENV, functionName: 'payNotify', nonceStr: nonce(), tradeType: 'JSAPI',
-    openid, timeExpire: wxTime(Math.max(p.expireAt, Date.now() + MIN_PAY_WINDOW_MS)),
-  });
+  const params = p.wxOrderParams && typeof p.wxOrderParams === 'object' ? p.wxOrderParams : unifiedParams(p, openid, ctx);
+  const r = await call('unifiedOrder', { ...params, nonceStr: nonce() });
   if (!success(r) || !r.payment) bad('发起支付失败：' + (errMsgOf(r) || '请稍后再试'));
   return r.payment;
 }
@@ -128,8 +134,13 @@ function refundDesc(reason) {
   return out;
 }
 // 退款错误分类：暂时性错误退避重试；确定性拒绝进入 failed 终态，由店主结案（重试 / 线下已退 / 撤销）。
-const TRANSIENT_REFUND = ['SYSTEMERROR', 'BIZERR_NEED_RETRY', 'FREQUENCY_LIMITED', 'NOTENOUGH', 'TIMEOUT', 'NETWORK', ''];
+// 评审4 P3-3：INVALID_REQ_TOO_MUCH（官方：确认业务正常后 1 分钟后再重试）按暂时性错误处理，并且至少等 1 分钟再提交（RETRY_AFTER_MS）。
+// USER_ACCOUNT_ABNORMAL、TRADE_OVERDUE 等仍是确定性失败。
+const TRANSIENT_REFUND = ['SYSTEMERROR', 'BIZERR_NEED_RETRY', 'FREQUENCY_LIMITED', 'INVALID_REQ_TOO_MUCH', 'NOTENOUGH', 'TIMEOUT', 'NETWORK', ''];
 const isTransientRefund = (code) => TRANSIENT_REFUND.includes(String(code || '').toUpperCase());
+// 限频类错误：下次提交至少间隔的毫秒数（其他暂时性错误按通用退避）。
+const RETRY_AFTER_MS = { INVALID_REQ_TOO_MUCH: 60e3, FREQUENCY_LIMITED: 60e3 };
+const retryAfterMs = (code) => RETRY_AFTER_MS[String(code || '').toUpperCase()] || 0;
 /** 申请退款。失败抛 BizError，data 带 { errCode, errMsg, transient, summary }，调用方据此记录原因并分类。 */
 async function refund({ orderNo, refundNo, total, amount, reason }) {
   let r;
@@ -210,28 +221,52 @@ async function queryRefund(refundNo) {
 }
 /**
  * R2 P2-2：下载微信对账单（V2 downloadbill：billType=SUCCESS 交易 / REFUND 退款，billDate=yyyyMMdd 北京时间）。
- * 返回 { text }（原始 CSV 文本）、{ text: '', noBill: true }（当天没有交易）或 { unsupported: true }（云支付没有该接口）。
+ * 返回 { text, key }（原始 CSV 文本与它所在的返回字段名）、{ text: '', noBill: true }（微信明确报 No Bill Exist）或 { unsupported: true }（云支付没有该接口）。
  * 其他失败抛 BizError，调用方降级并告警。
+ * 评审4 P3-1：官方文档没写明云支付成功时把账单放在哪个键。先认常见键名，再在返回对象（含一层嵌套）里找「像账单」的文本
+ * （含表头「交易时间」）；返回 SUCCESS 却认不出账单文本时不再当作“当天没有账单”，而是抛「返回格式无法识别」并带键名摘要，由对账告警。
  */
+const BILL_KEYS = ['data', 'billdata', 'content', 'filecontent', 'text'];
+const asText = (v) => (typeof v === 'string' ? v : Buffer.isBuffer(v) ? v.toString('utf8')
+  : v instanceof ArrayBuffer || ArrayBuffer.isView(v) ? Buffer.from(v.buffer || v, v.byteOffset || 0, v.byteLength).toString('utf8') : null);
+const looksLikeBill = (t) => typeof t === 'string' && /交易时间/.test(t.slice(0, 400));
+function billTextOf(r, prefix = '', depth = 0) {
+  if (!r || typeof r !== 'object' || Buffer.isBuffer(r) || ArrayBuffer.isView(r)) return null;
+  const keys = Object.keys(r);
+  for (const k of keys) {
+    const t = BILL_KEYS.includes(norm(k)) ? asText(r[k]) : null;
+    if (t !== null && t.trim()) return { text: t, key: prefix + k };
+  }
+  for (const k of keys) {
+    const t = asText(r[k]);
+    if (looksLikeBill(t)) return { text: t, key: prefix + k };
+  }
+  if (depth < 1) {
+    for (const k of keys) {
+      const hit = r[k] && typeof r[k] === 'object' ? billTextOf(r[k], prefix + k + '.', depth + 1) : null;
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
 async function downloadBill({ billDate, billType }) {
   // 评审3 P2-4：接口名未经真实环境确认，兼容 downloadBill / downloadbill；都没有就降级（不抛错）。
   const name = ['downloadBill', 'downloadbill'].find((n) => typeof cloud.cloudPay[n] === 'function');
   if (!name) return { unsupported: true };
   const r = await call(name, { subMchId: shop.MCH_ID, billDate, billType, nonceStr: nonce() });
-  if (typeof r === 'string' || Buffer.isBuffer(r)) return { text: String(r) };
-  if (r && typeof r === 'object') {
-    for (const k of Object.keys(r)) {
-      if (['data', 'billdata', 'content', 'filecontent', 'text'].includes(norm(k)) && (typeof r[k] === 'string' || Buffer.isBuffer(r[k]))) {
-        if (String(r[k]).trim()) return { text: String(r[k]) };
-      }
-    }
+  const direct = asText(r);
+  if (direct !== null) {
+    if (/^\s*no\s*bill\s*exist/i.test(direct)) return { text: '', noBill: true };
+    if (direct.trim()) return { text: direct, key: '' };
   }
+  const hit = billTextOf(r);
+  if (hit) return hit;
   const msg = errMsgOf(r);
   if (/no\s*bill\s*exist/i.test(msg) || ['NO_BILL', 'NOBILL'].includes(errCodeOf(r))) return { text: '', noBill: true };
   if (failed(r)) throw Object.assign(new BizError('下载微信对账单失败：' + (msg || errCodeOf(r) || '未知原因')), { data: { summary: summarize(r) } });
-  if (success(r)) return { text: '', noBill: true };
-  throw Object.assign(new BizError('微信对账单返回格式无法识别'), { data: { summary: summarize(r) } });
+  const summary = summarize(r);
+  throw Object.assign(new BizError('微信对账单返回格式无法识别（返回键：' + (summary.keys || summary.kind || '无') + '）'), { data: { summary, unrecognized: true } });
 }
 module.exports = { downloadBill, isMock, unavailable, currentEnv, mockEnvAllowed, mockEnvLooksTest, mockConfirmed, assertMockConfirmed,
-  MIN_PAY_WINDOW_MS, PAY_TIMEOUT_MS, wxTime, unifiedOrder, unifiedPayment,
-  query, close, refund, queryRefund, refundDesc, wxTimeMs, payerOf, isTransientRefund, summarize, field };
+  MIN_PAY_WINDOW_MS, PAY_TIMEOUT_MS, wxTime, unifiedOrder, unifiedPayment, unifiedParams,
+  query, close, refund, queryRefund, refundDesc, wxTimeMs, payerOf, isTransientRefund, retryAfterMs, summarize, field };

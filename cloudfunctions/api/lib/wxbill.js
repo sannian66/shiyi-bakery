@@ -112,7 +112,7 @@ async function localRecords(range) {
       const p = refundPayments.get(a.paymentId);
       if (a.status !== 'success' || a.method === 'balance' || !isLive(p)) return;
       const t = a.wxSuccessAt || a.finishedAt || r.finishedAt;
-      if (t >= range.from && t < range.to) allocations.push({ refundId: r._id, refundNo: a.refundNo, amount: a.amount });
+      if (t >= range.from && t < range.to) allocations.push({ refundId: r._id, refundNo: a.refundNo, amount: a.amount, submittedAt: a.submittedAt || 0 });
     });
   }
   return { payments, allocations, truncated: pays.truncated || refs.truncated };
@@ -157,16 +157,51 @@ async function reconcileDay(start, prevCarry) {
     else if (amount !== hit.alloc.amount) add('wx_refund_amount_mismatch', no, hit.alloc.amount, amount);
     else if (state === 'SUCCESS' && !['success', 'offline'].includes(hit.alloc.status)) add('wx_refund_success_local_pending', no, amount, hit.alloc.status);
   }
-  const { carry, truncated } = await checkLocal(range, seenPay, seenRefund, totals, date);
-  // 前一天没对上的，今天的账单里也没有：报出
+  const earlier = earlierRefundBills(start);
+  const { carry, truncated } = await checkLocal(range, seenPay, seenRefund, totals, date, earlier);
+  // 前一天没对上的，今天的账单里也没有：报出（退款再到申请日起的账单里找一次，前一轮下载失败时不误报）
   for (const c of prevCarry || []) {
-    const found = c.kind === 'local_payment_missing_in_wx' ? seenPay.has(c.no) : seenRefund.has(c.no);
+    const found = c.kind === 'local_payment_missing_in_wx' ? seenPay.has(c.no) : seenRefund.has(c.no) || await earlier.has(c.no, c.submittedAt) === true;
     if (!found) add(c.kind, c.ref || c.no, c.amount);
   }
-  return { anomalies, anomalyCount, carry, totals, truncated };
+  // 评审4 P3-1：记下账单文本在返回里的键名，供 0.01 元演练核对真实返回格式。
+  return { anomalies, anomalyCount, carry, totals, truncated, billKeys: { trade: trade.key || '', refund: refund.key || '' } };
 }
-/** 本地这一天的收款与退款是否出现在当天微信账单；没出现的留到次日账单复查（carry）。 */
-async function checkLocal(range, seenPay, seenRefund, totals, date) {
+/**
+ * 评审4 P2-2：微信退款账单按「发起退款成功时间」（申请日）归日，不是退款到账时间。本地按到账日取出的退款，
+ * 当天账单里没有时，到申请日（allocation.submittedAt 所在北京日）起、到前一天为止的退款账单里查找（最多回看 LOOKBACK_DAYS 天，
+ * 每轮最多下载 LOOKBACK_DOWNLOADS 份，同一天只下载一次）。has() 返回 true=找到、false=确认没有、null=没能确认（下载失败或超出额度）。
+ */
+const LOOKBACK_DAYS = 7;
+const LOOKBACK_DOWNLOADS = 5;
+function earlierRefundBills(start) {
+  const cache = new Map(); let downloads = 0;
+  async function bill(day) {
+    if (cache.has(day)) return cache.get(day);
+    if (downloads >= LOOKBACK_DOWNLOADS) return null;
+    downloads++;
+    let set = null;
+    try {
+      const r = await pay.downloadBill({ billDate: day, billType: 'REFUND' });
+      if (!r.unsupported) set = new Set(parseBill(r.text).rows.map((row) => pick(row, '商户退款单号')).filter(Boolean));
+    } catch (e) { set = null; }
+    cache.set(day, set);
+    return set;
+  }
+  async function has(no, submittedAt) {
+    if (!submittedAt) return false;
+    const from = Math.max(cnDayStart(submittedAt), start - LOOKBACK_DAYS * DAY_MS);
+    let unsure = false;
+    for (let d = from; d < start; d += DAY_MS) {
+      const set = await bill(cnDate(d));
+      if (set === null) unsure = true; else if (set.has(no)) return true;
+    }
+    return unsure ? null : false;
+  }
+  return { has, downloads: () => downloads };
+}
+/** 本地这一天的收款与退款是否出现在当天微信账单（退款另查申请日起的账单）；没出现的留到次日账单复查（carry）。 */
+async function checkLocal(range, seenPay, seenRefund, totals, date, earlier) {
   const local = await localRecords(range);
   const carry = [];
   for (const p of local.payments) {
@@ -175,7 +210,9 @@ async function checkLocal(range, seenPay, seenRefund, totals, date) {
   }
   for (const a of local.allocations) {
     totals.localRefund += a.amount;
-    if (!seenRefund.has(a.refundNo)) carry.push({ kind: 'local_refund_missing_in_wx', no: a.refundNo, ref: a.refundId, amount: a.amount, day: date });
+    if (seenRefund.has(a.refundNo)) continue;
+    if (await earlier.has(a.refundNo, a.submittedAt) === true) { totals.refundsInEarlierBill = (totals.refundsInEarlierBill || 0) + 1; continue; }
+    carry.push({ kind: 'local_refund_missing_in_wx', no: a.refundNo, ref: a.refundId, amount: a.amount, day: date, submittedAt: a.submittedAt || 0 });
   }
   return { carry, truncated: local.truncated };
 }
@@ -198,12 +235,12 @@ async function wechatBillReconcile({ day, scheduled = false } = {}) {
   try {
     r = await reconcileDay(start, await carryFor(start, prev, scheduled));
   } catch (e) {
-    r = { error: String(e && e.message || '下载或解析失败').slice(0, 120) };
+    r = { error: String(e && e.message || '下载或解析失败').slice(0, 160), summary: e && e.data && e.data.summary };
   }
   if (r.unsupported || r.error) {
     const error = r.unsupported ? '云支付没有下载对账单接口' : r.error;
     const status = r.unsupported ? 'unavailable' : 'error';
-    await logError('wechat-bill', base.day, { code: status.toUpperCase(), message: error });
+    await logError('wechat-bill', base.day, { code: status.toUpperCase(), message: error }, r.summary ? { returnFields: String(r.summary.keys || '').slice(0, 300) } : undefined);
     if (!scheduled) return saveManual({ ...base, status, error });
     const fails = (prev.fails || 0) + 1;
     const out = { ...base, status, error, fails, nextCheckAt: now() + RETRY_MS[Math.min(fails, RETRY_MS.length) - 1] };
@@ -214,7 +251,7 @@ async function wechatBillReconcile({ day, scheduled = false } = {}) {
   if (r.anomalyCount) await logError('wechat-bill', base.day, { code: 'ANOMALY', message: r.anomalyCount + ' 项微信对账单差异' });
   const recent = recentWith(prev.recent, base.day, r.anomalyCount);
   const result = { ...base, status: 'done', error: '', anomalyCount: r.anomalyCount, anomalies: r.anomalies,
-    totals: r.totals, truncated: r.truncated, carry: r.carry.slice(0, 200), carryDay: base.day };
+    totals: r.totals, truncated: r.truncated, billKeys: r.billKeys, carry: r.carry.slice(0, 200), carryDay: base.day };
   if (!scheduled) {
     // 手动：只更新该天差异数；其余定时字段原样保留（文档不存在时也只建 recent）
     const { _id, ...rest } = prev;

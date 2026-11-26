@@ -8,7 +8,7 @@ const C = (name) => db.collection(name);
 
 const COLLECTIONS = ['users', 'categories', 'products', 'tables', 'groups', 'orders', 'settings', 'counters',
   'payments', 'refunds', 'ledger', 'topups', 'order_changes', 'verifications', 'shipments', 'shipment_batches', 'integration_events', 'shipping_refund_batches',
-  'label_printer_pairs', 'label_printers', 'label_print_jobs', 'errors', 'product_logs'];
+  'label_printer_pairs', 'label_printers', 'label_print_jobs', 'errors', 'product_logs', 'payment_callbacks'];
 // 集合清单版本：新增集合时改这个数，冷启动只读一次 counters/schema 标记，缺失时才建集合。
 const SCHEMA_VERSION = COLLECTIONS.length + ':2026-11-26';
 
