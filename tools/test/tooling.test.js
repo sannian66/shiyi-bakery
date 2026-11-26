@@ -123,9 +123,9 @@ test('P3-13：deploy.sh 默认拒绝非 main 或有未提交改动，--force 才
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('P2-7：覆盖率门槛不低于 行96/分支83/函数94，CLAUDE.md 与 package.json 一致', () => {
+test('P2-7：覆盖率门槛不低于 行97/分支86/函数96，CLAUDE.md 与 package.json 一致', () => {
   const script = JSON.parse(read('package.json')).scripts['test:coverage'];
   const v = (k) => Number(new RegExp('--test-coverage-' + k + '=(\\d+)').exec(script)[1]);
-  assert.ok(v('lines') >= 96 && v('branches') >= 83 && v('functions') >= 94);
+  assert.ok(v('lines') >= 97 && v('branches') >= 86 && v('functions') >= 96);
   assert.ok(read('CLAUDE.md').includes(`行${v('lines')}/分支${v('branches')}/函数${v('functions')}`));
 });

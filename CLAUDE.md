@@ -66,7 +66,7 @@ node tools/check-frontend.cjs              # 页面交互、路由、事件及�
 npm run lint                               # ESLint：error 即失败；warning 按规则不得超过 tools/lint-baseline.json
 npm run check:cycles                       # madge 循环依赖：只允许 tools/check-cycles.cjs 里登记的存量循环
 npm run verify                             # 依次运行以上四项
-npm run test:coverage                      # 云函数覆盖率门槛（Node 22.8+ 内置覆盖率；行96/分支83/函数94，只许升）
+npm run test:coverage                      # 云函数覆盖率门槛（Node 22.8+ 内置覆盖率；行97/分支86/函数96，只许升）
 node tools/build-assets.mjs --fonts-only   # 刷新固定文案字体
 node tools/build-assets.mjs                # 会重新生成其他插画，需确有素材变更再运行
 ```
