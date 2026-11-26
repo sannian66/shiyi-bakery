@@ -991,6 +991,18 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   p.confirmPick();const keys=p.data.items.map(i=>i.key);
   assert.deepEqual(keys,['old|x','p|s','q|s']);assert.equal(p.data.items[1].price,'9','已选条目保留原团购价');
  });
+ /* ORDERS4_TESTS_START */
+ await test('O4-P2 一键补货没在本次做完时明确提示后台继续处理，做完则只轻提示', async () => {
+  const h = harness(), p = h.page('admin/products/products'); p.dailyCount = 3; const modals = [];
+  const show = h.wx.showModal; h.wx.showModal = (r) => { modals.push(r); show(r); };
+  h.api(async (a) => (a === 'restock' ? { products: 2, skus: 2, carryPending: true, restockPending: 1 } : { categories: [], products: [] }));
+  p.load = () => {}; p.restock(); await new Promise((r) => setTimeout(r, 0));
+  assert.ok(modals.some((m) => /后台继续处理/.test(m.content || '') && /还有 1 个商品/.test(m.content || '')));
+  const n = harness(), q = n.page('admin/products/products'); q.dailyCount = 3; q.load = () => {};
+  n.api(async () => ({ products: 3, skus: 3 })); q.restock(); await new Promise((r) => setTimeout(r, 0));
+  assert.ok(n.events.some((x) => x[0] === 'toast' && /已补货 3 个商品/.test(x[1].title)));
+ });
+ /* ORDERS4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
 })().catch(e=>{console.error(e);process.exitCode=1});

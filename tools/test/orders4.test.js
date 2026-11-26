@@ -24,12 +24,13 @@ const createChange = async (op, p) => changes.createOrderChange(op, { ...p, quot
 const store = () => mock.__store();
 const put = (coll, id, data) => C(coll).doc(id).set({ data });
 const realNow = Date.now;
+const UNPAID_LIMIT = shop.UNPAID_ORDER_LIMIT;
 let clock;
 const tick = (ms) => { clock += ms; };
 test.beforeEach(async () => {
   mock.__reset(); common.resetSecretCache(); mock.__state.getHook = null;
   clock = 1800000000000; Date.now = () => clock;
-  shop.MCH_ID = ''; shop.MOCK_PAY = true;
+  shop.MCH_ID = ''; shop.MOCK_PAY = true; shop.UNPAID_ORDER_LIMIT = UNPAID_LIMIT;
   await put('users', 'boss', { role: 'admin', owner: true, createdAt: 1 });
   await put('users', 'alice', { role: 'customer' });
   await put('settings', 'shop', { memberLevels: [] });
@@ -142,4 +143,84 @@ test('O4-P1 无差价改单（ready）生效失败：保持 ready 并记录，�
   assert.equal(store().order_changes.Cready.status, 'applied');
   assert.equal(store().orders[o._id].remark, '切片');
   assert.equal(store().orders[o._id].financialLock, false);
+});
+
+// ---------- O4-P2 手动补货：时间预算内可中断，下一轮续跑 ----------
+const catalog = require(path.join(API_DIR, 'lib/catalog.js'));
+async function unpaidOrder(qty, pid = 'p') {
+  mock.__state.openid = 'alice';
+  const p = { source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: pid, skuId: 's', qty }] };
+  const q = await orders.checkoutQuote('alice', p);
+  return orders.createOrder('alice', { ...p, quoteToken: q.quoteToken });
+}
+test('O4-P2 手动补货顺延超出预算：记下游标交给维护续跑，续跑完成后占用全部顺延且重复执行不重复扣', async () => {
+  shop.UNPAID_ORDER_LIMIT = 0;
+  await C('products').doc('p').update({ data: { skus: [{ id: 's', name: '单个', price: 1200, stock: 30, dailyStock: 10 }] } });
+  for (let i = 0; i < 4; i++) { await unpaidOrder(1); tick(1000); }
+  tick(60e3);
+  const deadline = clock + 1500;
+  // 每读一张订单花 1 秒：第 2 单之后预算用完
+  mock.__state.getHook = (coll) => { if (coll === 'orders') clock += 1000; return null; };
+  const r = await catalog.restock(null, { deadline });
+  mock.__state.getHook = null;
+  assert.equal(r.products, 1);
+  assert.equal(r.carryPending, true);
+  assert.ok(r.carried >= 1 && r.carried < 4, '本次只顺延了一部分');
+  const m = store().counters['manual-restock'];
+  assert.equal(m.done, false);
+  assert.ok(m.carryCursor && m.carryCursor.id);
+  assert.equal(m.leaseUntil, 0, '中断时交还租约，维护可以马上接手');
+  const res = await catalog.continueManualRestock({ deadline: clock + 40e3 });
+  assert.equal(r.carried + res.carried, 4);
+  assert.equal(stockNow(), 6, '今天 10 个，4 张未付款单各占 1 个');
+  assert.equal(store().counters['manual-restock'].done, true);
+  assert.equal(await catalog.continueManualRestock({ deadline: clock + 40e3 }), null, '完成后不再续跑');
+  assert.equal(stockNow(), 6);
+});
+
+test('O4-P2 手动补货商品多、预算内没补完：剩余商品由维护补；已补过的商品续跑时不再重置（补货后卖掉的不会被加回）', async () => {
+  const skus = [{ id: 's', name: '单个', price: 1200, stock: 0, dailyStock: 10 }];
+  for (let i = 0; i < 15; i++) await put('products', 'q' + String(i).padStart(2, '0'), { name: '面包' + i, onSale: true, pickup: true, skus });
+  await C('products').doc('p').update({ data: { skus } });
+  const deadline = clock + 500;
+  let reads = 0;
+  mock.__state.getHook = (coll) => { if (coll === 'products' && ++reads === 10) clock += 1000; return null; };
+  const r = await catalog.restock(null, { deadline });
+  mock.__state.getHook = null;
+  assert.equal(r.products, 10, '第一批 10 个补完后预算用完');
+  assert.equal(r.restockPending, 6);
+  assert.equal(r.carryPending, true);
+  // 补过的商品被买走 2 个
+  await unpaidOrder(2, 'p');
+  assert.equal(stockNow(), 8);
+  const m = store().counters['manual-restock'];
+  assert.equal(m.pending.length, 6);
+  const res = await catalog.continueManualRestock({ deadline: clock + 40e3 });
+  assert.equal(res.products, 6);
+  assert.equal(stockNow(), 8, '续跑不会把已补过、又卖掉的库存加回去');
+  for (let i = 0; i < 15; i++) assert.equal(store().products['q' + String(i).padStart(2, '0')].skus[0].stock, 10);
+});
+
+test('O4-P2 上一次手动补货还持有租约时再点：提示稍后；租约过期后可重新补货，并接上未顺延完的补货时间', async () => {
+  await C('products').doc('p').update({ data: { skus: [{ id: 's', name: '单个', price: 1200, stock: 30, dailyStock: 10 }] } });
+  await put('counters', 'manual-restock', { done: false, leaseUntil: clock + 30e3, pending: [], times: { p: clock - 1000 }, carryCursor: { stage: 'unpaid', at: 1, id: 'x' } });
+  await assert.rejects(catalog.restock(), (e) => e.code === 'RESTOCK_BUSY' && /还在处理中/.test(e.message));
+  assert.equal(await catalog.continueManualRestock({ deadline: clock + 40e3 }), null, '维护也不抢正在跑的那一轮');
+  tick(31e3);
+  const r = await catalog.restock();
+  assert.equal(r.products, 1);
+  assert.ok(!r.carryPending);
+  assert.equal(store().counters['manual-restock'].done, true);
+});
+
+test('O4-P2 定时维护在自动补货之后续跑未完成的手动补货', async () => {
+  const api = require(path.join(API_DIR, 'index.js'));
+  await C('products').doc('p').update({ data: { skus: [{ id: 's', name: '单个', price: 1200, stock: 3, dailyStock: 10 }] } });
+  await put('counters', 'manual-restock', { done: false, leaseUntil: 0, runId: 'mx', pending: ['p'], failed: [], times: {}, carryCursor: null });
+  await put('counters', 'timer', { at: clock });
+  mock.__state.openid = '';
+  const out = await api.main({ Type: 'Timer' });
+  assert.deepEqual(out.restocked, { manual: { products: 1, skus: 1 } });
+  assert.equal(stockNow(), 10);
+  assert.equal(store().counters['manual-restock'].done, true);
 });
