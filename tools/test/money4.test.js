@@ -262,3 +262,70 @@ test('P2-3 充值付款人不一致：「原路退回」关闭充值单、不加
   assert.equal(store().payments[t.paymentId].refundedAmount, 10000);
   assert.equal(cashOf(t.paymentId), 0);
 });
+
+// ---------- P2-4：真实云支付字段形态未验证时的稳健处理 ----------
+const pay = require(path.join(API_DIR, 'lib/pay.js'));
+async function paidWithPayer(payer) {
+  live(); mock.__state.openid = 'alice';
+  const o = await create(); await finance.payOrder('alice', { id: o._id });
+  mock.__state.paidOrders.add(o._id); mock.__state.payerOf = () => payer;
+  await finance.verifyPayment(o._id);
+  return o;
+}
+test('P2-4 查单缺少付款人：金额单号一致即入账（不会全部拒单），进入待人工核实队列并告警；店主确认后出队', async () => {
+  const list = [];
+  for (let k = 0; k < 3; k++) list.push(await paidWithPayer({}));
+  for (const o of list) {
+    assert.equal(store().orders[o._id].status, 'paid', '正式订单照常接单');
+    assert.equal(store().payments[o._id].reviewRequired, true);
+    assert.match(store().payments[o._id].reviewReason, /缺少付款人/);
+  }
+  const a = await finance.fundsAlerts();
+  assert.equal(a.payerReview, 3); assert.match(a.text, /付款人待核实/); assert.equal(a.verifyErrors, 0);
+  assert.ok(Object.values(store().errors || {}).some((e) => e.scope === 'payment-review'), '写入失败记录供排查');
+  const issues2 = await issues().paymentIssues('boss');
+  assert.deepEqual(issues2.issues.map((x) => x.kind), ['review', 'review', 'review']);
+  await assert.rejects(issues().resolvePaymentIssue('boss', { id: list[0]._id, resolution: 'refund' }), /确认入账/);
+  const r = await issues().resolvePaymentIssue('boss', { id: list[0]._id, resolution: 'confirm', note: '商户平台看到是本人付款' });
+  assert.equal(r.result, 'reviewed');
+  assert.equal(store().payments[list[0]._id].reviewRequired, false);
+  assert.equal(cashOf(list[0]._id), 1200, '只入账一次');
+  assert.equal((await finance.fundsAlerts()).payerReview, 2);
+});
+
+test('P2-4 付款人字段多种形态：sub_openid / payer 对象 / 普通 openid 一致都直接入账；只有 openid 对不上（可能是服务商 openid）入账待核实；sub_openid 不一致拒绝', async () => {
+  for (const payer of [{ sub_openid: 'alice', openid: 'sp' }, { subOpenid: 'alice' }, { payer: { sub_openid: 'alice' } }, { payer: { openid: 'alice' } }, { openid: 'alice' }]) {
+    const o = await paidWithPayer(payer);
+    assert.equal(store().orders[o._id].status, 'paid', JSON.stringify(payer));
+    assert.ok(!store().payments[o._id].reviewRequired, JSON.stringify(payer));
+  }
+  const sp = await paidWithPayer({ openid: 'service-provider-openid' });
+  assert.equal(store().orders[sp._id].status, 'paid');
+  assert.match(store().payments[sp._id].reviewReason, /服务商/);
+  live(); mock.__state.openid = 'alice';
+  const bad = await create(); await finance.payOrder('alice', { id: bad._id });
+  mock.__state.paidOrders.add(bad._id); mock.__state.payerOf = () => ({ payer: { sub_openid: 'mallory' } });
+  await assert.rejects(finance.verifyPayment(bad._id), /不一致/);
+  assert.equal(store().orders[bad._id].status, 'unpaid');
+  assert.deepEqual(pay.payerOf({}), { openid: '', payerField: '' });
+});
+
+test('P2-4 微信时间多种格式都能解析：V2 紧凑/带分隔、RFC3339 带时区、毫秒与秒时间戳；无法解析返回 0', () => {
+  const t = Date.UTC(2026, 10, 26, 15, 59, 50); // 北京时间 2026-11-26 23:59:50
+  for (const v of ['20261126235950', '2026-11-26 23:59:50', '2026-11-26T23:59:50+08:00', '2026-11-26T15:59:50Z', '2026-11-26T23:59:50+0800', t, String(t), String(t / 1000), t / 1000]) {
+    assert.equal(pay.wxTimeMs(v), t, String(v));
+  }
+  for (const v of ['', null, undefined, 'abc', '2026-11-26', -1, NaN, '2026-11-26TXX']) assert.equal(pay.wxTimeMs(v), 0, String(v));
+});
+
+test('P2-4 对账单接口名兼容 downloadbill；两个都没有时降级为首页提示，不作为待处理告警', async () => {
+  live();
+  mock.cloudPay.downloadbill = async () => ({ returnCode: 'SUCCESS', data: HEAD + '\n' });
+  const r = await wxbill.wechatBillReconcile({ day: Date.now() - DAY, scheduled: true });
+  assert.equal(r.status, 'done');
+  delete mock.cloudPay.downloadbill;
+  const u = await wxbill.wechatBillReconcile({ day: Date.now() - DAY, scheduled: true });
+  assert.equal(u.status, 'unavailable');
+  const a = await finance.fundsAlerts();
+  assert.equal(a.count, 0); assert.equal(a.wechatBillUnsupported, true); assert.equal(a.notices.length, 1);
+});

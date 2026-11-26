@@ -111,15 +111,12 @@ test('P3-3 STAFF_REFUND_LIMIT=0（单笔不限）时 STAFF_DAILY_REFUND_LIMIT �
 });
 
 // ---------- P3-7：正式付款强制校验付款人 ----------
-test('P3-7 微信查单缺少付款人或付款人不一致时不入账，落库 verifyError 并进首页告警；sub_openid 一致则正常入账', async () => {
+// 评审3 P2-4 调整：付款人缺失或只有 openid 对不上时改为「入账 + 待人工核实」（见 money4.test.js），明确的 sub_openid 不一致仍拒绝入账。
+test('P3-7 微信查单的小程序付款人（sub_openid）与下单人不一致时不入账，落库 verifyError 并进首页告警；sub_openid 一致则正常入账', async () => {
   live(); mock.__state.openid = 'alice';
   const o = await create(); await finance.payOrder('alice', { id: o._id });
   mock.__state.paidOrders.add(o._id);
-  mock.__state.payerOf = () => ({});
-  await assert.rejects(finance.verifyPayment(o._id), /不一致/);
-  assert.equal(store().payments[o._id].status, 'unpaid');
-  assert.match(store().payments[o._id].verifyError, /缺少付款人/);
-  mock.__state.payerOf = () => ({ openid: 'mallory' });
+  mock.__state.payerOf = () => ({ sub_openid: 'mallory', openid: 'alice' });
   await assert.rejects(finance.verifyPayment(o._id), /不一致/);
   assert.match(store().payments[o._id].verifyError, /付款人与下单人不一致/);
   const alerts = await finance.fundsAlerts();
@@ -477,7 +474,8 @@ test('P2-2 下载不可用时降级：记录原因、退避重试、首页告警
   const m1 = await finance.maintenance({ deadline: Date.now() + 50e3 });
   assert.equal(m1.wechatBill.status, 'unavailable');
   let a = await finance.fundsAlerts();
-  assert.match(a.text, /未能自动核对/); assert.match(a.wechatBillError, /没有下载对账单接口/);
+  // 评审3 P2-4：接口不存在属于环境能力缺失，降级为首页提示（notices），不再作为待处理告警一直挂着
+  assert.ok(!/对账单/.test(a.text), a.text); assert.equal(a.wechatBillUnsupported, true); assert.match(a.notices.join(''), /商户平台下载对账单/);
   assert.equal((await finance.maintenance({ deadline: Date.now() + 50e3 })).wechatBill, undefined, '退避期内不重试');
   // 2）接口报错
   Date.now = () => noon + 3600e3;

@@ -238,7 +238,9 @@ async function alert() {
   const c = await getDoc('counters', COUNTER);
   if (!c || pay.isMock() || !shop.MCH_ID) return { wechatBillAnomalies: 0, wechatBillStatus: c ? c.status : '' };
   const anomalies = Object.values(c.recent || {}).reduce((s, n) => s + n, 0);
-  return { wechatBillAnomalies: anomalies, wechatBillStatus: c.status, wechatBillDay: c.day, wechatBillError: ['error', 'unavailable'].includes(c.status) ? c.error : '' };
+  // 评审3 P2-4：云支付没有下载接口（unavailable）是环境能力缺失，降级为提示，不作为待处理告警；下载报错（error）仍告警。
+  return { wechatBillAnomalies: anomalies, wechatBillStatus: c.status, wechatBillDay: c.day, wechatBillError: c.status === 'error' ? c.error : '',
+    wechatBillUnsupported: c.status === 'unavailable' };
 }
 
 module.exports = { toFen, parseBill, wechatBillReconcile, maintain, alert, COUNTER };
