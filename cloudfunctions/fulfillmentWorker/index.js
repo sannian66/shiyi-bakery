@@ -8,9 +8,18 @@ const internalKey = () => {
   return key;
 };
 
+/** 平台来源为 wx_trigger，或事件带 Type/type 且含 timer（含大小写变体与异常值，便于排查触发器配置）。 */
+function looksLikeTimer(event, source) {
+  if (source.split(',')[0] === 'wx_trigger') return true;
+  if (event === null || typeof event !== 'object') return false;
+  return [event.Type, event.type].some((t) => typeof t === 'string' && /timer/i.test(t));
+}
 async function recordTimerDiagnostic(event, ctx) {
   const source = typeof ctx.SOURCE === 'string' ? ctx.SOURCE.slice(0, 128) : '';
   if (ctx.OPENID && source.split(',')[0] !== 'wx_trigger') return;
+  // 评审2 P3-6：只给“像定时事件”的调用写诊断（平台来源 wx_trigger，或事件 Type/type 含 timer）；
+  // 支付回调、物流回调、打印桥等普通无 OPENID 调用不再每次多写一次数据库。
+  if (!looksLikeTimer(event, source)) return;
   try {
     const objectEvent = event !== null && typeof event === 'object';
     const type = objectEvent ? event.Type : undefined;

@@ -188,10 +188,19 @@ async function timerJob({ source = '', eventType = '' } = {}) {
   return runMaintenance(TIMER_BUDGET_MS);
 }
 
+/** 平台来源为 wx_trigger，或事件带 Type/type 且含 timer（含大小写变体与异常值，便于排查触发器配置）。 */
+function looksLikeTimer(event, source) {
+  if (source.split(',')[0] === 'wx_trigger') return true;
+  if (event === null || typeof event !== 'object') return false;
+  return [event.Type, event.type].some((t) => typeof t === 'string' && /timer/i.test(t));
+}
 async function recordTimerDiagnostic(event, ctx) {
   const source = typeof ctx.SOURCE === 'string' ? ctx.SOURCE.slice(0, 128) : '';
   // SOURCE 来自平台上下文；不能仅凭顾客传入 Type=Timer 就写诊断记录。
   if (ctx.OPENID && source.split(',')[0] !== 'wx_trigger') return;
+  // 评审2 P3-6：只给“像定时事件”的调用写诊断（平台来源 wx_trigger，或事件 Type/type 含 timer）；
+  // 支付回调、物流回调、打印桥等普通无 OPENID 调用不再每次多写一次数据库。
+  if (!looksLikeTimer(event, source)) return;
   try {
     const objectEvent = event !== null && typeof event === 'object';
     const type = objectEvent ? event.Type : undefined;
@@ -243,9 +252,10 @@ async function handleInternal(event, openid) {
 
 exports.main = async (event, context) => {
   const ctx = cloud.getWXContext();
-  await recordTimerDiagnostic(event, ctx);
+  const internalCall = !!event && Object.prototype.hasOwnProperty.call(INTERNAL, event.action);
+  if (!internalCall) await recordTimerDiagnostic(event, ctx); // 内部转发（含 worker 经 wx_trigger,scf 调来的）不写诊断
   const openid = ctx.OPENID;
-  if (event && Object.prototype.hasOwnProperty.call(INTERNAL, event.action)) return handleInternal(event, openid);
+  if (internalCall) return handleInternal(event, openid);
   // 定时维护只认平台上下文里的 SOURCE：真实触发器为 wx_trigger；大写 Timer 另允许开发者工具云端测试（wx_devtools）。
   const firstSource = typeof ctx.SOURCE === 'string' ? ctx.SOURCE.split(',')[0] : '';
   const timerEvent = event && (event.Type === 'Timer' || event.Type === 'timer');
