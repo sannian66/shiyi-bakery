@@ -3,13 +3,16 @@
 
 .story-thumb { width: 120rpx; height: 120rpx; }
 .opening-day { border-bottom: 2rpx dashed var(--line); padding: var(--sp-2) 0; }
-.opening-day .field { gap: var(--sp-2); }
+.opening-day .field > picker + text, .opening-day .field > text + picker, .opening-day .field > picker + picker { margin-left: var(--sp-2); } /* flex gap 在 iOS 14.5 以下不生效，改用相邻兄弟 margin（评审2-UI #12） */
+.opening-day .field > text.op { margin-left: var(--sp-2); }
 .hero-tip { margin: var(--sp-2) 0; line-height: 1.6; }
 .hero-row { padding: var(--sp-2) 0; border-bottom: 2rpx dashed var(--line); }
-.hero-name { display: flex; align-items: baseline; gap: var(--sp-1h); min-width: 0; }
+.hero-name { display: flex; align-items: baseline; min-width: 0; }
+.hero-name > text + text { margin-left: var(--sp-1h); }
 .hero-order { width: 40rpx; flex-shrink: 0; color: var(--muted); }
 .hero-product-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hero-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-1h); }
+.hero-actions { display: flex; justify-content: flex-end; margin-top: var(--sp-1h); }
+.hero-actions > button + button { margin-left: var(--sp-2); }
 .hero-action { margin: 0; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-body); line-height: 1.6; font-weight: normal; background: transparent; color: var(--sky-ink); border-radius: var(--r-xs); }
 .hero-action::after { border: 2rpx solid var(--line); }
 .hero-action[disabled] { color: var(--muted); opacity: 0.4; background: transparent; }

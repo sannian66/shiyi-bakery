@@ -751,9 +751,10 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
  await test('评审2-UI #12/#19/#20/#25/#30 兼容与可达性静态规则：无 inset、顾客页关键布局不用 flex gap、热区、读屏语义、弹层拦拖动、后台无内联间距', async () => {
   const strip = (c) => c.replace(/\/\*[\s\S]*?\*\//g, '');
   for (const f of files(ROOT).filter((x) => x.endsWith('.wxss'))) assert.ok(!/(^|[;{\s])inset\s*:/.test(strip(fs.readFileSync(f, 'utf8'))), path.relative(ROOT, f) + ' 不要用 inset，改四边 0');
-  for (const rel of ['pages/index/index.wxss', 'pages/menu/menu.wxss', 'pages/checkout/checkout.wxss', 'pages/groups/groups.wxss', 'pages/member/member.wxss', 'pages/group/group.wxss']) {
+  // 全部页面与组件（含后台、app.wxss）：flex 布局不用 gap，网格 gap（iOS 12+）可用
+  for (const rel of files(ROOT).filter((x) => x.endsWith('.wxss')).map((x) => path.relative(ROOT, x))) {
    const code = strip(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
-   for (const m of code.matchAll(/([^{}]+)\{([^}]*)\}/g)) if (/display:\s*flex/.test(m[2])) assert.ok(!/(^|;)\s*gap\s*:/.test(m[2]), rel + ' ' + m[1].trim() + ' 的 flex 布局不要用 gap');
+   for (const m of code.matchAll(/([^{}]+)\{([^}]*)\}/g)) if (!/display:\s*grid/.test(m[2]) && !/^\s*(page|@)/.test(m[1].trim())) assert.ok(!/(^|;)\s*gap\s*:/.test(m[2]), rel + ' ' + m[1].trim() + ' 的 flex 布局不要用 gap');
   }
   const css = (rel) => strip(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
   assert.ok(/\.mode::after, \.table::after/.test(css('pages/menu/menu.wxss')) && /\.group-cat::after/.test(css('pages/group/group.wxss')), '#19 伪元素扩热区');

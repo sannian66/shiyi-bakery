@@ -214,10 +214,12 @@ textarea.field-input { height: 140rpx; width: 100%; }
 /* —— 底部操作条 —— */
 .bottom-bar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
-  display: flex; align-items: center; gap: var(--sp-2h);
+  display: flex; align-items: center;
   padding: var(--sp-2h) var(--sp-4) calc(env(safe-area-inset-bottom) + var(--sp-2h));
   background: var(--paper); border-top: 2rpx solid var(--line);
 }
+/* 子项间距用相邻兄弟 margin，不用 flex gap（iOS 14.5 以下不支持，评审2-UI #12） */
+.bottom-bar > view + view, .bottom-bar > view + button, .bottom-bar > button + button, .bottom-bar > button + view, .bottom-bar > text + view, .bottom-bar > text + button { margin-left: var(--sp-2h); }
 .bottom-bar .total { flex: 1; min-width: 0; }
 /* 缺项提示允许两行，不再单行省略（RU7） */
 .bottom-bar .hint { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
