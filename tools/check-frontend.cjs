@@ -61,6 +61,7 @@ function harness() {
     calls = [],
     cache = new Map(),
     timers = new Map(),
+    timeouts = new Map(),
     stack = [];
   let timerSeq = 0;
   const app = {
@@ -124,8 +125,15 @@ function harness() {
       Map,
       Set,
       Promise,
-      setTimeout: () => 1,
-      clearTimeout() {},
+      // setTimeout 只登记不执行（fix/eng4：行为测试可断言定时器是否被清掉）
+      setTimeout: (fn, ms) => {
+        const id = ++timerSeq;
+        timeouts.set(id, { fn, ms });
+        return id;
+      },
+      clearTimeout: (id) => {
+        timeouts.delete(id);
+      },
       setInterval: (fn, ms) => {
         const id = ++timerSeq;
         timers.set(id, { fn, ms });
@@ -156,10 +164,20 @@ function harness() {
     };
     return instance;
   }
+  // 加载 app.js 拿到 App({...}) 的实例（fix/eng4：启动行为测试用，onLaunch 需先给 wx.cloud）
+  function launchApp() {
+    registered = null;
+    load(path.join(ROOT, 'app.js'));
+    const def = registered;
+    assert.ok(def);
+    return { ...def, globalData: clone(def.globalData || {}) };
+  }
   api.isCode = load(path.join(ROOT, 'utils/api.js')).isCode;
   return {
     page,
     load,
+    launchApp,
+    timeouts,
     app,
     wx,
     storage,
@@ -2233,14 +2251,18 @@ const defer = () => {
       /wx:elif="\{\{loadError\}\}"/.test(wxml) && /bindtap="load"/.test(wxml) && /saved/.test(wxml),
       '错误态和保存后禁用在页面上',
     );
-    assert.ok(
-      /enableAlertBeforeUnload/.test(fs.readFileSync(path.join(ROOT, 'admin/product-edit/product-edit.js'), 'utf8')),
-      '#31 未保存离开提醒',
-    );
+    // #31 未保存离开提醒（行为：改动后开启一次离开确认，带说明文案）
+    const h5 = harness(),
+      p5 = h5.page('admin/product-edit/product-edit'),
+      alerts = [];
+    h5.wx.enableAlertBeforeUnload = (o) => alerts.push(o);
+    p5.markDirty();
+    p5.markDirty();
+    assert.equal(alerts.length, 1, '#31 未保存离开提醒只开一次');
+    assert.match(alerts[0].message, /还没保存/);
   });
   await test('评审2-UI #17 改单报价失效按错误码作废旧预览，不再靠文案正则', async () => {
-    const src = fs.readFileSync(path.join(ROOT, 'admin/order/order.js'), 'utf8');
-    assert.ok(/isCode\(e, 'CHANGE_QUOTE_CHANGED'\)/.test(src) && !/报价\|核算/.test(src), '用错误码判断');
+    // 用错误码判断（行为：换了文案但带 CHANGE_QUOTE_CHANGED 作废预览；旧文案无错误码不作废，见下方两种情形）
     for (const [code, msg, reset] of [
       ['CHANGE_QUOTE_CHANGED', '换了说法的文案', true],
       [400, '报价已变化（旧文案但无错误码）', false],
@@ -2398,7 +2420,7 @@ const defer = () => {
         /closed-bar/.test(wxml),
     );
     assert.ok(
-      !/onPullDownRefresh/.test(fs.readFileSync(path.join(ROOT, 'pages/menu/menu.js'), 'utf8')),
+      typeof harness().page('pages/menu/menu').onPullDownRefresh === 'undefined',
       'disableScroll 页面不留死代码',
     );
   });
@@ -2457,12 +2479,56 @@ const defer = () => {
     assert.equal(cart.trayCount('takeout'), 1);
     assert.equal(cart.trayCount('pickup'), 1, '旧模式名归到外卖');
     assert.equal(cart.trayCount('dinein'), 0);
-    for (const rel of ['pages/index/index.js', 'pages/orders/orders.js', 'pages/mine/mine.js'])
-      assert.ok(/badge: cart\.trayCount/.test(fs.readFileSync(path.join(ROOT, rel), 'utf8')), rel + ' 同步角标');
+    // 行为：各 tab 页 onShow 把当前模式托盘件数写到自定义底栏角标
+    for (const rel of ['pages/index/index', 'pages/orders/orders', 'pages/mine/mine']) {
+      const t = harness(),
+        bars = [];
+      t.storage.set('cart_v1', {
+        takeout: [{ productId: 'a', skuId: 's', name: '海盐卷', price: 100, qty: 2 }],
+        dinein: [{ productId: 'b', skuId: 's', name: '吐司', price: 100, qty: 5 }],
+      });
+      t.app.globalData.menuMode = 'takeout';
+      t.api(async () => []);
+      const tp = t.page(rel);
+      tp.getTabBar = () => ({ setData: (d) => bars.push(d) });
+      await Promise.resolve(tp.onShow()).catch(() => {});
+      await new Promise((r) => setImmediate(r));
+      assert.equal(bars[0] && bars[0].badge, 2, rel + ' 同步角标');
+    }
+    // 行为：菜单/团购页刷新后托盘被同步修改，弹窗告诉顾客
+    const product = (id, stock) => ({ _id: id, name: id, categoryId: 'c', skus: [{ id: 's', price: 100, stock }] });
+    const m = harness(),
+      mModals = [];
+    m.wx.showModal = (r) => mModals.push(r);
+    m.storage.set('cart_v1', { takeout: [{ productId: 'gone', skuId: 's', name: '旧品', price: 100, qty: 1 }] });
+    m.api(async () => ({ categories: [{ _id: 'c' }], products: [product('B', 3)] }));
+    const mp = m.page('pages/menu/menu');
+    mp.setData({ mode: 'takeout' });
+    await mp.loadMenu();
     assert.ok(
-      /cart\.notifyChange/.test(fs.readFileSync(path.join(ROOT, 'pages/menu/menu.js'), 'utf8')) &&
-        /cart\.notifyChange/.test(fs.readFileSync(path.join(ROOT, 'pages/group/group.js'), 'utf8')),
+      mModals.some((r) => r.title === '托盘有变化' && /旧品 已售罄或下架/.test(r.content)),
+      '菜单页托盘变化弹窗',
     );
+    const g = harness(),
+      gModals = [];
+    g.wx.showModal = (r) => gModals.push(r);
+    g.storage.set('cart_v1', { 'group:g1': [{ productId: 'p', skuId: 's', name: '可颂', price: 100, qty: 3 }] });
+    g.api(async () => ({
+      _id: 'g1',
+      title: '周末团',
+      startAt: Date.now() - 3600e3,
+      endAt: Date.now() + 3600e3,
+      allowedFulfillments: ['pickup'],
+      items: [{ productId: 'p', skuId: 's', name: '可颂', skuName: '默认', price: 100, stock: 5, sold: 4 }],
+    }));
+    const gp = g.page('pages/group/group');
+    gp.onLoad({ id: 'g1' });
+    await gp.load();
+    assert.ok(
+      gModals.some((r) => r.title === '托盘有变化' && /可颂 只剩 1 份/.test(r.content)),
+      '团购页托盘变化弹窗',
+    );
+    gp.onUnload();
   });
   await test('评审2-UI #6/#7 结算：团信息失败显示页级错误不退回普通点单选项，空托盘显示空态不报价', async () => {
     const h = harness();
@@ -2536,7 +2602,8 @@ const defer = () => {
     o.setData({ method: 'balance' });
     await o.pay();
     assert.ok(h2.events.some((x) => x[0] === 'toast' && /余额不足/.test(x[1].title)));
-    assert.ok(!/this\.fresh/.test(fs.readFileSync(path.join(ROOT, 'pages/order/order.js'), 'utf8')), '#28 死代码已删');
+    // #28 死代码已删（行为：加载、付款流程走完后页面上没有 fresh 状态或方法）
+    assert.ok(!('fresh' in o) && !('fresh' in o.data), '#28 死代码已删');
   });
   await test('评审2-UI #9/#29 自有隐私弹窗：onNeedPrivacyAuthorization 交给页面弹窗，同意/不同意回传平台；隐私接口失败都有提示', async () => {
     const h = harness(),
@@ -2625,7 +2692,13 @@ const defer = () => {
         /id="privacy-agree"/.test(sheetWxml) &&
         /openContract/.test(sheetWxml),
     );
-    assert.ok(/privacy\.init\(\)/.test(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8')));
+    // 行为：小程序启动时接管 onNeedPrivacyAuthorization（自有隐私弹窗）
+    const la = harness();
+    let needHandler = null;
+    la.wx.cloud = { init() {} };
+    la.wx.onNeedPrivacyAuthorization = (fn) => (needHandler = fn);
+    la.launchApp().onLaunch();
+    assert.equal(typeof needHandler, 'function', 'app 启动时 privacy.init 注册隐私授权监听');
     // #29 我的-收货地址：选完有反馈
     const m = harness();
     m.wx.chooseAddress = (r) => r.success({ userName: '张三' });
@@ -2710,10 +2783,22 @@ const defer = () => {
     assert.equal(played, 1, '关掉提示音只震动');
     idx.onHide();
     assert.equal([...a.timers.values()].filter((t) => t.ms === 30e3).length, 0, '离开页面停止轮询');
-    assert.ok(
-      fs.existsSync(path.join(ROOT, 'admin/sounds/new-order.wav')) &&
-        /alert\.ring/.test(fs.readFileSync(path.join(ROOT, 'admin/orders/orders.js'), 'utf8')),
-    );
+    assert.ok(fs.existsSync(path.join(ROOT, 'admin/sounds/new-order.wav')));
+    // 行为：后台订单列表轮询发现新单时震动并提示；没有新单不提醒
+    const ol = harness();
+    let olRang = 0;
+    ol.wx.vibrateLong = () => olRang++;
+    ol.wx.createInnerAudioContext = () => ({ stop() {}, play() {} });
+    let olList = [{ _id: 'A1', status: 'paid', items: [] }];
+    ol.api(async () => olList);
+    const olp = ol.page('admin/orders/orders');
+    await olp.reload();
+    await olp.checkNew();
+    assert.equal(olRang, 0, '列表没变不提醒');
+    olList = [{ _id: 'A2', status: 'paid', items: [] }].concat(olList);
+    await olp.checkNew();
+    assert.equal(olRang, 1, '订单列表轮询到新单震动提醒');
+    assert.ok(ol.events.some((x) => x[0] === 'toast' && x[1].title === '有新订单'));
   });
   await test('评审2-UI #15/#16/#27 团汇总轮询离开即停；编辑开团找不到团有错误态；后台订单详情撤销/归档/恢复走 busy 守卫', async () => {
     const h = harness();
@@ -2901,11 +2986,13 @@ const defer = () => {
     // 评审3 P2-4：图片经 api 云函数 uploadImage 代传，不再直传云存储；小图标记由服务端决定
     const h = harness();
     const sent = [];
-    let failThumb = false;
+    let failThumb = false,
+      directUploads = 0;
     h.wx.compressImage = (r) => r.success({ tempFilePath: r.src + '@' + r.compressedWidth + '.jpg' });
     h.wx.cloud = {
       CDN: (o) => ({ cdn: o.type + ':' + o.filePath }),
       uploadFile: async () => {
+        directUploads++;
         throw new Error('不应再直传云存储');
       },
     };
@@ -2930,10 +3017,7 @@ const defer = () => {
     await up.uploadImages(['c.jpg'], 'shop');
     assert.equal(sent.length, 1);
     assert.equal(sent[0].thumb, undefined, '店招/二维码不需要小图');
-    assert.ok(
-      !/wx\.cloud\.uploadFile/.test(fs.readFileSync(path.join(ROOT, 'utils/upload.js'), 'utf8')),
-      '小程序端不再直传云存储',
-    );
+    assert.equal(directUploads, 0, '小程序端不再直传云存储');
     // 基础库不支持 CDN 时退回 base64；服务端拒绝时给出服务端原因并带上已传成功的
     const b = harness();
     const got = [];
@@ -2983,7 +3067,21 @@ const defer = () => {
         path.relative(ROOT, f) + ' 不能内联大资源',
       );
     assert.ok(/\.hand \{[^}]*"ShiyiHand", "Kaiti SC"/.test(normCss(appWxss)), '加载前/失败时楷体回退');
-    assert.match(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'), /loadHandFont\(config\)/);
+    // 行为：app 启动时按 config 全局加载一次手写字体
+    {
+      const la = harness(),
+        fonts = [];
+      la.wx.cloud = { init() {} };
+      la.wx.getAppBaseInfo = () => ({ SDKVersion: '3.8.1' });
+      la.wx.loadFontFace = (o) => {
+        fonts.push(o);
+        o.success({ status: 'loaded' });
+      };
+      la.launchApp().onLaunch();
+      assert.equal(fonts.length, 1, 'app 启动时 loadHandFont 加载一次');
+      assert.equal(fonts[0].family, 'ShiyiHand');
+      assert.equal(fonts[0].global, true);
+    }
     const run = async (sdk, url, failFirst) => {
       const h = harness();
       const loads = [];
@@ -3018,12 +3116,8 @@ const defer = () => {
     const h = harness();
     delete h.wx.loadFontFace;
     assert.equal(await h.load(path.join(ROOT, 'utils/font.js')).loadHandFont({}), '', '没有接口也不报错');
-    assert.ok(
-      !fs.existsSync(path.join(ROOT, 'styles/font.wxss')) &&
-        /module\.exports =\s+'data:font\/woff2;base64,/.test(
-          fs.readFileSync(path.join(ROOT, 'styles/hand-font.js'), 'utf8'),
-        ),
-    );
+    assert.ok(!fs.existsSync(path.join(ROOT, 'styles/font.wxss')));
+    assert.match(h.load(path.join(ROOT, 'styles/hand-font.js')), /^data:font\/woff2;base64,/, '字体模块导出 Data URL');
     assert.match(
       fs.readFileSync(path.join(ROOT, '../tools/build-assets.mjs'), 'utf8'),
       /miniprogram\/styles\/hand-font\.js/,
