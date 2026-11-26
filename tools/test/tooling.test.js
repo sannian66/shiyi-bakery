@@ -81,3 +81,44 @@ test('CLAUDE.md 只保留规则：部署流水账在 docs/部署记录.md；quot
   assert.ok(!/typeof common\.quoteSign/.test(ordersSrc), 'orders.js 不再保留 sha256 回退死分支');
   assert.ok(doc.includes('Nodejs16.13') && doc.includes('建议 Node 22'));
 });
+
+test('P3-11/P3-12：云函数依赖锁定版本并提交 lock；CI 第三方 action 固定 SHA，并有 npm audit', () => {
+  for (const name of ['api', 'payNotify', 'fulfillmentWorker', 'logisticsNotify', 'printBridge']) {
+    const pkg = JSON.parse(read(`cloudfunctions/${name}/package.json`));
+    const lockFile = `cloudfunctions/${name}/package-lock.json`;
+    assert.ok(fs.existsSync(path.join(ROOT, lockFile)), name + ' 缺少 package-lock.json');
+    const lock = JSON.parse(read(lockFile));
+    for (const [dep, range] of Object.entries(pkg.dependencies || {})) {
+      assert.match(range, /^\d+\.\d+\.\d+$/, `${name} 的 ${dep} 写精确版本`);
+      assert.equal(lock.packages[''].dependencies[dep], range, `${name} lock 与 package.json 一致（改依赖后在该目录运行 npm install --package-lock-only）`);
+      assert.equal(lock.packages['node_modules/' + dep].version, range);
+    }
+  }
+  const ci = read('.github/workflows/ci.yml');
+  const uses = [...ci.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]);
+  assert.ok(uses.length > 0);
+  for (const u of uses) assert.match(u, /@[0-9a-f]{40}$/, u + ' 应固定到提交 SHA');
+  assert.match(ci, /npm audit --omit=dev --audit-level=high/);
+});
+
+test('P3-13：deploy.sh 默认拒绝非 main 或有未提交改动，--force 才放行；--force 不能配 --yes；部署前跑循环依赖与覆盖率', () => {
+  const { spawnSync } = require('child_process');
+  const os = require('os');
+  const src = read('tools/deploy.sh');
+  assert.match(src, /check-cycles\.cjs/); assert.match(src, /test:coverage/); assert.match(src, /--force/);
+  assert.doesNotMatch(src, /跳过 lint"\s*\nfi/, '没装 ESLint 不再静默跳过');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shiyi-deploy-'));
+  fs.mkdirSync(path.join(dir, 'tools'));
+  fs.copyFileSync(path.join(ROOT, 'tools/deploy.sh'), path.join(dir, 'tools/deploy.sh'));
+  const git = (...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, encoding: 'utf8' });
+  git('init', '-q', '-b', 'feature'); git('add', '-A'); git('commit', '-qm', 'init');
+  const run = (...args) => spawnSync('sh', ['tools/deploy.sh', ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, WX_CLI: '/bin/true', ENV_ID: 'x', SHIYI_DEPLOY_ALLOW_DIRTY: '' } });
+  let r = run('api');
+  assert.equal(r.status, 1); assert.match(r.stderr, /不在 main 分支.*已拒绝部署/);
+  git('checkout', '-q', '-b', 'main'); fs.writeFileSync(path.join(dir, 'dirty.txt'), 'x');
+  r = run('api');
+  assert.equal(r.status, 1); assert.match(r.stderr, /未提交的改动.*已拒绝部署/);
+  r = run('--force', '--yes', 'api');
+  assert.equal(r.status, 1); assert.match(r.stderr, /--force 时不能再用 --yes/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

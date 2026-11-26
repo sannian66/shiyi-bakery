@@ -4,6 +4,6 @@
   "description": "十一的面包 业务云函数：商品 / 堂食 / 邮寄 / 开团 / 订单 / 支付",
   "main": "index.js",
   "dependencies": {
-    "wx-server-sdk": "~3.0.1"
+    "wx-server-sdk": "3.0.4"
   }
 }

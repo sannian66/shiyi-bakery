@@ -10,10 +10,12 @@
 #   ENV_ID=shiyi-xxxx sh tools/deploy.sh    指定云开发环境（默认读 miniprogram/config.js 的 CLOUD_ENV）
 #   WX_CLI=/path/to/cli sh tools/deploy.sh  指定开发者工具命令行路径（自动检测失败时用）
 #   sh tools/deploy.sh --list               只列出可部署的云函数
+#   sh tools/deploy.sh --force api          紧急情况：允许非 main 分支 / 有未提交改动 / 缺少检查工具时继续（仍需输入 yes）
 #
-# 部署前会：运行全部业务测试、前端检查和 lint（任何一项失败就停止；没装 ESLint 时提示并跳过 lint）、
-# 检查 cloudfunctions/ 是否有未提交改动和当前分支、显示目标环境和收款配置，要求输入 yes 确认。
-# 有未提交改动时不能用 --yes 跳过确认（除非 SHIYI_DEPLOY_ALLOW_DIRTY=1）。
+# 部署前会（评审2 P3-13）：先确认当前在 main 分支且整个仓库没有未提交改动（否则默认拒绝，需显式 --force）；
+# 再运行全部业务测试、前端检查、lint、循环依赖检查，Node 22.8+ 上另跑云函数覆盖率门槛（任何一项失败就停止；
+# 没有 npm ci 装好检查工具时默认拒绝，需 --force）；显示目标环境和收款配置，要求输入 yes 确认。
+# --force 与 --yes 不能同时使用（除非 SHIYI_DEPLOY_ALLOW_DIRTY=1）。
 # 脚本只上传代码，不上传触发器，也不会修改云函数超时时间。
 set -eu
 
@@ -26,13 +28,15 @@ say() { printf '%s\n' "$*"; }
 die() { printf '✗ %s\n' "$*" >&2; exit 1; }
 
 ASSUME_YES=0
+FORCE=0
 NAMES=""
 for arg in "$@"; do
   case "$arg" in
-    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     --list) for n in $ALL_FUNCTIONS; do say "$n"; done; exit 0 ;;
     -y|--yes) ASSUME_YES=1 ;;
-    -*) die "不认识的选项：$arg（可用 --list、--yes、--help）" ;;
+    -f|--force) FORCE=1 ;;
+    -*) die "不认识的选项：$arg（可用 --list、--yes、--force、--help）" ;;
     *)
       case " $ALL_FUNCTIONS " in
         *" $arg "*) NAMES="$NAMES $arg" ;;
@@ -43,6 +47,25 @@ done
 NAMES="$(printf '%s' "${NAMES:-$ALL_FUNCTIONS}" | sed 's/^ *//')"
 
 command -v node >/dev/null 2>&1 || die "没找到 node，请先安装 Node.js（16.13 或更高，建议 22：https://nodejs.org）"
+
+# ---------- 0. 代码版本：默认只允许从干净的 main 部署 ----------
+GIT_INFO="（不是 git 仓库，无法确认代码版本）"
+GIT_PROBLEM=""
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
+  GIT_INFO="$BRANCH @ $(git rev-parse --short HEAD 2>/dev/null || echo '?')"
+  [ "$BRANCH" = "main" ] || GIT_PROBLEM="当前不在 main 分支（$BRANCH）"
+  if ! git diff --quiet HEAD 2>/dev/null || [ -n "$(git ls-files --others --exclude-standard 2>/dev/null)" ]; then
+    GIT_PROBLEM="${GIT_PROBLEM:+$GIT_PROBLEM；}仓库有未提交的改动"
+  fi
+else
+  GIT_PROBLEM="不是 git 仓库，无法确认代码版本"
+fi
+if [ -n "$GIT_PROBLEM" ]; then
+  [ "$FORCE" -eq 1 ] || die "$GIT_PROBLEM，已拒绝部署。请切到 main 并提交全部改动；紧急情况确需部署时加 --force（仍需输入 yes 确认）"
+  [ "$ASSUME_YES" -ne 1 ] || [ "${SHIYI_DEPLOY_ALLOW_DIRTY:-0}" = "1" ] || die "$GIT_PROBLEM：--force 时不能再用 --yes 跳过确认"
+  GIT_INFO="$GIT_INFO  ⚠ $GIT_PROBLEM（--force）"
+fi
 
 # ---------- 1. 找到微信开发者工具命令行 ----------
 find_cli() {
@@ -106,12 +129,24 @@ say "  ✓ 业务测试通过"
 say "▶ 运行前端检查…"
 node tools/check-frontend.cjs >${TMPDIR:-/tmp}/shiyi-deploy-frontend.log 2>&1 || { tail -40 ${TMPDIR:-/tmp}/shiyi-deploy-frontend.log; die "前端检查未通过，已停止部署。完整日志：${TMPDIR:-/tmp}/shiyi-deploy-frontend.log"; }
 say "  ✓ 前端检查通过"
-if [ -d node_modules/eslint ]; then
+if [ -d node_modules/eslint ] && [ -d node_modules/madge ]; then
   say "▶ 运行代码规范检查（lint）…"
   node tools/check-lint.cjs >${TMPDIR:-/tmp}/shiyi-deploy-lint.log 2>&1 || { tail -40 ${TMPDIR:-/tmp}/shiyi-deploy-lint.log; die "lint 未通过，已停止部署。完整日志：${TMPDIR:-/tmp}/shiyi-deploy-lint.log"; }
   say "  ✓ lint 通过"
+  say "▶ 运行循环依赖检查…"
+  node tools/check-cycles.cjs >${TMPDIR:-/tmp}/shiyi-deploy-cycles.log 2>&1 || { tail -40 ${TMPDIR:-/tmp}/shiyi-deploy-cycles.log; die "出现新的循环依赖，已停止部署。完整日志：${TMPDIR:-/tmp}/shiyi-deploy-cycles.log"; }
+  say "  ✓ 循环依赖检查通过"
+elif [ "$FORCE" -eq 1 ]; then
+  say "  ⚠ 没有安装 ESLint / madge（根目录未 npm ci），--force 跳过 lint 与循环依赖检查"
 else
-  say "  ⚠ 没有安装 ESLint（根目录未 npm ci），跳过 lint"
+  die "没有安装 ESLint / madge：请先在仓库根目录运行 npm ci 再部署（紧急情况可加 --force 跳过）"
+fi
+if node -e "const [a,b]=process.versions.node.split('.').map(Number);process.exit(a>22||a===22&&b>=8?0:1)"; then
+  say "▶ 运行云函数覆盖率门槛…"
+  npm run --silent test:coverage >${TMPDIR:-/tmp}/shiyi-deploy-coverage.log 2>&1 || { tail -40 ${TMPDIR:-/tmp}/shiyi-deploy-coverage.log; die "覆盖率低于门槛，已停止部署。完整日志：${TMPDIR:-/tmp}/shiyi-deploy-coverage.log"; }
+  say "  ✓ 覆盖率门槛通过"
+else
+  say "  ⚠ 当前 Node 低于 22.8，跳过覆盖率门槛（CI 会检查）"
 fi
 for n in $NAMES; do
   for f in $(find "cloudfunctions/$n" -name '*.js' -not -path '*/node_modules/*'); do
@@ -119,23 +154,7 @@ for n in $NAMES; do
   done
 done
 
-# ---------- 4. 代码版本 ----------
-GIT_INFO="（不是 git 仓库，无法确认代码版本）"
-GIT_DIRTY=0
-if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
-  GIT_INFO="$BRANCH @ $(git rev-parse --short HEAD 2>/dev/null || echo '?')"
-  if ! git diff --quiet HEAD -- cloudfunctions 2>/dev/null || [ -n "$(git ls-files --others --exclude-standard cloudfunctions 2>/dev/null)" ]; then
-    GIT_DIRTY=1
-    GIT_INFO="$GIT_INFO  ⚠ cloudfunctions/ 有未提交的改动，将按工作区现状上传"
-  fi
-  [ "$BRANCH" = "main" ] || GIT_INFO="$GIT_INFO  ⚠ 当前不在 main 分支"
-fi
-if [ "$GIT_DIRTY" -eq 1 ] && [ "$ASSUME_YES" -eq 1 ] && [ "${SHIYI_DEPLOY_ALLOW_DIRTY:-0}" != "1" ]; then
-  die "cloudfunctions/ 有未提交的改动，不能用 --yes 跳过确认。请先提交，或去掉 --yes 手动确认（或设 SHIYI_DEPLOY_ALLOW_DIRTY=1）"
-fi
-
-# ---------- 5. 确认 ----------
+# ---------- 4. 确认 ----------
 say ""
 say "════════════════ 即将部署 ════════════════"
 say "  目标环境：$ENV_ID"
@@ -150,7 +169,7 @@ if [ "$ASSUME_YES" -ne 1 ]; then
   [ "$answer" = "yes" ] || die "已取消，没有上传任何内容"
 fi
 
-# ---------- 6. 上传 ----------
+# ---------- 5. 上传 ----------
 # 新建云函数后线上会短暂处于 Creating 状态，此时更新代码会报错：等状态变为「正常/Active」后重跑即可。
 # shellcheck disable=SC2086
 "$CLI" cloud functions deploy --env "$ENV_ID" --names $NAMES --project "$ROOT" -r --lang zh
