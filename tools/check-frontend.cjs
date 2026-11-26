@@ -1099,6 +1099,16 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   up_.length=0;failMid=false;const [c]=await up.uploadImages(['c.jpg'],'products');assert.match(c,/_t\.jpg$/);assert.equal(up_.length,2,'商品图不传中图');
   const wxml=fs.readFileSync(path.join(ROOT,'pages/groups/groups.wxml'),'utf8');assert.ok(/class="cover"[^>]*src="\{\{f\.cover\(/.test(wxml),'团购列表封面用中图');
  });
+ await test('第三轮UI P2 首页特色商品/今日出炉点进去直接打开该商品详情；菜单里没有时提示原因',async()=>{
+  const h=harness(),home=h.page('pages/index/index');
+  home.setData({heroProducts:[{_id:'p1',dinein:false,name:'可颂'}],featured:[{_id:'p2',dinein:true,name:'吐司'}]});
+  home.goProduct(ev({shelf:'hero',i:0}));assert.equal(h.app.globalData.openProductId,'p1');assert.equal(h.app.globalData.menuMode,'takeout');eq(h.events.at(-1),['tab','/pages/menu/menu']);
+  const menu=h.page('pages/menu/menu');menu.setData({mode:'takeout'});
+  h.api(async()=>({categories:[{_id:'c',name:'面包'}],products:[{_id:'p1',categoryId:'c',name:'可颂',images:[],skus:[{id:'s',name:'默认',price:800,stock:null}]}]}));
+  await menu.loadMenu();assert.equal(menu.data.detail&&menu.data.detail._id,'p1','打开了详情');assert.equal(h.app.globalData.openProductId,'','只打开一次');
+  menu.setData({detail:null});home.goProduct(ev({i:0}));h.app.globalData.menuMode='takeout';menu.openPendingProduct();
+  assert.equal(menu.data.detail,null);assert.ok(h.events.some(x=>x[0]==='toast'&&/不在当前菜单/.test(x[1].title)));
+ });
  /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

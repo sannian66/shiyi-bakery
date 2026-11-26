@@ -109,6 +109,8 @@ Page({
     const p = products[e.currentTarget.dataset.i];
     if (!p) return;
     app.globalData.menuMode = p.dinein ? 'dinein' : 'takeout';
+    // 首页商品点进来直接打开这款的详情（第三轮 UI P2），菜单页加载好后读取并清掉
+    app.globalData.openProductId = p._id;
     wx.switchTab({ url: '/pages/menu/menu' });
   },
   openMap() {
