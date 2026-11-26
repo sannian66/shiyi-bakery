@@ -309,12 +309,14 @@ async function releaseStock(tx, order) {
     await tx.collection('groups').doc(g._id).update({ data: { joined: Math.max(0, (g.joined || 0) - 1) } });
   }
 }
-async function cancelUnpaid(orderNo, reason, expectedPaymentId) {
+async function cancelUnpaid(orderNo, reason, expectedPaymentId, { initiatedSeen } = {}) {
   return withTxRetry(() => txn(async (tx) => {
     const o = await readDoc(tx, 'orders', orderNo); if (!o || o.status !== 'unpaid') return false;
     if (expectedPaymentId && (o.currentPaymentId || o.orderNo) !== expectedPaymentId) bad('付款方式已变化，请重新核对后操作');
     const p = await readDoc(tx, 'payments', o.currentPaymentId || o.orderNo);
     if (p && (p.status === 'paid' || p.status === 'balance_reserved')) bad('付款处理中，请稍后确认');
+    // R2 P3-1：取消前没查单关单、期间顾客已发起微信支付：拒绝取消，下一次先关单（已付款则入账）。
+    if (initiatedSeen !== undefined && finance().initiatedSince(initiatedSeen, p)) bad('付款处理中，请稍后再试');
     await releaseStock(tx, o);
     await tx.collection('orders').doc(orderNo).update({ data: { status: 'cancelled', stockReturned: true, cancelReason: reason, finishedAt: now() } });
     if (p) await tx.collection('payments').doc(p._id).update({ data: { status: 'cancelled' } }); return true;

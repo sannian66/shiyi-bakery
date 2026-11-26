@@ -151,6 +151,8 @@ async function cancelOrderChange(operator, { id }, system = false) {
     const payment = await finance.read(tx, 'payments', current ? current.paymentId : c.paymentId);
     if (!current || current.status === 'cancelled') return;
     if (current.status !== 'awaiting_payment' || payment && ['paid', 'balance_reserved'].includes(payment.status)) bad('补款已经成功，不能撤销');
+    // R2 P3-1：事务外读付款记录后顾客才发起微信支付：拒绝撤销，下一次先查单关单。
+    if (p && finance.initiatedSince(!!(p.initiatedAt || p.initiatingAt), payment)) bad('补款处理中，请稍后再试');
     const o = await finance.read(tx, 'orders', current.orderId);
     if (!o || o.pendingChangeId !== id) bad('订单改单状态不一致');
     await orders.adjustStock(tx, o, current.reservedItems, 'return');

@@ -19,6 +19,8 @@ const backoff = (fails) => (fails <= 1 ? 0 : Math.min(RETRY_MAX_MS, RETRY_BASE_M
 const due = (t) => _.or([{ nextCheckAt: _.exists(false) }, { nextCheckAt: _.lte(t) }]);
 // 付款记录自身的环境决定是否走微信查单/关单，不跟当前全局模拟开关变化。
 const isLivePayment = (p) => !!p && (p.environment ? p.environment === 'live' : !p.mock && p.transactionId !== 'MOCK');
+/** 事务里读到的付款记录在事务外读取之后才被发起微信支付（R2 P3-1）：取消/撤销必须先重新查单关单。 */
+const initiatedSince = (seen, p) => !seen && isLivePayment(p) && (p.method || 'wechat') === 'wechat' && !!(p.initiatedAt || p.initiatingAt);
 const paymentMayExist = (p) => isLivePayment(p) && (p.method || 'wechat') === 'wechat' && !!(p.initiatedAt || p.initiatingAt);
 const money = (v, allowZero = false) => {
   if (!Number.isSafeInteger(Number(v)) || Number(v) < (allowZero ? 0 : 1)) bad('金额必须为有效的分');
@@ -330,7 +332,8 @@ async function settleUnpaidOrder(o, reason) {
     if (q.paid) { await verifyPayment(paymentId); return { paid: true }; }
     const c = await pay.close(paymentId); if (c.paid) bad('微信显示该单已付款，正在核对，请稍后刷新');
   }
-  return { cancelled: await require('./orders').cancelUnpaid(o._id, reason, paymentId) };
+  // R2 P3-1：把「事务外读到时是否已发起微信支付」交给取消事务；事务里发现期间被并发发起，就拒绝取消，下次重新查单关单。
+  return { cancelled: await require('./orders').cancelUnpaid(o._id, reason, paymentId, { initiatedSeen: !!(p && (p.initiatedAt || p.initiatingAt)) }) };
 }
 // 每轮最多 30 单：每单可能查单+关单两次外部请求，配合 deadline 不超出定时任务 60 秒上限。
 const EXPIRE_BATCH = 30;
@@ -1445,7 +1448,7 @@ async function maintenance({ deadline } = {}) {
   return out;
 }
 module.exports = { newId, read, money, operationId, requireAdmin, requireOwner, isOwnerOperator, assertRefundAllowed, chargeStaffRefund, releaseStaffCharge,
-  ledger, userIn, saveUser, isLivePayment, paymentMayExist, closeWechatPayment, settleUnpaidOrder, expireUnpaidOrders, publicLedgerRow, publicRefund,
+  ledger, userIn, saveUser, isLivePayment, paymentMayExist, initiatedSince, closeWechatPayment, settleUnpaidOrder, expireUnpaidOrders, publicLedgerRow, publicRefund,
   changeConsumption, ensurePayment, ensureLegacyPayment, markPaymentPaid, verifyPayment, payRecord, payOrder,
   wallet, createTopup, payTopup, confirmTopup, reserveRefund, processRefund, refundOrder, returnRefundStock, resolveRefund, refundIssues,
   refundTopup, financeLedger, adjustBalance, walletReconcile, fundsReconcile, fundsAlerts, orderFinance, maintenance, hasStarted, publicPayment,

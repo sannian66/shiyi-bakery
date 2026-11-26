@@ -18,6 +18,7 @@ const common = require(path.join(API_DIR, 'lib/common.js'));
 const { C } = common;
 const orders = require(path.join(API_DIR, 'lib/orders.js'));
 const finance = require(path.join(API_DIR, 'lib/finance.js'));
+const changes = require(path.join(API_DIR, 'lib/changes.js'));
 const pricing = require(path.join(API_DIR, 'lib/pricing.js'));
 
 const wxPay = mock.cloudPay;
@@ -152,4 +153,45 @@ test('P3-4 微信查退款 SUCCESS 但 refund_fee 与分配金额不同：不落
   assert.equal(ok.status, 'success');
   assert.equal(ok.allocations[0].wxRefundFee, 1200);
   assert.ok(ok.allocations[0].wxSuccessAt > 0);
+});
+
+// ---------- P3-1：取消与发起付款并发 ----------
+test('P3-1 顾客取消时付款单在事务外读取后才被发起微信支付：拒绝取消；再次取消先关单再取消', async () => {
+  live(); mock.__state.openid = 'alice';
+  const o = await create();
+  const raw = orders.cancelUnpaid;
+  orders.cancelUnpaid = async (...args) => {
+    // 模拟同一顾客的 payRecord 在取消事务之前完成统一下单并写入 initiatedAt
+    await C('payments').doc(o._id).update({ data: { method: 'wechat', initiatingAt: Date.now(), initiatedAt: Date.now() } });
+    orders.cancelUnpaid = raw;
+    return raw(...args);
+  };
+  try {
+    await assert.rejects(orders.cancelOrder('alice', { id: o._id }), /付款处理中/);
+  } finally { orders.cancelUnpaid = raw; }
+  assert.equal(store().orders[o._id].status, 'unpaid', '没有在未关单时取消');
+  assert.equal(mock.__state.closeCalls.length, 0);
+  assert.deepEqual(await orders.cancelOrder('alice', { id: o._id }), { ok: true });
+  assert.ok(mock.__state.closeCalls.includes(o._id), '第二次先向微信关单');
+  assert.equal(store().orders[o._id].status, 'cancelled');
+});
+
+test('P3-1 撤销改单补款时补款单在事务外读取后才被发起微信支付：拒绝撤销，保留补款单与暂占库存', async () => {
+  const o = await livePaid(1);
+  const c = await changes.createOrderChange('boss', { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 2 }], requestId: 'chg' });
+  assert.equal(c.status, 'awaiting_payment');
+  const raw = finance.closeWechatPayment;
+  finance.closeWechatPayment = async (p) => {
+    const r = await raw(p);
+    await C('payments').doc(c.paymentId).update({ data: { method: 'wechat', initiatingAt: Date.now(), initiatedAt: Date.now() } });
+    return r;
+  };
+  try {
+    await assert.rejects(changes.cancelOrderChange('boss', { id: c._id }), /处理中/);
+  } finally { finance.closeWechatPayment = raw; }
+  assert.equal(store().order_changes[c._id].status, 'awaiting_payment');
+  assert.equal(store().payments[c.paymentId].status, 'unpaid');
+  await changes.cancelOrderChange('boss', { id: c._id });
+  assert.ok(mock.__state.closeCalls.includes(c.paymentId));
+  assert.equal(store().order_changes[c._id].status, 'cancelled');
 });
