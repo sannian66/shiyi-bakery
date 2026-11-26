@@ -11,7 +11,7 @@ const ANOMALY = { payment_missing_ledger: '付款没有入账流水', payment_am
 const requestId = () => 'finance-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 const ask = (options) => new Promise((resolve) => wx.showModal({ ...options, success: resolve, fail: () => resolve({ confirm: false }) }));
 Page({
-  data: { rows: [], users: [{ _id: '', label: '全部顾客' }], userIndex: 0, topups: [], fromDate: '', toDate: '', summary: { cash: 0, wallet: 0, sales: 0 }, busy: false, reconcile: null, includeMock: false, error: '', hasMore: false, loadingMore: false, issues: [], funds: null, wxBill: null },
+  data: { rows: [], users: [{ _id: '', label: '全部顾客' }], userIndex: 0, topups: [], fromDate: '', toDate: '', summary: { cash: 0, wallet: 0, sales: 0 }, busy: false, reconcile: null, includeMock: false, loaded: false, error: '', hasMore: false, loadingMore: false, issues: [], funds: null, wxBill: null },
   onLoad(q) { this.target = q.openid || ''; }, onShow() { this.load(); },
   onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
   // 流水按时间段分页（每页 50 条），汇总由后端按整个时间段计算
@@ -27,9 +27,9 @@ Page({
       const map = new Map(users.map((u) => [u._id, u.label]));
       this.rawRows = r.ledger || []; this.openid = openid || '';
       this.rawTopups = (r.topups || []).map((t) => ({ ...t, name: map.get(t.openid) || '顾客', timeText: time(t.createdAt, true), remaining: Math.max(0, t.amount - (t.consumedAmount || 0) - (t.refundedAmount || 0) - (t.pendingRefundAmount || 0)) }));
-      this.setData({ users, userIndex: Math.max(0, users.findIndex((u) => u._id === openid)), error: '', hasMore: !!r.hasMore, summary: r.summary || { cash: 0, wallet: 0, sales: 0 }, truncated: !!(r.summary && r.summary.truncated) });
+      this.setData({ users, userIndex: Math.max(0, users.findIndex((u) => u._id === openid)), loaded: true, error: '', hasMore: !!r.hasMore, summary: r.summary || { cash: 0, wallet: 0, sales: 0 }, truncated: !!(r.summary && r.summary.truncated) });
       this.renderRows();
-    } catch (e) { this.setData({ error: e.message }); }
+    } catch (e) { this.setData({ error: (e && e.message) || '网络不太好' }); }
   },
   query(openid, page) {
     // 结束日期取当天 24:00（后端按 createdAt < to）

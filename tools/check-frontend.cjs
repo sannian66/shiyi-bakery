@@ -1014,6 +1014,17 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   h.api(async()=>({orders:[{_id:'o1',status:'paid',fulfillment:'pickup',items:[]}]}));await p.load();
   assert.equal(p.data.listLoaded,true);assert.equal(p.data.listError,'');assert.equal(p.data.orders.length,1);
  });
+ await test('第三轮UI P2 资金页流水加载失败不显示 ¥0 汇总和“没有流水”空态，给重新加载',async()=>{
+  const h=harness(),p=h.page('admin/finance/finance');p.onLoad({});
+  h.api(async(a)=>{if(a==='financeLedger')throw new Error('网络断了');return {refunds:[]}});await p.load();
+  assert.equal(p.data.loaded,false);assert.match(p.data.error,/网络断了/);
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/finance/finance.wxml'),'utf8');
+  assert.ok(/<view wx:if="\{\{loaded\}\}" class="card summary">/.test(wxml),'汇总只在加载成功后显示');
+  assert.ok(/<block wx:if="\{\{loaded\}\}">[\s\S]*没有充值记录[\s\S]*没有流水[\s\S]*<\/block>/.test(wxml),'空态只在加载成功后显示');
+  assert.ok(/<empty wx:elif="\{\{!loaded\}\}" plain="\{\{true\}\}" text="资金流水没拿到/.test(wxml),'首次失败显示失败态');
+  h.api(async(a)=>a==='financeLedger'?{ledger:[],users:[],topups:[],summary:{cash:100,wallet:0,sales:100}}:{refunds:[]});await p.load();
+  assert.equal(p.data.loaded,true);assert.equal(p.data.error,'');assert.equal(p.data.summary.cash,100);
+ });
  /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

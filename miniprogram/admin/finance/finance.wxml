@@ -17,7 +17,12 @@
     </view>
     <view class="switch-row"><text>包含模拟测试流水</text><switch color="{{ui.ink}}" checked="{{includeMock}}" bindchange="toggleMock" /></view>
   </view>
-  <view wx:if="{{error}}" class="card">{{error}}</view>
+  <!-- 加载中 / 失败 / 已加载三态（第三轮 UI P2）：没拿到流水时不显示 ¥0 汇总和“没有流水”空态 -->
+  <view wx:if="{{!loaded && !error}}" class="state-loading" aria-label="正在加载"><view class="skel skel-card short"></view><view class="skel skel-card"></view></view>
+  <empty wx:elif="{{!loaded}}" plain="{{true}}" text="资金流水没拿到：{{error}}">
+    <view class="btn small" bindtap="load" hover-class="btn-hover" aria-role="button">重新加载</view>
+  </empty>
+  <view wx:elif="{{error}}" class="state-error" bindtap="load" hover-class="tap-dim" aria-role="button">流水可能不是最新的（{{error}}）· 点这里刷新</view>
   <view wx:if="{{issues.length}}" class="card">
     <view class="card-title">需要处理的退款</view>
     <view class="small muted">微信退款失败或长时间未完成，订单资金锁未解除。结案前会先向微信核对。</view>
@@ -32,7 +37,7 @@
       </view>
     </view>
   </view>
-  <view class="card summary">
+  <view wx:if="{{loaded}}" class="card summary">
     <view class="between"><text>微信净收支（本程序）</text><text>¥{{f.money(summary.cash)}}</text></view>
     <view class="between"><text>商品净销售</text><text>¥{{f.money(summary.sales)}}</text></view>
     <view class="between"><text>余额净变动</text><text>¥{{f.money(summary.wallet)}}</text></view>
@@ -61,6 +66,7 @@
     <view wx:if="{{wxBill}}" class="small {{wxBill.warn ? 'warn-text' : ''}}">{{wxBill.statusText}}</view>
     <view wx:for="{{wxBill.anomalies}}" wx:key="ref" class="small">{{item.text}} · {{item.ref}}</view>
   </view>
+  <block wx:if="{{loaded}}">
   <view class="card">
     <view class="card-title">充值单与本金退款</view>
     <view wx:for="{{topups}}" wx:key="_id" class="record">
@@ -90,6 +96,7 @@
     <view wx:if="{{hasMore}}" class="small muted">{{loadingMore ? '加载中…' : '上滑加载更多记录'}}</view>
     <view wx:elif="{{rows.length}}" class="small muted">没有更多了</view>
   </view>
+  </block>
   <view class="spacer-100"></view>
 </view><home-btn />
 <privacy-sheet />
