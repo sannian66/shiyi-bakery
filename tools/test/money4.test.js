@@ -329,3 +329,81 @@ test('P2-4 对账单接口名兼容 downloadbill；两个都没有时降级为�
   const a = await finance.fundsAlerts();
   assert.equal(a.count, 0); assert.equal(a.wechatBillUnsupported, true); assert.equal(a.notices.length, 1);
 });
+
+// ---------- P2-2：资金异常主动推送给店主 ----------
+const fundsNotify = require(path.join(API_DIR, 'lib/funds-notify.js'));
+const savedNotify = shop.NOTIFY.fundsAlert;
+const withTemplate = () => { shop.NOTIFY.fundsAlert = { id: 'TPL-FUNDS', fields: { thing1: 'title', thing2: 'summary', number3: 'count', time4: 'time' } }; };
+const failRefund = (id) => put('refunds', id, { status: 'failed', failedAt: Date.now(), createdAt: Date.now(), amount: 100, allocations: [], error: 'x' });
+const pushState = () => store().counters[fundsNotify.COUNTER];
+test('P2-2 新增资金异常推给店主一次：同一告警不重复推；同类当天至多一次，次日数量仍高于已推水位再提醒；回落后再增加重新提醒', async () => {
+  withTemplate();
+  try {
+    assert.equal(await fundsNotify.maintain(), null, '没有异常不推');
+    await failRefund('F1');
+    const r1 = await fundsNotify.maintain();
+    assert.deepEqual(r1, { status: 'sent', kinds: ['failedRefunds'] });
+    assert.equal(mock.__state.msgCalls.length, 1);
+    const m = mock.__state.msgCalls[0];
+    assert.equal(m.touser, 'boss'); assert.equal(m.templateId, 'TPL-FUNDS'); assert.equal(m.page, 'admin/finance/finance');
+    assert.match(m.data.thing1.value, /退款失败/); assert.equal(m.data.number3.value, '1');
+    assert.ok(m.data.thing1.value.length <= 20, '按模板字段长度裁剪');
+    assert.equal(await fundsNotify.maintain(), null, '同一告警不重复推');
+    await failRefund('F2');
+    assert.equal(await fundsNotify.maintain(), null, '同类当天至多一次');
+    assert.equal(mock.__state.msgCalls.length, 1);
+    const base = Date.now(); Date.now = () => base + DAY;
+    assert.equal((await fundsNotify.maintain()).status, 'sent', '次日数量 2 高于水位 1，再提醒');
+    assert.equal(mock.__state.msgCalls.length, 2);
+    assert.equal(pushState().kinds.failedRefunds.pushed, 2);
+    assert.equal(pushState().history.length, 2);
+    // 结案后回落，之后又出现新的失败：次日重新提醒
+    await C('refunds').doc('F1').update({ data: { status: 'success' } }); await C('refunds').doc('F2').update({ data: { status: 'success' } });
+    assert.equal(await fundsNotify.maintain(), null);
+    assert.equal(pushState().kinds.failedRefunds.pushed, 0);
+    await failRefund('F3');
+    Date.now = () => base + 2 * DAY;
+    assert.equal((await fundsNotify.maintain()).status, 'sent');
+    assert.equal(mock.__state.msgCalls.length, 3);
+  } finally { shop.NOTIFY.fundsAlert = savedNotify; }
+});
+
+test('P2-2 没配模板时降级只记录不推送；发送失败记录原因、1 小时后重试，当天失败 3 次就停到次日', async () => {
+  await failRefund('F1');
+  const r = await fundsNotify.maintain();
+  assert.deepEqual(r, { status: 'no_template', kinds: ['failedRefunds'] });
+  assert.equal(mock.__state.msgCalls.length, 0);
+  assert.equal(pushState().lastPush.status, 'no_template');
+  assert.equal(await fundsNotify.maintain(), null, '降级记录后不每轮重复');
+  // 配上模板、店主没授权（43101）
+  withTemplate();
+  try {
+    await put('payments', 'Pheld', { status: 'balance_reserved', reservedAt: Date.now() - 20 * 60e3, createdAt: Date.now() - 20 * 60e3, amount: 100, openid: 'alice' });
+    mock.__state.msgFail = true;
+    const base = Date.now();
+    const f1 = await fundsNotify.maintain();
+    assert.equal(f1.status, 'failed');
+    assert.equal(pushState().lastPush.errCode, 43101);
+    assert.ok(Object.values(store().errors || {}).some((e) => e.scope === 'funds-alert-push'));
+    assert.deepEqual(await fundsNotify.maintain(), { pending: 1, retryAt: pushState().nextTryAt }, '退避期内不重发');
+    Date.now = () => base + 61 * 60e3; assert.equal((await fundsNotify.maintain()).status, 'failed');
+    Date.now = () => base + 122 * 60e3; assert.equal((await fundsNotify.maintain()).status, 'failed');
+    Date.now = () => base + 183 * 60e3;
+    assert.equal(await fundsNotify.maintain(), null, '当天失败 3 次后不再试');
+    const status = await callAs('boss', 'fundsAlerts');
+    assert.equal(status.data.push.enabled, true); assert.equal(status.data.push.lastPush.status, 'failed');
+  } finally { shop.NOTIFY.fundsAlert = savedNotify; }
+});
+
+test('P2-2 定时维护包含资金提醒子任务；覆盖退款失败、余额已扣未落账、补款已付未生效、核验不一致、对账差异等种类', async () => {
+  assert.deepEqual(Object.keys(fundsNotify.countsOf({ failedRefunds: 2, wechatBillError: '下载失败', mockSuspicious: false })).length, Object.keys(fundsNotify.KINDS).length);
+  assert.deepEqual(fundsNotify.countsOf({ failedRefunds: 2, wechatBillError: '下载失败' }).wechatBillError, 1);
+  for (const k of ['failedRefunds', 'balanceHeld', 'stuckChanges', 'verifyErrors', 'unsettledPayments', 'reconcileAnomalies', 'wechatBillAnomalies', 'payerReview', 'expireStuck']) {
+    assert.ok(fundsNotify.KINDS[k], k);
+  }
+  await failRefund('F1');
+  mock.__state.openid = ''; mock.__state.source = 'wx_trigger';
+  const r = await api.main({ Type: 'timer' });
+  assert.equal(r.tasks.alerts.ok, true);
+  assert.equal(pushState().lastPush.status, 'no_template');
+});

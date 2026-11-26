@@ -10,6 +10,7 @@ const changes = () => require('./lib/changes');
 const fulfillment = () => require('./lib/fulfillment');
 const labelPrinting = () => require('./lib/label-printing');
 const paymentIssues = () => require('./lib/payment-issues');
+const fundsNotify = () => require('./lib/funds-notify');
 
 // 顾客可调用（无需管理员）
 const PUBLIC = {
@@ -90,7 +91,7 @@ const ADMIN = {
   refundIssues: (p, u) => finance().refundIssues(u, p),
   fundsReconcile: (p, u) => finance().fundsReconcile(u, p),
   wechatBillReconcile: (p, u) => finance().wechatBillReconcile(u, p), // 微信对账单逐笔核对（店主，函数内 requireOwner）
-  fundsAlerts: async (p, u) => { await auth.requireOwner(u); return finance().fundsAlerts(); },
+  fundsAlerts: async (p, u) => { await auth.requireOwner(u); return { ...await finance().fundsAlerts(), push: await fundsNotify().pushStatus() }; },
   // 评审3 P2-3：卡住的付款（核验不一致、超时取消多次失败、付款人待核实）列表与店主结案（确认入账/原路退回/线下已处理）。
   paymentIssues: (p, u) => paymentIssues().paymentIssues(u, p),
   resolvePaymentIssue: (p, u) => paymentIssues().resolvePaymentIssue(u, p),
@@ -135,12 +136,14 @@ const TIMER_BUDGET_MS = 50e3;
 const TASK_MIN_MS = 5e3;     // 剩余不足 5 秒就不再开新的子任务
 const LAZY_BUDGET_MS = 20e3; // 管理页兜底只占用很短时间，不拖慢店员操作；至少容得下一笔查单+关单（2×8 秒，R2 P3-6）
 // 先释放超时单和超时改单的库存，再按每日数量补货（与原顺序一致），资金维护与对账最后。
-const MAINTENANCE_TASKS = ['changes', 'expire', 'restock', 'finance', 'labels'];
+// alerts：资金异常有新增时推给店主（评审3 P2-2），排在资金维护之后。
+const MAINTENANCE_TASKS = ['changes', 'expire', 'restock', 'finance', 'alerts', 'labels'];
 const runTask = {
   restock: (deadline) => catalog.autoRestock({ deadline }),
   changes: (deadline) => changes().maintenance({ deadline }),
   expire: (deadline) => orders.expireJob({ deadline }),
   finance: (deadline) => finance().maintenance({ deadline }),
+  alerts: () => fundsNotify().maintain(),
   labels: () => labelPrinting().expireLeases(), // 打印租约超时改待核对（P3-15：不在读接口里写）
 };
 async function runMaintenance(budgetMs) {

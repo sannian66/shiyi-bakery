@@ -1,5 +1,6 @@
 const api = require('../../utils/api');
 const alert = require('../../utils/order-alert');
+const notify = require('../../utils/notify');
 
 /** 后台首页轮询待办的间隔（评审2-UI #14） */
 const POLL_MS = 30e3;
@@ -7,7 +8,7 @@ const POLL_MS = 30e3;
 const SWITCH_NAMES = { dineinOpen: '堂食接单', pickupOpen: '自取接单', deliveryOpen: '外卖接单', mailOpen: '团购邮寄' };
 
 Page({
-  data: { d: null, settings: null, isOwner: false, loadError: '', settingsError: false, switching: false, fundsAlert: null, sound: true },
+  data: { d: null, settings: null, isOwner: false, loadError: '', settingsError: false, switching: false, fundsAlert: null, sound: true, alertSubscribable: false },
   onShow() {
     this.visible = true;
     this.setData({ sound: alert.soundOn() });
@@ -47,7 +48,7 @@ Page({
       this.setData({ d, settings, settingsError, isOwner, loadError: '' });
       // 资金告警只给店主看（失败待结案、长时间未完成、晚到待退、查单不一致、对账差异）；读取失败不影响首页
       if (isOwner) {
-        try { this.setData({ fundsAlert: await api.call('fundsAlerts', {}, { silent: true }) }); } catch (err) { this.setData({ fundsAlert: null }); }
+        try { this.setData({ fundsAlert: await api.call('fundsAlerts', {}, { silent: true }), alertSubscribable: notify.available('fundsAlert') }); } catch (err) { this.setData({ fundsAlert: null }); }
       } else this.setData({ fundsAlert: null });
     } catch (e) {
       if (e.code === 403) return wx.navigateBack();
@@ -58,6 +59,11 @@ Page({
     }
   },
   go(e) { wx.navigateTo({ url: e.currentTarget.dataset.url }); },
+  // 评审3 P2-2：资金异常推送用订阅消息，每点一次「允许」可收一条提醒；必须在点击事件里直接调用
+  async subscribeFundsAlert() {
+    const ok = await notify.ask('fundsAlert');
+    wx.showToast({ title: ok ? '已开启，可再点几次多存几条提醒' : '没有开启资金提醒', icon: 'none' });
+  },
   // 暂停接单对顾客立即生效：关闭前确认一次，打开不确认（RU2）
   async toggle(e) {
     const key = e.currentTarget.dataset.key;
