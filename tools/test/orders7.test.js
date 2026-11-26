@@ -407,3 +407,56 @@ test('P3-4 同团自取单分两天付款、同一天来取：取餐号按领取
   await finance.payOrder('alice', { id: m._id });
   assert.equal((await E.read('orders', m._id)).pickupNo, '001');
 });
+
+// ---------- P3-8 同一请求号比对自取时间与电话 ----------
+async function menuPickupSetup() {
+  await E.put('users', 'alice', { role: 'customer' });
+  await E.put('settings', 'shop', { shopName: '十一', address: '店' });
+  await E.put('products', 'p', {
+    name: '卷',
+    onSale: true,
+    dinein: true,
+    pickup: true,
+    skus: [{ id: 's', name: '单个', price: 1000, stock: 30 }],
+  });
+  const payload = {
+    source: 'menu',
+    mode: 'takeout',
+    fulfillment: 'pickup',
+    items: [{ productId: 'p', skuId: 's', qty: 1 }],
+  };
+  const q = await orders.checkoutQuote('alice', payload);
+  return { ...payload, quoteToken: q.quoteToken };
+}
+test('P3-8 同一请求号改了自取时间或电话再提交：返回明确错误 REQUEST_CHANGED，不静默返回旧单；内容一致仍返回原单', async () => {
+  const p = await menuPickupSetup();
+  const first = await orders.createOrder('alice', { ...p, requestId: 'same', pickupTime: '18:00', pickupPhone: '139' });
+  const again = await orders.createOrder('alice', { ...p, requestId: 'same', pickupTime: '18:00', pickupPhone: '139' });
+  assert.equal(again._id, first._id, '网络超时重试内容一致：返回原单');
+  await assert.rejects(
+    orders.createOrder('alice', { ...p, requestId: 'same', pickupTime: '19:30', pickupPhone: '139' }),
+    (e) => e.code === 'REQUEST_CHANGED' && /自取时间或电话/.test(e.message),
+  );
+  await assert.rejects(
+    orders.createOrder('alice', { ...p, requestId: 'same', pickupTime: '18:00', pickupPhone: '138' }),
+    (e) => e.code === 'REQUEST_CHANGED',
+  );
+  assert.equal((await E.read('orders', first._id)).pickupTime, '18:00');
+  assert.equal(E.all('orders').length, 1, '没有多建订单');
+});
+
+test('P3-8 上线前按旧签名建的单：同号重提且自取时间一致仍返回原单，不一致报 REQUEST_CHANGED', async () => {
+  const p = await menuPickupSetup();
+  const first = await orders.createOrder('alice', { ...p, requestId: 'old', pickupTime: '18:00' });
+  const doc = await E.read('orders', first._id);
+  const legacy = JSON.parse(doc.requestSignature).sig;
+  await E.C('orders')
+    .doc(first._id)
+    .update({ data: { requestSignature: legacy } });
+  const again = await orders.createOrder('alice', { ...p, requestId: 'old', pickupTime: '18:00' });
+  assert.equal(again._id, first._id);
+  await assert.rejects(
+    orders.createOrder('alice', { ...p, requestId: 'old', pickupTime: '19:30' }),
+    (e) => e.code === 'REQUEST_CHANGED',
+  );
+});

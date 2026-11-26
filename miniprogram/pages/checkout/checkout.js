@@ -395,14 +395,17 @@ Page({
   onPickupTime(e) {
     const o = this.data.pickupOptions[Number(e.detail.value)];
     if (!o) return;
+    if (o.hm !== this.data.pickupTime) this.token = requestId(); // 评审5-订单 P3-8：自取时间变了是新的下单内容
     this.setData({ pickupTime: o.hm, pickupLabel: o.label, pickupIndex: Number(e.detail.value) });
     this.refreshQuote();
   },
   clearPickupTime() {
+    if (this.data.pickupTime) this.token = requestId();
     this.setData({ pickupTime: '', pickupLabel: '' });
     this.refreshQuote();
   },
   onPickupPhone(e) {
+    if (e.detail.value !== this.data.pickupPhone) this.token = requestId(); // 自取电话同理
     this.setData({ pickupPhone: e.detail.value });
   },
   onRemark(e) {
