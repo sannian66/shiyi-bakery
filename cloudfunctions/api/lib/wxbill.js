@@ -163,7 +163,8 @@ async function reconcileDay(start, prevCarry) {
     const found = c.kind === 'local_payment_missing_in_wx' ? seenPay.has(c.no) : seenRefund.has(c.no);
     if (!found) add(c.kind, c.ref || c.no, c.amount);
   }
-  return { anomalies, anomalyCount, carry, totals, truncated };
+  // 评审4 P3-1：记下账单文本在返回里的键名，供 0.01 元演练核对真实返回格式。
+  return { anomalies, anomalyCount, carry, totals, truncated, billKeys: { trade: trade.key || '', refund: refund.key || '' } };
 }
 /** 本地这一天的收款与退款是否出现在当天微信账单；没出现的留到次日账单复查（carry）。 */
 async function checkLocal(range, seenPay, seenRefund, totals, date) {
@@ -198,12 +199,12 @@ async function wechatBillReconcile({ day, scheduled = false } = {}) {
   try {
     r = await reconcileDay(start, await carryFor(start, prev, scheduled));
   } catch (e) {
-    r = { error: String(e && e.message || '下载或解析失败').slice(0, 120) };
+    r = { error: String(e && e.message || '下载或解析失败').slice(0, 160), summary: e && e.data && e.data.summary };
   }
   if (r.unsupported || r.error) {
     const error = r.unsupported ? '云支付没有下载对账单接口' : r.error;
     const status = r.unsupported ? 'unavailable' : 'error';
-    await logError('wechat-bill', base.day, { code: status.toUpperCase(), message: error });
+    await logError('wechat-bill', base.day, { code: status.toUpperCase(), message: error }, r.summary ? { returnFields: String(r.summary.keys || '').slice(0, 300) } : undefined);
     if (!scheduled) return saveManual({ ...base, status, error });
     const fails = (prev.fails || 0) + 1;
     const out = { ...base, status, error, fails, nextCheckAt: now() + RETRY_MS[Math.min(fails, RETRY_MS.length) - 1] };
@@ -214,7 +215,7 @@ async function wechatBillReconcile({ day, scheduled = false } = {}) {
   if (r.anomalyCount) await logError('wechat-bill', base.day, { code: 'ANOMALY', message: r.anomalyCount + ' 项微信对账单差异' });
   const recent = recentWith(prev.recent, base.day, r.anomalyCount);
   const result = { ...base, status: 'done', error: '', anomalyCount: r.anomalyCount, anomalies: r.anomalies,
-    totals: r.totals, truncated: r.truncated, carry: r.carry.slice(0, 200), carryDay: base.day };
+    totals: r.totals, truncated: r.truncated, billKeys: r.billKeys, carry: r.carry.slice(0, 200), carryDay: base.day };
   if (!scheduled) {
     // 手动：只更新该天差异数；其余定时字段原样保留（文档不存在时也只建 recent）
     const { _id, ...rest } = prev;

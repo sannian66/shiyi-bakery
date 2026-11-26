@@ -77,3 +77,46 @@ test('P3-3 退款被限频（INVALID_REQ_TOO_MUCH）：不进 failed 终态，ne
   assert.equal(done.allocations[0].refundNo, no, '同号重提，不换退款号');
   assert.equal(calls, 2);
 });
+
+// ---------- P3-1：对账单返回格式认不出时告警，不当作“当天没有账单” ----------
+const wxbill = require(path.join(API_DIR, 'lib/wxbill.js'));
+const TRADE_HEAD = '交易时间,公众账号ID,商户号,特约商户号,设备号,微信订单号,商户订单号,用户标识,交易类型,交易状态,付款银行,货币种类,应结订单金额,代金券金额,商品名称,商户数据包,手续费,费率,订单金额,费率备注';
+test('P3-1 downloadBill：No Bill Exist 才算无账单；账单放在别的键（Buffer/嵌套）也能认出；SUCCESS 但认不出 → 抛错并带键名', async () => {
+  live();
+  const q = { billDate: '20261125', billType: 'SUCCESS' };
+  wxPay.downloadBill = async () => ({ returnCode: 'FAIL', returnMsg: 'No Bill Exist' });
+  assert.deepEqual(await pay.downloadBill(q), { text: '', noBill: true });
+  wxPay.downloadBill = async () => 'No Bill Exist';
+  assert.equal((await pay.downloadBill(q)).noBill, true);
+  wxPay.downloadBill = async () => ({ returnCode: 'SUCCESS', data: TRADE_HEAD + '\n' });
+  assert.equal((await pay.downloadBill(q)).key, 'data');
+  wxPay.downloadBill = async () => ({ returnCode: 'SUCCESS', errMsg: 'ok', fileBuffer: Buffer.from(TRADE_HEAD + '\n') });
+  assert.deepEqual(await pay.downloadBill(q), { text: TRADE_HEAD + '\n', key: 'fileBuffer' });
+  wxPay.downloadBill = async () => ({ returnCode: 'SUCCESS', result: { billData: Buffer.from(TRADE_HEAD + '\n') } });
+  assert.equal((await pay.downloadBill(q)).key, 'result.billData');
+  wxPay.downloadBill = async () => ({ returnCode: 'SUCCESS', result: { csv: new Uint8Array(Buffer.from(TRADE_HEAD)) } });
+  assert.equal((await pay.downloadBill(q)).key, 'result.csv');
+  wxPay.downloadBill = async () => Buffer.from(TRADE_HEAD + '\n');
+  assert.equal((await pay.downloadBill(q)).text, TRADE_HEAD + '\n');
+  wxPay.downloadBill = async () => ({ returnCode: 'SUCCESS', resultCode: 'SUCCESS', fileId: 'abc', data: '' });
+  await assert.rejects(pay.downloadBill(q), (e) => /返回格式无法识别/.test(e.message) && /fileId/.test(e.message) && e.data.unrecognized === true);
+  wxPay.downloadBill = async () => ({ returnCode: 'FAIL', returnMsg: '签名错误' });
+  await assert.rejects(pay.downloadBill(q), /下载微信对账单失败：签名错误/);
+});
+
+test('P3-1 对账：返回 SUCCESS 却认不出账单 → status=error、退避重试、首页告警（不再静默当成没有账单）；认出的键名记进结果', async () => {
+  live();
+  wxPay.downloadBill = async () => ({ returnCode: 'SUCCESS', fileId: 'x' });
+  const r = await wxbill.wechatBillReconcile({ scheduled: true });
+  assert.equal(r.status, 'error');
+  assert.match(r.error, /返回格式无法识别/);
+  assert.ok(r.nextCheckAt > Date.now());
+  const err = Object.values(store().errors || {}).find((e) => e.scope === 'wechat-bill');
+  assert.match(err.extra, /fileId/);
+  const a = await finance.fundsAlerts();
+  assert.match(a.text, /微信对账单 .* 未能自动核对（微信对账单返回格式无法识别/);
+  wxPay.downloadBill = async () => ({ returnCode: 'SUCCESS', payload: Buffer.from(TRADE_HEAD + '\n') });
+  const ok = await wxbill.wechatBillReconcile({ scheduled: true });
+  assert.equal(ok.status, 'done');
+  assert.deepEqual(ok.billKeys, { trade: 'payload', refund: 'payload' });
+});

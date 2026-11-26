@@ -215,27 +215,51 @@ async function queryRefund(refundNo) {
 }
 /**
  * R2 P2-2：下载微信对账单（V2 downloadbill：billType=SUCCESS 交易 / REFUND 退款，billDate=yyyyMMdd 北京时间）。
- * 返回 { text }（原始 CSV 文本）、{ text: '', noBill: true }（当天没有交易）或 { unsupported: true }（云支付没有该接口）。
+ * 返回 { text, key }（原始 CSV 文本与它所在的返回字段名）、{ text: '', noBill: true }（微信明确报 No Bill Exist）或 { unsupported: true }（云支付没有该接口）。
  * 其他失败抛 BizError，调用方降级并告警。
+ * 评审4 P3-1：官方文档没写明云支付成功时把账单放在哪个键。先认常见键名，再在返回对象（含一层嵌套）里找「像账单」的文本
+ * （含表头「交易时间」）；返回 SUCCESS 却认不出账单文本时不再当作“当天没有账单”，而是抛「返回格式无法识别」并带键名摘要，由对账告警。
  */
+const BILL_KEYS = ['data', 'billdata', 'content', 'filecontent', 'text'];
+const asText = (v) => (typeof v === 'string' ? v : Buffer.isBuffer(v) ? v.toString('utf8')
+  : v instanceof ArrayBuffer || ArrayBuffer.isView(v) ? Buffer.from(v.buffer || v, v.byteOffset || 0, v.byteLength).toString('utf8') : null);
+const looksLikeBill = (t) => typeof t === 'string' && /交易时间/.test(t.slice(0, 400));
+function billTextOf(r, prefix = '', depth = 0) {
+  if (!r || typeof r !== 'object' || Buffer.isBuffer(r) || ArrayBuffer.isView(r)) return null;
+  const keys = Object.keys(r);
+  for (const k of keys) {
+    const t = BILL_KEYS.includes(norm(k)) ? asText(r[k]) : null;
+    if (t !== null && t.trim()) return { text: t, key: prefix + k };
+  }
+  for (const k of keys) {
+    const t = asText(r[k]);
+    if (looksLikeBill(t)) return { text: t, key: prefix + k };
+  }
+  if (depth < 1) {
+    for (const k of keys) {
+      const hit = r[k] && typeof r[k] === 'object' ? billTextOf(r[k], prefix + k + '.', depth + 1) : null;
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
 async function downloadBill({ billDate, billType }) {
   // 评审3 P2-4：接口名未经真实环境确认，兼容 downloadBill / downloadbill；都没有就降级（不抛错）。
   const name = ['downloadBill', 'downloadbill'].find((n) => typeof cloud.cloudPay[n] === 'function');
   if (!name) return { unsupported: true };
   const r = await call(name, { subMchId: shop.MCH_ID, billDate, billType, nonceStr: nonce() });
-  if (typeof r === 'string' || Buffer.isBuffer(r)) return { text: String(r) };
-  if (r && typeof r === 'object') {
-    for (const k of Object.keys(r)) {
-      if (['data', 'billdata', 'content', 'filecontent', 'text'].includes(norm(k)) && (typeof r[k] === 'string' || Buffer.isBuffer(r[k]))) {
-        if (String(r[k]).trim()) return { text: String(r[k]) };
-      }
-    }
+  const direct = asText(r);
+  if (direct !== null) {
+    if (/^\s*no\s*bill\s*exist/i.test(direct)) return { text: '', noBill: true };
+    if (direct.trim()) return { text: direct, key: '' };
   }
+  const hit = billTextOf(r);
+  if (hit) return hit;
   const msg = errMsgOf(r);
   if (/no\s*bill\s*exist/i.test(msg) || ['NO_BILL', 'NOBILL'].includes(errCodeOf(r))) return { text: '', noBill: true };
   if (failed(r)) throw Object.assign(new BizError('下载微信对账单失败：' + (msg || errCodeOf(r) || '未知原因')), { data: { summary: summarize(r) } });
-  if (success(r)) return { text: '', noBill: true };
-  throw Object.assign(new BizError('微信对账单返回格式无法识别'), { data: { summary: summarize(r) } });
+  const summary = summarize(r);
+  throw Object.assign(new BizError('微信对账单返回格式无法识别（返回键：' + (summary.keys || summary.kind || '无') + '）'), { data: { summary, unrecognized: true } });
 }
 module.exports = { downloadBill, isMock, unavailable, currentEnv, mockEnvAllowed, mockEnvLooksTest, mockConfirmed, assertMockConfirmed,
   MIN_PAY_WINDOW_MS, PAY_TIMEOUT_MS, wxTime, unifiedOrder, unifiedPayment,
