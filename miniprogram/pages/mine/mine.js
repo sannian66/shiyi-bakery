@@ -1,5 +1,7 @@
 const app = getApp();
 const api = require('../../utils/api');
+const cart = require('../../utils/cart');
+const privacy = require('../../utils/privacy');
 
 Page({
   data: { isAdmin: false, contactOpen: false, settings: null, joinOpen: false, joining: false, code: '', nickname: '', tapCount: 0 },
@@ -8,7 +10,7 @@ Page({
   onLoad(q) { if (q && q.join === '1') this.setData({ joinOpen: true }); },
 
   async onShow() {
-    if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 3 });
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 3, badge: cart.trayCount(getApp().globalData.menuMode) });
     await app.ensureLogin();
     this.setData({ isAdmin: app.globalData.isAdmin, settings: app.globalData.settings });
   },
@@ -16,7 +18,13 @@ Page({
   goOrders() { wx.switchTab({ url: '/pages/orders/orders' }); },
   goGroups() { wx.navigateTo({ url: '/pages/groups/groups' }); },
   goAdmin() { wx.navigateTo({ url: '/admin/index/index' }); },
-  address() { wx.chooseAddress({ success: (a) => wx.setStorageSync('last_address', a) }); },
+  /** 收货地址：选完提示已保存，失败或拒绝授权给引导（评审2-UI #9 #29） */
+  address() {
+    wx.chooseAddress({
+      success: (a) => { wx.setStorageSync('last_address', a); wx.showToast({ title: '已保存为默认收货地址', icon: 'none' }); },
+      fail: (err) => privacy.explainFail(err, '选择收货地址'),
+    });
+  },
   goMember() { wx.navigateTo({ url: '/pages/member/member' }); },
   call() { this.setData({ contactOpen: true }); },
   closeContact() { this.setData({ contactOpen: false }); },

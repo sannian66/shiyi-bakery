@@ -193,3 +193,32 @@ test('RO21/RO22 发货页带 worker 心跳与积压提示；打印/揽收回调�
   const by = Object.fromEntries(r.shipments.map((s) => [s._id, s.attention]));
   assert.match(by.P1, /未收到打印结果/); assert.match(by.P2, /已交给快递/); assert.equal(by.P3, '');
 });
+
+test('P3-10 订单翻页（带 cursor）只按游标往后读一页，不再每页重读全部待处理单；结果与首页口径一致、不重不漏', async () => {
+  for (let i = 0; i < 1200; i++) await put('orders', 'O' + String(i).padStart(4, '0'), bigOrder(i));
+  const cdb = require('../../cloudfunctions/api/lib/common').db, realCollection = cdb.collection; let docsRead = 0;
+  cdb.collection = (name) => {
+    const wrap = (q) => new Proxy(q, { get(target, k) {
+      const v = target[k];
+      if (k === 'get' && name === 'orders') return async (...a) => { const r = await v(...a); docsRead += r.data.length; return r; };
+      return typeof v === 'function' && ['where', 'orderBy', 'skip', 'limit'].includes(k) ? (...a) => wrap(v(...a)) : v;
+    } });
+    return wrap(realCollection.call(cdb, name));
+  };
+  try {
+    const first = await fulfillment.fulfillmentOrders('boss', { scope: 'delivery', limit: 100 });
+    assert.ok(first.nextCursor); assert.ok(first.groupTotal > 0, '首页照常给合包分组');
+    const seen = new Set(first.orders.map((o) => o._id)); let pages = 0, maxRead = 0, cursor = first.nextCursor;
+    while (cursor) {
+      docsRead = 0;
+      const page = await fulfillment.fulfillmentOrders('boss', { scope: 'delivery', limit: 100, cursor });
+      maxRead = Math.max(maxRead, docsRead); pages++;
+      assert.equal(page.groupsOmitted, true); assert.deepEqual(page.groups, []);
+      page.orders.forEach((o) => { assert.ok(!seen.has(o._id), '不重复 ' + o._id); seen.add(o._id); });
+      cursor = page.nextCursor;
+    }
+    assert.equal(seen.size, 1200, '不漏');
+    assert.ok(pages >= 11);
+    assert.ok(maxRead > 0 && maxRead <= 500, '每页最多读一批 500 条，实际 ' + maxRead);
+  } finally { cdb.collection = realCollection; }
+});

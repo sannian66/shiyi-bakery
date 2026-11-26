@@ -1,6 +1,6 @@
 const app = getApp();
 const api = require('../../utils/api');
-const { decorateOrder, money, time, navigate } = require('../../utils/util');
+const { decorateOrder, money, parseYuan, time, navigate } = require('../../utils/util');
 
 const DEFAULT_CONFIG = {
   kuaidi100: { enabled: false, key: '', secret: '', trackingKey: '', printerId: '', callbackUrl: '', defaultWeightKg: '', trackingEnabled: true, sender: { name: '', phone: '', address: '' }, carriers: [] },
@@ -106,10 +106,10 @@ Page({
     if (!this.data.isOwner || this.data.busy || !this.data.manualCancelId) return;
     if (!this.data.manualReason.trim()) { wx.showToast({ title: '请填写平台核对说明', icon: 'none' }); return; }
     const feeText = this.data.manualFee.trim();
-    if (feeText && !/^\d+(?:\.\d{1,2})?$/.test(feeText)) { wx.showToast({ title: '取消费用最多两位小数', icon: 'none' }); return; }
+    if (feeText && !Number.isFinite(parseYuan(feeText))) { wx.showToast({ title: '取消费用最多两位小数', icon: 'none' }); return; }
     if (!await ask('确认平台已取消', feeText ? `已核实取消费用为¥${feeText}。确认后解锁关联原订单。` : '尚未明确取消费用，系统将保留已发生配送费用标记。确认后解锁原订单。')) return;
     this.setData({ busy: true });
-    try { await api.call('confirmShipmentCancellation', { id: this.data.manualCancelId, reason: this.data.manualReason, ...(feeText ? { cancellationFee: Math.round(Number(feeText) * 100) } : {}) }, { loading: '记录核对' }); this.setData({ manualCancelId: '' }); await this.load(); } catch (_) {} finally { this.setData({ busy: false }); }
+    try { await api.call('confirmShipmentCancellation', { id: this.data.manualCancelId, reason: this.data.manualReason, ...(feeText ? { cancellationFee: parseYuan(feeText) } : {}) }, { loading: '记录核对' }); this.setData({ manualCancelId: '' }); await this.load(); } catch (_) {} finally { this.setData({ busy: false }); }
   },
   async toggleConfig() {
     if (!this.data.isOwner) return;

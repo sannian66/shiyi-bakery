@@ -2,7 +2,19 @@
 <view class="page">
   <view class="story-title">因为给家人，所以选择最好</view>
   <rich-blocks wx:if="{{blocks.length}}" blocks="{{blocks}}" />
-  <image wx:else class="story-image" src="{{image}}" mode="widthFix" bindtap="preview" show-menu-by-longpress />
-  <view style="height: 100rpx"></view>
+  <block wx:else>
+    <image
+      class="story-image"
+      src="{{image}}"
+      mode="widthFix"
+      bindtap="preview"
+      show-menu-by-longpress
+      aria-role="{{canPreview ? 'button' : 'img'}}"
+      aria-label="品牌故事长图：十一的面包，因为给家人，所以选择最好{{canPreview ? '，点按查看大图' : ''}}"
+    />
+    <!-- 长图的文字替代（评审2-UI #22）：读屏可读，视觉上隐藏 -->
+    <view class="sr-only">十一的面包的品牌故事：因为给家人，所以选择最好。每天只烤一炉，卖完就收工。详细内容请联系店家了解。</view>
+  </block>
+  <view class="spacer-100"></view>
 </view>
 <home-btn />

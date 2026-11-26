@@ -489,6 +489,36 @@
       "source": "code"
     },
     {
+      "collection": "order_changes",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "createdAt",
+          "order": "asc"
+        }
+      ],
+      "for": "已补款改单生效队列、补货顺延待补款改单（changes.maintenance、catalog.carryReservations）",
+      "source": "code"
+    },
+    {
+      "collection": "orders",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "createdAt",
+          "order": "asc"
+        }
+      ],
+      "for": "补货顺延未付款单分页（catalog.carryReservations）",
+      "source": "code"
+    },
+    {
       "collection": "shipments",
       "fields": [
         {

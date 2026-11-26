@@ -386,7 +386,12 @@ async function restoreOrder({ id }) {
 }
 
 /** 店员确认出餐/取走；资金锁检查与状态更新在同一事务。 */
-async function serveOrder({ id }, operator) {
+/**
+ * 店员手工“出餐/取走”。O15：没有出示核销码的手工确认，核销记录标明 via=serve、manual=true 并带原因（前端可传 reason，未传记默认原因），
+ * 与扫码核销同用订单 id 作键；领取窗口与扫码一致。是否强制要求核销码由店主决定（见交接文档），目前保持店员可手工确认。
+ */
+async function serveOrder({ id, reason }, operator) {
+  const why = str(reason, 60) || '店员手工确认出餐/取走';
   let original;
   await txn(async (tx) => {
     const o = await txGet(tx, 'orders', id);
@@ -394,11 +399,16 @@ async function serveOrder({ id }, operator) {
     assertNoFinancialLock(o);
     if (sourceOf(o) === 'group' && fulfillmentOf(o) === 'dinein' && !o.verificationAt) bad('预约堂食请先到店核销');
     if (o.schemaVersion === 3 && fulfillmentOf(o) === 'pickup' && !o.readyAt) bad('请先备好商品再核销取走');
+    // P3-5：领取窗口与扫码核销一致，过期须先延长领取时间或退款，店员“取走”不能绕过。
+    const endAt = Number(o.pickupExtendedUntil || o.pickupEndAt) || 0;
+    if (endAt && now() > endAt) bad('已经超过约定的领取时间，请先延长领取时间或退款');
     original = o;
     await tx.collection('orders').doc(id).update({ data: { status: 'completed', finishedAt: now(),
       preparationStatus: 'ready', readyAt: o.readyAt || now(), verificationAt: o.verificationAt || now(), verificationBy: o.verificationBy || operator || '' } });
-    if (o.verificationCode && !o.verificationAt) await tx.collection('verifications').doc(o.verificationCode).set({ data: {
-      orderId: id, code: o.verificationCode, verifiedAt: now(), verifiedBy: operator || '', fulfillment: fulfillmentOf(o) } });
+    // P3-5：核销记录与扫码核销同一个键（订单 id），对账按订单查一处即可。
+    if (!o.verificationAt) await tx.collection('verifications').doc(id).set({ data: { orderId: id, code: o.verificationCode || '', verifiedAt: now(),
+      verifiedBy: operator || '', fulfillment: fulfillmentOf(o), via: 'serve', manual: true, reason: why,
+      items: require('./order-model').remaining(o).map((i) => ({ lineId: i.lineId || '', productId: i.productId, skuId: i.skuId, qty: i.qty })) } });
   });
   return { ok: true, notified: fulfillmentOf(original) === 'dinein' ? await notify.send('ready', original) : false };
 }
@@ -421,9 +431,9 @@ async function shipOrder({ id, expressCompany, expressNo }) {
   return { ok: true, notified: first ? await notify.send('shipped', { ...original, expressCompany: company, expressNo: no }) : false };
 }
 
-async function completeOrder({ id }, operator) {
+async function completeOrder({ id, reason }, operator) {
   const prior = await getDoc('orders', id);
-  if (prior && IN_STORE.includes(fulfillmentOf(prior))) return serveOrder({ id }, operator);
+  if (prior && IN_STORE.includes(fulfillmentOf(prior))) return serveOrder({ id, reason }, operator);
   await txn(async (tx) => {
     const o = await txGet(tx, 'orders', id);
     if (!o || !['paid', 'shipped'].includes(o.status)) bad('订单状态不对');

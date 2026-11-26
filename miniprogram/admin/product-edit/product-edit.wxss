@@ -8,7 +8,8 @@
 .desc-field { align-items: flex-start; }
 .sku { padding: var(--sp-2) 0; border-bottom: 2rpx dashed var(--line); }
 .sku-name { font-size: var(--fs-lead); padding: var(--sp-1) 0 var(--sp-1h); }
-.sku-row { display: flex; align-items: flex-end; gap: var(--sp-2); }
+.sku-row { display: flex; align-items: flex-end; }
+.sku-row > view + view, .sku-row > view + text { margin-left: var(--sp-2); } /* flex gap 在 iOS 14.5 以下不生效，改用相邻兄弟 margin（评审2-UI #12） */
 .sku-col { flex: 1; min-width: 0; }
 .sku-in { margin-top: var(--sp-1); padding: var(--sp-1) var(--sp-2); background: var(--paper); border-radius: var(--r-xs); font-size: var(--fs-lead); }
 .add-sku { padding: var(--sp-3) 0 var(--sp-1); color: var(--sky-ink); text-align: center; }

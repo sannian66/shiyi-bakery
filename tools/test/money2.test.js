@@ -19,6 +19,9 @@ const { C, cnDayStart, cnDate } = require(path.join(API_DIR, 'lib/common.js'));
 const orders = require(path.join(API_DIR, 'lib/orders.js'));
 const finance = require(path.join(API_DIR, 'lib/finance.js'));
 const changes = require(path.join(API_DIR, 'lib/changes.js'));
+const rawCreateChange = changes.createOrderChange; // O14：改单必须带预览报价凭证，测试按前端流程先预览再提交
+const previewToken = async (op, p) => (await changes.previewOrderChange(op, p).catch(() => ({}))).quoteToken || '';
+changes.createOrderChange = async (op, p = {}) => rawCreateChange(op, p.quoteToken !== undefined ? p : { ...p, quoteToken: await previewToken(op, p) });
 const api = require(API_DIR);
 const rawCreateOrder = orders.createOrder;
 orders.createOrder = async (openid, p = {}) => rawCreateOrder(openid, p.quoteToken !== undefined ? p : { ...p, quoteToken: (await orders.checkoutQuote(openid, p).catch(() => ({}))).quoteToken || '' });

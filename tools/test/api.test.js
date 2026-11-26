@@ -356,8 +356,8 @@ test('到店自取：不用桌号和地址、没邮费、和堂食共用取餐�
   assert.equal(o.tableName, '');
   assert.equal(o.pickupTime, '23:59');
   assert.equal(o.pickupPhone, '138 0000-0000', '电话只留数字和常见分隔符');
-  const loose = await ok('createOrder', { type: 'pickup', pickupTime: '晚点吧', items: [{ productId: s.p2, skuId: s.sku(s.p2, 0), qty: 1 }] });
-  assert.equal(loose.pickupTime, '', '不是时间的内容当作「尽快」');
+  // 评审2-订单 P3-8：填了不是时间的内容直接拒绝（不再静默当作「尽快」）；不填才是「尽快」。
+  await fail('createOrder', { type: 'pickup', pickupTime: '晚点吧', items: [{ productId: s.p2, skuId: s.sku(s.p2, 0), qty: 1 }] }, /有效的取货时间/);
   await ok('payOrder', { id: o._id });
   assert.equal((await ok('order', { id: o._id })).pickupNo, '001');
   const d = await ok('createOrder', { type: 'dinein', tableId: s.table, items: [{ productId: s.p1, skuId: s.sku(s.p1, 1), qty: 1 }] });
@@ -793,6 +793,7 @@ test('营业数据：最近 N 天每天的收入和单数、卖得最好的面�
 test('自取时间：不能选已经过去的时间（刚过几分钟的不算）', async () => {
   await withClock('2026-11-13 15:00', async () => {
     const s = await setupShop();
+    shop.UNPAID_ORDER_LIMIT = 0; shop.MAX_QTY_PER_SKU = 0; // 批量造数据，不测下单上限（P1-1 另有用例）
     as('cust');
     const at = (pickupTime) => ({ type: 'pickup', pickupTime, items: [{ productId: s.p1, skuId: s.sku(s.p1, 1), qty: 1 }] });
     await fail('createOrder', at('10:00'), /已经过了/);
@@ -812,6 +813,7 @@ test('自取时间：不能选已经过去的时间（刚过几分钟的不算�
 
 test('满减：每单独立、只取最高一档、不含运费、接龙也参加', async () => {
   const s = await setupShop();
+  shop.UNPAID_ORDER_LIMIT = 0; shop.MAX_QTY_PER_SKU = 0; // 批量造数据，不测下单上限（P1-1 另有用例）
   as('boss');
   await ok('saveSettings', { settings: { shippingFee: 1500, freeShippingOver: 0, fullReduceTiers: [{ over: 5000, off: 500 }, { over: 10000, off: 1200 }] } });
   const post = await postalGroup(s);

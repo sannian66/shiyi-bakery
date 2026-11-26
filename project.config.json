@@ -4,7 +4,7 @@
   "compileType": "miniprogram",
   "appid": "wxe8ac741538a5d136",
   "projectname": "shiyi-bakery",
-  "libVersion": "3.6.0",
+  "libVersion": "3.7.9",
   "setting": {
     "es6": true,
     "enhance": true,

@@ -6,7 +6,8 @@
 .big { font-size: var(--fs-h1); line-height: 1.3; }
 
 /* —— 当前点中的那一天 —— */
-.readout { display: flex; align-items: baseline; gap: var(--sp-2); margin: var(--sp-xs) 0 var(--sp-2h); }
+.readout > text + text { margin-left: var(--sp-2); } /* flex gap 在 iOS 14.5 以下不生效，改用相邻兄弟 margin（评审2-UI #12） */
+.readout { display: flex; align-items: baseline; margin: var(--sp-xs) 0 var(--sp-2h); }
 .ro-date { color: var(--ink-2); }
 .ro-val { font-size: var(--fs-h3); font-weight: 600; }
 
@@ -19,7 +20,7 @@
 .plot { position: relative; flex: 1; min-width: 0; }
 .grid { position: absolute; left: 0; right: 0; height: 0; border-top: 2rpx solid var(--line); }
 .grid.base { border-top-color: var(--line-strong); }
-.cols { position: absolute; inset: 0; display: flex; }
+.cols { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; }
 /* 整列都能点，不用正好点在柱子上 */
 .col { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; }
 .col.on { background: var(--sky-a45); }

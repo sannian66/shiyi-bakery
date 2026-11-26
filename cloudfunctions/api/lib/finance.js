@@ -1,6 +1,6 @@
 // 付款、储值、退款及追加式流水。外部微信调用不放进数据库事务。
 const crypto = require('crypto');
-const { C, _, bad, now, txn, cnDate, cnDayStart, getDoc, txGet, getAll, getAllCapped, getSettings, str, logError, logFail } = require('./common');
+const { C, _, bad, now, txn, cnDate, cnDayStart, getDoc, txGet, getAllCapped, getSettings, str, logError, logFail } = require('./common');
 const pay = require('./pay');
 const model = require('./order-model'); // 订单形状/锁后补状态只依赖 order-model，不经 orders（减少循环）
 const shop = require('../shop.config');

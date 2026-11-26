@@ -48,11 +48,11 @@
   <view wx:if="{{groups.length}}" class="block">
     <view class="block-head between">
       <text class="block-t hand">正在开团</text>
-      <text class="link" hover-class="tap-dim" bindtap="goGroups">全部团 ›</text>
+      <text class="link" hover-class="tap-dim" bindtap="goGroups" aria-role="button">全部团 ›</text>
     </view>
     <view wx:for="{{groups}}" wx:key="_id" class="ticket" hover-class="tap-dim" aria-role="button" data-id="{{item._id}}" bindtap="goGroup">
       <view class="ticket-l">
-        <image class="ticket-img" aria-hidden="true" src="{{f.img(item.cover || item.items[0].image)}}" mode="aspectFill" />
+        <image class="ticket-img" aria-hidden="true" src="{{f.thumb(item.cover || item.items[0].image)}}" mode="aspectFill" />
       </view>
       <view class="ticket-r">
         <view class="ticket-title ellipsis">{{item.title}}</view>
@@ -63,8 +63,8 @@
           <text class="muted small">{{item.joined}} 人已接龙</text>
         </view>
         <view class="ticket-foot">
-          <price value="{{item.items[0].price}}" size="sm" origin="{{item.items[0].originPrice}}" />
-          <text wx:if="{{item.items.length > 1}}" class="muted small"> 起</text>
+          <price value="{{item.fromPrice}}" size="sm" origin="{{item.fromOrigin}}" />
+          <text wx:if="{{item.priceVaries}}" class="muted small"> 起</text>
           <view class="flex1"></view>
           <text class="go hand">去接龙 →</text>
         </view>
@@ -105,9 +105,9 @@
     <view class="block-head"><text class="block-t hand">今日出炉</text></view>
     <scroll-view scroll-x class="shelf" enable-flex>
       <view wx:for="{{featured}}" wx:key="_id" class="loaf" hover-class="tap-dim" aria-role="button" data-i="{{index}}" bindtap="goProduct">
-        <image class="loaf-img" aria-hidden="true" src="{{f.img(item.images[0])}}" mode="aspectFill" />
+        <image class="loaf-img" aria-hidden="true" src="{{f.thumb(item.images[0])}}" mode="aspectFill" />
         <view class="loaf-name ellipsis">{{item.name}}</view>
-        <price value="{{item.skus[0].price}}" tag size="sm" />
+        <view class="loaf-price"><price value="{{item.fromPrice}}" tag size="sm" /><text wx:if="{{item.priceVaries}}" class="muted small"> 起</text></view>
       </view>
       <view class="shelf-end"></view>
     </scroll-view>
@@ -116,7 +116,7 @@
   <!-- 店铺信息：像一张小票 -->
   <view class="receipt">
     <view class="r-row" wx:if="{{settings.hours}}"><text class="r-k">营业</text><text>{{settings.hours}}</text></view>
-    <view class="r-row" wx:if="{{settings.address}}" hover-class="tap-hover" bindtap="openMap">
+    <view class="r-row" wx:if="{{settings.address}}" hover-class="tap-hover" bindtap="openMap" aria-role="button">
       <text class="r-k">地址</text>
       <text class="flex1">{{settings.address}}</text>
       <text wx:if="{{settings.latitude}}" class="r-go">导航 ›</text>
@@ -127,7 +127,9 @@
       <text class="flex1">{{settings.phone}}</text>
       <text class="r-go">拨打 ›</text>
     </view>
-    <view class="r-slogan hand">{{settings.slogan || '每天只烤一炉，卖完就收工'}}</view>
+    <!-- 店主自定义口号用系统字体，只有默认文案用手写子集字体（评审2-UI #21） -->
+    <view wx:if="{{settings.slogan}}" class="r-slogan">{{settings.slogan}}</view>
+    <view wx:else class="r-slogan hand">每天只烤一炉，卖完就收工</view>
   </view>
 
   <view class="r-contact" hover-class="tap-dim" aria-role="button" bindtap="call">联系店家 · 电话 / 企业微信</view>

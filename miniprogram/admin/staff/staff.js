@@ -1,5 +1,6 @@
 const api = require('../../utils/api');
 const { time } = require('../../utils/util');
+const privacy = require('../../utils/privacy');
 
 const ask = (opts) => new Promise((res) => wx.showModal({ ...opts, success: res }));
 
@@ -65,7 +66,7 @@ Page({
     else if (info.oneTime) codeState = `一次性使用，${time(info.expiresAt, true)} 前有效`;
     this.setData({ code: info.code || '', codeState });
   },
-  copyCode() { if (this.data.code) wx.setClipboardData({ data: this.data.code }); },
+  copyCode() { if (this.data.code) wx.setClipboardData({ data: this.data.code, fail: (err) => privacy.explainFail(err, '复制') }); },
 
   async randomCode() {
     const r = await ask({ title: '换一个新的邀请码？', content: '旧的邀请码会立刻失效；新码只能用一次，24 小时内有效。已经加入的店员不受影响。', confirmText: '换一个' });

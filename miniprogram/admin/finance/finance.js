@@ -1,6 +1,7 @@
 const api = require('../../utils/api');
-const { money, time, ledgerLabel, refundLabel, cnTs } = require('../../utils/util');
+const { money, parseYuan, time, ledgerLabel, refundLabel, cnTs } = require('../../utils/util');
 const refundResolve = require('../../utils/refund-resolve');
+const privacy = require('../../utils/privacy');
 const ANOMALY = { payment_missing_ledger: '付款没有入账流水', payment_amount_mismatch: '付款与流水金额不符', refund_missing_ledger: '退款没有流水', refund_amount_mismatch: '退款与流水金额不符', refund_allocation_mismatch: '退款分配合计不符', ledger_without_payment: '现金流水找不到付款', ledger_without_refund: '退款流水找不到退款' };
 const requestId = () => 'finance-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 const ask = (options) => new Promise((resolve) => wx.showModal({ ...options, success: resolve, fail: () => resolve({ confirm: false }) }));
@@ -47,12 +48,12 @@ Page({
   onDate(e) { this.setData({ [e.currentTarget.dataset.k]: e.detail.value }); this.load(); },
   clearDates() { this.setData({ fromDate: '', toDate: '' }); this.load(); },
   toggleMock(e) { this.setData({ includeMock: e.detail.value }); this.load(); },
-  copy(e) { if (e.currentTarget.dataset.v) wx.setClipboardData({ data: e.currentTarget.dataset.v }); },
+  copy(e) { if (e.currentTarget.dataset.v) wx.setClipboardData({ data: e.currentTarget.dataset.v, fail: (err) => privacy.explainFail(err, '复制') }); },
   async refundTopup(e) {
     if (this.data.busy) return;
     const t = this.data.topups.find((t) => t._id === e.currentTarget.dataset.id); if (!t) return;
     const r = await ask({ title: '退未消费充值本金（元）', editable: true, content: money(t.remaining), placeholderText: `最多 ${money(t.remaining)}` }); if (!r.confirm) return;
-    const amount = Math.round(Number(r.content) * 100); if (!Number.isFinite(amount) || amount <= 0 || amount > t.remaining) return wx.showToast({ title: '退款金额不对', icon: 'none' });
+    const amount = parseYuan(r.content); if (!Number.isFinite(amount) || amount <= 0 || amount > t.remaining) return wx.showToast({ title: Number.isFinite(amount) ? `退款金额要在 0–${money(t.remaining)} 元之间` : '金额格式不对，最多两位小数', icon: 'none' });
     const yes = await ask({ title: `确认退本金 ¥${money(amount)}？`, content: '审核后原路退回该笔微信充值，并扣减对应余额。' }); if (!yes.confirm) return;
     this.refundTokens = this.refundTokens || {}; const tokenKey = t._id + ':' + amount; const refundRequest = this.refundTokens[tokenKey] || (this.refundTokens[tokenKey] = requestId());
     this.setData({ busy: true });
@@ -61,7 +62,7 @@ Page({
   async adjust() {
     const user = this.data.users[this.data.userIndex]; if (!user || !user._id) return wx.showToast({ title: '请先选择一位顾客', icon: 'none' });
     const r = await ask({ title: '调整余额（元）', editable: true, placeholderText: '增加填正数，减少填负数' }); if (!r.confirm) return;
-    const delta = Math.round(Number(r.content) * 100); if (!Number.isFinite(delta) || !delta) return wx.showToast({ title: '金额不对', icon: 'none' });
+    const delta = parseYuan(r.content, { allowNegative: true }); if (!Number.isFinite(delta) || !delta) return wx.showToast({ title: '金额格式不对：增加填正数、减少填负数，最多两位小数', icon: 'none' });
     const why = await ask({ title: '调整原因', editable: true, placeholderText: '说明这笔修正的原因' }); if (!why.confirm || !why.content.trim()) return;
     this.adjustTokens = this.adjustTokens || {}; const adjustmentKey = user._id + ':' + delta + ':' + why.content; const adjustmentRequest = this.adjustTokens[adjustmentKey] || (this.adjustTokens[adjustmentKey] = requestId());
     try { await api.call('adjustBalance', { openid: user._id, delta, reason: why.content, requestId: adjustmentRequest }, { loading: true }); delete this.adjustTokens[adjustmentKey]; await this.load(); } catch (e) {}

@@ -1,23 +1,33 @@
 <mock-banner />
-<view class="adm-list" style="padding-top: 20rpx">
+<!-- 加载中 / 失败 / 空 三态分开（评审2-UI 收尾）：数据到达前不显示「还没有…」的假空态 -->
+<view wx:if="{{!loaded && !loadError}}" class="state-loading" aria-label="正在加载">
+  <view class="skel skel-card short"></view>
+  <view class="skel skel-card short"></view>
+</view>
+<empty wx:elif="{{!loaded}}" plain="{{true}}" text="团购列表没拿到：{{loadError}}">
+  <view class="btn small" bindtap="load" hover-class="btn-hover" aria-role="button">重新加载</view>
+</empty>
+<view wx:elif="{{loadError}}" class="state-error" bindtap="load" hover-class="tap-dim" aria-role="button">列表可能不是最新的 · 点这里刷新</view>
+<view class="adm-list pt-2h">
   <view wx:for="{{list}}" wx:key="_id" class="g">
-    <view class="between" data-id="{{item._id}}" bindtap="summary" hover-class="tap-dim">
+    <view class="between" data-id="{{item._id}}" bindtap="summary" hover-class="tap-dim" aria-role="button">
       <text class="g-title flex1 ellipsis">{{item.title}}</text>
       <text class="stamp {{item.state === 'active' ? '' : 'ink'}} st">{{item.stateText}}</text>
     </view>
     <view class="small muted">{{item.range}}</view>
-    <view class="small" style="margin-top: 8rpx">{{item.joined}} 单 · 共 {{item.sold}} 份 · {{item.items.length}} 款</view>
+    <view class="small mt-1">{{item.joined}} 单 · 共 {{item.sold}} 份 · {{item.items.length}} 款</view>
     <view class="ops">
-      <text class="op" data-id="{{item._id}}" bindtap="summary" hover-class="tap-dim">备货/发货清单</text>
-      <text class="op" data-id="{{item._id}}" bindtap="edit" hover-class="tap-dim">编辑</text>
-      <text class="op" data-id="{{item._id}}" bindtap="copyLink" hover-class="tap-dim">复制路径</text>
-      <text class="op danger" data-id="{{item._id}}" data-closed="{{item.closed}}" bindtap="close">{{item.closed ? '重新开放' : '截团'}}</text>
+      <text class="op" data-id="{{item._id}}" bindtap="summary" hover-class="tap-dim" aria-role="button">备货/发货清单</text>
+      <text class="op" data-id="{{item._id}}" bindtap="edit" hover-class="tap-dim" aria-role="button">编辑</text>
+      <text class="op" data-id="{{item._id}}" bindtap="copyLink" hover-class="tap-dim" aria-role="button">复制路径</text>
+      <text class="op danger" data-id="{{item._id}}" data-closed="{{item.closed}}" bindtap="close" hover-class="tap-dim" aria-role="button">{{item.closed ? '重新开放' : '截团'}}</text>
     </view>
   </view>
 </view>
 <empty wx:if="{{loaded && !list.length}}" text="还没开过团">
-  <view class="btn small" bindtap="add" hover-class="btn-hover">发起第一个团</view>
+  <view class="btn small" bindtap="add" hover-class="btn-hover" aria-role="button">发起第一个团</view>
 </empty>
-<view style="height: 200rpx"></view>
-<view class="fab" bindtap="add" hover-class="tap-dim">+</view>
+<view class="spacer-200"></view>
+<view aria-label="发起新团购" class="fab" bindtap="add" hover-class="tap-dim" aria-role="button">+</view>
 <home-btn />
+<privacy-sheet />

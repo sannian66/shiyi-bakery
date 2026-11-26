@@ -101,9 +101,11 @@ test('达达 quote：请求体与签名正确、元转分；缺询价单号或�
   await assert.rejects(dada.quote(cfg, { ...shipment, receiver: { ...shipment.receiver, district: '' } }), /有效配送报价/);
 });
 
-test('达达 call：平台失败带 providerCode，code=500 才算不确定；生产环境走正式地址', async () => {
+test('达达 call：平台失败带 providerCode；明确拒绝码确定失败，其余（含 500、未知码）不确定；生产环境走正式地址', async () => {
+  stubDada({ status: 'fail', code: 2003, msg: '参数错误' });
+  await assert.rejects(dada.create(cfg, shipment), (e) => e.providerCode === 2003 && e.uncertain === false && /参数错误/.test(e.message));
   stubDada({ status: 'fail', code: 2076, msg: '询价单已失效' });
-  await assert.rejects(dada.create(cfg, shipment), (e) => e.providerCode === 2076 && e.uncertain === false && /询价单已失效/.test(e.message));
+  await assert.rejects(dada.create(cfg, shipment), (e) => e.providerCode === 2076 && e.uncertain === true);
   stubDada({ status: 'fail', code: 500 });
   await assert.rejects(dada.create(cfg, shipment), (e) => e.uncertain === true && /请求未成功/.test(e.message));
   const sink = stubDada({ status: 'success', code: 0 });

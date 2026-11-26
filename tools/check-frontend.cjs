@@ -135,9 +135,9 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
  await test('团购分类保持原下标，同商品多规格仍在托盘',async()=>{const h=harness(),p=h.page('pages/group/group'),cart=h.load(path.join(ROOT,'utils/cart.js'));p.onLoad({id:'g'});const line=(sku,cat)=>({productId:'p',skuId:sku,name:'面包',skuName:sku,price:100,stock:10,sold:0,categoryId:cat});cart.change(p.scope,{...line('s1','c1'),max:10},1);cart.change(p.scope,{...line('s2','c2'),max:10},2);h.api(()=>({_id:'g',title:'团',startAt:Date.now()-1000,endAt:Date.now()+10000,items:[line('s1','c1'),line('s2','c2')]}));await p.load();assert.equal(p.data.sum.count,3);p.pickCategory(ev({id:'c2'}));assert.equal(p.data.visibleItems[0].originalIndex,1);p.change(ev({i:p.data.visibleItems[0].originalIndex},{delta:1}));assert.equal(p.data.sum.bySku['p|s2'],3);assert.equal(p.data.sum.bySku['p|s1'],1)});
  await test('后端不可配送时禁付，过期报价不覆盖新选择',async()=>{const h=harness(),p=h.page('pages/checkout/checkout');p.setData({mode:'takeout',fulfillment:'courier',ship:{name:'顾客',phone:'13800000000',detail:'远处',lat:1,lng:2},lines:[{productId:'p',skuId:'s',qty:1}]});h.api(()=>({fulfillment:'courier',total:100,options:[{fulfillment:'courier',available:false,reason:'超出配送范围'},{fulfillment:'express',available:false}]}));await p.refreshQuote();assert.equal(p.data.quoteReady,false);await p.submit();assert.equal(h.calls.filter(c=>c.action==='createOrder').length,0);const a=defer(),b=defer();h.api((act,params)=>params.fulfillment==='courier'?a.promise:b.promise);const old=p.refreshQuote();p.setData({fulfillment:'pickup'});const current=p.refreshQuote();b.resolve({fulfillment:'pickup',total:100,options:[{fulfillment:'pickup',available:true}]});await current;a.resolve({fulfillment:'courier',total:900,options:[{fulfillment:'courier',available:true}]});await old;assert.equal(p.data.quote.fulfillment,'pickup');assert.equal(p.data.quoteReady,true)});
  await test('余额足额才可整单支付，普通配送不会转换快递',async()=>{const h=harness(),p=h.page('pages/checkout/checkout');p.scope='takeout';p.token='stable';p.setData({mode:'takeout',fulfillment:'courier',method:'balance',wallet:{availableBalance:99},quote:{total:100},quoteReady:true,ship:{name:'顾客',phone:'13800000000',detail:'小区',lat:1,lng:2},lines:[{productId:'p',skuId:'s',qty:2}],remark:'少冰'});await p.submit();assert.equal(h.calls.length,0);p.setData({wallet:{availableBalance:100}});h.api(action=>action==='createOrder'?{_id:'O1'}:{paid:true});await p.submit();eq(h.calls.find(c=>c.action==='payOrder').params,{id:'O1',method:'balance'});const payload=h.calls.find(c=>c.action==='createOrder').params;assert.equal(payload.source,'menu');assert.equal(payload.fulfillment,'courier');assert.equal(payload.address.detail,'小区');assert.equal(payload.requestId,'stable')});
- await test('团购仅提供该团允许的模式与交付方式',async()=>{const h=harness(),p=h.page('pages/checkout/checkout');h.api(action=>action==='group'?{allowedFulfillments:['express'],items:[]}:action==='wallet'?{availableBalance:0}:{fulfillment:'express',options:[{fulfillment:'express',available:true}],total:100});await p.onLoad({source:'group',mode:'dinein',groupId:'g'});assert.equal(p.data.mode,'takeout');assert.equal(p.data.canDinein,false);assert.equal(p.data.fulfillment,'express');p.switchMode(ev({mode:'dinein'}));assert.equal(p.data.mode,'takeout')});
+ await test('团购仅提供该团允许的模式与交付方式',async()=>{const h=harness(),p=h.page('pages/checkout/checkout');h.api(action=>action==='group'?{allowedFulfillments:['express'],items:[]}:action==='wallet'?{availableBalance:0}:{fulfillment:'express',options:[{fulfillment:'express',available:true}],total:100});h.storage.set('cart_v1',{'group:g':[{productId:'p',skuId:'s',name:'卷',skuName:'默认',price:100,qty:1}]});await p.onLoad({source:'group',mode:'dinein',groupId:'g'});assert.equal(p.data.mode,'takeout');assert.equal(p.data.canDinein,false);assert.equal(p.data.fulfillment,'express');p.switchMode(ev({mode:'dinein'}));assert.equal(p.data.mode,'takeout')});
  await test('支付确认只认成功状态，不误报 awaiting_payment',async()=>{const h=harness(),p=h.load(path.join(ROOT,'utils/pay.js'));h.api(action=>action==='payChange'?{payment:{nonceStr:'n'}}:{status:'awaiting_payment'});assert.equal(await p.payChange('C1'),false);h.api(action=>action==='payChange'?{payment:{nonceStr:'n'}}:{status:'applied'});assert.equal(await p.payChange('C1'),true)});
- await test('后台改单发送报价令牌，报价变化后清空预览',async()=>{const h=harness(),p=h.page('admin/order/order');p.id='O1';p.setData({o:{items:[],status:'paid'},changeLines:[{productId:'p',skuId:'s',qty:1}],changeAddress:{name:'顾客'},changePreview:{difference:100,total:200,quoteToken:'quote-1'}});h.api(action=>{if(action==='createOrderChange')throw new Error('报价已变化，请重新预览后确认');return {items:[]}});await p.submitChange();assert.equal(h.calls[0].params.quoteToken,'quote-1');assert.ok(h.calls[0].params.requestId);assert.equal(p.data.changePreview,null);p.setData({changePreview:{total:999}});h.api(()=>{throw new Error('不可修改')});await p.previewChange();assert.equal(p.data.changePreview,null)});
+ await test('后台改单发送报价令牌，报价变化后清空预览',async()=>{const h=harness(),p=h.page('admin/order/order');p.id='O1';p.setData({o:{items:[],status:'paid'},changeLines:[{productId:'p',skuId:'s',qty:1}],changeAddress:{name:'顾客'},changePreview:{difference:100,total:200,quoteToken:'quote-1'}});h.api(action=>{if(action==='createOrderChange')throw Object.assign(new Error('报价已变化，请重新预览后确认'),{code:'CHANGE_QUOTE_CHANGED'});return {items:[]}});await p.submitChange();assert.equal(h.calls[0].params.quoteToken,'quote-1');assert.ok(h.calls[0].params.requestId);assert.equal(p.data.changePreview,null);p.setData({changePreview:{total:999}});h.api(()=>{throw new Error('不可修改')});await p.previewChange();assert.equal(p.data.changePreview,null)});
  await test('手工交寄保护已有面单，退款恢复库存使用行标识',async()=>{const h=harness(),p=h.page('admin/order/order');p.setData({o:{fulfillment:'express',status:'paid',shipmentId:'waybill'}});p.openShip();assert.equal(p.data.shipOpen,false);p.setData({o:{fulfillment:'express',status:'paid'}});p.openShip();assert.equal(p.data.shipOpen,true);p.id='O1';p.setData({o:{shippingFee:500,items:[{productId:'p',skuId:'s',qty:3,refundedQty:1,price:100}],status:'paid'}});p.refund();assert.equal(p.data.refundLines[0].maxQty,2);assert.equal(p.data.refundLines[0].lineId,'p:s');p.refundQty(ev({i:0},{value:'1'}));p.refundShipping(ev({}, {value:'1'}));h.api(action=>action==='refundOrder'?{status:'processing'}:{items:[]});await p.submitRefund();const call=h.calls.find(c=>c.action==='refundOrder');eq(call.params.items,[{lineId:'p:s',qty:1}]);assert.equal(call.params.shippingAmount,100);assert.ok(!h.events.some(e=>e[0]==='toast'&&e[1].title==='退款成功'))});
  await test('合单邮费使用持久批次，未完成时不宣称已退款',async()=>{const h=harness(),p=h.page('admin/group-summary/group-summary');p.onLoad({id:'g'});const group={id:'merge',totalShipping:1000,expectedShippingYuan:'5',orderIds:['O1','O2']};p.setData({s:{mergeGroups:[group]}});h.api(action=>action==='refundMergedShipping'?{id:'B1',status:'processing',results:[{orderId:'O1',status:'processing'}]}:action==='shippingRefundBatch'?{id:'B1',status:'success',results:[{orderId:'O1',status:'success'}]}:{title:'团',orders:[],mergeGroups:[group]});await p.refundMerged(ev({i:0}));await new Promise(r=>setImmediate(r));assert.equal(h.storage.get('shipping-refund:g'),'B1');assert.equal(p.data.shippingBatch.status,'processing');assert.equal(h.calls.filter(c=>c.action==='refundOrder').length,0);assert.ok(!h.events.some(e=>e[0]==='toast'&&e[1].title==='邮费差额已退回'));await p.pollShippingBatch();assert.equal(p.data.shippingBatch.statusText,'已完成');const restored=harness();restored.storage.set('shipping-refund:g','B1');const page=restored.page('admin/group-summary/group-summary');page.onLoad({id:'g'});assert.equal(page.shippingBatchId,'B1')});
  await test('归档带恢复入口，备好状态立即更新',async()=>{const h=harness(),p=h.page('admin/orders/orders');p.setData({list:[{_id:'O1',type:'pickup',status:'paid',preparationStatus:'preparing'}]});h.api(()=>({}));p.ready(ev({id:'O1'}));await new Promise(r=>setImmediate(r));assert.equal(p.data.list[0].preparationStatus,'ready');p.toggleArchived(ev({}, {value:true}));await new Promise(r=>setImmediate(r));eq(h.calls.find(c=>c.action==='adminOrders').params,{tab:'all',page:0,includeArchived:true});p.reload=async()=>{};await p.restore(ev({id:'O1'}));eq(h.calls.find(c=>c.action==='restoreOrder').params,{id:'O1'})});
@@ -307,7 +307,7 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   e.api((action) => action === 'products' ? { categories: [], products: [{ _id: 'P1', name: '面包', images: [], dinein: true, skus: [{ id: 's1', name: '默认', price: 500, stock: 7 }] }] } : {});
   await edit.onLoad({ id: 'P1' }); edit.onSku(ev({ i: 0, k: 'stock' }, { value: '10' })); await edit.save();
   const saved = e.calls.find((c) => c.action === 'saveProduct').params;
-  assert.equal(saved.product.skus[0].stock, 10); assert.equal(saved.product.skus[0].stockBase, 7); assert.ok(!saved.requestId);
+  assert.equal(saved.product.skus[0].stock, 10); assert.equal(saved.product.skus[0].stockBase, 7); assert.ok(saved.requestId, '评审2-UI #1：编辑也带请求号');
   const n = harness(), create = n.page('admin/product-edit/product-edit'); let attempts = 0;
   n.api((action) => { if (action === 'products') return { categories: [], products: [] }; if (action === 'saveProduct') { attempts++; if (attempts === 1) throw new Error('网络不太好'); } return {}; });
   await create.onLoad({}); create.onInput(ev({ k: 'name' }, { value: '新面包' })); create.onSku(ev({ i: 0, k: 'price' }, { value: '5' }));
@@ -514,6 +514,447 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
    for (const m of code.matchAll(/<(?:view|text)\b((?:[^<>"']|"[^"]*"|'[^']*')*)>/g)) if (/\b(?:bind|catch):?tap=/.test(m[1])) { taps++; if (/hover-class=/.test(m[1])) hovered++; }
   }
   assert.ok(hovered / taps >= 0.95, '点按反馈覆盖率 ' + hovered + '/' + taps);
+ });
+ // ===== 评审2-UI 第三轮回归用例（#编号对应 docs/审计/评审2-UI.md） =====
+ await test('评审2-UI #1/#16/#31 商品编辑：成功后保持禁用、编辑带请求号、加载失败与找不到商品有错误态', async () => {
+  const h = harness();
+  const product = { _id: 'p1', name: '卷', subtitle: '', description: '', images: [], categoryId: 'c1', dinein: true, pickup: true, delivery: true, mail: false, onSale: true, sort: 0, skus: [{ id: 's', name: '默认', price: 1200, stock: 5 }] };
+  let fail = false;
+  h.api(async (action) => { if (action === 'products') { if (fail) throw Object.assign(new Error('网络不太好，请重试'), {}); return { categories: [{ _id: 'c1', name: '欧包' }], products: [product] }; } return { _id: 'p1' }; });
+  const p = h.page('admin/product-edit/product-edit');
+  p.onLoad({ id: 'p1' }); await new Promise((r) => setImmediate(r));
+  assert.equal(p.data.loaded, true); assert.equal(p.data.skus[0].stockBase, 5);
+  p.onSku(ev({ i: 0, k: 'stock' }, { value: '8' }));
+  await p.save(); await p.save();
+  const saves = h.calls.filter((c) => c.action === 'saveProduct');
+  assert.equal(saves.length, 1, '成功后再点保存不会再发请求');
+  assert.ok(/^product-edit/.test(saves[0].params.requestId), '编辑也带请求号');
+  assert.equal(saves[0].params.product.skus[0].stockBase, 5);
+  assert.equal(p.data.saved, true); assert.equal(p.data.saving, false);
+  // 网络失败保留请求号，业务拒绝换新号
+  const h2 = harness(); let mode = 'net';
+  h2.api(async (action) => { if (action === 'products') return { categories: [], products: [product] }; if (mode === 'net') throw new Error('x'); throw Object.assign(new Error('库存已经变化'), { code: 'STOCK_CHANGED' }); });
+  const p2 = h2.page('admin/product-edit/product-edit'); p2.onLoad({ id: 'p1' }); await new Promise((r) => setImmediate(r));
+  await p2.save(); const r1 = p2.saveRequestId; assert.ok(r1); assert.equal(p2.data.saving, false);
+  await p2.save(); assert.equal(h2.calls.filter((c) => c.action === 'saveProduct')[1].params.requestId, r1, '网络不确定时沿用同一请求号去重');
+  mode = 'biz'; await p2.save(); assert.equal(p2.saveRequestId, null, '业务拒绝后换新请求号');
+  // 找不到商品 / 加载失败
+  const h3 = harness(); h3.api(async () => ({ categories: [], products: [] }));
+  const p3 = h3.page('admin/product-edit/product-edit'); p3.onLoad({ id: 'gone' }); await new Promise((r) => setImmediate(r));
+  assert.ok(p3.data.loadError && p3.data.missing); await p3.save(); assert.equal(h3.calls.filter((c) => c.action === 'saveProduct').length, 0, '找不到商品时不能保存');
+  const h4 = harness(); h4.api(async () => { throw new Error('x'); });
+  const p4 = h4.page('admin/product-edit/product-edit'); p4.onLoad({ id: 'p1' }); await new Promise((r) => setImmediate(r));
+  assert.ok(p4.data.loadError && !p4.data.missing); await p4.save(); assert.equal(h4.calls.filter((c) => c.action === 'saveProduct').length, 0);
+  const wxml = fs.readFileSync(path.join(ROOT, 'admin/product-edit/product-edit.wxml'), 'utf8');
+  assert.ok(/wx:elif="\{\{loadError\}\}"/.test(wxml) && /bindtap="load"/.test(wxml) && /saved/.test(wxml), '错误态和保存后禁用在页面上');
+  assert.ok(/enableAlertBeforeUnload/.test(fs.readFileSync(path.join(ROOT, 'admin/product-edit/product-edit.js'), 'utf8')), '#31 未保存离开提醒');
+ });
+ await test('评审2-UI #17 改单报价失效按错误码作废旧预览，不再靠文案正则', async () => {
+  const src = fs.readFileSync(path.join(ROOT, 'admin/order/order.js'), 'utf8');
+  assert.ok(/isCode\(e, 'CHANGE_QUOTE_CHANGED'\)/.test(src) && !/报价\|核算/.test(src), '用错误码判断');
+  for (const [code, msg, reset] of [['CHANGE_QUOTE_CHANGED', '换了说法的文案', true], [400, '报价已变化（旧文案但无错误码）', false]]) {
+   const h = harness(), p = h.page('admin/order/order'); p.id = 'O1';
+   p.setData({ o: { status: 'paid' }, changeLines: [{ productId: 'p', skuId: 's', qty: 1 }], changeAddress: {}, changeRemark: '', changePreview: { difference: 0, quoteToken: 'q' } });
+   h.api(async (action) => { if (action === 'createOrderChange') throw Object.assign(new Error(msg), { code }); return {}; });
+   await p.submitChange();
+   assert.equal(p.data.changePreview === null, reset, code + ' 是否作废预览'); assert.equal(p.changeToken === null, reset); assert.equal(p.data.busy, false);
+  }
+ });
+ await test('评审2-UI #2 切换堂食/外卖：先清空旧菜单禁止加购，加载失败显示错误态；已有菜单刷新失败显示失败条', async () => {
+  const h = harness(); const tick = () => new Promise((r) => setImmediate(r));
+  const dine = { categories: [{ _id: 'c', name: '面包' }], products: [{ _id: 'd1', name: '只堂食', categoryId: 'c', images: [], skus: [{ id: 's', name: '默认', price: 800, stock: 5 }] }] };
+  let gate = null;
+  h.api(async (action, params) => { if (action === 'menu') { if (params.mode === 'takeout') { gate = defer(); await gate.promise; throw new Error('网络不太好'); } return dine; } return {}; });
+  const p = h.page('pages/menu/menu');
+  await p.onShow(); await tick();
+  assert.equal(p.data.sections.length, 1);
+  p.switchMode(ev({ mode: 'takeout' }));
+  assert.equal(p.data.mode, 'takeout'); assert.equal(p.data.sections.length, 0, '切换后旧菜单立即清空'); assert.equal(p.products.length, 0);
+  p.quickChange(ev({ id: 'd1' }, { delta: 1 })); p.openDetail(ev({ id: 'd1' }));
+  const cart = h.load(path.join(ROOT, 'utils/cart.js'));
+  assert.equal(cart.summary('takeout').count, 0, '旧模式商品不会进新模式托盘'); assert.equal(p.data.detail, null);
+  gate.resolve(); await tick(); await tick();
+  assert.ok(p.data.loadError, '切换后加载失败：显示错误态和重试'); assert.equal(p.data.sections.length, 0);
+  // 已有菜单时刷新失败：保留菜单并显示失败条
+  const h2 = harness(); let fail = false;
+  h2.api(async (action) => { if (action === 'menu') { if (fail) throw new Error('超时'); return dine; } return {}; });
+  const p2 = h2.page('pages/menu/menu'); await p2.onShow(); await tick();
+  fail = true; await p2.loadMenu();
+  assert.equal(p2.data.sections.length, 1); assert.equal(p2.data.refreshError, '超时'); assert.equal(p2.data.loadError, '');
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/menu/menu.wxml'), 'utf8');
+  assert.ok(/refreshError && sections.length/.test(wxml), '失败条在页面上');
+ });
+ await test('评审2-UI #3/#4 菜单营业状态条与结算禁用；回到点单页超过 60 秒重新拉菜单，scroll-view 下拉刷新', async () => {
+  const st = h0 => h0.load(path.join(ROOT, 'utils/shop-status.js'));
+  const h = harness(), S = st(h);
+  const ts = Date.UTC(2026, 10, 26, 2, 0) ; // 北京时间 周四 10:00
+  assert.equal(S.menuStatus({ dineinOpen: true }, 'dinein', ts).open, true);
+  assert.match(S.menuStatus({ temporarilyClosed: true, pauseReason: '店主外出' }, 'dinein', ts).text, /店主外出/);
+  assert.equal(S.menuStatus({ dineinOpen: false }, 'dinein', ts).open, false);
+  assert.equal(S.menuStatus({ pickupOpen: false, deliveryOpen: true }, 'takeout', ts).open, true, '外卖：自取或跑腿有一个开着就算开放');
+  assert.equal(S.menuStatus({ pickupOpen: false, deliveryOpen: false }, 'takeout', ts).text, '外卖暂停接单');
+  const sched = { scheduleEnabled: true, openingHours: [{ day: 4, slots: [{ start: '14:00', end: '18:00' }] }, { day: 5, slots: [{ start: '08:00', end: '12:00' }] }] };
+  assert.equal(S.menuStatus(sched, 'dinein', ts).text, '休息中 · 今天 14:00 开始接单');
+  assert.equal(S.menuStatus(sched, 'dinein', Date.UTC(2026, 10, 26, 11, 0)).text, '休息中 · 明天 08:00 开始接单');
+  assert.equal(S.menuStatus(sched, 'dinein', Date.UTC(2026, 10, 26, 7, 0)).open, true);
+  // 页面：休息中禁止去结算
+  h.app.globalData.settings = { temporarilyClosed: true, pauseReason: '临时休息' };
+  const dine = { categories: [{ _id: 'c', name: '面包' }], products: [{ _id: 'd1', name: '卷', categoryId: 'c', images: [], skus: [{ id: 's', name: '默认', price: 800, stock: 5 }] }] };
+  let loads = 0; h.api(async (action) => { if (action === 'menu') { loads++; return dine; } return {}; });
+  h.app.refreshSettings = async () => h.app.globalData.settings;
+  const p = h.page('pages/menu/menu'); await p.onShow(); await new Promise((r) => setImmediate(r));
+  assert.equal(p.data.status.open, false); p.setData({ tableId: 't1' });
+  p.quickChange(ev({ id: 'd1' }, { delta: 1 })); p.checkout();
+  assert.ok(!h.events.some((e) => e[0] === 'navigate'), '休息中不进结算'); assert.ok(h.events.some((e) => e[0] === 'toast' && /临时休息/.test(e[1].title)));
+  await p.onShow(); assert.equal(loads, 1, '60 秒内回来不重复拉菜单');
+  p.loadedAt = Date.now() - 61e3; await p.onShow(); await new Promise((r) => setImmediate(r)); assert.equal(loads, 2, '超过 60 秒回来重新拉菜单');
+  await p.onRefresh(); assert.equal(loads, 3); assert.equal(p.data.refreshing, false);
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/menu/menu.wxml'), 'utf8');
+  assert.ok(/refresher-enabled/.test(wxml) && /bindrefresherrefresh="onRefresh"/.test(wxml) && /status.open/.test(wxml) && /closed-bar/.test(wxml));
+  assert.ok(!/onPullDownRefresh/.test(fs.readFileSync(path.join(ROOT, 'pages/menu/menu.js'), 'utf8')), 'disableScroll 页面不留死代码');
+ });
+ await test('评审2-UI #5 “起”价取可售规格最低价，菜单、团列表、首页共用', async () => {
+  const h = harness(), { lowest } = h.load(path.join(ROOT, 'utils/price-range.js'));
+  assert.deepEqual(clone(lowest([{ price: 1800, stock: 3 }, { price: 1200, stock: 0 }, { price: 1500, stock: null }])), { price: 1500, varies: true }, '售罄规格不算');
+  assert.equal(lowest([{ price: 900, stock: 0 }, { price: 700, stock: 0 }]).price, 700, '全部售罄退回全部最低价');
+  assert.equal(lowest([{ price: 900, stock: 10, sold: 10, originPrice: 1200 }, { price: 1100, stock: 10, sold: 2, originPrice: 1500 }]).origin, 1500, '团购按 stock-sold 判断，划线价跟着最低价那件');
+  assert.equal(lowest([{ price: 900 }, { price: 900 }]).varies, false, '同价不标“起”');
+  for (const rel of ['pages/menu/menu.wxml', 'pages/groups/groups.wxml', 'pages/index/index.wxml']) {
+   const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+   assert.ok(!/skus\[0\]\.price|items\[0\]\.price/.test(code), rel + ' 不再用第一个规格的价格');
+   assert.ok(/fromPrice/.test(code) && /priceVaries/.test(code), rel);
+  }
+ });
+ await test('评审2-UI #18/#24 托盘被同步修改时告诉顾客；各 tab 页同步托盘角标', async () => {
+  const h = harness(), cart = h.load(path.join(ROOT, 'utils/cart.js'));
+  cart.change('takeout', { productId: 'a', skuId: 's', name: '海盐卷', skuName: '默认', price: 100, max: null }, 3);
+  cart.change('takeout', { productId: 'b', skuId: 's', name: '吐司', skuName: '整条', price: 100, max: null }, 2);
+  cart.change('takeout', { productId: 'c', skuId: 's', name: '可颂', skuName: '默认', price: 100, max: null }, 1);
+  const changes = cart.sync('takeout', [{ _id: 'a', name: '海盐卷', skus: [{ id: 's', name: '默认', price: 100, stock: 1 }] }, { _id: 'c', name: '可颂', skus: [{ id: 's', name: '默认', price: 100, stock: 0 }] }]);
+  assert.deepEqual(clone(changes.removed), ['吐司（整条）', '可颂']); assert.deepEqual(clone(changes.reduced), [{ name: '海盐卷', qty: 1 }]);
+  assert.match(cart.syncNotice(changes), /吐司（整条）、可颂 已售罄或下架/); assert.match(cart.syncNotice(changes), /海盐卷 只剩 1 份/);
+  assert.equal(cart.syncNotice({ removed: [], reduced: [] }), '');
+  assert.equal(cart.trayCount('takeout'), 1); assert.equal(cart.trayCount('pickup'), 1, '旧模式名归到外卖'); assert.equal(cart.trayCount('dinein'), 0);
+  for (const rel of ['pages/index/index.js', 'pages/orders/orders.js', 'pages/mine/mine.js']) assert.ok(/badge: cart\.trayCount/.test(fs.readFileSync(path.join(ROOT, rel), 'utf8')), rel + ' 同步角标');
+  assert.ok(/cart\.notifyChange/.test(fs.readFileSync(path.join(ROOT, 'pages/menu/menu.js'), 'utf8')) && /cart\.notifyChange/.test(fs.readFileSync(path.join(ROOT, 'pages/group/group.js'), 'utf8')));
+ });
+ await test('评审2-UI #6/#7 结算：团信息失败显示页级错误不退回普通点单选项，空托盘显示空态不报价', async () => {
+  const h = harness(); let groupFail = true;
+  h.storage.set('cart_v1', { 'group:g': [{ productId: 'p', skuId: 's', name: '卷', skuName: '默认', price: 100, qty: 1 }] });
+  h.api(async (action) => { if (action === 'group') { if (groupFail) throw new Error('网络不太好'); return { allowedFulfillments: ['express'], items: [] }; } if (action === 'wallet') return { availableBalance: 0 }; return { fulfillment: 'express', options: [{ fulfillment: 'express', available: true }], total: 100 }; });
+  const p = h.page('pages/checkout/checkout');
+  await p.onLoad({ source: 'group', mode: 'takeout', groupId: 'g' });
+  assert.equal(p.data.groupError, '网络不太好'); assert.equal(p.data.group, null); assert.equal(p.data.options.length, 0, '没有退回堂食/自取/跑腿');
+  assert.ok(!h.calls.some((c) => c.action === 'checkoutQuote'), '团信息没到不报价');
+  groupFail = false; await p.retryGroup();
+  assert.equal(p.data.groupError, ''); assert.ok(p.data.group); assert.deepEqual(clone(p.data.options.map((o) => o.fulfillment)), ['express']); assert.ok(h.calls.some((c) => c.action === 'checkoutQuote'));
+  const e = harness(); e.api(async () => ({}));
+  const empty = e.page('pages/checkout/checkout'); await empty.onLoad({ source: 'menu', mode: 'takeout' });
+  assert.equal(empty.data.lines.length, 0); assert.equal(e.calls.length, 0, '空托盘不报价不拉钱包');
+  empty.backToShop(); assert.ok(e.events.some((x) => x[0] === 'tab' && x[1] === '/pages/menu/menu'));
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/checkout/checkout.wxml'), 'utf8');
+  assert.ok(wxml.indexOf('!lines.length') < wxml.indexOf('class="page"') && /groupError/.test(wxml) && /bindtap="retryGroup"/.test(wxml), '空态与团错误态在付款按钮之前分支');
+ });
+ await test('评审2-UI #8/#26 订单详情：只扫到核销码有说明和回首页；余额不足禁用余额支付并引导充值', async () => {
+  const h = harness(); h.app.globalData.isAdmin = false; const p = h.page('pages/order/order');
+  await p.onLoad({ scene: 'v%3Dabc' });
+  assert.match(p.data.loadError, /核销码/); assert.equal(p.data.noOrder, true); p.goHome(); assert.ok(h.events.some((x) => x[0] === 'tab'));
+  assert.ok(/bindtap="goHome"/.test(fs.readFileSync(path.join(ROOT, 'pages/order/order.wxml'), 'utf8')));
+  const h2 = harness(); h2.api(async (action) => action === 'wallet' ? { availableBalance: 500 } : { _id: 'o1', status: 'unpaid', total: 1200, items: [], createdAt: Date.now(), expireAt: Date.now() + 60e3 });
+  const o = h2.page('pages/order/order'); await o.onLoad({ id: 'o1' }); o.setData({ method: 'balance' }); await o.load();
+  assert.equal(o.data.insufficient, true); assert.equal(o.data.method, 'wechat', '余额不够自动退回微信');
+  o.balanceTap(ev({ method: 'balance' })); assert.ok(h2.events.some((x) => x[0] === 'navigate' && /member/.test(x[1])), '点余额支付去充值');
+  o.setData({ method: 'balance' }); await o.pay(); assert.ok(h2.events.some((x) => x[0] === 'toast' && /余额不足/.test(x[1].title)));
+  assert.ok(!/this\.fresh/.test(fs.readFileSync(path.join(ROOT, 'pages/order/order.js'), 'utf8')), '#28 死代码已删');
+ });
+ await test('评审2-UI #9/#29 自有隐私弹窗：onNeedPrivacyAuthorization 交给页面弹窗，同意/不同意回传平台；隐私接口失败都有提示', async () => {
+  const h = harness(), privacy = h.load(path.join(ROOT, 'utils/privacy.js'));
+  let handler; h.wx.onNeedPrivacyAuthorization = (fn) => { handler = fn; }; privacy.init(); assert.equal(typeof handler, 'function');
+  const opened = []; const sheet = { active: true, open: (purpose) => opened.push(purpose) }; privacy.register(sheet);
+  const results = []; handler((r) => results.push(r), { referrer: 'chooseAddress' });
+  assert.deepEqual(opened, ['选择收货地址']); privacy.agree('privacy-agree'); assert.deepEqual(clone(results), [{ buttonId: 'privacy-agree', event: 'agree' }]);
+  handler((r) => results.push(r), { referrer: 'scanCode' }); privacy.disagree(); assert.equal(results[1].event, 'disagree');
+  privacy.unregister(sheet); let modal = null; h.wx.showModal = (r) => { modal = r; };
+  handler((r) => results.push(r), { referrer: 'chooseMedia' }); assert.ok(modal && /照片/.test(modal.content)); assert.equal(results[2].event, 'disagree', '没有弹窗时不会卡住');
+  // 失败提示
+  h.events.length = 0; modal = null;
+  privacy.explainFail({ errMsg: 'chooseAddress:fail cancel' }, '选择收货地址'); assert.equal(modal, null); assert.equal(h.events.length, 0, '取消不提示');
+  privacy.explainFail({ errMsg: 'chooseLocation:fail auth deny' }, '在地图上选择位置'); assert.match(modal.title, /需要授权/); assert.equal(modal.confirmText, '去设置');
+  privacy.explainFail({ errMsg: 'chooseAddress:fail api scope is not declared in the privacy agreement', errno: 112 }, '选择收货地址'); assert.match(modal.title, /隐私/);
+  privacy.explainFail({ errMsg: 'chooseMedia:fail unknown' }, '选择照片'); assert.ok(h.events.some((x) => x[0] === 'toast' && /没能选择照片/.test(x[1].title)));
+  // 调用隐私接口的页面都放了 <privacy-sheet />，且每个调用都有 fail 处理
+  const API = /wx\.(chooseAddress|chooseLocation|chooseMedia|setClipboardData|saveImageToPhotosAlbum|scanCode)\(/g;
+  const pagesUsing = new Set();
+  for (const file of files(ROOT).filter((x) => x.endsWith('.js'))) {
+   const code = fs.readFileSync(file, 'utf8'), rel = path.relative(ROOT, file);
+   for (const m of code.matchAll(API)) {
+    const call = code.slice(m.index, m.index + 900); let depth = 0, end = 0;
+    for (let i = call.indexOf('('); i < call.length; i++) { if (call[i] === '(') depth++; if (call[i] === ')') { depth--; if (!depth) { end = i; break; } } }
+    assert.ok(/fail:/.test(call.slice(0, end)), rel + ' ' + m[1] + ' 缺少 fail 提示');
+    if (!rel.startsWith('utils' + path.sep) && !rel.startsWith('components' + path.sep)) pagesUsing.add(rel.slice(0, -3));
+   }
+   if (/chooseImages\(/.test(code) && !rel.startsWith('utils' + path.sep) && !rel.startsWith('components' + path.sep)) pagesUsing.add(rel.slice(0, -3));
+  }
+  for (const page of pagesUsing) assert.ok(/<privacy-sheet \/>/.test(fs.readFileSync(path.join(ROOT, page + '.wxml'), 'utf8')), page + '.wxml 缺少 <privacy-sheet />');
+  assert.ok(pagesUsing.has('pages/checkout/checkout') && pagesUsing.size >= 12);
+  const sheetWxml = fs.readFileSync(path.join(ROOT, 'components/privacy-sheet/privacy-sheet.wxml'), 'utf8');
+  assert.ok(/open-type="agreePrivacyAuthorization"/.test(sheetWxml) && /id="privacy-agree"/.test(sheetWxml) && /openContract/.test(sheetWxml));
+  assert.ok(/privacy\.init\(\)/.test(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8')));
+  // #29 我的-收货地址：选完有反馈
+  const m = harness(); m.wx.chooseAddress = (r) => r.success({ userName: '张三' }); const mine = m.page('pages/mine/mine'); mine.address();
+  assert.ok(m.events.some((x) => x[0] === 'toast' && /已保存为默认收货地址/.test(x[1].title)));
+ });
+ await test('评审2-UI #13/#14/#28 后台订单：已出餐先确认、按钮显示处理中；后台首页也轮询待办并提醒，提示音可关', async () => {
+  const h = harness(); let modal = null; h.wx.showModal = (r) => { modal = r; r.success({ confirm: false }); };
+  h.api(async () => ({ notified: true }));
+  const p = h.page('admin/orders/orders'); p.setData({ tab: 'dinein', list: [{ _id: 'o1', fulfillment: 'dinein', status: 'paid', pickupNo: 'A12' }] });
+  await p.serve(ev({ id: 'o1' }));
+  assert.match(modal.title, /确认已出餐/); assert.match(modal.content, /A12 号/); assert.equal(h.calls.length, 0, '取消确认不发请求');
+  h.wx.showModal = (r) => r.success({ confirm: true }); await p.serve(ev({ id: 'o1' })); await new Promise((r) => setImmediate(r));
+  assert.equal(h.calls[0].action, 'serveOrder'); assert.equal(p.data.busyIds.o1, false, '完成后解除处理中');
+  const g = defer(); h.api(async () => { await g.promise; return {}; });
+  p.setData({ list: [{ _id: 'o2', status: 'paid', preparationStatus: 'queued' }] }); const run = p.start(ev({ id: 'o2' }));
+  assert.equal(p.data.busyIds.o2, true, '请求中按钮显示处理中'); g.resolve(); await run; assert.equal(p.data.busyIds.o2, false);
+  assert.equal(typeof p.deliver, 'undefined', '#28 无入口的 deliver 已删除');
+  const wxml = fs.readFileSync(path.join(ROOT, 'admin/orders/orders.wxml'), 'utf8');
+  assert.equal((wxml.match(/busyIds\[item\._id\] \? 'disabled'/g) || []).length, 3, '三个推进按钮都有处理中样式');
+  // #14 后台首页
+  const a = harness(); let pending = 1, rang = 0, played = 0;
+  a.wx.vibrateLong = () => { rang++; }; a.wx.createInnerAudioContext = () => ({ stop() {}, play() { played++; } });
+  a.api(async (action) => action === 'dashboard' ? { pendingDinein: pending, pendingDelivery: 0, pendingShip: 0 } : action === 'settings' ? {} : {});
+  a.app.login = async () => ({ isOwner: false });
+  const idx = a.page('admin/index/index'); await idx.onShow(); await new Promise((r) => setImmediate(r));
+  const timer = [...a.timers.values()].find((t) => t.ms === 30e3); assert.ok(timer, '后台首页 30 秒轮询待办');
+  await idx.poll(); assert.equal(rang, 0, '待办没变多不提醒');
+  pending = 3; await idx.poll(); assert.equal(rang, 1); assert.equal(played, 1, '默认开提示音');
+  idx.toggleSound(ev({}, { value: false })); pending = 4; await idx.poll(); assert.equal(rang, 2); assert.equal(played, 1, '关掉提示音只震动');
+  idx.onHide(); assert.equal([...a.timers.values()].filter((t) => t.ms === 30e3).length, 0, '离开页面停止轮询');
+  assert.ok(fs.existsSync(path.join(ROOT, 'sounds/new-order.wav')) && /alert\.ring/.test(fs.readFileSync(path.join(ROOT, 'admin/orders/orders.js'), 'utf8')));
+ });
+ await test('评审2-UI #15/#16/#27 团汇总轮询离开即停；编辑开团找不到团有错误态；后台订单详情撤销/归档/恢复走 busy 守卫', async () => {
+  const h = harness(); h.storage.set('shipping-refund:g1', 'b1');
+  h.api(async (action) => action === 'shippingRefundBatch' ? { status: 'processing', results: [] } : { title: '团', orders: [], mergeGroups: [], bake: [] });
+  const p = h.page('admin/group-summary/group-summary'); p.onLoad({ id: 'g1' }); p.onShow();
+  assert.equal([...h.timers.values()].filter((t) => t.ms === 10000).length, 1);
+  p.onHide(); assert.equal([...h.timers.values()].filter((t) => t.ms === 10000).length, 0, '隐藏后不再轮询');
+  p.startShippingPoll(); assert.equal([...h.timers.values()].filter((t) => t.ms === 10000).length, 0, '页面不可见时不启动新轮询');
+  const e = harness(); e.api(async (action) => action === 'products' ? { products: [], categories: [] } : action === 'adminGroups' ? [] : {});
+  const ge = e.page('admin/group-edit/group-edit'); await ge.onLoad({ id: 'gone' });
+  assert.ok(ge.data.loadError && ge.data.missing); await ge.save(); assert.ok(!e.calls.some((c) => c.action === 'saveGroup'), '找不到团时不能保存');
+  const o = harness(); const gate = defer(); o.api(async () => { await gate.promise; return {}; });
+  const op = o.page('admin/order/order'); op.id = 'O1'; op.setData({ o: { archived: true } });
+  const first = op.restore(); await op.restore(); assert.equal(o.calls.filter((c) => c.action === 'restoreOrder').length, 1, '恢复不能连点'); assert.equal(op.data.busy, true);
+  gate.resolve(); await first; assert.equal(op.data.busy, false);
+  const wxml = fs.readFileSync(path.join(ROOT, 'admin/order/order.wxml'), 'utf8');
+  for (const act of ['restore', 'cancelChange', 'remove']) assert.ok(new RegExp('is-busy[^>]*bindtap="' + act + '"').test(wxml), act + ' 有禁用态');
+ });
+ await test('评审2-UI #12/#19/#20/#25/#30 兼容与可达性静态规则：无 inset、顾客页关键布局不用 flex gap、热区、读屏语义、弹层拦拖动、后台无内联间距', async () => {
+  const strip = (c) => c.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const f of files(ROOT).filter((x) => x.endsWith('.wxss'))) assert.ok(!/(^|[;{\s])inset\s*:/.test(strip(fs.readFileSync(f, 'utf8'))), path.relative(ROOT, f) + ' 不要用 inset，改四边 0');
+  // 全部页面与组件（含后台、app.wxss）：flex 布局不用 gap，网格 gap（iOS 12+）可用
+  for (const rel of files(ROOT).filter((x) => x.endsWith('.wxss')).map((x) => path.relative(ROOT, x))) {
+   const code = strip(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+   for (const m of code.matchAll(/([^{}]+)\{([^}]*)\}/g)) if (!/display:\s*grid/.test(m[2]) && !/^\s*(page|@)/.test(m[1].trim())) assert.ok(!/(^|;)\s*gap\s*:/.test(m[2]), rel + ' ' + m[1].trim() + ' 的 flex 布局不要用 gap');
+  }
+  const css = (rel) => strip(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+  assert.ok(/\.mode::after, \.table::after/.test(css('pages/menu/menu.wxss')) && /\.group-cat::after/.test(css('pages/group/group.wxss')), '#19 伪元素扩热区');
+  assert.ok(/\.mode-chip \{[^}]*min-height: var\(--hit\)/.test(css('pages/checkout/checkout.wxss')) && /\.fulfill \{[^}]*min-height: var\(--hit\)/.test(css('pages/checkout/checkout.wxss')) && /\.r-row \{[^}]*min-height: var\(--hit\)/.test(css('pages/index/index.wxss')));
+  assert.ok(/right: calc\(54rpx - var\(--hit/.test(css('components/home-btn/home-btn.wxss')), '书签热区 88rpx 宽');
+  // #20 顾客页与组件：可点的 view/text/image 都有 aria-role
+  // 后台也纳入（评审2-UI 收尾）；admin/index 的两条资金/邀请码提示与 fix/sec3 改同一行，合并 sec3 后再补，暂列豁免
+  for (const f of files(ROOT).filter((x) => x.endsWith('.wxml') && /^(pages|components|admin)/.test(path.relative(ROOT, x)))) {
+   const code = fs.readFileSync(f, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+   for (const m of code.matchAll(/<(?:view|text|image)\b((?:[^<>"']|"[^"]*"|'[^']*')*)>/g)) {
+    if (!/\b(?:bind|catch):?tap=/.test(m[1]) || /aria-hidden="true"/.test(m[1]) || /bindtap="secret"/.test(m[1])) continue;
+    if (!/^<image/.test(m[0]) && !/tap="noop"/.test(m[1])) assert.ok(/hover-class=/.test(m[1]), path.relative(ROOT, f) + ' 可点元素缺点按反馈：' + m[1].trim().slice(0, 60));
+    assert.ok(/aria-role=/.test(m[1]), path.relative(ROOT, f) + ' 可点元素缺 aria-role：' + m[1].trim().slice(0, 60));
+   }
+  }
+  for (const [rel, label] of [['admin/groups/groups.wxml', '发起新团购'], ['admin/tables/tables.wxml', '新增桌台'], ['admin/products/products.wxml', '上新商品']]) assert.ok(new RegExp('aria-label="' + label + '"[^>]*class="fab"|class="fab"[^>]*aria-label="' + label + '"').test(fs.readFileSync(path.join(ROOT, rel), 'utf8')), rel + ' 的 + 按钮要有读屏名称');
+  assert.match(fs.readFileSync(path.join(ROOT, 'admin/fulfillment/fulfillment.wxml'), 'utf8'), /aria-role="tablist"[\s\S]*aria-role="tab" aria-selected/);
+  assert.ok(/aria-role="tab"[\s\S]*aria-selected="\{\{activeCat === item\._id\}\}"/.test(fs.readFileSync(path.join(ROOT, 'pages/group/group.wxml'), 'utf8')), '团购分类有 tab 语义');
+  const sheet = fs.readFileSync(path.join(ROOT, 'components/sheet/sheet.wxml'), 'utf8');
+  assert.ok(/class="head"[^>]*catchtouchmove="noop"/.test(sheet) && /foot-wrap" catchtouchmove="noop"/.test(sheet) && !/<scroll-view[^>]*catchtouchmove/.test(sheet), '#25 头尾拦拖动，body 照常滚动');
+  for (const f of files(path.join(ROOT, 'admin')).filter((x) => x.endsWith('.wxml'))) {
+   for (const m of fs.readFileSync(f, 'utf8').matchAll(/\sstyle="([^"]*)"/g)) assert.ok(/\{\{|transform|^top:/.test(m[1]), path.relative(ROOT, f) + ' 内联样式请改用类和令牌：' + m[1]);
+  }
+ });
+ await test('评审2-UI #21/#22/#23 自定义口号不用 .hand；故事包内图不调预览且有文字替代；订单列表返回时保留分页', async () => {
+  const idx = fs.readFileSync(path.join(ROOT, 'pages/index/index.wxml'), 'utf8');
+  assert.ok(/wx:if="\{\{settings\.slogan\}\}" class="r-slogan">\{\{settings\.slogan\}\}/.test(idx) && !/class="r-slogan hand">\{\{settings/.test(idx));
+  const h = harness(); let previewed = 0; h.wx.previewImage = () => { previewed++; };
+  h.app.refreshSettings = async () => ({}); const st = h.page('pages/story/story'); await st.onLoad();
+  assert.equal(st.data.canPreview, false); st.preview(); assert.equal(previewed, 0, '包内图不调 previewImage');
+  h.app.refreshSettings = async () => ({ brandStoryImage: 'cloud://env/story.jpg' }); await st.onLoad(); st.preview(); assert.equal(previewed, 1);
+  assert.ok(/class="sr-only"/.test(fs.readFileSync(path.join(ROOT, 'pages/story/story.wxml'), 'utf8')));
+  const o = harness(); const pageOf = (p) => Array.from({ length: p < 2 ? 20 : 5 }, (_, i) => ({ _id: p + '-' + i, status: 'paid', items: [], createdAt: 1 }));
+  o.api(async (action, params) => pageOf(params.page));
+  const list = o.page('pages/orders/orders'); list.onShow(); await new Promise((r) => setImmediate(r));
+  await list.fetch(); await list.fetch(); assert.equal(list.data.list.length, 45); assert.equal(list.page, 3);
+  o.calls.length = 0; list.onShow(); await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r));
+  assert.equal(list.data.list.length, 45, '返回时不截回第 1 页'); assert.deepEqual(o.calls.map((c) => c.params.page).sort(), [0, 1, 2]); assert.equal(list.page, 3);
+ });
+ await test('评审2-UI #11 列表缩略图：商品/团购图上传时另存 360px 小图，列表按文件名取小图，旧图与大图预览仍用原图', async () => {
+  const fmt = { exports: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'utils/fmt.wxs'), 'utf8'), { module: fmt, getRegExp: (p, f) => new RegExp(p, f) });
+  const f = fmt.exports;
+  assert.equal(f.thumb('cloud://env/products/1-ab_t.jpg'), 'cloud://env/products/1-ab_t_s.jpg');
+  assert.equal(f.thumb('cloud://env/products/1-ab.jpg'), 'cloud://env/products/1-ab.jpg', '旧图没有小图，用原图');
+  assert.equal(f.thumb(''), '/images/bread.png'); assert.equal(f.thumb(undefined, '/images/hero-logo.png'), '/images/hero-logo.png');
+  const h = harness(); const uploaded = []; let failThumb = false;
+  h.wx.compressImage = (r) => r.success({ tempFilePath: r.src + '@' + r.compressedWidth + '.jpg' });
+  h.wx.cloud = { uploadFile: async ({ cloudPath }) => { if (failThumb && /_t_s\./.test(cloudPath)) throw new Error('net'); uploaded.push(cloudPath); return { fileID: 'cloud://env/' + cloudPath }; } };
+  const up = h.load(path.join(ROOT, 'utils/upload.js'));
+  const [id] = await up.uploadImages(['a.jpg'], 'products');
+  assert.equal(uploaded.length, 2); assert.match(uploaded[0], /_t_s\.jpg$/, '小图先传'); assert.match(id, /_t\.jpg$/);
+  assert.equal(f.thumb(id), 'cloud://env/' + uploaded[0], '前端推出的小图就是上传的小图');
+  uploaded.length = 0; failThumb = true; const [plain] = await up.uploadImages(['b.jpg'], 'groups');
+  assert.ok(!/_t\./.test(plain), '小图失败时原图不带标记，列表不会去取不存在的小图');
+  uploaded.length = 0; await up.uploadImages(['c.jpg'], 'shop'); assert.equal(uploaded.length, 1, '店招/二维码不需要小图');
+  // 列表与托盘用小图，详情大图与预览仍用原图
+  const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+  for (const [rel, cls] of [['pages/menu/menu.wxml', 'pic'], ['pages/menu/menu.wxml', 'cart-thumb'], ['pages/orders/orders.wxml', 'thumb'], ['pages/order/order.wxml', 'thumb'], ['pages/checkout/checkout.wxml', 'thumb'], ['pages/index/index.wxml', 'loaf-img'], ['pages/index/index.wxml', 'ticket-img'], ['admin/products/products.wxml', 'thumb']]) {
+   assert.ok(new RegExp('class="' + cls + '"[^>]*src="\\{\\{f\\.thumb\\(').test(read(rel)), rel + ' .' + cls + ' 用小图');
+  }
+  assert.ok(/class="d-img" src="\{\{f\.img\(/.test(read('pages/menu/menu.wxml')) && /class="feature-image" src="\{\{f\.img\(/.test(read('pages/index/index.wxml')), '大图仍用原图');
+ });
+ await test('评审2-UI #10 手写字体不再内联进 app.wxss：启动时 loadFontFace 全局加载一次，https 优先、包内 Data URL 兜底，旧基础库楷体回退', async () => {
+  const appWxss = fs.readFileSync(path.join(ROOT, 'app.wxss'), 'utf8');
+  assert.ok(!/@import\s+["'][^"']*font\.wxss/.test(appWxss) && !/@font-face/.test(appWxss), 'app.wxss 不再内联字体');
+  for (const f of files(ROOT).filter((x) => x.endsWith('.wxss'))) assert.ok(fs.statSync(f).size < 40 * 1024 && !/base64,/.test(fs.readFileSync(f, 'utf8')), path.relative(ROOT, f) + ' 不能内联大资源');
+  assert.ok(/\.hand \{[^}]*"ShiyiHand", "Kaiti SC"/.test(appWxss), '加载前/失败时楷体回退');
+  assert.match(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'), /loadHandFont\(config\)/);
+  const run = async (sdk, url, failFirst) => {
+   const h = harness(); const loads = [];
+   h.wx.getAppBaseInfo = () => ({ SDKVersion: sdk });
+   h.wx.loadFontFace = (o) => { loads.push(o); if (failFirst && loads.length === 1) o.fail({ status: 'error' }); else o.success({ status: 'loaded' }); };
+   const font = h.load(path.join(ROOT, 'utils/font.js'));
+   const used = await font.loadHandFont({ HAND_FONT_URL: url });
+   return { used, loads };
+  };
+  let r = await run('3.8.1', '');
+  assert.equal(r.used, 'local'); assert.equal(r.loads.length, 1); assert.equal(r.loads[0].global, true); assert.equal(r.loads[0].family, 'ShiyiHand');
+  assert.match(r.loads[0].source, /^url\("data:font\/woff2;base64,/);
+  r = await run('3.8.1', 'https://cdn.example.com/hand.woff'); assert.equal(r.used, 'https://cdn.example.com/hand.woff'); assert.equal(r.loads.length, 1, 'https 成功就不再加载包内');
+  r = await run('3.8.1', 'https://cdn.example.com/hand.woff', true); assert.equal(r.used, 'local', 'https 失败退回包内');
+  r = await run('3.6.0', ''); assert.equal(r.used, ''); assert.equal(r.loads.length, 0, '基础库不支持 Data URL 时不硬加载，楷体回退');
+  r = await run('3.6.0', 'http://insecure/x.woff'); assert.equal(r.loads.length, 0, '只接受 https');
+  r = await run('2.30.0', 'https://cdn.example.com/hand.woff'); assert.equal(r.used, 'https://cdn.example.com/hand.woff');
+  const h = harness(); delete h.wx.loadFontFace; assert.equal(await h.load(path.join(ROOT, 'utils/font.js')).loadHandFont({}), '', '没有接口也不报错');
+  assert.ok(!fs.existsSync(path.join(ROOT, 'styles/font.wxss')) && /module\.exports = 'data:font\/woff2;base64,/.test(fs.readFileSync(path.join(ROOT, 'styles/hand-font.js'), 'utf8')));
+  assert.match(fs.readFileSync(path.join(ROOT, '../tools/build-assets.mjs'), 'utf8'), /miniprogram\/styles\/hand-font\.js/, '字体生成脚本写 JS 模块');
+ });
+ await test('金额格式统一：util.money / fmt.wxs / price 组件同一写法；店员输入元统一走 parseYuan（最多两位小数，格式不对提示而不是悄悄截断）', async () => {
+  const h = harness(); const util = h.load(path.join(ROOT, 'utils/util.js'));
+  const fmt = { exports: {} }; vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'utils/fmt.wxs'), 'utf8'), { module: fmt, getRegExp: (p, f) => new RegExp(p, f) });
+  let priceDef; vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'components/price/price.js'), 'utf8'), { require: () => util, Component: (d) => { priceDef = d; } });
+  for (const fen of [0, 1, 10, 105, 1200, 1250, 1999, 100000, -150, null]) {
+   const inst = { data: {}, setData(p) { Object.assign(this.data, p); } }; priceDef.observers['value, origin'].call(inst, fen, 0);
+   assert.equal(fmt.exports.money(fen), util.money(fen), 'fmt.wxs 与 util.money 一致：' + fen); assert.equal(inst.data.text, util.money(fen), 'price 组件一致：' + fen);
+  }
+  assert.equal(util.money(1250), '12.5'); assert.equal(util.money(1205), '12.05');
+  const P = util.parseYuan;
+  assert.equal(P('12'), 1200); assert.equal(P('12.5'), 1250); assert.equal(P('0.07'), 7); assert.equal(P(' ¥19.99 '), 1999); assert.equal(P('1.10'), 110);
+  for (const bad of ['', '12元', '1.234', 'abc', '-3', '1,000', '.5', '12.']) assert.ok(Number.isNaN(P(bad)), '拒绝：' + bad);
+  assert.equal(P('-3.5', { allowNegative: true }), -350); assert.equal(util.yuanInput(1250), '12.5'); assert.equal(util.yuanInput(null), '');
+  // 后台各处元→分不再手写 *100 / parseFloat
+  for (const rel of ['admin/finance/finance.js', 'admin/fulfillment/fulfillment.js', 'admin/group-summary/group-summary.js', 'admin/order/order.js', 'admin/product-edit/product-edit.js', 'admin/settings/settings.js'] /* group-edit 先用 parseYuan 校验再换算，见下 */) {
+   const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+   assert.ok(!/(?:Number|parseFloat)\([^)]*\)\s*\|\|\s*0\)\s*\*\s*100\b|(?:Number|parseFloat)\([^()]*\)\s*\*\s*100\b/.test(code), rel + ' 元→分请用 parseYuan');
+  }
+  assert.match(fs.readFileSync(path.join(ROOT, 'admin/group-edit/group-edit.js'), 'utf8'), /parseYuan\(it\.price\) > 0/, '开团价先按统一格式校验');
+  // 时间格式统一：页面不自己拼 UTC+8，全部走 util 的北京时间函数
+  for (const f of files(ROOT).filter((x) => x.endsWith('.js') && !x.endsWith(path.join('utils', 'util.js')))) assert.ok(!/\+ 8 \* 3600e3|toISOString\(\)\.slice/.test(fs.readFileSync(f, 'utf8')), path.relative(ROOT, f) + ' 北京时间请用 util.cnDate/cnHM/time');
+  // 行为：退款运费格式不对时提示，不发请求；商品价格「12元」被拦
+  const o = harness(); const op = o.page('admin/order/order'); op.id = 'O1';
+  op.setData({ o: { shippingFee: 1000 }, refundLines: [], shippingAmount: '3.456' }); await op.submitRefund();
+  assert.ok(o.events.some((x) => x[0] === 'toast' && /格式不对/.test(x[1].title))); assert.ok(!o.calls.some((c) => c.action === 'refundOrder'));
+  const pe = harness(); const pp = pe.page('admin/product-edit/product-edit');
+  pp.setData({ loaded: true, loadError: '', p: { name: '卷', dinein: true, images: [] }, skus: [{ id: '', name: '默认', price: '12元', stock: '', dailyStock: '' }], multi: false, categories: [], catIndex: -1 });
+  await pp.save(); assert.ok(pe.events.some((x) => x[0] === 'toast' && /价格格式不对/.test(x[1].title))); assert.ok(!pe.calls.some((c) => c.action === 'saveProduct'));
+  const st = harness(); const sp = st.page('admin/settings/settings');
+  sp.setData({ s: {}, shippingFee: '8.888', freeShippingOver: '', reduces: [], tiers: [], deliveryMaxKm: '5', deliveryFreeYuan: '', levels: [], topups: [], openingDays: [], isOwner: false });
+  await sp.save(); assert.ok(st.events.some((x) => x[0] === 'toast' && /邮费格式不对/.test(x[1].title))); assert.ok(!st.calls.some((c) => c.action === 'saveSettings'));
+ });
+ await test('三态完整：后台团购/桌台/店员/标签页加载中不显示假空态，失败有说明和重试；所有有 load() 的页面都有加载中与失败分支', async () => {
+  for (const [rel, action, empty] of [['admin/groups/groups', 'adminGroups', /还没开过团/], ['admin/tables/tables', 'tables', /还没有桌台/]]) {
+   const h = harness(); let fail = true; h.api(async (a) => { if (a === action && fail) throw new Error('网络不太好'); return []; });
+   const p = h.page(rel); await p.load();
+   assert.equal(p.data.loaded, false); assert.equal(p.data.loadError, '网络不太好', rel + ' 失败要有说明');
+   const wxml = fs.readFileSync(path.join(ROOT, rel + '.wxml'), 'utf8');
+   assert.ok(/wx:if="\{\{!loaded && !loadError\}\}"/.test(wxml) && /bindtap="load"/.test(wxml), rel + ' 有骨架与重试');
+   const emptyTag = wxml.match(/<empty wx:if="([^"]*)"[^>]*>/g).find((x) => empty.test(x)); assert.match(emptyTag, /loaded &&/, rel + ' 空态只在加载成功后显示');
+   fail = false; await p.load(); assert.equal(p.data.loaded, true); assert.equal(p.data.loadError, '');
+  }
+  assert.match(fs.readFileSync(path.join(ROOT, 'admin/staff/staff.wxml'), 'utf8'), /wx:if="\{\{!loaded\}\}"[\s\S]*bindtap="load"/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'admin/label-printer/label-printer.wxml'), 'utf8'), /loadError[^>]*bindtap="refresh"|bindtap="refresh"[^>]*>\{\{loadError\}\}/);
+  // 静态：后台页面凡有 load() 且调接口的，WXML 都要有失败或未加载分支
+  const app = JSON.parse(fs.readFileSync(path.join(ROOT, 'app.json'), 'utf8'));
+  const routes = app.subPackages.flatMap((sp) => sp.pages.map((pg) => sp.root + '/' + pg));
+  for (const r of routes) {
+   const js = fs.readFileSync(path.join(ROOT, r + '.js'), 'utf8'), wxml = fs.readFileSync(path.join(ROOT, r + '.wxml'), 'utf8');
+   if (!/async load\(/.test(js) || !/api\.call\(/.test(js)) continue;
+   assert.ok(/loadError|!loaded|\berror\b/.test(wxml), r + ' 缺少加载中/失败状态');
+  }
+ });
+ await test('长文本与小屏：全局可断长串，订单号/运单号在两端对齐行里可收缩换行，动态名字单行处有省略', async () => {
+  const css = fs.readFileSync(path.join(ROOT, 'app.wxss'), 'utf8');
+  assert.match(css, /page \{[^}]*overflow-wrap: break-word/, '全局长串可断行');
+  assert.match(css, /\.break-all \{[^}]*word-break: break-all;[^}]*min-width: 0/);
+  for (const rel of ['pages/order/order.wxml', 'admin/order/order.wxml']) assert.match(fs.readFileSync(path.join(ROOT, rel), 'utf8'), /class="break-all" data-v="\{\{o\.orderNo\}\}"/, rel + ' 订单号可换行');
+  // 所有 white-space: nowrap 的规则要么带省略，要么是固定文案/滚动容器/装饰（登记在此）
+  const allowed = /\.(shop|en|tick|xlabel|hval|t|price|pick-cats|group-cats|shelf|sr-only|ellipsis|hero-product-name)\b/;
+  for (const f of files(ROOT).filter((x) => x.endsWith('.wxss'))) {
+   const code = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+   for (const m of code.matchAll(/([^{}]+)\{([^}]*white-space:\s*nowrap[^}]*)\}/g)) assert.ok(/text-overflow:\s*ellipsis/.test(m[2]) || allowed.test(m[1]), path.relative(ROOT, f) + ' ' + m[1].trim() + ' 不换行却没有省略，长文本会撑破小屏');
+  }
+ });
+ await test('订单分支 O16 反馈：结算取货时间按营业时段列出，跨午夜时段可约次日凌晨，与后端 pickupPlan 同口径', async () => {
+  const h = harness(); const util = h.load(path.join(ROOT, 'utils/util.js')); const st = h.load(path.join(ROOT, 'utils/shop-status.js'));
+  const all = (slots) => ({ scheduleEnabled: true, openingHours: [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, slots })) });
+  const night = all([{ start: '18:00', end: '02:00' }]);
+  let opts = st.pickupOptions(night, util.cnTs('2026-11-26', '23:30'));
+  const hms = clone(opts.map((o) => o.hm));
+  assert.deepEqual(hms.slice(0, 2), ['23:30', '23:45']); assert.ok(hms.includes('01:00') && hms.includes('02:00') && !hms.includes('02:15'), '可约次日凌晨到时段结束');
+  const one = opts.find((o) => o.hm === '01:00'); assert.equal(one.label, '次日 01:00'); assert.equal(one.at, util.cnTs('2026-11-27', '01:00'));
+  // 后端口径：凌晨时刻必须早于“现在−10分钟”，否则算今天
+  opts = st.pickupOptions(night, util.cnTs('2026-11-26', '19:00')); assert.equal(opts[0].label, '今天 19:00'); assert.ok(opts.some((o) => o.label === '次日 00:30'));
+  // 不营业时不列次日；只列今天营业时段内
+  opts = st.pickupOptions(night, util.cnTs('2026-11-26', '15:00')); assert.equal(opts[0].hm, '18:00'); assert.ok(!opts.some((o) => /次日/.test(o.label)), '现在不营业时不接受次日凌晨');
+  // 凌晨 01:00 下单：今天 01:00–02:00 属于昨天的跨午夜时段
+  opts = st.pickupOptions(night, util.cnTs('2026-11-27', '01:05')); assert.deepEqual(clone(opts.slice(0, 2).map((o) => o.label)), ['今天 01:15', '今天 01:30']);
+  // 没开营业时段：只能约今天
+  opts = st.pickupOptions({}, util.cnTs('2026-11-26', '23:20')); assert.deepEqual(clone(opts.map((o) => o.hm)), ['23:30', '23:45']);
+  // 页面：选择器用生成的列表；选项提交 hm；过期的选择自动改为尽快
+  const c = harness(); c.app.globalData.settings = night; c.storage.set('cart_v1', { 'menu:takeout': [{ productId: 'p', skuId: 's', name: '卷', skuName: '默认', price: 100, qty: 1 }] });
+  c.api(async (a) => (a === 'wallet' ? { availableBalance: 0 } : { fulfillment: 'pickup', options: [{ fulfillment: 'pickup', available: true }], total: 100 }));
+  const page = c.page('pages/checkout/checkout'); page.data.settings = night;
+  page.updateClock(); assert.equal(page.data.pickupLabels.length, page.data.pickupOptions.length);
+  if (page.data.pickupOptions.length) { page.onPickupTime(ev({}, { value: 0 })); assert.equal(page.data.pickupTime, page.data.pickupOptions[0].hm); }
+  page.setData({ pickupTime: '99:99', pickupLabel: 'x' }); page.updateClock(); assert.equal(page.data.pickupTime, ''); assert.ok(c.events.some((x) => x[0] === 'toast' && /已改为尽快/.test(x[1].title)));
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/checkout/checkout.wxml'), 'utf8');
+  assert.ok(!/mode="time" start="\{\{nowTime\}\}"/.test(wxml) && /range="\{\{pickupLabels\}\}"/.test(wxml), '不再用 mode=time 的 start 卡住凌晨');
+  // 与后端 rules.pickupPlan 的逐个核对在 tools/test/pickup-options.test.js（需要模拟云 SDK）
+ });
+ /* UI3_TESTS_END */
+ await test('P3-7 编辑已有团不带 closed（截团只走列表开关），新开团仍带 closed:false',async()=>{
+  const h=harness(),p=h.page('admin/group-edit/group-edit');h.api(()=>({}));
+  const base={g:{title:'周末团',description:'',cover:'',shipNote:'',freeShipping:false,allowedFulfillments:['express'],defaultCarrier:''},items:[{productId:'p',skuId:'s',name:'可颂',price:'10',stock:''}],startDate:'2026-11-26',startTime:'08:00',endDate:'2026-11-27',endTime:'08:00',closed:false,blocks:[],pickupDate:'',pickupStartTime:'',pickupEndTime:'',shipDate:'',shipTime:'',loaded:true /* fix/ui3 #16：未加载完不能保存 */};
+  p.setData({...base,id:'G1'});await p.save();
+  const edit=h.calls.find(c=>c.action==='saveGroup').params;assert.equal(edit.group._id,'G1');assert.ok(!('closed' in edit.group),'编辑不带 closed');
+  const n=harness(),q=n.page('admin/group-edit/group-edit');n.api(()=>({}));q.setData({...base,id:''});await q.save();
+  assert.equal(n.calls.find(c=>c.action==='saveGroup').params.group.closed,false);
+ });
+ await test('P3-8 自取时间：不选即“尽快”，提交空串；选了的时间原样提交给后端校验',async()=>{
+  const wxml=fs.readFileSync(path.join(ROOT,'pages/checkout/checkout.wxml'),'utf8');assert.ok(wxml.includes("pickupLabel || '尽快（点这里选时间）'"),'未选时间显示“尽快”');
+  const h=harness(),p=h.page('pages/checkout/checkout');p.refreshQuote=()=>{};p.setData({pickupOptions:[{hm:'15:30',label:'今天 15:30'}]});p.onPickupTime(ev({}, {value:0}));assert.equal(p.data.pickupTime,'15:30');/* 选择器改为按营业时段列出的时刻（O16 反馈），提交仍是 HH:MM */p.clearPickupTime();assert.equal(p.data.pickupTime,'');
+ });
+ await test('O19 挑选团购商品时保留团里已被归档、不在候选里的原条目',async()=>{
+  const h=harness(),p=h.page('admin/group-edit/group-edit');h.api(()=>({}));
+  p.setData({candidates:[{key:'p|s',productId:'p',skuId:'s',name:'可颂',originPrice:1000,on:true},{key:'q|s',productId:'q',skuId:'s',name:'吐司',originPrice:800,on:true}],
+   items:[{key:'old|x',productId:'old',skuId:'x',name:'老面包',price:'7',stock:'',sold:3},{key:'p|s',productId:'p',skuId:'s',name:'可颂',price:'9',stock:'',sold:0}]});
+  p.confirmPick();const keys=p.data.items.map(i=>i.key);
+  assert.deepEqual(keys,['old|x','p|s','q|s']);assert.equal(p.data.items[1].price,'9','已选条目保留原团购价');
  });
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

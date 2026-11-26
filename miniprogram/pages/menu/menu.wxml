@@ -19,10 +19,14 @@
     </view>
     <view wx:else class="mail-note small muted ellipsis">结算选择到店自取或跑腿配送</view>
   </view>
+  <view wx:if="{{!status.open}}" class="closed-bar" aria-role="alert">
+    <text class="stamp ink">{{mode === 'dinein' ? '休息中' : '暂停'}}</text><text class="closed-text">{{status.text}}，可以先逛逛</text>
+  </view>
+  <view wx:if="{{refreshError && sections.length}}" class="state-error refresh-bar" aria-role="button" hover-class="tap-dim" bindtap="loadMenu">菜单没更新（{{refreshError}}）· 点这里重试</view>
 
   <view wx:if="{{loading && !sections.length}}" class="loading hand">正在出炉…</view>
   <empty wx:elif="{{loadError && !sections.length}}" plain="{{true}}" text="菜单没拿到，{{loadError}}">
-    <view class="btn small ghost" hover-class="btn-hover" bindtap="loadMenu">再试一次</view>
+    <view class="btn small ghost" hover-class="btn-hover" bindtap="loadMenu" aria-role="button">再试一次</view>
   </empty>
   <empty wx:elif="{{!sections.length}}" text="{{mode === 'takeout' ? '暂时没有可以外卖的商品' : '今天的商品还没上架'}}" />
 
@@ -36,21 +40,30 @@
     </scroll-view>
 
     <!-- 右：商品 -->
-    <scroll-view scroll-y class="goods" scroll-into-view="{{scrollInto}}" scroll-with-animation bindscroll="onGoodsScroll">
+    <scroll-view
+      scroll-y
+      class="goods"
+      scroll-into-view="{{scrollInto}}"
+      scroll-with-animation
+      refresher-enabled
+      refresher-triggered="{{refreshing}}"
+      bindrefresherrefresh="onRefresh"
+      bindscroll="onGoodsScroll"
+    >
       <view id="top"></view>
       <view wx:for="{{sections}}" wx:for-item="sec" wx:for-index="si" wx:key="si" class="section" id="sec-{{si}}">
         <view class="sec-title">{{sec.cat.name}}</view>
-        <view wx:for="{{sec.products}}" wx:for-item="p" wx:key="_id" class="goods-item" hover-class="tap-hover" hover-stay-time="80" data-id="{{p._id}}" bindtap="openDetail">
+        <view wx:for="{{sec.products}}" wx:for-item="p" wx:key="_id" class="goods-item" hover-class="tap-hover" hover-stay-time="80" data-id="{{p._id}}" bindtap="openDetail" aria-role="button">
           <view class="pic-wrap">
-            <image class="pic" src="{{f.img(p.images[0])}}" mode="aspectFill" lazy-load />
+            <image class="pic" src="{{f.thumb(p.images[0])}}" mode="aspectFill" lazy-load />
             <view wx:if="{{p.skus.length === 1 && p.skus[0].stock === 0}}" class="soldout"><text class="stamp ink">售罄</text></view>
           </view>
           <view class="info">
             <text class="name clamp-2">{{p.name}}</text>
             <text class="sub ellipsis">{{p.subtitle}}</text>
             <view class="foot">
-              <price value="{{p.skus[0].price}}" size="sm" />
-              <text wx:if="{{p.skus.length > 1}}" class="from muted">起</text>
+              <price value="{{p.fromPrice}}" size="sm" />
+              <text wx:if="{{p.priceVaries}}" class="from muted">起</text>
               <view class="flex1"></view>
               <view
                 wx:if="{{p.skus.length > 1}}"
@@ -89,14 +102,20 @@
       <price wx:if="{{sum.count}}" value="{{sum.total}}" size="md" />
       <text wx:else class="muted">托盘还是空的</text>
     </view>
-    <view class="btn tray-btn {{sum.count ? '' : 'disabled'}}" aria-role="button" aria-disabled="{{!sum.count}}" hover-class="btn-hover" bindtap="checkout">去结算</view>
+    <view
+      class="btn tray-btn {{sum.count && status.open ? '' : 'disabled'}}"
+      aria-role="button"
+      aria-disabled="{{!sum.count || !status.open}}"
+      hover-class="btn-hover"
+      bindtap="checkout"
+    >{{status.open ? '去结算' : '休息中'}}</view>
   </view>
 
   <!-- 托盘明细：从托盘条上方展开的抽屉，底栏和托盘条都留在外面 -->
   <sheet show="{{cartOpen}}" title="我的托盘" drawer hide-tab-bar="{{false}}" bind:close="closeCart">
     <view class="cart-head"><text class="muted small">共 {{sum.count}} 件</text><text class="link danger" hover-class="tap-dim" aria-role="button" aria-label="清空托盘" bindtap="clearCart">清空</text></view>
     <view wx:for="{{sum.lines}}" wx:key="skuId" class="cart-line">
-      <image class="cart-thumb" aria-hidden="true" src="{{f.img(item.image)}}" mode="aspectFill" />
+      <image class="cart-thumb" aria-hidden="true" src="{{f.thumb(item.image)}}" mode="aspectFill" />
       <view class="flex1 cart-name">
         <view class="clamp-2">{{item.name}}</view>
         <view wx:if="{{item.skuName !== '默认'}}" class="muted small">{{item.skuName}}</view>
@@ -112,7 +131,7 @@
     <block wx:if="{{detail}}">
       <swiper class="d-swiper" indicator-dots="{{detail.images.length > 1}}" indicator-color="{{ui.lineUi}}" indicator-active-color="{{ui.ink}}" circular>
         <swiper-item wx:for="{{detail.images.length ? detail.images : ['']}}" wx:key="*this">
-          <image class="d-img" src="{{f.img(item)}}" mode="aspectFill" data-src="{{item}}" bindtap="previewImg" />
+          <image class="d-img" src="{{f.img(item)}}" mode="aspectFill" data-src="{{item}}" bindtap="previewImg" aria-role="button" aria-label="查看大图" />
         </swiper-item>
       </swiper>
       <view class="d-body">
@@ -152,3 +171,4 @@
     </view>
   </sheet>
 </view>
+<privacy-sheet />

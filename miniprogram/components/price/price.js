@@ -1,3 +1,4 @@
+const { money } = require('../../utils/util');
 // 牛皮纸价签：<price value="{{1200}}" tag />  tag=吊牌样式，否则是纯手写价格
 Component({
   properties: {
@@ -8,8 +9,8 @@ Component({
   },
   observers: {
     'value, origin'(v, o) {
-      const fmt = (f) => { const y = (f || 0) / 100; return Number.isInteger(y) ? String(y) : y.toFixed(2).replace(/0$/, ''); };
-      this.setData({ text: fmt(v), originText: o > v ? fmt(o) : '' });
+      // 与 util.money、fmt.wxs 同一格式（金额格式统一）
+      this.setData({ text: money(v), originText: o > v ? money(o) : '' });
     },
   },
   data: { text: '0', originText: '' },

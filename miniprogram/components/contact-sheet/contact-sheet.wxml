@@ -2,7 +2,7 @@
   <view class="contact">
     <image wx:if="{{settings.contactQrcode}}" class="contact-qr" src="{{settings.contactQrcode}}" mode="aspectFit" show-menu-by-longpress />
     <view wx:if="{{settings.contactQrcode}}" class="muted small">长按二维码添加企业微信</view>
-    <view wx:if="{{settings.contactPhone || settings.phone}}" class="btn block" bindtap="call" hover-class="btn-hover">拨打 {{settings.contactPhone || settings.phone}}</view>
+    <view wx:if="{{settings.contactPhone || settings.phone}}" class="btn block" bindtap="call" hover-class="btn-hover" aria-role="button">拨打 {{settings.contactPhone || settings.phone}}</view>
     <view wx:if="{{!settings.contactPhone && !settings.phone && !settings.contactQrcode}}" class="muted">请到店联系店员</view>
   </view>
 </sheet>

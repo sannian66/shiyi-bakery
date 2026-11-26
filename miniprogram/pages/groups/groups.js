@@ -1,5 +1,6 @@
 const api = require('../../utils/api');
 const { countdown, time, navigate } = require('../../utils/util');
+const { lowest } = require('../../utils/price-range');
 
 const clock = (g, t) => ({ state: g.state === 'ended' || t >= g.endAt ? 'ended' : t < g.startAt ? 'upcoming' : 'active', cd: t < g.startAt ? countdown(g.startAt - t) : countdown(g.endAt - t) });
 
@@ -22,7 +23,12 @@ Page({
       if (seq !== this.loadSeq) return;
       this.raw = raw;
       const t = Date.now();
-      this.setData({ list: raw.map((g) => ({ ...g, ...clock(g, t), endText: time(g.endAt) })) });
+      // “起”价取可售商品最低价（评审2-UI #5）
+      const list = raw.map((g) => {
+        const r = lowest(g.items);
+        return { ...g, ...clock(g, t), endText: time(g.endAt), fromPrice: r.price, fromOrigin: r.origin, priceVaries: r.varies };
+      });
+      this.setData({ list });
     } catch (e) { if (seq === this.loadSeq) this.setData({ loadError: e.message || '网络不太好' }); }
     if (seq === this.loadSeq) this.setData({ loaded: true, loading: false });
   },

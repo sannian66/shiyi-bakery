@@ -4,6 +4,7 @@ const { C, _, bad, now, txn, getDoc, getSettings, str, logError, logFail } = req
 const finance = require('./finance');
 const { requireAdmin, isOwner } = require('./auth');
 const orders = require('./orders');
+const model = require('./order-model');
 const pay = require('./pay');
 const shop = require('../shop.config');
 function publicChange(c) {
@@ -18,6 +19,22 @@ function assertEditable(o) {
   if ((!!o.mock || o.transactionId === 'MOCK') !== pay.isMock()) bad('模拟订单不能在正式模式改单，请先清理测试订单');
   if (!o.pricingPolicy || o.schemaVersion !== 3) bad('历史订单缺少活动快照，请退款后重新下单');
 }
+/**
+ * P2-2：改单后的行按批次记录占用时间（行 reservations）。保留原行未退的批次；减量先去掉最早的几份；
+ * 加量时新增的份数单独记为改单时间这一批，整行退款时补货前的旧批次不会被返还到今天。团购行不涉及每日补货，不记。
+ */
+function withBatches(o, next, previous) {
+  if (next.inventorySource === 'group') return next;
+  const kept = previous ? model.liveBatches(o, previous) : [];
+  const keptQty = kept.reduce((n, b) => n + b.qty, 0);
+  const reservations = next.qty <= keptQty ? model.takeBatches(kept, keptQty - next.qty, next.qty)
+    : [...kept, { qty: next.qty - keptQty, at: next.reservedAt || now() }];
+  return { ...next, reservations };
+}
+function batchOf(line, batches, qty) {
+  const { reservations, ...rest } = line;
+  return { ...rest, qty, ...(batches ? { batches } : {}) };
+}
 async function previewIn(tx, params) {
   const o = await finance.read(tx, 'orders', params.id); assertEditable(o);
   const selection = orders.orderShape(o);
@@ -29,8 +46,12 @@ async function previewIn(tx, params) {
   for (const l of requested) {
     const previous = original.get(l.productId + '|' + l.skuId);
     if (selection.source === 'group' && !(group.items || []).some((x) => x.productId === l.productId && x.skuId === l.skuId)) bad('团购改单只能选择原团内商品');
-    if (previous && l.qty <= previous.qty - (previous.refundedQty || 0)) lines.push({ ...previous, qty: l.qty, refundedQty: 0, refundedAmount: 0 });
-    else lines.push(...await orders.snapshotLines(tx, selection, [l], group, { checkStock: false, originalPrices }));
+    if (previous && l.qty <= previous.qty - (previous.refundedQty || 0)) {
+      lines.push(withBatches(o, { ...previous, qty: l.qty, refundedQty: 0, refundedAmount: 0 }, previous));
+    } else {
+      const fresh = await orders.snapshotLines(tx, selection, [l], group, { checkStock: false, originalPrices });
+      lines.push(...fresh.map((n) => withBatches(o, n, previous)));
+    }
   }
   const nextVersion = (o.version || 0) + 1;
   lines.forEach((l) => { l.lineId = l.productId + ':' + l.skuId + ':v' + nextVersion; });
@@ -43,14 +64,19 @@ async function previewIn(tx, params) {
   const reservedItems = [], returnedItems = [];
   for (const key of new Set([...before.keys(), ...after.keys()])) {
     const old = before.get(key), next = after.get(key); const delta = (next ? next.qty : 0) - (old ? old.qty : 0);
-    if (delta > 0) reservedItems.push({ ...next, qty: delta });
-    if (delta < 0) returnedItems.push({ ...old, qty: -delta });
+    // P2-2：暂占/返还各自带上恰好是哪几份（batches），撤销改单或改单生效返库时按批次判断是否属于补货前的旧批次。
+    if (delta > 0) reservedItems.push(batchOf(next, next.reservations ? next.reservations.slice(-1) : null, delta));
+    const gone = delta < 0 && old.inventorySource !== 'group' ? model.takeBatches(model.liveBatches(o, original.get(key)), 0, -delta) : null;
+    if (delta < 0) returnedItems.push(batchOf(old, gone, -delta));
   }
   const paid = o.paidAmount || o.total;
   // 已退过的运费继续免收：只抵新运费以内的部分，改单后仍记为已退运费，不重复向顾客收取。
   const shippingWaived = Math.min(o.shippingRefundedAmount || 0, nextBill.shippingFee || 0);
   const difference = nextBill.total - shippingWaived - (paid - (o.refundAmount || 0));
-  const quoteToken = crypto.createHash('sha256').update(JSON.stringify({ version: o.version || 0, nextBill, shippingWaived, nextAddress, remark: params.remark === undefined ? o.remark || '' : str(params.remark, 200) })).digest('hex');
+  // O14：指纹只取金额、商品、数量与地址备注；占用时间（reservedAt、批次 at）每次预览都是当时时间，不能进指纹，否则加量改单预览后永远对不上。
+  const untimed = ({ reservedAt, reservations, ...l }) => ({ ...l, batches: (reservations || []).map((b) => b.qty) });
+  const priced = { ...nextBill, items: (nextBill.items || []).map(untimed) };
+  const quoteToken = crypto.createHash('sha256').update(JSON.stringify({ version: o.version || 0, nextBill: priced, shippingWaived, nextAddress, remark: params.remark === undefined ? o.remark || '' : str(params.remark, 200) })).digest('hex');
   return { quoteToken, o, selection, nextBill, shippingWaived, nextAddress, nextRemark: params.remark === undefined ? o.remark || '' : str(params.remark, 200),
     difference, reservedItems, returnedItems, oldGoodsNet: o.items.reduce((s, l) => s + (l.netAmount === undefined ? l.price * l.qty : l.netAmount) - (l.refundedAmount || 0), 0) };
 }
@@ -67,9 +93,11 @@ async function createOrderChange(operator, params) {
   const signature = JSON.stringify({ orderId: params.id, items: params.items, address: params.address, remark: params.remark });
   const c = await txn(async (tx) => {
     const old = await finance.read(tx, 'order_changes', id);
-    if (old) { if (old.signature !== signature) bad('同一次改单请求内容不一致'); return old; }
+    if (old) { if (old.signature !== signature) bad('同一次改单请求内容不一致', 'CHANGE_REQUEST_MISMATCH'); return old; }
     const p = await previewIn(tx, params); const o = p.o;
-    if (params.quoteToken && params.quoteToken !== p.quoteToken) bad('报价已变化，请重新预览后确认');
+    // O14：报价凭证必填，提交前必须先预览并按预览结果确认；缺失或与当前重算不一致都不改单。
+    if (!params.quoteToken) bad('请先预览改单差价再确认');
+    if (params.quoteToken !== p.quoteToken) bad('报价已变化，请重新预览后确认', 'CHANGE_QUOTE_CHANGED');
     // RM3：改单退差价同样计入店员单笔、本单累计与当日累计限额，不能用多次改单拆分绕过。
     const staffCharge = p.difference < 0 ? await finance.chargeStaffRefund(tx, { operator, ownerOk, parts: [{ order: o, amount: -p.difference }] }) : null;
     await finance.ensureLegacyPayment(tx, o);
@@ -178,8 +206,17 @@ async function maintenance({ deadline } = {}) {
         .catch(logFail('change-cancel-defer', c._id));
     }
   }
-  const ready = await C('order_changes').where({ status: 'paid' }).limit(20).get();
-  for (const c of ready.data) { if (!timeLeft()) break; await commitChange(c._id).catch(logFail('change-commit', c._id)); }
+  // P3-2：已补款待生效的改单按创建先后稳定排序；生效失败（如版本不一致）的推迟重查，不让同一批单一直占住队头。
+  const ready = await C('order_changes').where(_.and([{ status: 'paid' }, _.or([{ nextCheckAt: _.exists(false) }, { nextCheckAt: _.lte(t) }])]))
+    .orderBy('createdAt', 'asc').orderBy('_id', 'asc').limit(20).get();
+  for (const c of ready.data) {
+    if (!timeLeft()) break;
+    try { await commitChange(c._id); } catch (e) {
+      await logError('change-commit', c._id, e);
+      await C('order_changes').doc(c._id).update({ data: { nextCheckAt: now() + CHANGE_RETRY_MS, commitError: String(e && e.message || '').slice(0, 100) } })
+        .catch(logFail('change-commit-defer', c._id));
+    }
+  }
   return { changesCancelled: cancelled, changesDeferred: deferred };
 }
 module.exports = { publicChange, previewOrderChange, createOrderChange, commitChange, payChange, confirmChange, cancelOrderChange, maintenance };

@@ -29,7 +29,7 @@
 - 普通点单按每周北京时间时段及临时暂停开放；团购按每团窗口。团购堂食/自取有领取窗口，过期由店员延长或退款；堂食团购到店先核销再制作。
 - 商品保存SKU库存和每日数量。下单事务扣库存，取消事务返库；团购限量/sold独立于普通SKU。产品和旧SKU归档保留返库依据；改团不能抹掉sold或移除已售品。
 - 订单保存行ID、分类、原单价、优惠分摊、费用规则和库存来源快照。原单价不变，新增品用当前价/团价；改单按原活动规则重算差价。
-- 顾客付款后不能改；店铺可在制作/核销/派送/取面单前改商品、数量、地址及备注。团购仅换原团商品。报价确认后锁履约并暂占新增库存；补款/退款成功才生效，15分钟未补款撤销本次修改。
+- 顾客付款后不能改；店铺可在制作/核销/派送/取面单前改商品、数量、地址及备注。团购仅换原团商品。改单 `createOrderChange` 必须带 `previewOrderChange` 返回的 `quoteToken`（指纹只含金额、商品数量、地址备注与订单版本，不含占用时间），缺失或不一致不改单。报价确认后锁履约并暂占新增库存；补款/退款成功才生效，15分钟未补款撤销本次修改。
 - `pendingChangeId`、`pendingRefundId`、`financialLock` 同时受改单、退款和所有履约入口检查。不要在事务外先检查再单独更新。锁期间运单交寄只写 `shippedAt`/`logisticsStatus`；退款落账、合并邮费退款完成、改单生效或撤销解锁时，在同一事务用 `orders.statusAfterUnlock` 补齐 shipped/completed。
 - 事务内读文档统一用 `common.txGet`、事务外用 `getDoc`：只有“不存在”返回 null，网络等异常抛出，不得吞掉。
 - 商品编辑 `saveProduct` 不覆盖库存：已有规格带 `stockBase` 时按“输入值−打开时的值”合并变化量；单独改库存用 `adjustProductStock`（`delta`，或 `stock`+`expectedStock`，不一致返回 `STOCK_CHANGED`）。新建商品/开团带 `requestId` 幂等。
@@ -52,7 +52,7 @@
 - 团购图文用受控块（标题、段落、加粗、图片、排序），不存任意HTML；分类沿用商品分类。分享和接龙按钮紧凑并列；费用仍在结算展示。
 - 联系店家统一 `contact-sheet`，含电话和企业微信二维码。
 - 无底栏页（结算、订单、团购、所有后台及新增会员/故事）放 `<home-btn />`；托盘明细用drawer弹层，保留底栏。
-- `.hand` 是龙藏体固定文案子集，动态商品名不使用。新增文案后运行 `node tools/build-assets.mjs --fonts-only`，只更新字体，保留店主素材。
+- `.hand` 是龙藏体固定文案子集，动态商品名不使用。新增文案后运行 `node tools/build-assets.mjs --fonts-only`，只更新字体，保留店主素材。字体子集写入 `styles/hand-font.js`，由 `utils/font.js` 启动时 `wx.loadFontFace` 全局加载一次（可选 `config.HAND_FONT_URL` https 优先，包内 Data URL 需基础库 3.7.9+，否则楷体回退），不内联进 app.wxss。
 - `hero.png`、`story.jpg` 与 `tools/logo-src/` 是已有素材；不要通过素材生成工具覆盖。其他SVG/PNG由 `tools/art/*.mjs` 生成。
 
 ## 验证与文档

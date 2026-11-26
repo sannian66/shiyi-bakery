@@ -6,7 +6,7 @@
   <view class="skel skel-card"></view>
   <view class="skel skel-card short"></view>
 </view>
-<empty wx:elif="{{!s}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" bindtap="reload" hover-class="btn-hover">重新加载</view></empty>
+<empty wx:elif="{{!s}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" bindtap="reload" hover-class="btn-hover" aria-role="button">重新加载</view></empty>
 <view wx:else class="page">
   <view class="adm-section">店铺</view>
   <view class="card">
@@ -22,7 +22,7 @@
       <text class="field-label">电话</text>
       <input class="field-input" type="number" value="{{s.phone}}" data-k="phone" bindinput="onInput" placeholder="顾客点「联系店家」会拨打" placeholder-class="placeholder" />
     </view>
-    <view class="field" bindtap="chooseLocation" hover-class="tap-dim">
+    <view class="field" bindtap="chooseLocation" hover-class="tap-dim" aria-role="button">
       <text class="field-label">地址</text>
       <text class="field-input {{s.address ? '' : 'placeholder'}}">{{s.address || '在地图上选择'}}</text>
       <text class="op">选位置</text>
@@ -47,7 +47,7 @@
     </picker>
     <view wx:elif="{{heroProducts.length === 10}}" class="small muted hero-tip">已选满 10 个商品，可调整顺序或移除后再添加。</view>
     <view wx:else class="small muted hero-tip">{{products.length ? '所有在售商品均已添加。' : '暂无可选的在售商品，请先上架商品。'}}</view>
-    <view class="field" bindtap="chooseStoryImage" hover-class="tap-dim">
+    <view class="field" bindtap="chooseStoryImage" hover-class="tap-dim" aria-role="button">
       <text class="field-label">故事整图</text>
       <image src="{{s.brandStoryImage || '/images/story.jpg'}}" class="story-thumb" mode="aspectFit" />
       <text class="op">替换</text>
@@ -62,7 +62,7 @@
       <switch color="{{ui.ink}}" checked="{{s.scheduleEnabled}}" data-k="scheduleEnabled" bindchange="onSwitch" />
     </view>
     <view wx:for="{{openingDays}}" wx:for-item="day" wx:key="day" class="opening-day">
-      <view class="between"><text>{{day.name}}</text><text class="op" data-day="{{day.day}}" bindtap="addOpeningSlot" hover-class="tap-dim">+ 时段</text></view>
+      <view class="between"><text>{{day.name}}</text><text class="op" data-day="{{day.day}}" bindtap="addOpeningSlot" hover-class="tap-dim" aria-role="button">+ 时段</text></view>
       <view wx:if="{{!day.slots.length}}" class="small muted">休息</view>
       <view wx:for="{{day.slots}}" wx:for-item="slot" wx:for-index="si" wx:key="si" class="field">
         <picker mode="time" value="{{slot.start}}" data-day="{{day.day}}" data-i="{{si}}" data-k="start" bindchange="onOpeningTime">
@@ -72,7 +72,7 @@
         <picker mode="time" value="{{slot.end}}" data-day="{{day.day}}" data-i="{{si}}" data-k="end" bindchange="onOpeningTime">
           <view class="picker-box">{{slot.end}}</view>
         </picker>
-        <text class="op" data-day="{{day.day}}" data-i="{{si}}" bindtap="removeOpeningSlot" hover-class="tap-dim">删除</text>
+        <text class="op" data-day="{{day.day}}" data-i="{{si}}" bindtap="removeOpeningSlot" hover-class="tap-dim" aria-role="button">删除</text>
       </view>
     </view>
     <view class="small muted">仅控制普通点单；团购预售按开团时间，已付款订单继续处理。</view>
@@ -88,7 +88,7 @@
       <text class="field-label">恢复时间</text>
       <picker mode="date" value="{{pauseDate}}" bindchange="onPauseDate"><view class="picker-box">{{pauseDate || '手动恢复'}}</view></picker>
       <picker wx:if="{{pauseDate}}" mode="time" value="{{pauseTime}}" bindchange="onPauseTime">{{pauseTime}}</picker>
-      <text wx:if="{{pauseDate}}" class="op" bindtap="clearPauseUntil" hover-class="tap-dim">手动恢复</text>
+      <text wx:if="{{pauseDate}}" class="op" bindtap="clearPauseUntil" hover-class="tap-dim" aria-role="button">手动恢复</text>
     </view>
   </view>
   <view class="adm-section">首页公告（店主的话）</view>
@@ -117,13 +117,13 @@
     <view wx:for="{{reduces}}" wx:key="index" class="field">
       <text class="field-label">满</text>
       <input class="field-input" type="digit" value="{{item.over}}" data-i="{{index}}" data-k="over" bindinput="onReduce" placeholder="元" placeholder-class="placeholder" />
-      <text class="field-label" style="width: auto; margin: 0 12rpx">减</text>
+      <text class="field-label label-inline">减</text>
       <input class="field-input" type="digit" value="{{item.off}}" data-i="{{index}}" data-k="off" bindinput="onReduce" placeholder="元" placeholder-class="placeholder" />
-      <text class="op" data-i="{{index}}" bindtap="delReduce" hover-class="tap-dim">删</text>
+      <text class="op" data-i="{{index}}" bindtap="delReduce" hover-class="tap-dim" aria-role="button">删</text>
     </view>
     <view wx:if="{{!reduces.length}}" class="muted small">还没有满减，点下面加一档</view>
-    <view class="op" style="margin-top: 16rpx" bindtap="addReduce" hover-class="tap-dim">+ 加一档</view>
-    <view class="field-tip" style="margin-top: 14rpx; line-height: 1.7">只按商品金额算，运费不参与；堂食、自取、外卖、接龙各按自己的订单算，不凑单、不叠加。</view>
+    <view class="op mt-2" bindtap="addReduce" hover-class="tap-dim" aria-role="button">+ 加一档</view>
+    <view class="field-tip tip-loose">只按商品金额算，运费不参与；堂食、自取、外卖、接龙各按自己的订单算，不凑单、不叠加。</view>
   </view>
 
   <view class="adm-section">外卖配送（按距离）</view>
@@ -132,12 +132,12 @@
     <view wx:for="{{tiers}}" wx:key="index" class="field">
       <text class="field-label">最远</text>
       <input class="field-input" type="digit" value="{{item.maxKm}}" data-i="{{index}}" data-k="maxKm" bindinput="onTier" placeholder="公里" placeholder-class="placeholder" />
-      <text class="field-label" style="width: auto; margin: 0 12rpx">收</text>
+      <text class="field-label label-inline">收</text>
       <input class="field-input" type="digit" value="{{item.fee}}" data-i="{{index}}" data-k="fee" bindinput="onTier" placeholder="元" placeholder-class="placeholder" />
-      <text class="op" data-i="{{index}}" bindtap="delTier" hover-class="tap-dim">删</text>
+      <text class="op" data-i="{{index}}" bindtap="delTier" hover-class="tap-dim" aria-role="button">删</text>
     </view>
     <view wx:if="{{!tiers.length}}" class="muted small">还没有配送范围，点下面加一档</view>
-    <view class="op" style="margin-top: 16rpx" bindtap="addTier" hover-class="tap-dim">+ 加一档</view>
+    <view class="op mt-2" bindtap="addTier" hover-class="tap-dim" aria-role="button">+ 加一档</view>
     <view class="field">
       <text class="field-label">最远接单</text>
       <input class="field-input" type="digit" value="{{deliveryMaxKm}}" data-k="deliveryMaxKm" bindinput="onMoney" placeholder="公里，超范围普通点单只能自取" placeholder-class="placeholder" />
@@ -154,11 +154,11 @@
       <text class="field-label">电话</text>
       <input class="field-input" value="{{s.contactPhone}}" data-k="contactPhone" bindinput="onInput" placeholder="默认用上面的电话" placeholder-class="placeholder" />
     </view>
-    <view class="field" bindtap="chooseQr" hover-class="tap-dim">
+    <view class="field" bindtap="chooseQr" hover-class="tap-dim" aria-role="button">
       <text class="field-label">企微二维码</text>
-      <image wx:if="{{s.contactQrcode}}" src="{{s.contactQrcode}}" mode="aspectFit" style="width: 120rpx; height: 120rpx" />
+      <image class="qr-thumb" wx:if="{{s.contactQrcode}}" src="{{s.contactQrcode}}" mode="aspectFit" />
       <text wx:else class="field-input placeholder">点这里上传</text>
-      <text wx:if="{{s.contactQrcode}}" class="op" catchtap="clearQr" hover-class="tap-dim">删</text>
+      <text wx:if="{{s.contactQrcode}}" class="op" catchtap="clearQr" hover-class="tap-dim" aria-role="button">删</text>
     </view>
   </view>
 
@@ -169,9 +169,9 @@
       <picker class="field-input" mode="time" value="{{s.autoRestockTime || '07:00'}}" bindchange="onRestockTime">
         <text wx:if="{{s.autoRestockTime}}">每天 {{s.autoRestockTime}}</text><text wx:else class="placeholder">不自动（点这里选时间）</text>
       </picker>
-      <text wx:if="{{s.autoRestockTime}}" class="op" bindtap="clearRestockTime" hover-class="tap-dim">关掉</text>
+      <text wx:if="{{s.autoRestockTime}}" class="op" bindtap="clearRestockTime" hover-class="tap-dim" aria-role="button">关掉</text>
     </view>
-    <view class="field-tip" style="margin-top: 14rpx; line-height: 1.7">到点后，填了「每日数量」的商品库存会自动恢复成每日数量，相当于帮你点一次「一键补货」，会有一两分钟的误差。选的时间如果今天已经过了，从明天开始。</view>
+    <view class="field-tip tip-loose">到点后，填了「每日数量」的商品库存会自动恢复成每日数量，相当于帮你点一次「一键补货」，会有一两分钟的误差。选的时间如果今天已经过了，从明天开始。</view>
   </view>
 
   <block wx:if="{{isOwner}}">
@@ -181,35 +181,36 @@
       <view wx:for="{{topups}}" wx:key="index" class="field">
         <text class="field-label">充值（元）</text>
         <input class="field-input" type="digit" value="{{item.yuan}}" data-i="{{index}}" bindinput="onTopup" />
-        <text class="op" data-i="{{index}}" bindtap="deleteTopup" hover-class="tap-dim">删</text>
+        <text class="op" data-i="{{index}}" bindtap="deleteTopup" hover-class="tap-dim" aria-role="button">删</text>
       </view>
-      <view class="op" bindtap="addTopup" hover-class="tap-dim">+ 充值档位</view>
+      <view class="op" bindtap="addTopup" hover-class="tap-dim" aria-role="button">+ 充值档位</view>
       <view class="small muted">等额到账；配置至少一个有效档位后才能开放充值。</view>
       <view wx:for="{{levels}}" wx:key="id" class="field">
         <input class="field-input" value="{{item.name}}" data-i="{{index}}" data-k="name" bindinput="onLevel" placeholder="等级名称" />
         <input class="field-input" type="digit" value="{{item.thresholdYuan}}" data-i="{{index}}" data-k="thresholdYuan" bindinput="onLevel" placeholder="净消费门槛（元）" />
-        <text class="op" data-i="{{index}}" bindtap="deleteLevel" hover-class="tap-dim">删</text>
+        <text class="op" data-i="{{index}}" bindtap="deleteLevel" hover-class="tap-dim" aria-role="button">删</text>
       </view>
-      <view class="op" bindtap="addLevel" hover-class="tap-dim">+ 会员等级</view>
+      <view class="op" bindtap="addLevel" hover-class="tap-dim" aria-role="button">+ 会员等级</view>
       <view class="small muted">按累计商品净消费升级，已获得等级保留；不配置时为普通会员。</view>
     </view>
   </block>
   <view class="adm-section">商品标签打印</view>
   <view class="card">
-    <view class="between" bindtap="labelPrinter" hover-class="tap-dim"><text>连接店内标签打印机</text><text class="op">设置 ›</text></view>
-    <view class="small muted" style="margin-top:16rpx">Windows电脑连接芯烨XP-246B，使用40×30mm标签纸；店员在订单详情手动打印。</view>
+    <view class="between" bindtap="labelPrinter" hover-class="tap-dim" aria-role="button"><text>连接店内标签打印机</text><text class="op">设置 ›</text></view>
+    <view class="small muted mt-2">Windows电脑连接芯烨XP-246B，使用40×30mm标签纸；店员在订单详情手动打印。</view>
   </view>
   <block wx:if="{{isOwner}}">
     <view class="adm-section">数据安全</view>
     <view class="card">
-      <view class="between" bindtap="checkDbRules" hover-class="tap-dim"><text>检查数据库权限</text><text class="op">检查 ›</text></view>
-      <view class="small {{dbCheckWarn ? 'warn-text' : 'muted'}}" style="margin-top:16rpx">{{dbCheck || '确认顾客无法绕过小程序直接读取订单、资金和店员数据。新建环境或新增集合后点一次。'}}</view>
+      <view class="between" bindtap="checkDbRules" hover-class="tap-dim" aria-role="button"><text>检查数据库权限</text><text class="op">检查 ›</text></view>
+      <view class="small mt-2 {{dbCheckWarn ? 'warn-text' : 'muted'}}">{{dbCheck || '确认顾客无法绕过小程序直接读取订单、资金和店员数据。新建环境或新增集合后点一次。'}}</view>
     </view>
   </block>
   <view class="bottom-bar-space"></view>
   <view class="bottom-bar">
     <text class="small flex1 {{dirty ? 'warn-text' : 'muted'}}">{{dirty ? '有改动未保存' : '已是最新'}}</text>
-    <view class="btn" bindtap="save" hover-class="btn-hover">保存</view>
+    <view class="btn" bindtap="save" hover-class="btn-hover" aria-role="button">保存</view>
   </view>
 </view>
 <home-btn />
+<privacy-sheet />

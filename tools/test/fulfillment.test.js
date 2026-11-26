@@ -358,3 +358,55 @@ test('定时worker禁止顾客直接调用，HTTP回调透传原body给签名验
   assert.equal(mock.__state.functionCalls.at(-1).data.body, raw);
   await worker.main({ Type: 'Timer' }); assert.equal(mock.__state.functionCalls.at(-1).data.action, '__fulfillmentWorker');
 });
+
+test('P3-1 取消待确认/异常的运单：迟到的打印成功回调只记打印时间，不改回待揽收，也不能点交寄', async () => {
+  for (const held of ['cancellation_check', 'exception']) {
+    await seedOrder('late-' + held, { address: { ...address(), detail: '地址' + held } }); const b = await batch(['late-' + held], { requestId: 'late-' + held });
+    await fulfillment.runShipmentBatch('staff', { id: b._id });
+    const id = b.shipments[0]._id;
+    await db.collection('shipments').doc(id).update({ data: { state: held, printedAt: 0, error: '人工核对中' } });
+    await fulfillment.handleCallback(printCallback(await read('shipments', id)));
+    const after = await read('shipments', id);
+    assert.equal(after.state, held); assert.ok(after.printedAt > 0); assert.equal(after.error, '人工核对中');
+    await assert.rejects(fulfillment.markShipmentHandover('staff', { id }), /不能确认交寄/);
+  }
+});
+
+test('P3-6 核销小程序码按订单复用：重复调用只生成、上传一次', async () => {
+  const o = await seedOrder('qr-reuse', { fulfillment: 'pickup', readyAt: clock - 1000 });
+  const cloud = require('../../cloudfunctions/api/lib/common').cloud;
+  const realGen = cloud.openapi.wxacode.getUnlimited, realUp = cloud.uploadFile; let gens = 0, ups = 0;
+  cloud.openapi.wxacode.getUnlimited = async (p) => { gens++; return realGen(p); };
+  cloud.uploadFile = async (p) => { ups++; return realUp(p); };
+  try {
+    const a = await fulfillment.verificationQrcode('customer', { id: o._id });
+    const b = await fulfillment.verificationQrcode('customer', { id: o._id });
+    assert.equal(a.fileID, b.fileID); assert.equal(gens, 1); assert.equal(ups, 1);
+    assert.equal((await read('orders', o._id)).verificationQrFileId, a.fileID);
+  } finally { cloud.openapi.wxacode.getUnlimited = realGen; cloud.uploadFile = realUp; }
+});
+
+test('P3-5 店员“取走”受领取窗口约束，核销记录与扫码核销同用订单 id 作键', async () => {
+  const admin = require('../../cloudfunctions/api/lib/admin');
+  await seedOrder('serve-late', { fulfillment: 'pickup', readyAt: clock - 1000, pickupStartAt: clock - 7200e3, pickupEndAt: clock - 60e3 });
+  await assert.rejects(admin.serveOrder({ id: 'serve-late' }, 'staff'), /超过约定的领取时间/);
+  const o = await seedOrder('serve-ok', { fulfillment: 'pickup', readyAt: clock - 1000 });
+  await admin.serveOrder({ id: 'serve-ok' }, 'staff');
+  const v = await read('verifications', 'serve-ok');
+  assert.equal(v.orderId, 'serve-ok'); assert.equal(v.code, o.verificationCode || ''); assert.equal(v.via, 'serve');
+  assert.equal(v.manual, true); assert.equal(v.reason, '店员手工确认出餐/取走', 'O15 手工确认记默认原因');
+  assert.equal((await read('orders', 'serve-ok')).status, 'completed');
+});
+
+test('O15 手工出餐带原因写入核销记录；扫码核销标 via=scan；已扫码核销的单不再写第二条记录', async () => {
+  const admin = require('../../cloudfunctions/api/lib/admin');
+  await seedOrder('serve-why', { fulfillment: 'pickup', readyAt: clock - 1000 });
+  await admin.completeOrder({ id: 'serve-why', reason: '顾客手机没电，核对手机号后取走' }, 'staff');
+  assert.equal((await read('verifications', 'serve-why')).reason, '顾客手机没电，核对手机号后取走');
+  const scanned = await seedOrder('scan-1', { fulfillment: 'pickup', readyAt: clock - 1000 });
+  await fulfillment.verifyOrder('staff', { code: scanned.verificationCode });
+  const v = await read('verifications', 'scan-1');
+  assert.equal(v.via, 'scan'); assert.equal(v.orderId, 'scan-1');
+  const keys = Object.keys(mock.__store().verifications || {}).filter((k) => k === scanned.verificationCode);
+  assert.equal(keys.length, 0, '不再以核销码作键');
+});
