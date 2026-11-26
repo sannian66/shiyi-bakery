@@ -92,3 +92,12 @@ test('P3-9 到店单超过领取时间未核销：首页提醒（团购按领取
   assert.equal(d.overdueInStoreOrders.find((o) => o._id === 'P1').pickupNo, '012');
   assert.equal(admin.inStoreDeadline({ paidAt: 0 }), 12 * H);
 });
+
+test('P3-6 部分退款后改单满减口径A定为正式口径：代码与项目说明不再标“待确认”（行为用例见 orders5 O5-P2-2A）', () => {
+  const fs = require('fs'), path = require('path');
+  const root = path.resolve(__dirname, '../..');
+  const code = fs.readFileSync(path.join(root, 'cloudfunctions/api/lib/changes.js'), 'utf8');
+  const doc = fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8');
+  assert.ok(!/店主未最终确认/.test(code)); assert.match(code, /定为正式口径/);
+  assert.ok(!/口径A，待店主确认/.test(doc)); assert.match(doc, /口径A，评审4定为正式口径/);
+});
