@@ -16,7 +16,7 @@ const KINDS = {
   failedRefunds: '退款失败待结案', attentionRefunds: '退款多次未成功', stuckRefunds: '退款长时间未完成', lateRefunds: '晚到付款待退回',
   verifyErrors: '付款核验不一致', payerReview: '付款人待核实', unsettledPayments: '微信付款超时未核对', stuckChanges: '改单补款已付未生效',
   balanceHeld: '余额已扣未落账', expireStuck: '超时订单取消失败', reconcileAnomalies: '资金核对差异', wechatBillAnomalies: '微信对账单差异',
-  wechatBillError: '微信对账单未能核对', walletDifferences: '余额与流水不一致', mockSuspicious: '疑似正式环境在模拟收款',
+  wechatBillError: '微信对账单未能核对', walletDifferences: '余额与流水不一致', mockSuspicious: '疑似正式环境在模拟收款', orphanRefunds: '已撤销退款微信仍成功',
 };
 function countsOf(alerts) {
   const out = {};

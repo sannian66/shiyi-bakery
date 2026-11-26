@@ -812,6 +812,17 @@
       ],
       "for": "降级入账、付款人待核实列表与告警（payment-issues，评审3 P2-4）",
       "source": "money4"
+    },
+    {
+      "collection": "refunds",
+      "fields": [
+        {
+          "name": "wechatSuccessAfterClose",
+          "order": "asc"
+        }
+      ],
+      "for": "已撤销/已结束退款微信仍成功告警（finance.fundsAlerts，评审3 P3-1）",
+      "source": "money4"
     }
   ]
 }

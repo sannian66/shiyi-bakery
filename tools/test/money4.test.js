@@ -48,6 +48,11 @@ async function createOrder(openid, p) {
   return orders.createOrder(openid, { ...p, quoteToken: q.quoteToken });
 }
 const create = (qty = 1) => createOrder('alice', { source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty }] });
+async function livePaid(qty = 1) {
+  live(); mock.__state.openid = 'alice';
+  const o = await create(qty); await finance.payOrder('alice', { id: o._id });
+  mock.__state.paidOrders.add(o._id); await finance.verifyPayment(o._id); return store().orders[o._id];
+}
 // 微信 V2 交易对账单（字段以 ` 开头）
 const yuanOf = (f) => '`' + (f / 100).toFixed(2);
 const HEAD = '交易时间,公众账号ID,商户号,特约商户号,设备号,微信订单号,商户订单号,用户标识,交易类型,交易状态,付款银行,货币种类,应结订单金额,代金券金额,商品名称,商户数据包,手续费,费率,订单金额,费率备注';
@@ -406,4 +411,48 @@ test('P2-2 定时维护包含资金提醒子任务；覆盖退款失败、余额
   const r = await api.main({ Type: 'timer' });
   assert.equal(r.tasks.alerts.ok, true);
   assert.equal(pushState().lastPush.status, 'no_template');
+});
+
+// ---------- P3-1：退款租约过期后的二次守卫 ----------
+test('P3-1 租约在提交微信退款前被接管（店主已撤销）：不再向微信提交；租约仍是自己的照常提交', async () => {
+  const o = await livePaid();
+  let taken = false;
+  mock.__state.getHook = (coll) => {
+    // processAllocation 读付款记录时，模拟原进程超时、店主抢到租约并撤销
+    const r = Object.values(store().refunds || {})[0];
+    if (coll === 'payments' && r && r.processingToken && !taken) {
+      taken = true; r.processingToken = 'resolve-other'; r.processingUntil = Date.now() + 60e3; r.status = 'cancelled';
+      r.allocations = r.allocations.map((a) => ({ ...a, status: 'cancelled' }));
+    }
+    return null;
+  };
+  const r = await finance.refundOrder('boss', { id: o._id, items: [{ lineId: o.items[0].lineId, qty: 1 }], requestId: 'lease1' });
+  mock.__state.getHook = null;
+  assert.ok(taken);
+  assert.equal(r.status, 'cancelled');
+  assert.ok(!mock.__state.payCalls.some((c) => c.refund), '没有向微信提交退款');
+  assert.equal(store().payments[o._id].refundedAmount, 0);
+  const b = await livePaid();
+  const ok = await finance.refundOrder('boss', { id: b._id, items: [{ lineId: b.items[0].lineId, qty: 1 }], requestId: 'lease2' });
+  assert.equal(ok.status, 'success');
+});
+
+test('P3-1 微信成功回来时退款单已撤销：不在撤销单上记成功、不改付款已退额，标记并进首页告警', async () => {
+  const o = await livePaid();
+  mock.__state.refundStatuses = new Map(); // 提交后查询为处理中
+  const realRefund = mock.cloudPay.refund;
+  mock.cloudPay.refund = async (p) => { const res = await realRefund.call(mock.cloudPay, p); mock.__state.refundStatuses.set(p.outRefundNo, 'PROCESSING'); return res; };
+  const r = await finance.refundOrder('boss', { id: o._id, items: [{ lineId: o.items[0].lineId, qty: 1 }], requestId: 'orph' });
+  mock.cloudPay.refund = realRefund;
+  assert.equal(r.status, 'processing');
+  // 店主撤销后（模拟：直接改为已撤销），旧进程拿到微信成功结果
+  await C('refunds').doc(r._id).update({ data: { status: 'cancelled', allocations: r.allocations.map((a) => ({ ...a, status: 'cancelled' })) } });
+  await finance.completeAllocation(r._id, 0, null, { status: 'SUCCESS', amount: 1200, successAt: Date.now() });
+  const after = store().refunds[r._id];
+  assert.equal(after.allocations[0].status, 'cancelled');
+  assert.ok(after.wechatSuccessAfterClose > 0);
+  assert.equal(store().payments[o._id].refundedAmount, 0);
+  const a = await finance.fundsAlerts();
+  assert.equal(a.orphanRefunds, 1); assert.match(a.text, /商户平台核对/);
+  assert.ok(Object.values(store().errors || {}).some((e) => e.code === 'SUCCESS_AFTER_CLOSE' || (e.error && e.error.code) === 'SUCCESS_AFTER_CLOSE' || JSON.stringify(e).includes('SUCCESS_AFTER_CLOSE')));
 });

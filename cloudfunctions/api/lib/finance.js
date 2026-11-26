@@ -642,9 +642,11 @@ function wxRefundFacts(wx) {
   return { ...(wx.successAt ? { wxSuccessAt: wx.successAt } : {}), ...(wx.amount !== null && wx.amount !== undefined ? { wxRefundFee: wx.amount } : {}) };
 }
 async function completeAllocation(refundId, index, offline, wx) {
-  await txn(async (tx) => {
+  const closed = await txn(async (tx) => {
     const r = await read(tx, 'refunds', refundId); const a = r && r.allocations[index];
-    if (!r || !a || allocDone(a)) return;
+    if (!r || !a || allocDone(a)) return '';
+    // 评审3 P3-1：租约过期后退款单可能已被店主撤销或已结束：不在已撤销/已结束的单上记成功，改为标记待核对（下方告警）。
+    if (!['processing', 'failed'].includes(r.status) || a.status === 'cancelled') return r.status;
     const p = await read(tx, 'payments', a.paymentId); if (!p) bad('退款付款记录需要核对');
     let walletReturned = p.walletReturned || {};
     if (a.method === 'balance') walletReturned = await restoreWallet(tx, p, a.amount);
@@ -660,7 +662,12 @@ async function completeAllocation(refundId, index, offline, wx) {
       cashDelta: live ? -a.amount : 0, walletDelta: a.method === 'balance' ? a.amount : 0, ...(offline ? { offline: true, operator: offline.operator } : {}),
       mock: !!p.mock || p.transactionId === 'MOCK',
       note: offline ? '线下已退：' + offline.note : r.reason || (r.purpose === 'topup' ? '充值本金退款' : '订单退款') });
+    return '';
   });
+  if (closed && !offline) {
+    await C('refunds').doc(refundId).update({ data: { wechatSuccessAfterClose: now(), wechatSuccessIndex: index } }).catch(logFail('refund-orphan', refundId));
+    await logError('refund', refundId, { code: 'SUCCESS_AFTER_CLOSE', message: '退款单已' + closed + '，微信侧却显示成功，请到商户平台核对' });
+  }
 }
 async function inventoryReturnAvailable(tx, o, items) {
   if (model.orderShape(o).source === 'group') {
@@ -768,7 +775,7 @@ async function succeeded(refundId, i, q, a) {
   if (amountMismatch(q, a)) return mismatchFailure(q, a);
   await completeAllocation(refundId, i, null, q); return { ok: true };
 }
-async function processAllocation(refundId, r, i) {
+async function processAllocation(refundId, r, i, token) {
   let a = r.allocations[i];
   const p = await getDoc('payments', a.paymentId);
   if (!p) return { failed: { code: 'NO_PAYMENT', msg: '原付款记录缺失，请核对' } };
@@ -781,6 +788,8 @@ async function processAllocation(refundId, r, i) {
     a = await rotateRefundNo(refundId, i, a.refundNo);
     if (allocDone(a)) return { ok: true };
   }
+  // 评审3 P3-1：提交微信退款前确认租约仍是自己的（并续租）；租约已被店主结案等接管就停下，不再提交。
+  if (token && !await renewRefundLease(refundId, token)) return { leaseLost: true };
   await patchAllocation(refundId, i, (x) => ({ submittedAt: x.submittedAt || now() }));
   try {
     await pay.refund({ orderNo: p.paymentNo, refundNo: a.refundNo, total: p.amount, amount: a.amount, reason: r.reason });
@@ -854,9 +863,10 @@ async function processRefund(refundId) {
       if (allocDone(r.allocations[i])) { results.push({ ok: true }); continue; }
       // R2 P3-6：每笔分配前续租（最坏 3 次微信调用），租约被别人接管就停下，不并行提交同一笔退款。
       if (i > 0 && !await renewRefundLease(refundId, token)) return;
-      try { results.push(await processAllocation(refundId, r, i)); } catch (e) {
+      try { results.push(await processAllocation(refundId, r, i, token)); } catch (e) {
         results.push({ transient: { code: String(e && e.code || 'ERROR'), msg: String(e && e.message || '退款待核对').slice(0, 120) } });
       }
+      if (results[i].leaseLost) return;
     }
     const fresh = await getDoc('refunds', refundId);
     if (fresh.allocations.every(allocDone)) await finishRefund(refundId);
@@ -1446,7 +1456,7 @@ function reconcileAlert(recon) {
 }
 async function fundsAlerts() {
   const t = now();
-  const [failed, attention, stuck, late, verify, recon, wallet, unsettled, paidChanges, held, expireStuck, bill, review] = await Promise.all([
+  const [failed, attention, stuck, late, verify, recon, wallet, unsettled, paidChanges, held, expireStuck, bill, review, orphan] = await Promise.all([
     C('refunds').where({ status: 'failed' }).count(),
     C('refunds').where({ status: 'processing', needsAttention: true }).count(),
     C('refunds').where({ status: 'processing', createdAt: _.lt(t - 6 * 3600e3) }).count(),
@@ -1461,12 +1471,13 @@ async function fundsAlerts() {
     C('payments').where(_.and([{ status: 'balance_reserved' }, _.or([{ reservedAt: _.lt(t - 10 * 60e3) },
       _.and([{ reservedAt: _.exists(false) }, { createdAt: _.lt(t - 10 * 60e3) }])])])).count(),
     C('orders').where({ status: 'unpaid', expireCheckFails: _.gte(3) }).count(), wxbill.alert(),
-    C('payments').where({ status: 'paid', reviewRequired: true }).count()]);
+    C('payments').where({ status: 'paid', reviewRequired: true }).count(),
+    C('refunds').where({ wechatSuccessAfterClose: _.gt(0) }).count()]);
   const alerts = { failedRefunds: failed.total, attentionRefunds: attention.total, stuckRefunds: stuck.total, lateRefunds: late.total,
     verifyErrors: verify.total, ...reconcileAlert(recon),
     walletDifferences: wallet && (wallet.differences || []).length || 0, legacyBalances: wallet && (wallet.legacy || []).length || 0,
     unsettledPayments: unsettled.total, stuckChanges: paidChanges.total, balanceHeld: held.total, expireStuck: expireStuck.total, ...bill,
-    payerReview: review.total };
+    payerReview: review.total, orphanRefunds: orphan.total };
   // R2 P3-9：正在模拟收款、且环境 ID 不像测试环境（只靠 settings/secret 确认）时作为资金告警，提醒店主确认不是正式环境。
   alerts.mockPay = pay.isMock(); alerts.mockSuspicious = alerts.mockPay && !pay.mockEnvLooksTest();
   const parts = [];
@@ -1475,6 +1486,7 @@ async function fundsAlerts() {
   if (alerts.balanceHeld) parts.push(alerts.balanceHeld + ' 笔余额已扣但订单未落账');
   if (alerts.expireStuck) parts.push(alerts.expireStuck + ' 笔超时订单多次取消失败（库存仍占用，可能已付款），请到资金页「需要核实的付款」结案');
   if (alerts.unsettledPayments) parts.push(alerts.unsettledPayments + ' 笔已发起微信付款超时未核对（可能已收款未入账）');
+  if (alerts.orphanRefunds) parts.push(alerts.orphanRefunds + ' 笔已撤销或已结束的退款微信仍显示成功（钱可能已退出），请到商户平台核对');
   if (alerts.failedRefunds) parts.push(alerts.failedRefunds + ' 笔退款失败待结案');
   if (alerts.attentionRefunds + alerts.stuckRefunds) parts.push(Math.max(alerts.attentionRefunds, alerts.stuckRefunds) + ' 笔退款长时间未完成');
   if (alerts.lateRefunds) parts.push(alerts.lateRefunds + ' 笔晚到付款待退回');
