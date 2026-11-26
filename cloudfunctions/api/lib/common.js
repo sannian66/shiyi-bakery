@@ -60,7 +60,10 @@ function isNotFound(e) {
   if (NOT_FOUND_CODES.includes(e.errCode) || NOT_FOUND_CODES.includes(e.code)) return true;
   return /cannot find document|does not exist|not exists?\b|document.*not found|collection.*not (exist|found)|不存在/i.test(String(e.errMsg || e.message || ''));
 }
+// 空 id 的文档不可能存在：直接当“不存在”，不把空 id 交给 SDK（真实 SDK 对空 docId 抛参数错误，会变成 500）。
+const blankId = (id) => id === undefined || id === null || String(id) === '';
 async function getDoc(coll, id) {
+  if (blankId(id)) return null;
   try {
     const r = await C(coll).doc(String(id)).get();
     return r.data || null;
@@ -71,6 +74,7 @@ async function getDoc(coll, id) {
 }
 /** 事务内读单个文档：不存在返回 null，其他异常抛出让事务整体失败。 */
 async function txGet(tx, coll, id) {
+  if (blankId(id)) return null;
   try {
     const r = await tx.collection(coll).doc(String(id)).get();
     return r && r.data || null;
