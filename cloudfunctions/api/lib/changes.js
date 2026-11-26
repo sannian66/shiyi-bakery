@@ -10,7 +10,7 @@ const shop = require('../shop.config');
 function publicChange(c) {
   return { _id: c._id, id: c._id, orderId: c.orderId, status: c.status, difference: c.difference, total: c.nextBill.total,
     nextItems: c.nextBill.items, nextAddress: c.nextAddress, nextRemark: c.nextRemark, expireAt: c.expireAt,
-    paymentId: c.paymentId || '', refundId: c.refundId || '', createdAt: c.createdAt, appliedAt: c.appliedAt || 0 };
+    paymentId: c.paymentId || '', refundId: c.refundId || '', createdAt: c.createdAt, appliedAt: c.appliedAt || 0, commitError: c.commitError || '' };
 }
 function assertEditable(o) {
   if (!o || o.status !== 'paid' || o.paidAfterCancel || o.stockReturned) bad('此单不可修改，请走售后退款');
@@ -122,9 +122,15 @@ async function createOrderChange(operator, params) {
     return { _id: id, ...data };
   });
   if (c.status === 'refunding') await finance.processRefund(c.refundId);
-  if (c.status === 'ready' || c.status === 'paid') await commitChange(c._id);
+  // 无差价（或重复请求时已付/已退）直接生效；失败记录并交给维护重试，不把已完成的资金步骤报成失败。
+  if (COMMITTABLE.includes(c.status)) await commitOrDefer(c._id);
   return publicChange(await getDoc('order_changes', c._id));
 }
+/**
+ * 可以生效的改单状态：ready（无差价）、paid（补款已入账）、refunded（退差价已到账）；
+ * 旧数据 refunding 且退款已成功的同样可以生效（O4-P1：退款成功后生效失败不再永久锁单）。
+ */
+const COMMITTABLE = ['ready', 'paid', 'refunded'];
 async function commitChange(id) {
   const settings = await getSettings();
   return txn(async (tx) => {
@@ -132,7 +138,7 @@ async function commitChange(id) {
     if (!c || c.status === 'applied') return false;
     if (c.status === 'refunding') {
       const r = await finance.read(tx, 'refunds', c.refundId); if (!r || r.status !== 'success') return false;
-    } else if (!['ready', 'paid'].includes(c.status)) return false;
+    } else if (!COMMITTABLE.includes(c.status)) return false;
     const o = await finance.read(tx, 'orders', c.orderId);
     if (!o || o.pendingChangeId !== id || (o.version || 0) !== c.oldVersion) bad('改单版本不一致，请保持暂停并核对');
     await orders.adjustStock(tx, o, c.returnedItems, 'return');
@@ -193,6 +199,42 @@ async function cancelOrderChange(operator, { id }, system = false) {
   return { ok: true };
 }
 const CHANGE_RETRY_MS = 5 * 60e3;
+const REFUNDING_CHECK_MS = 10 * 60e3; // 退差价发起 10 分钟后仍是 refunding 才去核对（正常流程几秒内完成）
+const CHANGE_RETRY_MAX_MS = 2 * 3600e3;
+/** 生效失败的退避：5 分钟起翻倍，最长 2 小时；连续失败次数落库供首页告警。 */
+const commitBackoff = (fails) => Math.min(CHANGE_RETRY_MAX_MS, CHANGE_RETRY_MS * 2 ** Math.max(0, fails - 1));
+async function deferCommit(c, e) {
+  await logError('change-commit', c._id, e);
+  const fails = (c.commitFails || 0) + 1;
+  await C('order_changes').doc(c._id).update({ data: { nextCheckAt: now() + commitBackoff(fails), commitError: String(e && e.message || '改单生效失败').slice(0, 100),
+    commitFails: fails, commitFailedAt: now() } }).catch(logFail('change-commit-defer', c._id));
+}
+/**
+ * O4-P1：钱已经动了（补款入账或退差价成功）之后再让改单生效。生效失败不向上抛（钱已到账，不能让调用方以为没退/没收），
+ * 记录 commitError 并按退避交给维护重试；维护和首页告警都按状态扫描，不会漏掉。
+ */
+async function commitOrDefer(id) {
+  try { return await commitChange(id); } catch (e) {
+    const c = await getDoc('order_changes', id).catch(logFail('change-commit-read', id));
+    if (c) await deferCommit(c, e); else await logError('change-commit', id, e);
+    return false;
+  }
+}
+/** 退差价确认成功：改单从 refunding 标为 refunded（事务内、幂等），之后由生效或维护推进；供 finance 退款落账事务调用。 */
+async function markRefundedIn(tx, changeId, refundId) {
+  const c = await finance.read(tx, 'order_changes', changeId);
+  if (!c || c.status !== 'refunding' || c.refundId !== refundId) return false;
+  await tx.collection('order_changes').doc(changeId).update({ data: { status: 'refunded', refundedAt: now() } });
+  return true;
+}
+/** 旧数据：停在 refunding 的改单，退款已成功就补标 refunded；退款仍在处理返回 false。 */
+async function syncRefunded(c) {
+  return txn(async (tx) => {
+    const r = await finance.read(tx, 'refunds', c.refundId);
+    if (!r || r.status !== 'success') return false;
+    return markRefundedIn(tx, c._id, c.refundId);
+  });
+}
 async function maintenance({ deadline } = {}) {
   const t = now(); let cancelled = 0, deferred = 0;
   const timeLeft = () => !deadline || now() < deadline;
@@ -208,18 +250,30 @@ async function maintenance({ deadline } = {}) {
         .catch(logFail('change-cancel-defer', c._id));
     }
   }
-  // P3-2：已补款待生效的改单按创建先后稳定排序；生效失败（如版本不一致）的推迟重查，不让同一批单一直占住队头。
-  // R2 P2-3：失败落库 commitError/commitFails，首页资金告警按「已付超过 30 分钟未生效」提醒店主。
-  const ready = await C('order_changes').where(_.and([{ status: 'paid' }, _.or([{ nextCheckAt: _.exists(false) }, { nextCheckAt: _.lte(t) }])]))
+  // P3-2：待生效的改单按创建先后稳定排序；生效失败（如版本不一致）的按退避推迟，不让同一批单一直占住队头。
+  // R2 P2-3：失败落库 commitError/commitFails，首页资金告警按「钱已动超过 30 分钟未生效」提醒店主。
+  // O4-P1：除补款已付（paid）外，也扫描无差价（ready）、退差价已到账（refunded），以及旧数据里退款已成功却停在 refunding 的改单。
+  let committed = 0;
+  const ready = await C('order_changes').where(_.and([{ status: _.in(COMMITTABLE) }, _.or([{ nextCheckAt: _.exists(false) }, { nextCheckAt: _.lte(t) }])]))
     .orderBy('createdAt', 'asc').orderBy('_id', 'asc').limit(20).get();
   for (const c of ready.data) {
     if (!timeLeft()) break;
-    try { await commitChange(c._id); } catch (e) {
-      await logError('change-commit', c._id, e);
-      await C('order_changes').doc(c._id).update({ data: { nextCheckAt: now() + CHANGE_RETRY_MS, commitError: String(e && e.message || '改单生效失败').slice(0, 100),
-        commitFails: (c.commitFails || 0) + 1, commitFailedAt: now() } }).catch(logFail('change-commit-defer', c._id));
-    }
+    try { if (await commitChange(c._id)) committed++; } catch (e) { await deferCommit(c, e); }
   }
-  return { changesCancelled: cancelled, changesDeferred: deferred };
+  const refunding = await C('order_changes').where(_.and([{ status: 'refunding' }, { createdAt: _.lte(t - REFUNDING_CHECK_MS) },
+    _.or([{ nextCheckAt: _.exists(false) }, { nextCheckAt: _.lte(t) }])])).orderBy('createdAt', 'asc').orderBy('_id', 'asc').limit(20).get();
+  for (const c of refunding.data) {
+    if (!timeLeft()) break;
+    try {
+      if (!(await syncRefunded(c))) {
+        // 退款还在处理（由资金维护推进）：本单稍后再看，不计失败。
+        await C('order_changes').doc(c._id).update({ data: { nextCheckAt: now() + CHANGE_RETRY_MS } }).catch(logFail('change-refunding-defer', c._id));
+        continue;
+      }
+      if (await commitChange(c._id)) committed++;
+    } catch (e) { await deferCommit(c, e); }
+  }
+  return { changesCancelled: cancelled, changesDeferred: deferred, changesCommitted: committed };
 }
-module.exports = { publicChange, previewOrderChange, createOrderChange, commitChange, payChange, confirmChange, cancelOrderChange, maintenance };
+module.exports = { publicChange, previewOrderChange, createOrderChange, commitChange, commitOrDefer, markRefundedIn,
+  payChange, confirmChange, cancelOrderChange, maintenance };

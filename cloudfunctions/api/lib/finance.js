@@ -704,12 +704,14 @@ async function finishRefund(refundId) {
       for (const a of r.allocations) await tx.collection('payments').doc(a.paymentId).update({ data: { automaticRefundRequired: false } });
     } else if (r.purpose === 'topup') await finishTopupRefund(tx, r);
     else if (r.orderId) await finishOrderRefund(tx, r, s.memberLevels);
+    // O4-P1：退差价到账与改单标记 refunded 同一事务：之后即使生效失败或函数被杀，维护也能按状态扫到并重试。
+    if (r.purpose === 'change' && r.changeId) await require('./changes').markRefundedIn(tx, r.changeId, refundId);
     const offline = r.allocations.some((a) => a.status === 'offline');
     await tx.collection('refunds').doc(refundId).update({ data: { status: 'success', finishedAt: now(), processingUntil: 0, error: '',
       nextCheckAt: 0, needsAttention: false, ...(offline ? { resolution: 'offline' } : {}) } });
   });
   const r = await getDoc('refunds', refundId);
-  if (r && r.status === 'success' && r.purpose === 'change') await require('./changes').commitChange(r.changeId);
+  if (r && r.status === 'success' && r.purpose === 'change') await require('./changes').commitOrDefer(r.changeId);
 }
 /** 微信确认原退款号已关闭/不存在后换新子退款号（旧号记入 previousRefundNos），事务内防并发。 */
 async function rotateRefundNo(refundId, i, expectNo) {
@@ -1433,7 +1435,7 @@ async function fundsAlerts() {
     C('payments').where(_.and([{ status: 'unpaid' }, { environment: 'live' }, { expireAt: _.lt(t - SWEEP_ALERT_MS) }, { sweptAt: _.exists(false) },
       _.or([{ initiatedAt: _.gt(0) }, { initiatingAt: _.gt(0) }])])).count(),
     // R2 P2-3：「已收钱但卡住」：改单补款已付超过 30 分钟仍未生效、余额已扣 10 分钟仍未落账、超时取消连续失败 3 次以上。
-    C('order_changes').where({ status: 'paid', createdAt: _.lt(t - 30 * 60e3) }).count(),
+    C('order_changes').where({ status: _.in(['paid', 'ready', 'refunded']), createdAt: _.lt(t - 30 * 60e3) }).count(),
     C('payments').where(_.and([{ status: 'balance_reserved' }, _.or([{ reservedAt: _.lt(t - 10 * 60e3) },
       _.and([{ reservedAt: _.exists(false) }, { createdAt: _.lt(t - 10 * 60e3) }])])])).count(),
     C('orders').where({ status: 'unpaid', expireCheckFails: _.gte(3) }).count(), wxbill.alert()]);
@@ -1445,7 +1447,7 @@ async function fundsAlerts() {
   alerts.mockPay = pay.isMock(); alerts.mockSuspicious = alerts.mockPay && !pay.mockEnvLooksTest();
   const parts = [];
   if (alerts.mockSuspicious) parts.push('当前环境正在模拟收款（顾客付款不扣钱）且环境 ID 不像测试环境，若是正式环境请立即从 MOCK_ENVS 删除并填写商户号');
-  if (alerts.stuckChanges) parts.push(alerts.stuckChanges + ' 笔改单补款已付但改单未生效');
+  if (alerts.stuckChanges) parts.push(alerts.stuckChanges + ' 笔改单补款已付但改单未生效（含差价已退的改单，订单仍锁定）');
   if (alerts.balanceHeld) parts.push(alerts.balanceHeld + ' 笔余额已扣但订单未落账');
   if (alerts.expireStuck) parts.push(alerts.expireStuck + ' 笔超时订单多次取消失败（库存仍占用，可能已付款）');
   if (alerts.unsettledPayments) parts.push(alerts.unsettledPayments + ' 笔已发起微信付款超时未核对（可能已收款未入账）');
