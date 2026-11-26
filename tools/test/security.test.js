@@ -91,10 +91,11 @@ test('P2-1：模拟测试环境没配密钥时放行，但不信任外部传入�
       await call('__labelPrinterBridge', { request: { action: 'pair', code: 'BADCODE' + i }, clientIp: '10.0.0.' + i }),
     );
   }
-  // 每次换伪造 IP 也共用同一个限流桶：第 6 次被锁
-  assert.match(results[5].msg, /过多/);
+  // 伪造 IP 不建 IP 计数；评审5 P3-3：取不到可信 IP 时按配对码代数计数、不锁人
   const ids = Object.keys(mock.__store().counters || {}).filter((id) => id.startsWith('label-pair-ip-'));
-  assert.equal(ids.length, 1, '伪造 IP 不再各建一个计数');
+  assert.equal(ids.length, 0, '伪造 IP 不各建一个计数');
+  assert.equal(mock.__store().counters['label-pair-noip'].fails, 6);
+  assert.doesNotMatch(results[5].msg, /过多/);
 });
 
 test('P2-1：带密钥时 clientIp 才按 printBridge 信封里的平台 IP 计数', async () => {
@@ -120,7 +121,7 @@ test('P2-1：四个转发云函数都从环境变量带上共享密钥；未配�
   const ctx = mock.getWXContext;
   try {
     mock.getWXContext = () => ({ OPENID: '', SOURCE: 'wx_trigger', CLIENTIP: '9.9.9.9' });
-    await payNotify.main({ outTradeNo: 'O1' });
+    await payNotify.main({ outTradeNo: 'O1', internalKey: KEY }); // 评审5 P3-2：非回调链的旧形态须带密钥
     await logisticsNotify.main({ body: '{}' });
     await printBridge.main({ httpMethod: 'POST', body: JSON.stringify({ action: 'claim' }) });
     await worker.main({ Type: 'Timer' });
@@ -133,6 +134,7 @@ test('P2-1：四个转发云函数都从环境变量带上共享密钥；未配�
     assert.equal(calls[2].data.clientIp, '9.9.9.9');
     delete process.env.INTERNAL_KEY;
     errors = [];
+    mock.getWXContext = () => ({ OPENID: '', SOURCE: 'wx_paycallback' });
     await payNotify.main({ outTradeNo: 'O2' });
     assert.ok(errors.some((e) => /INTERNAL_KEY 未配置/.test(e) && e.includes('payNotify')));
   } finally {

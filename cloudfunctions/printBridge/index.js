@@ -11,6 +11,23 @@ const response = (statusCode, body) => ({
   body: JSON.stringify(body),
 });
 
+// 评审5 P3-3：来访 IP 优先取平台 CLIENTIP，其次 HTTP 访问服务的 requestContext.sourceIp、x-forwarded-for 最后一跳
+// （网关追加的那一跳）、x-real-ip；都没有时传空串，api 改按配对码代数计数，不再全部挤进一个限流桶。
+function header(event, name) {
+  const h = event && event.headers && typeof event.headers === 'object' ? event.headers : {};
+  const k = Object.keys(h).find((x) => x.toLowerCase() === name);
+  return k && typeof h[k] === 'string' ? h[k] : '';
+}
+function clientIpOf(ctx, event) {
+  const rc = event && event.requestContext && typeof event.requestContext === 'object' ? event.requestContext : {};
+  const xff = header(event, 'x-forwarded-for')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const ip = ctx.CLIENTIP || rc.sourceIp || xff[xff.length - 1] || header(event, 'x-real-ip') || '';
+  return String(ip).slice(0, 64);
+}
+
 // 只暴露配对、领取和确认标签任务；此凭证没有订单查询、退款或配送权限。
 exports.main = async (event = {}) => {
   const ctx = cloud.getWXContext();
@@ -37,7 +54,7 @@ exports.main = async (event = {}) => {
         action: '__labelPrinterBridge',
         internalKey: internalKey(),
         request: data,
-        clientIp: ctx.CLIENTIP || 'unknown',
+        clientIp: clientIpOf(ctx, event),
       },
     });
     r = result && result.result;
