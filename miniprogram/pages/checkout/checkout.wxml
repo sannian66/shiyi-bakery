@@ -41,7 +41,7 @@
         <view wx:if="{{source === 'group'}}" class="muted small">{{pickupWindow || '请查看该团约定的到店时间'}}，到店核销后出餐</view>
         <!-- 缺桌码时给明确的按钮，不再是一行小灰字（RU6） -->
         <view wx:elif="{{tableName}}" class="where-sub" aria-role="button" aria-label="桌号{{tableName}}，点按重新扫码" hover-class="tap-dim" bindtap="scanTable">
-          <text class="stamp blue">{{tableName}}</text><text class="small muted"> 换桌 ›</text>
+          <text class="stamp blue dyn">{{tableName}}</text><text class="small muted"> 换桌 ›</text>
         </view>
         <view wx:else class="where-sub">
           <view class="btn small ghost" hover-class="btn-hover" aria-role="button" bindtap="scanTable">扫桌上的二维码</view>

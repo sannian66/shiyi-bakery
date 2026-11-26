@@ -14,7 +14,7 @@
       </view>
     </view>
     <view wx:if="{{mode === 'dinein'}}" class="table" aria-role="button" aria-label="{{tableName ? '桌号' + tableName + '，点按重新扫码' : '扫桌上的二维码'}}" hover-class="tap-dim" bindtap="scanTable">
-      <text wx:if="{{tableName}}" class="stamp blue">{{tableName}}</text>
+      <text wx:if="{{tableName}}" class="stamp blue dyn">{{tableName}}</text>
       <text wx:else class="table-scan">扫桌码 ›</text>
     </view>
     <view wx:else class="mail-note small muted ellipsis">结算选择到店自取或跑腿配送</view>

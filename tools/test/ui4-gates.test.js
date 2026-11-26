@@ -26,3 +26,17 @@ test('P3-8 资金页“查看订单”是 .op 链接（88rpx 热区），回首�
   assert.equal((read('admin/finance/finance.wxml').match(/class="op" [^>]*bindtap="openOrder"[^>]*>查看订单 ›/g) || []).length, 2);
   assert.ok(/right: calc\(54rpx - var\(--gutter, 32rpx\) - var\(--sp-4, 32rpx\)\)/.test(read('components/home-btn/home-btn.wxss')));
 });
+
+test('P3-10 动态桌名印章不用手写字体：.stamp.dyn 改系统字体，所有显示 tableName 的印章都带 dyn', () => {
+  const css = fs.readFileSync(path.join(gates.ROOT, 'app.wxss'), 'utf8');
+  const dyn = (css.match(/\.stamp\.dyn \{([^}]*)\}/) || [])[1] || '';
+  assert.ok(/PingFang SC/.test(dyn) && !/ShiyiHand/.test(dyn));
+  let n = 0;
+  for (const file of gates.files(gates.ROOT).filter((f) => f.endsWith('.wxml'))) {
+    for (const m of fs.readFileSync(file, 'utf8').matchAll(/<text[^>]*class="([^"]*)"[^>]*>\{\{[^}]*tableName/g)) {
+      n++;
+      if (/\bstamp\b/.test(m[1])) assert.ok(/\bdyn\b/.test(m[1]), path.relative(gates.ROOT, file) + ': 桌名印章缺 dyn');
+    }
+  }
+  assert.ok(n >= 5);
+});

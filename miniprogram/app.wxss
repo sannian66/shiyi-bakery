@@ -150,6 +150,8 @@ button.btn.block { width: 100%; }
 .stamp.round { border-radius: 50%; padding: var(--sp-2) var(--sp-2); }
 .stamp.blue { color: var(--sky-ink); border-color: var(--sky-deep); }
 .stamp.ink { color: var(--ink-2); border-color: var(--ink-2); }
+/* 动态内容（店主填写的桌名等）的印章：保留印章外形，改用系统字体，避免手写子集缺字混排（评审4-UI P3-10 / U19） */
+.stamp.dyn { font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; letter-spacing: 0; font-size: var(--fs-body); }
 
 /* —— 小标签 —— */
 .chip { display: inline-block; padding: 2rpx var(--sp-2); font-size: var(--fs-cap); color: var(--ink-2); background: var(--paper-2); border-radius: var(--r-xs); margin-right: var(--sp-1); }

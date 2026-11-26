@@ -19,7 +19,7 @@
         </block>
         <block wx:elif="{{item.fulfillment === 'dinein'}}">
           <text class="num pk">{{item.pickupNo}}</text>
-          <text class="stamp blue tbl">{{item.tableName}}</text>
+          <text class="stamp blue dyn tbl">{{item.tableName}}</text>
         </block>
         <block wx:else>
           <text class="chip crust">{{item.typeText}}</text>

@@ -43,7 +43,7 @@
   <view wx:if="{{o.inStore}}" class="card" hover-class="tap-hover" aria-role="button" bindtap="openMap">
     <view class="between">
       <text>{{o.fulfillment === 'pickup' ? '到店自取' : '到店堂食'}}</text>
-      <text wx:if="{{o.tableName}}" class="stamp blue">{{o.tableName}}</text>
+      <text wx:if="{{o.tableName}}" class="stamp blue dyn">{{o.tableName}}</text>
     </view>
     <view class="small">{{shop.address}}</view>
     <view class="small muted">{{o.pickupTimeText || shop.hours}} · 导航 ›</view>
