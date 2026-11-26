@@ -1,5 +1,5 @@
 const api = require('../../utils/api');
-const { decorateOrder, money, parseYuan, time, refundLabel, navigate } = require('../../utils/util');
+const { decorateOrder, money, parseYuan, time, refundLabel, navigate, dial } = require('../../utils/util');
 const refundResolve = require('../../utils/refund-resolve');
 const privacy = require('../../utils/privacy');
 const NEED_OWNER = 'NEED_OWNER';
@@ -112,10 +112,10 @@ Page({
   },
   callBuyer() {
     const phoneNumber = this.data.o.address && this.data.o.address.phone;
-    if (phoneNumber) wx.makePhoneCall({ phoneNumber });
+    dial(phoneNumber);
   },
   callPickup() {
-    if (this.data.o.pickupPhone) wx.makePhoneCall({ phoneNumber: this.data.o.pickupPhone });
+    dial(this.data.o.pickupPhone);
   },
   start() {
     this.act('startPreparation', '已开始制作');

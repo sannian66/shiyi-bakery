@@ -47,18 +47,26 @@ function nextOpening(days, wd, hm) {
   return '';
 }
 
-/** 点单页模式（dinein / takeout）的营业状态：外卖只要自取或跑腿有一个开着就算开放 */
+/**
+ * 点单页模式（dinein / takeout）的营业状态：外卖只要自取或跑腿有一个开着就算开放。
+ * short 是印章/按钮上的短语（评审5-UI P3-3）：营业时段外“休息中”，临时暂停或关掉了该方式“暂停接单”；
+ * 首页两扇门、点单页关门条与托盘按钮都用它，与 text 同源。
+ */
 function menuStatus(settings, mode, ts = Date.now()) {
   const list = mode === 'takeout' ? ['pickup', 'courier'] : ['dinein'];
   const all = list.map((f) => fulfillStatus(settings, f, ts));
-  if (all.some((x) => x.open)) return { open: true, text: '' };
+  if (all.some((x) => x.open)) return { open: true, text: '', short: '' };
   const first = all[0];
   const text = first.next
     ? '休息中 · ' + first.next + ' 开始接单'
     : first.reason === '休息中'
       ? '休息中，暂不接单'
       : first.reason;
-  return { open: false, text: mode === 'takeout' && first.switchedOff ? '外卖暂停接单' : text };
+  return {
+    open: false,
+    text: mode === 'takeout' && first.switchedOff ? '外卖暂停接单' : text,
+    short: first.paused || first.switchedOff ? '暂停接单' : '休息中',
+  };
 }
 
 /** 某时刻是否在每周营业时段内（含结束时刻）；与云函数 rules.inSchedule 同一口径。跨午夜时段的凌晨部分算前一天的时段 */

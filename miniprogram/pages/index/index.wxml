@@ -16,7 +16,7 @@
 
   <!-- 主视觉：特色商品轮播 -->
   <view class="hero-wrap {{heroProducts.length ? 'has-hero' : ''}}">
-    <view class="date hand">{{dateText}}</view>
+    <view class="date hand">{{dateText}}<text class="sym"> · </text>{{weekText}}</view>
     <!-- 首次加载占与轮播同高的骨架（评审3-UI P2-4），数据到达后没有特色商品才收起，门不再被推下去 -->
     <view wx:if="{{!homeLoaded}}" class="feature-skel" aria-hidden="true"><view class="skel feature-skel-head"></view><view class="skel feature-skel-card"></view></view>
     <block wx:if="{{heroProducts.length}}">
@@ -69,7 +69,7 @@
           <price value="{{item.fromPrice}}" size="sm" origin="{{item.fromOrigin}}" />
           <text wx:if="{{item.priceVaries}}" class="muted small"> 起</text>
           <view class="flex1"></view>
-          <text class="go hand">去接龙 →</text>
+          <text class="go"><text class="hand">去接龙</text><text class="sym"> →</text></text>
         </view>
       </view>
     </view>
@@ -78,19 +78,20 @@
 
   <!-- 两扇门：堂食 / 外卖 -->
   <view class="doors">
-    <view class="door wobble" hover-class="door-hover" aria-role="button" aria-label="进店坐坐，堂食点单{{settings && !settings.dineinOpen ? '，休息中' : ''}}" data-mode="dinein" bindtap="goMenu">
+    <!-- 门上的印章与点单页同一判定（评审5-UI P3-2）：开关、临时暂停、每周营业时段都算；只留大字，不加副标题，原因写进读屏 -->
+    <view class="door wobble" hover-class="door-hover" aria-role="button" aria-label="进店坐坐，堂食点单{{doors.dinein.open ? '' : '，' + doors.dinein.text}}" data-mode="dinein" bindtap="goMenu">
       <image class="door-ico" aria-hidden="true" src="/images/dinein.png" mode="aspectFit" />
       <view>
         <view class="door-t hand">进店坐坐</view>
       </view>
-      <view wx:if="{{settings && !settings.dineinOpen}}" class="door-closed"><text class="stamp ink">休息中</text></view>
+      <view wx:if="{{!doors.dinein.open}}" class="door-closed" aria-hidden="true"><text class="stamp ink">{{doors.dinein.short}}</text></view>
     </view>
-    <view class="door wobble-2" hover-class="door-hover" aria-role="button" aria-label="外卖跑腿，自取或配送{{settings && !settings.deliveryOpen && !settings.pickupOpen ? '，暂停' : ''}}" data-mode="takeout" bindtap="goMenu">
+    <view class="door wobble-2" hover-class="door-hover" aria-role="button" aria-label="外卖跑腿，自取或配送{{doors.takeout.open ? '' : '，' + doors.takeout.text}}" data-mode="takeout" bindtap="goMenu">
       <image class="door-ico" aria-hidden="true" src="/images/mail.png" mode="aspectFit" />
       <view>
         <view class="door-t hand">外卖跑腿</view>
       </view>
-      <view wx:if="{{settings && !settings.deliveryOpen && !settings.pickupOpen}}" class="door-closed"><text class="stamp ink">暂停</text></view>
+      <view wx:if="{{!doors.takeout.open}}" class="door-closed" aria-hidden="true"><text class="stamp ink">{{doors.takeout.short}}</text></view>
     </view>
   </view>
 

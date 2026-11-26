@@ -1,4 +1,26 @@
+const privacy = require('./privacy');
+
 const pad = (n) => String(n).padStart(2, '0');
+
+/**
+ * 拨号（评审5-UI P3-6，顾客端首页、联系店家、后台订单共用）：拨号失败（不是用户取消，如平板/PC 微信、模拟器）时
+ * 复制号码并提示“没能拨号，号码已复制”，不再毫无反应
+ */
+function dial(phone) {
+  const phoneNumber = String(phone || '');
+  if (!phoneNumber) return;
+  wx.makePhoneCall({
+    phoneNumber,
+    fail: (err) => {
+      if (/cancel/.test((err && err.errMsg) || '')) return;
+      wx.setClipboardData({
+        data: phoneNumber,
+        success: () => wx.showToast({ title: '没能拨号，号码已复制', icon: 'none' }),
+        fail: (e) => privacy.explainFail(e, '复制号码'),
+      });
+    },
+  });
+}
 
 function money(fen) {
   const y = (fen || 0) / 100;
@@ -266,6 +288,7 @@ function back(fallback) {
 }
 
 module.exports = {
+  dial,
   back,
   cnParts,
   cnDate,

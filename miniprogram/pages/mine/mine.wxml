@@ -14,7 +14,7 @@
       <view class="hand admin-t">店铺管理</view>
       <view class="small muted">上新面包 · 处理订单 · 开团</view>
     </view>
-    <text class="hand">→</text>
+    <text class="sym" aria-hidden="true">→</text>
   </view>
 
   <view class="card" bindtap="goMember" hover-class="tap-dim" aria-role="button"><view class="between"><text>会员中心</text><text class="muted small">等级 · 余额 · 充值 →</text></view></view>

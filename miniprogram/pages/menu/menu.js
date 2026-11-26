@@ -37,7 +37,7 @@ Page({
     loadError: '', // 菜单加载失败的原因（与「没上架」区分，U4）
     refreshError: '', // 已有菜单时刷新失败：保留菜单并显示失败条（评审2-UI #2）
     refreshing: false, // 商品栏下拉刷新
-    status: { open: true, text: '' }, // 当前模式的营业状态（评审2-UI #3）
+    status: { open: true, text: '', short: '' }, // 当前模式的营业状态（评审2-UI #3）；short 为印章/按钮短语
     categories: [],
     sections: [], // [{ cat, products }]
     activeCat: 0,
@@ -48,6 +48,8 @@ Page({
     detail: null, // 当前打开的商品
     detailSku: 0,
     detailQty: 1,
+    detailMax: 99, // 详情里还能再加的份数（库存 − 托盘已有）
+    detailInCart: 0,
   },
 
   onLoad(options) {
@@ -372,16 +374,27 @@ Page({
       0,
       p.skus.findIndex((s) => s.stock == null || s.stock > 0),
     );
-    this.setData({ detail: p, detailSku: i, detailQty: 1 });
+    this.setData({ detail: p, detailSku: i, ...this.detailRoom(p, i) });
+  },
+  /**
+   * 详情步进器上限（评审5-UI P3-1）：扣掉托盘里同规格已有的份数；不限库存时 99。
+   * detailMax 为 0 表示托盘里已是全部库存，footer 改为不可点的说明
+   */
+  detailRoom(p, i) {
+    const sku = p.skus[i];
+    const inCart = cart.qtyOf(this.data.mode, p._id, sku.id);
+    const detailMax = sku.stock == null ? 99 : Math.max(0, sku.stock - inCart);
+    return { detailMax, detailInCart: inCart, detailQty: detailMax ? 1 : 0 };
   },
   closeDetail() {
     this.setData({ detail: null });
   },
   pickSku(e) {
-    this.setData({ detailSku: e.currentTarget.dataset.i, detailQty: 1 });
+    const i = e.currentTarget.dataset.i;
+    this.setData({ detailSku: i, ...this.detailRoom(this.data.detail, i) });
   },
   detailQtyChange(e) {
-    this.setData({ detailQty: e.detail.value });
+    this.setData({ detailQty: Math.max(1, Math.min(this.data.detailMax, e.detail.value)) });
   },
   previewImg(e) {
     if (!e.currentTarget.dataset.src) return; // 没有图片时不打开空预览（评审3-UI P3-11）
@@ -390,6 +403,7 @@ Page({
   addDetail() {
     const { detail, detailSku, detailQty } = this.data;
     const sku = detail.skus[detailSku];
+    if (!detailQty) return;
     if (cart.change(this.data.mode, this.lineOf(detail, sku), detailQty)) {
       this.setData({ detail: null });
       this.refreshCart();

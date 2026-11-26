@@ -1,8 +1,9 @@
 const app = getApp();
 const api = require('../../utils/api');
 const cart = require('../../utils/cart');
-const { countdown, cnParts, navigate } = require('../../utils/util');
+const { countdown, cnParts, navigate, dial } = require('../../utils/util');
 const { lowest } = require('../../utils/price-range');
+const { menuStatus } = require('../../utils/shop-status');
 
 const HOME_CACHE = 'home_cache_v1';
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
@@ -32,7 +33,10 @@ Page({
     heroIndex: 0,
     contactOpen: false,
     groups: [],
-    dateText: '',
+    dateText: '', // 月日，如“11 月 26 日”；星期另放 weekText，间隔号用系统字体（评审5-UI P3-8）
+    weekText: '',
+    // 两扇门的营业状态，与点单页 menuStatus 同一判定（评审5-UI P3-2）
+    doors: { dinein: { open: true, text: '', short: '' }, takeout: { open: true, text: '', short: '' } },
     homeError: false,
     homeLoaded: false,
     heroAutoplay: true,
@@ -42,11 +46,10 @@ Page({
     const { statusBarHeight, windowWidth } = wx.getWindowInfo();
     const capsule =
       typeof wx.getMenuButtonBoundingClientRect === 'function' ? wx.getMenuButtonBoundingClientRect() : null;
-    const d = cnParts();
     this.setData({
       statusBar: statusBarHeight,
       capsuleInset: capsule && capsule.left > 0 && windowWidth ? windowWidth - capsule.left + 12 : 100,
-      dateText: `${d.m} 月 ${d.d} 日 · 星期${WEEK[d.wd]}`,
+      ...this.datePatch(),
     });
     // 先用上次的首页内容渲染（评审3-UI P2-4）：特色商品和开团不再晚到后把两扇门推下去；随后静默刷新
     const cached = wx.getStorageSync(HOME_CACHE);
@@ -65,9 +68,12 @@ Page({
     // 代次号：await 期间切走或返回，回来的旧流程不再建定时器（F3/C26）
     const gen = (this.showGen = (this.showGen || 0) + 1);
     this.visible = true;
+    // 后台保活跨过零点再回来：日期重新算，没变不提交（评审5-UI P3-15）
+    const date = this.datePatch();
+    if (date) this.setData(date);
     await app.ensureLogin();
     if (gen !== this.showGen || !this.visible) return;
-    this.setData({ settings: app.globalData.settings });
+    this.setData({ settings: app.globalData.settings, ...this.doorsPatch(app.globalData.settings, true) });
     this.load();
     this.stopTimer();
     this.timer = setInterval(() => this.tick(), 1000);
@@ -86,7 +92,10 @@ Page({
   },
 
   async onPullDownRefresh() {
-    await Promise.all([this.load(), app.refreshSettings().then((s) => this.setData({ settings: s }))]);
+    await Promise.all([
+      this.load(),
+      app.refreshSettings().then((s) => this.setData({ settings: s, ...this.doorsPatch(s, true) })),
+    ]);
     wx.stopPullDownRefresh();
   },
 
@@ -166,7 +175,30 @@ Page({
     if (this.data.heroAutoplay) this.setData({ heroAutoplay: false });
   },
 
+  /** 首页日期（北京时间）；与当前显示相同返回 null */
+  datePatch() {
+    const d = cnParts();
+    const dateText = `${d.m} 月 ${d.d} 日`,
+      weekText = `星期${WEEK[d.wd]}`;
+    return dateText === this.data.dateText && weekText === this.data.weekText ? null : { dateText, weekText };
+  },
+  /** 两扇门的营业状态补丁：只返回变化的门；force 时总返回（换了设置） */
+  doorsPatch(settings, force) {
+    const t = Date.now(),
+      patch = {};
+    for (const mode of ['dinein', 'takeout']) {
+      const next = menuStatus(settings, mode, t),
+        cur = this.data.doors[mode];
+      if (force || cur.open !== next.open || cur.text !== next.text || cur.short !== next.short)
+        patch['doors.' + mode] = next;
+    }
+    return patch;
+  },
+
   tick() {
+    // 营业时段到点开门/关门：每秒比较，变化才提交
+    const doors = this.doorsPatch(this.data.settings);
+    if (Object.keys(doors).length) this.setData(doors);
     if (!this.groupsRaw) return;
     const patch = clockPatch('groups', this.groupsRaw, this.data.groups, Date.now());
     if (patch) this.setData(patch);
@@ -209,7 +241,7 @@ Page({
   dial() {
     const phone = this.data.settings && this.data.settings.phone;
     if (!phone) return this.call();
-    wx.makePhoneCall({ phoneNumber: String(phone), fail: () => {} });
+    dial(phone);
   },
   closeContact() {
     this.setData({ contactOpen: false });

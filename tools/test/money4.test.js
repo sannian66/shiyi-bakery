@@ -568,6 +568,9 @@ test('P2-2 新增资金异常推给店主一次：同一告警不重复推；同
 });
 
 test('P2-2 没配模板时降级只记录不推送；发送失败记录原因、1 小时后重试，当天失败 3 次就停到次日', async () => {
+  // 固定在北京时间当天 09:00 开始：用例要推进 3 小时仍在同一天，晚上 21 点后跑不能跨过零点（评审5-UI 线发现的时段相关失败）
+  const cnMorning = Math.floor((realNow() + 8 * 3600e3) / 86400e3) * 86400e3 - 8 * 3600e3 + 9 * 3600e3;
+  Date.now = () => cnMorning;
   await failRefund('F1');
   const r = await fundsNotify.maintain();
   assert.deepEqual(r, { status: 'no_template', kinds: ['failedRefunds'] });
