@@ -72,3 +72,23 @@ test('P3-8 超时取消在预算内连续取下一页：75 张到期的模拟单
   assert.equal((await finance.expireUnpaidOrders({ deadline: Date.now() - 1 })).cancelled, 0);
   assert.equal((await finance.expireUnpaidOrders({ deadline: Date.now() + 40e3 })).cancelled, 3);
 });
+
+test('P3-9 到店单超过领取时间未核销：首页提醒（团购按领取窗口、预约自取按预约+2小时、其余付款后12小时），已核销/未到期不提醒', async () => {
+  const admin = E.lib('admin');
+  const t = E.env.clock, H = 3600e3;
+  const base = { openid: 'alice', status: 'paid', items: [], mock: true, total: 100 };
+  await E.put('orders', 'G1', { ...base, orderNo: 'G1', source: 'group', fulfillment: 'pickup', paidAt: t - 30 * H, pickupEndAt: t - H });
+  await E.put('orders', 'G2', { ...base, orderNo: 'G2', source: 'group', fulfillment: 'pickup', paidAt: t - 30 * H, pickupEndAt: t - H, pickupExtendedUntil: t + H }); // 已延长
+  await E.put('orders', 'P1', { ...base, orderNo: 'P1', source: 'menu', fulfillment: 'pickup', paidAt: t - 5 * H, pickupAt: t - 3 * H, pickupNo: '012' });
+  await E.put('orders', 'P2', { ...base, orderNo: 'P2', source: 'menu', fulfillment: 'pickup', paidAt: t - 5 * H, pickupAt: t - H }); // 预约后 1 小时，未超
+  await E.put('orders', 'D1', { ...base, orderNo: 'D1', source: 'menu', fulfillment: 'dinein', paidAt: t - 13 * H });
+  await E.put('orders', 'D2', { ...base, orderNo: 'D2', source: 'menu', fulfillment: 'dinein', paidAt: t - 3 * H });
+  await E.put('orders', 'V1', { ...base, orderNo: 'V1', source: 'group', fulfillment: 'dinein', paidAt: t - 30 * H, pickupEndAt: t - H, verificationAt: t - 2 * H }); // 已核销待制作
+  await E.put('orders', 'C1', { ...base, orderNo: 'C1', source: 'menu', fulfillment: 'dinein', paidAt: t - 30 * H, status: 'completed' });
+  await E.put('orders', 'L1', { ...base, orderNo: 'L1', type: 'pickup', paidAt: t - 13 * H }); // 旧 type 兼容
+  const d = await admin.dashboard();
+  assert.deepEqual(d.overdueInStoreOrders.map((o) => o._id).sort(), ['D1', 'G1', 'L1', 'P1']);
+  assert.equal(d.overdueInStore, 4);
+  assert.equal(d.overdueInStoreOrders.find((o) => o._id === 'P1').pickupNo, '012');
+  assert.equal(admin.inStoreDeadline({ paidAt: 0 }), 12 * H);
+});

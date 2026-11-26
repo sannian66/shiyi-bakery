@@ -254,10 +254,30 @@ function pendingWhere(kind) {
   if (!pay.isMock()) conds.push({ mock: _.neq(true), transactionId: _.neq('MOCK') });
   return _.and(conds);
 }
+/**
+ * 评审4 P3-9：到店单（堂食/自取，普通与团购）超过领取时间仍未核销的提醒。不自动结案：顾客可能确实没来取，
+ * 自动完成会让营收/会员消费与实际不符，留给店员核销、延长领取或退款。
+ * 领取截止：团购取 max(延长后截止, 领取窗口结束)；普通预约自取取预约时间 + 2 小时；其余（堂食、未预约自取）付款后 12 小时。
+ */
+const OVERDUE_AFTER_PICKUP_MS = 2 * 3600e3;
+const OVERDUE_DEFAULT_MS = 12 * 3600e3;
+function inStoreDeadline(o) {
+  const group = Math.max(Number(o.pickupExtendedUntil) || 0, Number(o.pickupEndAt) || 0);
+  if (group) return group;
+  if (Number(o.pickupAt) > 0) return Number(o.pickupAt) + OVERDUE_AFTER_PICKUP_MS;
+  return (Number(o.paidAt) || 0) + OVERDUE_DEFAULT_MS;
+}
+async function overdueInStore() {
+  const t = now();
+  const r = await C('orders').where(_.and([pendingWhere('instore'), { paidAt: _.lt(t - OVERDUE_AFTER_PICKUP_MS) }])).orderBy('paidAt', 'asc').orderBy('_id', 'asc').limit(100).get();
+  const list = r.data.filter((o) => !o.verificationAt && inStoreDeadline(o) < t);
+  return { overdueInStore: list.length, overdueInStoreOrders: list.slice(0, 10).map((o) => ({ _id: o._id, orderNo: o.orderNo || o._id, pickupNo: o.pickupNo || '',
+    deadline: inStoreDeadline(o) })) };
+}
 async function dashboard() {
   const start = cnDayStart();
   const [today, pendingDinein, pendingDelivery, pendingShip, unpaid, secret, beat, testCount,
-    authAlerts, maintenanceState, keyMissing, courier, transport, changePayments] = await Promise.all([
+    authAlerts, maintenanceState, keyMissing, courier, transport, changePayments, overdue] = await Promise.all([
     getAllCapped(C('orders').where({ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']), mock: _.neq(true), transactionId: _.neq('MOCK') }).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), Infinity),
     C('orders').where(pendingWhere('instore')).count(),
     C('orders').where(pendingWhere('courier')).count(),
@@ -272,6 +292,7 @@ async function dashboard() {
     require('./fulfillment').courierCancelAlert(),
     require('./fulfillment').transportExceptionAlert(),
     require('./changes').awaitingChangePayments(), // 评审4 P2-3：等顾客补款的改单
+    overdueInStore(), // 评审4 P3-9：到店单超过领取时间未核销
   ]);
   const todayOrders = today.rows;
   const income = todayOrders.reduce((s, o) => s + netReceived(o), 0);
@@ -297,6 +318,7 @@ async function dashboard() {
     ...courier, // O4-P2：跑腿被配送平台取消、待重新发单
     ...transport, // O5-P2-1：退签/退回/返回中等运单异常
     awaitingChangePayments: changePayments,
+    ...overdue,
   };
 }
 
@@ -591,5 +613,5 @@ async function saveSettings({ settings }, openid) {
 module.exports = {
   login, joinAdmin, isAdmin, staff, removeStaff, renameStaff, transferOwner, inviteInfo, setInviteCode, dashboard, stats,
   adminOrders, adminOrder, serveOrder, shipOrder, completeOrder, deleteOrder, groupSummary, tableQrcode, saveSettings,
-  requireOwner, restoreOrder, inviteWeakness, OWNER_SETTINGS,
+  requireOwner, restoreOrder, inviteWeakness, OWNER_SETTINGS, inStoreDeadline,
 };
