@@ -276,3 +276,13 @@ test('P3-2：quoteToken 是服务端密钥 HMAC：改签发时间、换顾客、
   try { await assert.rejects(orders.createOrder('alice', { ...sel, quoteToken }), (e) => e.code === 'QUOTE_CHANGED', '换密钥'); } finally { delete process.env.QUOTE_SECRET; }
   assert.ok((await orders.createOrder('alice', { ...sel, quoteToken, requestId: 'ok1' }))._id, '原样提交可以下单');
 });
+
+test('P3-8：桌码用 crypto.randomInt 均匀取字符，不再 byte % 31', async () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../../cloudfunctions/api/lib/catalog.js'), 'utf8');
+  assert.doesNotMatch(src, /b % abc\.length/);
+  as('boss'); await call('login'); await call('joinAdmin', { code: shop.ADMIN_INVITE_CODE });
+  const ids = new Set();
+  for (let i = 0; i < 20; i++) ids.add((await call('saveTable', { table: { name: 'A' + i } })).data._id);
+  assert.equal(ids.size, 20);
+  for (const id of ids) assert.match(id, /^T[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{10}$/);
+});

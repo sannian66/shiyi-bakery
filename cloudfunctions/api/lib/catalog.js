@@ -365,7 +365,8 @@ async function saveTable({ table }) {
   if (table._id) { await C('tables').doc(table._id).update({ data: { name, sort: int(table.sort) } }); return { _id: table._id }; }
   // 桌码 scene 最长 32 字符，所以桌台用自己生成的短 ID；桌码即堂食凭证，用密码学随机数避免被猜到
   const abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-  const id = 'T' + Array.from(crypto.randomBytes(10), (b) => abc[b % abc.length]).join('');
+  // crypto.randomInt 均匀取字符，没有 byte % 31 的取模偏差；与邀请码同一写法（评审2 P3-8）
+  const id = 'T' + Array.from({ length: 10 }, () => abc[crypto.randomInt(abc.length)]).join('');
   await C('tables').doc(id).set({ data: { name, sort: int(table.sort), deleted: false, createdAt: now() } });
   return { _id: id };
 }
