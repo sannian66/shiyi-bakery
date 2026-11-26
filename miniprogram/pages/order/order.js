@@ -139,9 +139,9 @@ Page({
   },
   chooseMethod(e) { this.setData({ method: e.currentTarget.dataset.method }); },
   /** 余额不足时点余额支付：去充值 */
-  balanceTap(e) { if (this.data.insufficient) return this.goRecharge(); if (!this.data.wallet) { wx.showToast({ title: '余额还没拿到，请点“重试”或选微信', icon: 'none' }); return; } this.chooseMethod(e); },
+  balanceTap(e) { if (this.data.insufficient) return this.goRecharge(); if (!this.data.wallet) { wx.showToast({ title: '余额还没拿到，请先点“点这里重试”或改选微信', icon: 'none' }); return; } this.chooseMethod(e); },
   balanceOk() {
-    if (this.data.method === 'balance' && !this.data.wallet) { wx.showToast({ title: '余额还没拿到，请点“重试”或选微信', icon: 'none' }); return false; }
+    if (this.data.method === 'balance' && !this.data.wallet) { wx.showToast({ title: '余额还没拿到，请先点“点这里重试”或改选微信', icon: 'none' }); return false; }
     if (this.data.method === 'balance' && this.data.insufficient) { wx.showToast({ title: '余额不足，请选微信或先充值', icon: 'none' }); return false; }
     return true;
   },

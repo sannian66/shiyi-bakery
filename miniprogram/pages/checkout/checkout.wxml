@@ -142,7 +142,7 @@
     <view class="between">
       <text>支付方式</text>
       <text wx:if="{{wallet}}" class="small muted">余额 ¥{{f.money(wallet.availableBalance)}}</text>
-      <text wx:elif="{{walletError}}" class="small link-text" hover-class="tap-dim" bindtap="retryWallet" aria-role="button">余额没拿到 · 重试</text>
+      <text wx:elif="{{walletError}}" class="small link-text" hover-class="tap-dim" bindtap="retryWallet" aria-role="button">余额没拿到 · 点这里重试</text>
       <text wx:else class="small muted">余额读取中…</text>
     </view>
     <view wx:if="{{wallet.mock}}" class="small muted">当前是测试付款，测试余额仅供测试使用。</view>

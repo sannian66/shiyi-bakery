@@ -15,7 +15,7 @@
       <text wx:elif="{{item.state === 'active'}}" class="chip crust">距截团 {{item.cd}}</text>
       <text wx:else class="chip">已截团</text>
       <text wx:if="{{item.freeShipping}}" class="chip">包邮</text>
-      <text class="small muted">{{item.joined}} 人接龙</text>
+      <text class="small muted">{{item.joined}} 人已接龙</text>
     </view>
     <view class="between">
       <view>
@@ -28,7 +28,7 @@
   <view wx:if="{{item.state === 'ended'}}" class="ended-stamp"><text class="stamp ink round">截团</text></view>
 </view>
 <block wx:if="{{loading && !list.length}}"><view wx:for="{{[1, 2, 3]}}" wx:key="*this" class="skel skel-card skel-list"></view></block>
-<empty wx:elif="{{loadError && !list.length}}" plain="{{true}}" text="团购没拿到，{{loadError}}"><view class="btn small ghost" bindtap="load" hover-class="btn-hover" aria-role="button">再试一次</view></empty>
+<empty wx:elif="{{loadError && !list.length}}" plain="{{true}}" text="团购没拿到：{{loadError}}"><view class="btn small ghost" bindtap="load" hover-class="btn-hover" aria-role="button">重新加载</view></empty>
 <empty wx:elif="{{loaded && !list.length}}" text="最近没有开团，过几天再来看看" />
 <view class="space-60"></view>
 <home-btn />

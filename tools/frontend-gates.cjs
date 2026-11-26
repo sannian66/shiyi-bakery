@@ -24,4 +24,24 @@ function unlabeledInputs(root = ROOT) {
   return out;
 }
 
-module.exports = { ROOT, files, unlabeledInputs };
+/** P3-14：界面文案统一。整页重试用“重新加载”、失败条用“点这里重试”；接龙人数用“X 人已接龙”、倒计时用“距截团”；“没拿到：”用全角冒号 */
+const COPY_RULES = [
+  [/再试一次/, '整页重试按钮统一写“重新加载”'],
+  [/点这里再试/, '失败条统一写“点这里重试”'],
+  [/ · 重试</, '失败条统一写“· 点这里重试”'],
+  [/没拿到，/, '“没拿到”后统一用全角冒号'],
+  [/\}\} 人接龙/, '接龙人数统一写“X 人已接龙”'],
+  [/还剩 \{\{item\.cd\}\}/, '团购倒计时统一写“距截团”'],
+];
+function copyIssues(root = ROOT) {
+  const out = [];
+  for (const file of files(root).filter((f) => f.endsWith('.wxml'))) {
+    const code = fs.readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+    code.split('\n').forEach((line, i) => {
+      for (const [re, why] of COPY_RULES) if (re.test(line)) out.push(path.relative(root, file) + ':' + (i + 1) + ' ' + why);
+    });
+  }
+  return out;
+}
+
+module.exports = { ROOT, files, unlabeledInputs, copyIssues };

@@ -40,3 +40,9 @@ test('P3-10 动态桌名印章不用手写字体：.stamp.dyn 改系统字体，
   }
   assert.ok(n >= 5);
 });
+
+test('P3-14 文案统一门禁：旧写法被拦下，当前代码全部通过', () => {
+  const dir = tmp({ 'a/a.wxml': '<view>再试一次</view>\n<view>订单没刷新成功 · 点这里再试</view>\n<text>{{n}} 人接龙</text>\n<text>{{n}} 人已接龙</text>\n<empty text="菜单没拿到，{{e}}"/>\n<text class="chip">还剩 {{item.cd}}</text>\n<text>余额没拿到 · 重试</text>' });
+  assert.deepEqual(gates.copyIssues(dir).map((x) => x.split(' ')[0]), ['a/a.wxml:1', 'a/a.wxml:2', 'a/a.wxml:3', 'a/a.wxml:5', 'a/a.wxml:6', 'a/a.wxml:7']);
+  assert.deepEqual(gates.copyIssues(), []);
+});

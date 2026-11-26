@@ -25,8 +25,8 @@
   <view wx:if="{{refreshError && sections.length}}" class="state-error refresh-bar" aria-role="button" hover-class="tap-dim" bindtap="loadMenu">菜单没更新（{{refreshError}}）· 点这里重试</view>
 
   <view wx:if="{{loading && !sections.length}}" class="loading hand">正在出炉…</view>
-  <empty wx:elif="{{loadError && !sections.length}}" plain="{{true}}" text="菜单没拿到，{{loadError}}">
-    <view class="btn small ghost" hover-class="btn-hover" bindtap="loadMenu" aria-role="button">再试一次</view>
+  <empty wx:elif="{{loadError && !sections.length}}" plain="{{true}}" text="菜单没拿到：{{loadError}}">
+    <view class="btn small ghost" hover-class="btn-hover" bindtap="loadMenu" aria-role="button">重新加载</view>
   </empty>
   <empty wx:elif="{{!sections.length}}" text="{{mode === 'takeout' ? '暂时没有可以外卖的商品' : '今天的商品还没上架'}}" />
 

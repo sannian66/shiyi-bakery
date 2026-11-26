@@ -1104,7 +1104,7 @@ await test('资金异常提醒（评审3 P2-2）：配置了模板时店主首�
   for(const rel of ['pages/checkout/checkout','pages/order/order']){
    const wxml=fs.readFileSync(path.join(ROOT,rel+'.wxml'),'utf8');
    assert.ok(/wx:if="\{\{wallet\}\}"[^>]*>(可用)?余额 ¥\{\{f\.money\(wallet\.availableBalance\)\}\}/.test(wxml),rel+' 只有拿到余额才显示金额');
-   assert.ok(/wx:elif="\{\{walletError\}\}"[^>]*bindtap="retryWallet"[^>]*>余额没拿到 · 重试/.test(wxml),rel+' 失败显示重试');
+   assert.ok(/wx:elif="\{\{walletError\}\}"[^>]*bindtap="retryWallet"[^>]*>余额没拿到 · 点这里重试/.test(wxml),rel+' 失败显示重试');
   }
   const h=harness(),p=h.page('pages/checkout/checkout');
   h.api(async()=>{throw new Error('网络断了')});await p.loadWallet();
@@ -1669,6 +1669,9 @@ await test('资金异常提醒（评审3 P2-2）：配置了模板时店主首�
   assert.ok(!/ · 查看订单/.test(w));
   const css = fs.readFileSync(path.join(ROOT, 'admin/admin.wxss'), 'utf8');
   assert.ok(/\.op \{[^}]*min-height: 72rpx/.test(css) && /\.op::after \{[^}]*top: -8rpx; bottom: -8rpx/.test(css), '.op 热区 72+16=88rpx 高');
+ });
+ await test('UI6 P3-14 重试/接龙/倒计时/“没拿到：”文案统一', () => {
+  assert.deepEqual(gates.copyIssues(), [], '这些文案不统一');
  });
  /* UI6_TESTS_END */
  /* UI5_TESTS_END */

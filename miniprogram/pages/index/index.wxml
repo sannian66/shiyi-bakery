@@ -61,7 +61,7 @@
         <view class="ticket-title ellipsis">{{item.title}}</view>
         <view class="ticket-meta">
           <text wx:if="{{item.state === 'upcoming'}}" class="chip sky">{{item.cd}} 后开团</text>
-          <text wx:elif="{{item.state === 'active'}}" class="chip crust">还剩 {{item.cd}}</text>
+          <text wx:elif="{{item.state === 'active'}}" class="chip crust">距截团 {{item.cd}}</text>
           <text wx:else class="chip">已截团</text>
           <text class="muted small">{{item.joined}} 人已接龙</text>
         </view>
