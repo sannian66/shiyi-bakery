@@ -16,10 +16,10 @@ const put = (coll, id, data) => C(coll).doc(id).set({ data });
 const as = (openid) => { mock.__state.openid = openid; };
 const call = (action, p = {}) => api.main({ action, ...p }, {});
 const origErr = console.error;
-const saved = { mch: shop.MCH_ID, mock: shop.MOCK_PAY, key: process.env.INTERNAL_KEY };
+const saved = { mch: shop.MCH_ID, mock: shop.MOCK_PAY, key: process.env.INTERNAL_KEY, invite: shop.ADMIN_INVITE_CODE };
 test.beforeEach(() => { mock.__reset(); shop.MOCK_PAY = true; shop.MCH_ID = ''; console.error = () => {}; });
 test.afterEach(() => {
-  console.error = origErr; shop.MCH_ID = saved.mch; shop.MOCK_PAY = saved.mock;
+  console.error = origErr; shop.MCH_ID = saved.mch; shop.MOCK_PAY = saved.mock; shop.ADMIN_INVITE_CODE = saved.invite;
   if (saved.key === undefined) delete process.env.INTERNAL_KEY; else process.env.INTERNAL_KEY = saved.key;
 });
 const realMode = () => { shop.MOCK_PAY = false; shop.MCH_ID = '1900000109'; };
@@ -63,4 +63,29 @@ test('评审4 P3-2：通过二次确认的模拟测试环境里弱密钥仍按�
   assert.deepEqual(await auth.checkInternalCall({ action: '__payNotify', internalKey: 'k-1' }, ''), { ok: true, trusted: true });
   assert.equal((await auth.checkInternalCall({ action: '__payNotify', internalKey: 'k-2' }, '')).ok, false);
   assert.equal(await auth.internalKeyWeak(), false);
+});
+
+test('评审4 P3-1：顾客刷满全店失败计数挡不住拿到正确邀请码的新店员；店主看到「有人在乱试」', async () => {
+  await put('users', 'boss', { role: 'admin', owner: true, createdAt: 1 });
+  await put('settings', 'secret', { inviteCode: 'Ab3xY7kQ9z', inviteExpiresAt: Date.now() + 3600e3 });
+  for (let u = 0; u < 4; u++) for (let i = 0; i < 5; i++) { as('atk' + u); await call('joinAdmin', { code: 'wrongWrong' + i }); }
+  assert.ok(mock.__store().counters['join-fails-global'].lockedUntil > Date.now(), '进入严格模式');
+  as('boss'); assert.equal((await call('inviteInfo')).data.probing, true);
+  // 攻击者换新号：每个号只剩一次机会
+  as('atk9'); assert.match((await call('joinAdmin', { code: 'wrongAgain1' })).msg, /只能试一次/);
+  assert.ok(mock.__store().users.atk9.joinLockedUntil > Date.now());
+  as('newStaff');
+  const r = await call('joinAdmin', { code: 'Ab3xY7kQ9z', nickname: '新店员' });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(mock.__store().users.newStaff.role, 'admin');
+});
+
+test('评审4 P3-1：店里没有可用邀请码时顾客乱输不计入全店计数，也不会进入严格模式', async () => {
+  await put('users', 'boss', { role: 'admin', owner: true, createdAt: 1 });
+  shop.ADMIN_INVITE_CODE = ''; // 测试环境的配置邀请码也关掉：此时店里没有任何可用邀请码
+  for (let u = 0; u < 6; u++) for (let i = 0; i < 5; i++) { as('c' + u); await call('joinAdmin', { code: 'guess' + i + 'x' }); }
+  assert.equal(mock.__store().counters['join-fails-global'], undefined);
+  as('boss'); assert.equal((await call('inviteInfo')).data.probing, false);
+  const { code } = (await call('setInviteCode', { random: true })).data;
+  as('fresh'); assert.equal((await call('joinAdmin', { code })).ok, true);
 });

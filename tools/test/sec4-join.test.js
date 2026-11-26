@@ -26,18 +26,19 @@ test.afterEach(() => {
 });
 const lockShop = () => C('counters').doc('join-fails-global').set({ data: { windowAt: Date.now(), fails: 0, lockedUntil: Date.now() + 3600e3, lastLockAt: Date.now() } });
 
-test('P3-3：顾客刷满全店失败计数后，首位店主仍能用开店码开店', async () => {
+test('P3-3 / 评审4 P3-1：开店阶段的输错不计入全店计数，首位店主仍能用开店码开店；有店主后严格模式只挡输错的人', async () => {
   await C('settings').doc('secret').set({ data: { bootstrapCode: 'OPEN-SHOP-9271' } });
-  // 多个顾客微信号各输错，叠满全店计数
+  // 多个顾客微信号各输错：开店阶段只按个人计数，不累计全店
   for (let i = 0; i < 4; i++) for (let k = 0; k < 5; k++) await join('x' + i, 'bad' + k);
-  assert.ok(store().counters['join-fails-global'].lockedUntil > Date.now(), '全店已锁');
+  assert.equal(store().counters['join-fails-global'], undefined, '开店阶段不计全店');
   assert.match((await join('y', 'bad')).msg || '', /邀请码不对/, '开店阶段的失败仍按个人计数');
   const r = await join('boss', 'OPEN-SHOP-9271');
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(store().users.boss.owner, true);
-  // 有店主之后，全店锁照常挡店员邀请码的尝试
-  assert.ok(store().counters['join-fails-global'].lockedUntil > Date.now(), '开店阶段的失败不解除全店锁');
-  assert.match((await join('z', 'bad')).msg || '', /暂停/);
+  // 有店主之后，已有的严格模式照常生效：输错立刻个人锁
+  await lockShop();
+  assert.match((await join('z', 'bad')).msg || '', /只能试一次/);
+  assert.ok(store().counters['join-fails-global'].lockedUntil > Date.now(), '店员阶段没有可用邀请码时的输错不解除严格模式');
 });
 
 test('P3-3：店主生成新邀请码时清掉全店失败计数，新店员可立即加入', async () => {

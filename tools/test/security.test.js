@@ -137,16 +137,18 @@ test('P2-2：邀请码一次性、24 小时过期；正式环境不认 shop.conf
   });
 });
 
-test('P2-2：全店失败计数，多个微信号叠加输错 20 次后暂停加入一小时，输对也不行', async () => {
+test('P2-2 / 评审4 P3-1：全店失败计数，多个微信号叠加输错 20 次后进入严格模式：每个微信只能试一次，输对的人照常加入', async () => {
   await openShop();
   as('boss'); const { code } = (await call('setInviteCode', { random: true })).data;
   for (let i = 0; i < 20; i++) { as('bot' + i); await call('joinAdmin', { code: 'Wrong' + i + 'x' }); }
+  assert.ok(mock.__store().counters['join-fails-global'].lockedUntil > Date.now(), '进入严格模式');
+  // 严格模式：新来的微信号输错一次就个人锁一小时，输对也不行了
+  as('bot99'); const miss = await call('joinAdmin', { code: 'Wrong99x' });
+  assert.equal(miss.ok, false); assert.match(miss.msg, /只能试一次/);
+  assert.equal((await call('joinAdmin', { code })).ok, false, '已被个人锁');
+  // 拿到正确邀请码的新店员不受影响
   as('good');
-  const r = await call('joinAdmin', { code });
-  assert.equal(r.ok, false); assert.match(r.msg, /暂停/);
-  assert.ok(mock.__store().counters['join-fails-global'].lockedUntil > Date.now());
-  mock.__store().counters['join-fails-global'].lockedUntil = Date.now() - 1;
-  assert.equal((await call('joinAdmin', { code })).ok, true, '暂停到期后恢复');
+  assert.equal((await call('joinAdmin', { code })).ok, true);
 });
 
 test('P3-3：设置邀请码不会抹掉开店码使用记录等其他字段', async () => {

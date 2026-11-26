@@ -6,6 +6,7 @@
   <view class="between"><text class="hand card-title mb-0">店员邀请码</text><text class="op" hover-class="tap-dim" bindtap="copyCode" aria-role="button">复制</text></view>
   <text class="code" user-select>{{code || '…'}}</text>
   <view wx:if="{{codeState}}" class="field-tip">{{codeState}}</view>
+  <view wx:if="{{probing}}" class="field-tip warn-text">注意：最近一小时有人在乱试邀请码，现在每个微信只能试一次（输对的新店员不受影响）。如果担心邀请码泄露，点「换一个随机的」重新生成。</view>
   <view class="row"><text class="op first" hover-class="tap-dim" bindtap="randomCode" aria-role="button">换一个随机的</text><text class="op" hover-class="tap-dim" bindtap="customCode" aria-role="button">自己定一个</text></view>
   <!-- 转发店员入口卡片（RU26）：卡片只带入口，不带邀请码；邀请码另外私下告诉新店员 -->
   <button class="btn small ghost share-join" open-type="share" hover-class="btn-hover">把店员入口发给新店员</button>
