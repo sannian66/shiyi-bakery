@@ -251,42 +251,48 @@ async function handleInternal(event, openid) {
   }
 }
 
-exports.main = async (event, context) => {
-  const ctx = cloud.getWXContext();
-  const internalCall = !!event && Object.prototype.hasOwnProperty.call(INTERNAL, event.action);
-  if (!internalCall) await recordTimerDiagnostic(event, ctx); // 内部转发（含 worker 经 wx_trigger,scf 调来的）不写诊断
-  const openid = ctx.OPENID;
-  if (internalCall) return handleInternal(event, openid);
-  // 定时维护只认平台上下文里的 SOURCE：真实触发器为 wx_trigger；大写 Timer 另允许开发者工具云端测试（wx_devtools）。
+// ---------- 入口（评审2 P2-9：按入口类型拆成三段，main 只做分流） ----------
+const isTimerEvent = (event) => !!event && (event.Type === 'Timer' || event.Type === 'timer');
+/** 定时维护只认平台上下文里的 SOURCE：真实触发器为 wx_trigger；大写 Timer 另允许开发者工具云端测试（wx_devtools）。 */
+function handleTimer(event, ctx) {
   const firstSource = typeof ctx.SOURCE === 'string' ? ctx.SOURCE.split(',')[0] : '';
-  const timerEvent = event && (event.Type === 'Timer' || event.Type === 'timer');
-  if (timerEvent && (openid || !(firstSource === 'wx_trigger' || event.Type === 'Timer' && firstSource === 'wx_devtools'))) {
-    return { ok: false, code: 403, msg: '定时维护只能由云端触发' };
-  }
-  if (timerEvent) {
-    return timerJob({ source: ctx.SOURCE, eventType: event.Type });
-  }
+  const trusted = firstSource === 'wx_trigger' || (event.Type === 'Timer' && firstSource === 'wx_devtools');
+  if (ctx.OPENID || !trusted) return { ok: false, code: 403, msg: '定时维护只能由云端触发' };
+  return timerJob({ source: ctx.SOURCE, eventType: event.Type });
+}
+/** 顾客 / 店员 / 店主 action：角色以 docs/权限矩阵.md 为准。 */
+async function resolveAction(action, openid) {
+  if (PUBLIC[action]) return PUBLIC[action];
+  if (!ADMIN[action]) throw new BizError('未知操作：' + action, 404);
+  if (!(await auth.isAdmin(openid))) throw new BizError('没有管理权限', 403);
+  if (OWNER_ONLY.has(action)) await auth.requireOwner(openid);
+  // 店员打开管理页时顺带处理（触发器没上传时的兜底）；兜底失败不影响店员本次操作
+  try { await lazyMaintenance(); } catch (e) { console.error('lazy maintenance', e && e.message); }
+  return ADMIN[action];
+}
+const CLIENT_CODES = [400, 401, 403, 404];
+async function handleUser(event, ctx) {
   const { action, ...params } = event || {};
   try {
-    if (!openid) throw new BizError('请在小程序内访问', 401);
+    if (!ctx.OPENID) throw new BizError('请在小程序内访问', 401);
     await ensureCollections();
-    let fn = PUBLIC[action];
-    if (!fn && ADMIN[action]) {
-      if (!(await auth.isAdmin(openid))) throw new BizError('没有管理权限', 403);
-      if (OWNER_ONLY.has(action)) await auth.requireOwner(openid);
-      fn = ADMIN[action];
-      // 店员打开管理页时顺带处理（触发器没上传时的兜底）；兜底失败不影响店员本次操作
-      try { await lazyMaintenance(); } catch (e) { console.error('lazy maintenance', e && e.message); }
-    }
-    if (!fn) throw new BizError('未知操作：' + action, 404);
-    return { ok: true, data: await fn(params, openid, ctx) };
+    const fn = await resolveAction(action, ctx.OPENID);
+    return { ok: true, data: await fn(params, ctx.OPENID, ctx) };
   } catch (e) {
-    if (e instanceof BizError || e.code === 400 || e.code === 401 || e.code === 403 || e.code === 404) {
+    if (e instanceof BizError || CLIENT_CODES.includes(e.code)) {
       return { ok: false, code: e.code || 400, msg: e.message, ...(e.data ? { data: e.data } : {}) }; // QUOTE_CHANGED 附新报价
     }
     console.error(action, e);
     return { ok: false, code: 500, msg: '服务开小差了，请稍后再试' };
   }
+}
+
+exports.main = async (event, context) => {
+  const ctx = cloud.getWXContext();
+  if (event && Object.prototype.hasOwnProperty.call(INTERNAL, event.action)) return handleInternal(event, ctx.OPENID); // 内部转发不写诊断
+  await recordTimerDiagnostic(event, ctx);
+  if (isTimerEvent(event)) return handleTimer(event, ctx);
+  return handleUser(event, ctx);
 };
 
 // 只读的路由清单，供权限矩阵测试核对（不改变任何行为）。
