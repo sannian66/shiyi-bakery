@@ -563,7 +563,12 @@ async function saveSettings({ settings }, openid) {
     const products = await Promise.all(data.heroProductIds.map((id) => getDoc('products', id)));
     if (products.some((p) => !p || p.archived || !p.onSale)) bad('特色商品必须是正在售卖的商品');
   }
-  await C('settings').doc('shop').set({ data: { ...old, ...data, updatedAt: now() } });
+  // 评审3 P3-11：只写这次提交的项（事务内按当前文档 update），并发保存不同项不会用旧值互相覆盖。
+  await txn(async (tx) => {
+    const cur = await txGet(tx, 'settings', 'shop');
+    if (cur) await tx.collection('settings').doc('shop').update({ data: { ...data, updatedAt: now() } });
+    else await tx.collection('settings').doc('shop').set({ data: { ...old, ...data, updatedAt: now() } });
+  });
   // 新设的自动补货时间如果今天已经过了，就从明天开始：不然一保存就会立刻补一次，把今天卖掉的库存又加回来
   const at = data.autoRestockTime;
   if (at && at !== old.autoRestockTime && cnHM() >= at) {

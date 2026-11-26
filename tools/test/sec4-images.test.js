@@ -52,3 +52,15 @@ test('团购封面与图文块、店铺设置图片同样只认当前环境', as
   assert.match((await call('saveSettings', { settings: { brandStoryBlocks: [{ type: 'image', image: EXTERNAL }] } })).msg, /有效图片/);
   assert.equal((await call('saveSettings', { settings: { brandStoryImage: OWN } })).ok, true);
 });
+
+test('评审3 P3-11：两人同时保存店铺设置的不同项，彼此的修改都保留（不再整文档读改写互相覆盖）', async () => {
+  await C('users').doc('staff').set({ data: { role: 'admin', createdAt: 2 } });
+  await call('saveSettings', { settings: { notice: '旧公告' } });
+  const save = (who, settings) => api.main({ action: 'saveSettings', settings }, {}).then((r) => r, (e) => e);
+  as('boss'); const a = save('boss', { notice: '新公告' });
+  as('staff'); const b = save('staff', { autoRestockTime: '06:00' });
+  const [ra, rb] = await Promise.all([a, b]);
+  assert.equal(ra.ok, true, JSON.stringify(ra)); assert.equal(rb.ok, true, JSON.stringify(rb));
+  const shopDoc = store().settings.shop;
+  assert.equal(shopDoc.notice, '新公告'); assert.equal(shopDoc.autoRestockTime, '06:00');
+});
