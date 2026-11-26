@@ -21,6 +21,8 @@
       <text class="h-s">{{o.preparationText}}</text>
     </view>
     <view wx:elif="{{o.status === 'paid'}}" class="muted">{{o.preparationText}}</view>
+    <view wx:if="{{o.shipmentStatus === 'exception'}}" class="small warn-text" aria-role="alert">快递显示退回、拒签或派送异常，店家正在核对处理，有需要会联系你</view>
+    <view wx:elif="{{o.shipmentStatus === 'reship' && o.status === 'paid'}}" class="small warn-text" aria-role="alert">包裹已退回店里，店家会重新安排发货；如需改地址请联系店家</view>
     <view wx:if="{{o.expressNo}}" class="muted">{{o.expressCompany}} {{o.expressNo}} <text class="link inline" hover-class="tap-dim" aria-label="复制快递单号" data-v="{{o.expressNo}}" bindtap="copy" aria-role="button">复制</text></view>
   </view>
   <view wx:if="{{o.pendingChange}}" class="card">

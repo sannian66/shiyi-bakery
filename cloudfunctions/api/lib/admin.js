@@ -480,7 +480,8 @@ async function shipOrder({ id, expressCompany, expressNo }, operator = '') {
     // 评审3 P2-3：手工填单号记操作者；首次发货记 shippedBy，之后改单号记 expressNoBy/expressNoAt。
     await tx.collection('orders').doc(id).update({ data: { status: 'shipped', expressCompany: company, expressNo: no,
       shippedAt: o.shippedAt || now(), shippedBy: o.shippedBy || String(operator || ''), shipVia: o.shipVia || 'manual',
-      expressNoBy: String(operator || ''), expressNoAt: now(), deliveryCostIncurred: true } });
+      expressNoBy: String(operator || ''), expressNoAt: now(), deliveryCostIncurred: true,
+      ...(o.awaitingReshipAt ? { awaitingReshipAt: 0, logisticsExceptionAt: 0, logisticsStatus: '' } : {}) } });
   });
   return { ok: true, notified: first ? await notify.send('shipped', { ...original, expressCompany: company, expressNo: no }) : false };
 }

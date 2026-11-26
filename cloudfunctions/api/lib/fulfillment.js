@@ -21,7 +21,7 @@ const DADA_RETURNING = 9, RETURNING_POLL_MS = 10 * 60e3; // 达达返回中：�
 const DADA_NOT_FOUND_MS = 10 * 60e3;
 const CALLBACK_QUERY_GAP_MS = 30e3;
 const WORK_STATES = ['queued', 'processing', 'reconcile', 'waybill_created'];
-const STATUS_TEXT = { queued: '待处理', processing: '处理中', reconcile: '待查单', waybill_created: '已取号', printing: '正在打印', print_failed: '打印失败', awaiting_pickup: '待揽收', courier_waiting: '等待骑手', in_transit: '配送中', completed: '已完成', cancelled: '已取消', exception: '异常', failed: '失败', cancellation_check: '取消待确认' };
+const STATUS_TEXT = { queued: '待处理', processing: '处理中', reconcile: '待查单', waybill_created: '已取号', printing: '正在打印', print_failed: '打印失败', awaiting_pickup: '待揽收', courier_waiting: '等待骑手', in_transit: '配送中', completed: '已完成', cancelled: '已取消', exception: '异常', failed: '失败', cancellation_check: '取消待确认', returned: '已退回（运单作废）' };
 
 // 店员/店主判断统一在 lib/auth.js（评审2 P2-8）。
 const { requireAdmin, requireOwner } = require('./auth');
@@ -260,7 +260,7 @@ function publicShipment(s) {
 }
 // 合包分组里只带列表状态需要的订单字段，完整订单走 adminOrder 详情。
 const ORDER_REF_FIELDS = ['_id', 'orderNo', 'status', 'source', 'type', 'fulfillment', 'groupId', 'preparationStatus', 'readyAt', 'paidAt', 'total',
-  'logisticsStatus', 'pendingRefundId', 'pendingChangeId', 'financialLock', 'mock', 'courierCancelledAt', 'logisticsExceptionAt'];
+  'logisticsStatus', 'pendingRefundId', 'pendingChangeId', 'financialLock', 'mock', 'courierCancelledAt', 'logisticsExceptionAt', 'awaitingReshipAt', 'reshipCount'];
 const pick = (o, fields) => Object.fromEntries(fields.filter((k) => o[k] !== undefined && o[k] !== '').map((k) => [k, o[k]]));
 const orderRef = (o) => pick(o, ORDER_REF_FIELDS);
 // RO1：列表行只带发货/核销页需要的字段（不含 openid、价格快照、配送报价、付款流水等），详情走 adminOrder。
@@ -278,7 +278,7 @@ function listOrder(o) {
 }
 const SHIPMENT_LIST_FIELDS = ['_id', 'batchId', 'groupId', 'fulfillment', 'carrier', 'carrierName', 'orderIds', 'state', 'waybill', 'taskId', 'riderName', 'riderPhone',
   'actualFee', 'quotedFee', 'totalShipping', 'feeDifference', 'error', 'monitoringError', 'printedAt', 'printRequestedAt', 'submittedAt', 'handedOverAt',
-  'createdAt', 'updatedAt', 'leaseUntil', 'cancellationFee', 'cancellationFeeKnown', 'platformCancelledAt'];
+  'createdAt', 'updatedAt', 'leaseUntil', 'cancellationFee', 'cancellationFeeKnown', 'platformCancelledAt', 'providerStatus', 'returnedAt', 'returnReason'];
 const PRINT_CALLBACK_WAIT_MS = 30 * 60e3, PICKUP_WAIT_MS = 24 * 3600e3;
 /** RO22：打印/揽收回调迟迟不到（常见于未开通HTTP回调）时，在列表上提示店员核对并手动确认交寄。 */
 function attentionOf(s, t = now()) {
@@ -428,7 +428,7 @@ async function createShipmentBatch(openid, { orderIds, carrier, requestId, kind 
     for (const s of shipments) {
       const { _id, ...data } = s; await tx.collection('shipments').doc(_id).set({ data });
       for (const id of s.orderIds) {
-        await tx.collection('orders').doc(id).update({ data: { shipmentId: _id, shipmentBatchId: batchId, fulfillmentLocked: true, logisticsStatus: 'queued', courierCancelledAt: 0, logisticsExceptionAt: 0 } });
+        await tx.collection('orders').doc(id).update({ data: { shipmentId: _id, shipmentBatchId: batchId, fulfillmentLocked: true, logisticsStatus: 'queued', courierCancelledAt: 0, logisticsExceptionAt: 0, awaitingReshipAt: 0 } });
       }
     }
     await tx.collection('shipment_batches').doc(batchId).set({ data: { orderIds: ids, shipmentIds: shipments.map((s) => s._id), createdAt: now(), createdBy: openid, state: 'queued', requestId: token } });
@@ -454,6 +454,7 @@ async function patchShipment(id, patch, lease) {
     const HELD = ['cancellation_check', 'exception'], FINAL = ['in_transit', 'completed', 'cancelled', 'exception', 'cancellation_check'];
     if (HELD.includes(s.state) && data.state && !FINAL.includes(data.state)) { delete data.state; if (data.error === '') delete data.error; }
     if (s.printedAt && data.state === 'printing') data.state = 'awaiting_pickup';
+    if (s.state === 'returned') delete data.state; // 评审4 P2-2：已退回作废的运单不再被迟到的回调改状态
     await tx.collection('shipments').doc(id).update({ data }); return { ...s, ...data };
   });
 }
@@ -711,12 +712,56 @@ async function confirmShipmentCancellation(openid, { id, reason, cancellationFee
   await C('integration_events').doc(idOf('A', id + ':' + now())).set({ data: { kind: 'manual_cancel_confirmation', shipmentId: id, by: openid, reason: str(reason, 200), cancellationFee: fee, at: now() } });
   return { ok: true, shipment: publicShipment(result) };
 }
+/**
+ * 评审4 P2-2：包裹被退回 / 拒签 / 跑腿返回完成后「重新发货」的入口。
+ * 只对平台已报异常的运单（快递退签/退回/拒签/疑难/清关异常/停止监控，跑腿返回完成 10）：店员核对包裹已回到店里（或与平台确认作废）后填说明，
+ * 同一事务里把运单记为 returned（作废留痕，不删除），关联订单解绑运单、回到待发货（已发货→已付款，清 shippedAt），
+ * 记 awaitingReshipAt 与 returnedShipments 历史；保留 logisticsExceptionAt 让首页“运单异常”继续提醒直到重新发货。
+ * 之后可正常新建运单，或在订单详情手工补快递单号；新运单签收后照常完成。资金锁期间不处理；重发运费由店里承担，不向顾客追收。
+ */
+const RETURNABLE_COURIER = [10];
+async function returnShipment(openid, { id, reason }) {
+  await requireAdmin(openid);
+  const note = str(reason, 200); if (!note) bad('请填写退回核对说明（例如：包裹已退回店里）');
+  const t = now();
+  const result = await txn(async (tx) => {
+    const s = await txDoc(tx, 'shipments', str(id, 64)); if (!s) bad('配送任务不存在');
+    if (s.state === 'returned') return { shipment: s, orders: [], duplicate: true };
+    if (s.state !== 'exception') bad('只有平台报了退回、拒签等异常的运单才能登记退回');
+    if (s.fulfillment === 'courier' && !RETURNABLE_COURIER.includes(int(s.providerStatus))) bad('骑手还在返回途中，等平台显示返回完成后再登记');
+    if (s.leaseUntil > t) bad('平台请求正在处理，请稍后');
+    const linked = [];
+    for (const oid of s.orderIds) {
+      const o = await txDoc(tx, 'orders', oid);
+      if (!o || o.shipmentId !== s._id) continue;
+      if (hasFinancialLock(o)) bad('订单正在改单或退款，请处理完成后再登记退回');
+      linked.push(o);
+    }
+    const data = { state: 'returned', stateBeforeReturn: s.state, returnedAt: t, returnedBy: openid, returnReason: note, leaseUntil: 0, leaseToken: '', nextCheckAt: 0,
+      error: '包裹已退回，运单已作废；关联订单回到待发货', updatedAt: t };
+    await tx.collection('shipments').doc(s._id).update({ data });
+    for (const o of linked) {
+      const history = (Array.isArray(o.returnedShipments) ? o.returnedShipments : []).slice(-9);
+      history.push({ shipmentId: s._id, fulfillment: s.fulfillment, carrier: s.carrier || '', waybill: s.waybill || '', state: s.state, at: t, by: openid, reason: note });
+      const open = ['paid', 'shipped'].includes(o.status);
+      await tx.collection('orders').doc(o._id || o.orderNo).update({ data: { shipmentId: '', shipmentBatchId: '', fulfillmentLocked: false, logisticsStatus: 'returned',
+        expressNo: '', expressCompany: '', expressCarrier: '', returnedShipments: history, reshipCount: int(o.reshipCount) + 1,
+        ...(open ? { status: 'paid', shippedAt: 0, awaitingReshipAt: t, logisticsExceptionAt: o.logisticsExceptionAt || t, autoCompleteCheckAt: 0 } : {}) } });
+    }
+    return { shipment: { ...s, ...data }, orders: linked.map((o) => o._id || o.orderNo) };
+  });
+  if (!result.duplicate) {
+    await C('integration_events').doc(idOf('R', result.shipment._id + ':' + t)).set({ data: { kind: 'shipment_returned', shipmentId: result.shipment._id, orderIds: result.orders, by: openid, reason: note, at: t } });
+  }
+  return { ok: true, shipment: publicShipment(result.shipment), orderIds: result.orders };
+}
 async function updateTransport(id, next, fields = {}, eventAt = now()) {
   const notifications = [];
   await txn(async (tx) => {
     const s = await txDoc(tx, 'shipments', id); if (!s) return;
     if (s.state === 'completed' && next !== 'completed') return;
     if (s.state === 'cancelled' && next !== 'cancelled') return;
+    if (s.state === 'returned') return; // 评审4 P2-2：已登记退回作废的旧运单，迟到的轨迹不再改订单
     if (s.lastTransportAt && eventAt < s.lastTransportAt && next !== 'completed') return;
     // RO5：取消待确认期间，轮询/回调只能把它推进到已取货/完成；仍在等骑手或异常时保持“取消待确认”，只更新平台状态。
     if (s.state === 'cancellation_check' && !['in_transit', 'completed'].includes(next)) {
@@ -906,14 +951,15 @@ async function transportExceptionAlert() {
     C('orders').where(where).orderBy('logisticsExceptionAt', 'desc').limit(10).get(),
     C('orders').where(where).count(),
   ]);
-  const transportExceptionOrders = list.data.map((o) => ({ _id: o._id || o.orderNo, orderNo: o.orderNo, fulfillment: o.fulfillment || '', at: o.logisticsExceptionAt }));
+  const transportExceptionOrders = list.data.map((o) => ({ _id: o._id || o.orderNo, orderNo: o.orderNo, fulfillment: o.fulfillment || '', at: o.logisticsExceptionAt,
+    awaitingReship: !!o.awaitingReshipAt }));
   return { transportException: total.total, transportExceptionOrders };
 }
 
 module.exports = {
   courierCancelAlert, transportExceptionAlert, startPreparation, readyOrder, verificationPreview, verifyOrder, verificationQrcode, extendPickup,
   fulfillmentOrders, fulfillmentOptions, createShipmentBatch, shipmentBatch, runShipmentBatch, retryShipmentBatch,
-  reprintShipment, cancelShipment, confirmShipmentCancellation, markShipmentHandover,
+  reprintShipment, cancelShipment, confirmShipmentCancellation, markShipmentHandover, returnShipment,
   integrationSettings, saveIntegrationSettings, providerReady, availability, buildMergeGroups,
   maintenance, handleCallback,
 };

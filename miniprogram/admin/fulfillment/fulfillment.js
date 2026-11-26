@@ -10,7 +10,7 @@ const requestId = () => Date.now().toString(36) + Math.random().toString(36).sli
 const ask = (title, content) => new Promise((resolve) => wx.showModal({ title, content, success: (r) => resolve(r.confirm), fail: () => resolve(false) }));
 
 Page({
-  data: { kind: 'express', groups: [], shipments: [], batches: [], carriers: [{ code: '', name: '使用各团默认快递' }], carrierIndex: 0, selectedCount: 0, loading: true, loaded: false, loadError: '', busy: false, isOwner: false, configOpen: false, config: DEFAULT_CONFIG, activeBatch: null, availability: {}, environments: ['正式商户', '测试商户'], manualCancelId: '', manualReason: '', manualFee: '' },
+  data: { kind: 'express', groups: [], shipments: [], batches: [], carriers: [{ code: '', name: '使用各团默认快递' }], carrierIndex: 0, selectedCount: 0, loading: true, loaded: false, loadError: '', busy: false, isOwner: false, configOpen: false, config: DEFAULT_CONFIG, activeBatch: null, availability: {}, environments: ['正式商户', '测试商户'], manualCancelId: '', manualReason: '', manualFee: '', returnId: '', returnReason: '' },
   async onLoad(o) {
     this.groupId = o.groupId || ''; this.preselectId = o.orderId || ''; this.selected = new Set(); this.alive = true;
     if (o.kind === 'courier' || o.kind === 'express') this.setData({ kind: o.kind }); // O4-P2：首页「跑腿被平台取消」告警直达跑腿页
@@ -31,7 +31,8 @@ Page({
         this.preselectId = '';
       }
       const carriers = [{ code: '', name: '使用各团默认快递' }, ...(r.carriers || [])];
-      this.setData({ shipments: (r.shipments || []).map((s) => ({ ...s, createdText: time(s.createdAt), feeText: money(s.actualFee || 0), canReprint: s.fulfillment === 'express' && s.taskId && s.state !== 'cancelled', canCancel: !['in_transit', 'completed', 'cancelled'].includes(s.state), canHandover: s.fulfillment === 'express' && s.waybill && !['in_transit', 'completed', 'cancelled', 'exception', 'cancellation_check'].includes(s.state) })), batches: r.batches || [], availability: r.availability, carriers, carrierIndex: this.data.carrierIndex < carriers.length ? this.data.carrierIndex : 0, loading: false, loaded: true, loadError: '' });
+      this.setData({ shipments: (r.shipments || []).map((s) => ({ ...s, createdText: time(s.createdAt), feeText: money(s.actualFee || 0), canReprint: s.fulfillment === 'express' && s.taskId && s.state !== 'cancelled', canCancel: !['in_transit', 'completed', 'cancelled', 'returned'].includes(s.state) && !(s.state === 'exception' && s.handedOverAt), canHandover: s.fulfillment === 'express' && s.waybill && !['in_transit', 'completed', 'cancelled', 'exception', 'cancellation_check', 'returned'].includes(s.state),
+        canReturn: s.state === 'exception' && (s.fulfillment === 'express' || s.providerStatus === 10) })), batches: r.batches || [], availability: r.availability, carriers, carrierIndex: this.data.carrierIndex < carriers.length ? this.data.carrierIndex : 0, loading: false, loaded: true, loadError: '' });
       this.applyGroups(); this.loaded = true;
     } catch (e) {
       // P1：加载失败不能落到“没有待安排”的空态；已有数据时保留原列表并提示可能不是最新的
@@ -103,6 +104,21 @@ Page({
     if (!this.data.isOwner || this.data.busy) return;
     this.setData({ manualCancelId: e.currentTarget.dataset.id, manualReason: '', manualFee: '' });
     wx.pageScrollTo({ scrollTop: 0, duration: 200 });
+  },
+  // 评审4 P2-2：退回 / 拒签 / 跑腿返回完成后登记退回，订单回到待发货
+  openReturn(e) {
+    if (this.data.busy) return;
+    this.setData({ returnId: e.currentTarget.dataset.id, returnReason: '' });
+    wx.pageScrollTo({ scrollTop: 0, duration: 200 });
+  },
+  returnInput(e) { this.setData({ returnReason: e.detail.value }); },
+  closeReturn() { this.setData({ returnId: '' }); },
+  async saveReturn() {
+    if (this.data.busy || !this.data.returnId) return;
+    if (!this.data.returnReason.trim()) { wx.showToast({ title: '请填写核对说明', icon: 'none' }); return; }
+    if (!await ask('登记包裹已退回', '原运单会作废（保留记录），关联订单回到待发货。确认包裹已经回到店里或已和平台确认作废？')) return;
+    this.setData({ busy: true });
+    try { await api.call('returnShipment', { id: this.data.returnId, reason: this.data.returnReason }, { loading: '登记退回' }); this.setData({ returnId: '' }); wx.showToast({ title: '已回到待发货，可重新发货', icon: 'none' }); await this.load(); } catch (_) {} finally { this.setData({ busy: false }); }
   },
   manualInput(e) { this.setData({ [e.currentTarget.dataset.field]: e.detail.value }); },
   closeManual() { this.setData({ manualCancelId: '' }); },

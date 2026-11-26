@@ -23,8 +23,8 @@
     <view wx:for="{{d.courierCancelledOrders}}" wx:key="_id">· 订单 {{item.orderNo}}</view>
   </view>
   <view wx:if="{{d.transportException}}" class="warn small">
-    <view><text class="warn-mark">注意</text>{{d.transportException}} 单运单异常（退签、退回、拒签、疑难或骑手返回中），顾客可能没收到货，不会自动确认收货：请联系顾客重发、退款，或核对后手动完成。点订单查看：</view>
-    <view wx:for="{{d.transportExceptionOrders}}" wx:key="_id" hover-class="tap-dim" aria-role="button" data-url="/admin/order/order?id={{item._id}}" bindtap="go">· 订单 {{item.orderNo}} ›</view>
+    <view><text class="warn-mark">注意</text>{{d.transportException}} 单运单异常（退签、退回、拒签、疑难或骑手返回中），顾客可能没收到货，不会自动确认收货：包裹退回后在发货管理点“包裹已退回，准备重发”再重新发货，或退款、核对后手动完成。点订单查看：</view>
+    <view wx:for="{{d.transportExceptionOrders}}" wx:key="_id" hover-class="tap-dim" aria-role="button" data-url="/admin/order/order?id={{item._id}}" bindtap="go">· 订单 {{item.orderNo}}{{item.awaitingReship ? "（已退回，待重新发货）" : ""}} ›</view>
   </view>
   <view wx:if="{{d.internalKeyMissing}}" class="warn small"><text class="warn-mark">注意</text>云函数环境变量 INTERNAL_KEY 没有配置：支付回调、物流回调和打印电脑会被拒绝。请按上线指南给5个云函数配置同一个值。</view>
   <view wx:if="{{d.internalAuthAlerts && d.internalAuthAlerts.length}}" class="warn small">

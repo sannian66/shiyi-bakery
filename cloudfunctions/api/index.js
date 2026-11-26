@@ -115,6 +115,7 @@ const ADMIN = routeTable({
   cancelShipment: (p, u) => fulfillment().cancelShipment(u, p),
   markShipmentHandover: (p, u) => fulfillment().markShipmentHandover(u, p),
   confirmShipmentCancellation: (p, u) => fulfillment().confirmShipmentCancellation(u, p),
+  returnShipment: (p, u) => fulfillment().returnShipment(u, p), // 评审4 P2-2：包裹退回后作废旧运单、订单回到待发货
   integrationSettings: (p, u) => fulfillment().integrationSettings(u),
   saveIntegrationSettings: (p, u) => fulfillment().saveIntegrationSettings(u, p),
   checkIntegration: async (p, u) => { await auth.requireOwner(u); return fulfillment().availability(); },

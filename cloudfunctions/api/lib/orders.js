@@ -398,9 +398,18 @@ async function confirmReceive(openid, { id }) {
 }
 // 前端按 shipmentStatus 显示「已创建运单 · 待交寄 / 配送中」；后端实际写的是 logisticsStatus，这里统一换算。
 const SHIPMENT_STATUS = { waybill_created: 'created', printing: 'created', print_failed: 'created', awaiting_pickup: 'waiting_pickup', courier_waiting: 'waiting_pickup', in_transit: 'delivering' };
+/**
+ * 评审4 P2-2：顾客看到的物流异常：运单异常（退签/退回/拒签等）且仍是已发货 → exception（“物流异常，店家正在处理”）；
+ * 店员已登记退回、订单回到待发货 → reship（“包裹已退回，待重新发货”）。
+ */
+function shipmentStatusOf(o) {
+  if (o.status === 'shipped' && o.logisticsExceptionAt > 0) return 'exception';
+  if (o.status === 'paid' && o.awaitingReshipAt > 0 && !o.shipmentId) return 'reship';
+  return o.shipmentId ? SHIPMENT_STATUS[o.logisticsStatus] || '' : '';
+}
 function stripOrder(order) {
   const o = orderShape(order); const { openid, transactionId, requestSignature, verificationBy, preparingBy, readyBy, pickupExtendedBy, ...rest } = o;
-  return { ...rest, shipmentStatus: o.shipmentId ? SHIPMENT_STATUS[o.logisticsStatus] || '' : '', mock: !!o.mock || transactionId === 'MOCK', paidAmount: o.paidAmount || (PAID_STATES.includes(o.status) || o.status === 'refunded' ? o.total : 0),
+  return { ...rest, shipmentStatus: shipmentStatusOf(o), mock: !!o.mock || transactionId === 'MOCK', paidAmount: o.paidAmount || (PAID_STATES.includes(o.status) || o.status === 'refunded' ? o.total : 0),
     netPaidAmount: Math.max(0, (o.paidAmount || (PAID_STATES.includes(o.status) || o.status === 'refunded' ? o.total : 0)) - (o.refundAmount || 0)) };
 }
 async function enrichOrder(o) { return { ...stripOrder(o), ...await finance().orderFinance(o) }; }
