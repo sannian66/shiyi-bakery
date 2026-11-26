@@ -283,3 +283,124 @@ test('P2-2 回看的申请日账单下载失败：先留待复查，次日再回
   const r2 = await wxbill.wechatBillReconcile({ day: D + 2 * DAY + H, scheduled: true });
   assert.deepEqual(r2.anomalies, [], '次日回看申请日账单找到了');
 });
+
+// ---------- P2-1：支付回调以 SOURCE=wx_paycallback 识别，带 OPENID 的真实回调不被拒；每次回调落库；没收到回调告警 ----------
+const payNotify = require('../../cloudfunctions/payNotify');
+const api = require(API_DIR);
+/** payNotify 调 api：api 侧的平台上下文为调用链 "<来源>,scf"，OPENID 是否透传由 passOpenid 决定。 */
+function routeToApi({ chain = 'wx_paycallback,scf', passOpenid = true } = {}) {
+  mock.__state.functionHandler = async (p) => {
+    const prev = { source: mock.__state.source, openid: mock.__state.openid };
+    mock.__state.source = chain; if (!passOpenid) mock.__state.openid = '';
+    try { return { result: await api.main(p.data) }; } finally { Object.assign(mock.__state, prev); }
+  };
+}
+const callbacks = () => Object.values(store().payment_callbacks || {});
+async function unpaidLive() {
+  live(); mock.__state.openid = 'alice';
+  const o = await create(); await finance.payOrder('alice', { id: o._id });
+  mock.__state.paidOrders.add(o._id);
+  mock.__state.openid = '';
+  return o;
+}
+const wxEvent = (no) => ({ returnCode: 'SUCCESS', resultCode: 'SUCCESS', outTradeNo: no, totalFee: 1200, timeEnd: '20261126101010', subOpenid: 'alice', sign: 'S', nonceStr: 'n', userInfo: { appId: 'wx', openId: 'alice' } });
+
+test('P2-1 真实回调：SOURCE=wx_paycallback 且平台注入了付款人 OPENID → 不拒，转给 api 入账；回调与送达都落库（不含 openid/签名）', async () => {
+  const o = await unpaidLive();
+  routeToApi();
+  mock.__state.source = 'wx_paycallback'; mock.__state.openid = 'alice';
+  const r = await payNotify.main(wxEvent(o._id));
+  assert.deepEqual(r, { errcode: 0, errmsg: '' });
+  assert.equal(store().orders[o._id].status, 'paid');
+  const p = store().payments[o._id];
+  assert.ok(p.notifiedAt > 0); assert.equal(p.notifyVia, 'source');
+  assert.equal(store().counters['pay-notify'].via, 'source');
+  assert.equal(store().counters['pay-notify'].source, 'wx_paycallback,scf');
+  const [cb] = callbacks();
+  assert.equal(cb.result, 'ok'); assert.equal(cb.via, 'source'); assert.equal(cb.source, 'wx_paycallback'); assert.equal(cb.hasOpenid, true); assert.equal(cb.orderNo, o._id);
+  assert.match(cb.eventKeys, /outTradeNo/); assert.match(cb.eventKeys, /userInfo/);
+  assert.ok(!/openid|sign|nonce/i.test(cb.eventKeys), '字段名里不记 openid/签名/随机串');
+  assert.ok(!JSON.stringify(cb).includes('alice'), '不记付款人');
+  assert.equal(cb.fields.resultCode, 'SUCCESS');
+  // 微信重复回调：幂等，照样应答成功并再记一条
+  assert.equal((await payNotify.main(wxEvent(o._id))).errcode, 0);
+  assert.equal(callbacks().length, 2);
+});
+
+test('P2-1 兼容旧判定：没有 OPENID、来源不是小程序端的回调照常处理（via=legacy）；api 侧没透传 OPENID 也通过', async () => {
+  const o = await unpaidLive();
+  routeToApi({ chain: 'scf', passOpenid: false });
+  mock.__state.source = ''; mock.__state.openid = '';
+  assert.equal((await payNotify.main(wxEvent(o._id))).errcode, 0);
+  assert.equal(store().orders[o._id].status, 'paid');
+  assert.equal(store().payments[o._id].notifyVia, 'legacy');
+  assert.equal(callbacks()[0].via, 'legacy');
+});
+
+test('P2-1 伪造：小程序端（wx_client）带 OPENID 直接调 payNotify → 403，不转发；只覆盖固定文档记最近一次，不刷集合', async () => {
+  const o = await unpaidLive();
+  routeToApi();
+  mock.__state.source = 'wx_client'; mock.__state.openid = 'mallory';
+  for (let i = 0; i < 3; i++) assert.equal((await payNotify.main(wxEvent(o._id))).errcode, 403);
+  assert.equal(mock.__state.functionCalls.length, 0);
+  assert.equal(store().orders[o._id].status, 'unpaid');
+  assert.equal(callbacks().length, 0);
+  const rej = store().counters['pay-notify-rejected'];
+  assert.equal(rej.result, 'rejected'); assert.equal(rej.source, 'wx_client'); assert.equal(rej.hasOpenid, true);
+  // 没有 OPENID 但来源是 wx_client（异常形态）也拒绝
+  mock.__state.openid = '';
+  assert.equal((await payNotify.main(wxEvent(o._id))).errcode, 403);
+});
+
+test('P2-1 api 内部入口：带 OPENID 只放行 wx_paycallback 调用链的 __payNotify，且仍要密钥；其他来源或其他内部 action 一律拒绝', async () => {
+  const o = await unpaidLive();
+  const call = async (source, openid, data) => { mock.__state.source = source; mock.__state.openid = openid; return api.main(data); };
+  const KEY = 'test-internal-key';
+  assert.equal((await call('wx_client', 'mallory', { action: '__payNotify', orderNo: o._id, internalKey: KEY })).code, 403);
+  assert.equal((await call('wx_client,scf', 'mallory', { action: '__payNotify', orderNo: o._id, internalKey: KEY })).code, 403);
+  assert.equal((await call('scf,wx_paycallback', 'mallory', { action: '__payNotify', orderNo: o._id, internalKey: KEY })).code, 403, '首段必须是 wx_paycallback');
+  assert.equal((await call('wx_paycallback,scf', 'alice', { action: '__payNotify', orderNo: o._id })).code, 403, '回调链也要密钥');
+  assert.equal((await call('wx_paycallback,scf', 'alice', { action: '__fulfillmentWorker', internalKey: KEY })).code, 403, '只有支付回调可以带 OPENID');
+  assert.equal(store().orders[o._id].status, 'unpaid');
+  const ok = await call('wx_paycallback,scf', 'alice', { action: '__payNotify', orderNo: o._id, internalKey: KEY, callbackVia: 'source' });
+  assert.equal(ok.ok, true);
+  assert.equal(store().orders[o._id].status, 'paid');
+});
+
+test('P2-1 首页告警：近 24 小时已入账但没收到回调的正式微信付款（10 分钟宽限）；收到回调后消失；旧付款不计', async () => {
+  const o = await unpaidLive();
+  mock.__state.openid = 'alice';
+  await finance.verifyPayment(o._id); // 顾客回到页面 confirmPay 入账，回调没来
+  await put('payments', 'OLD', { status: 'paid', amount: 100, method: 'wechat', environment: 'live', paidAt: Date.now(), paymentNo: 'OLD' });
+  assert.equal((await finance.fundsAlerts()).callbackMissing, 0, '10 分钟内不报');
+  const t0 = Date.now(); Date.now = () => t0 + 11 * 60e3;
+  const a = await finance.fundsAlerts();
+  assert.equal(a.callbackMissing, 1);
+  assert.match(a.text, /1 笔微信付款已入账但没收到支付回调/);
+  routeToApi(); mock.__state.source = 'wx_paycallback';
+  assert.equal((await payNotify.main(wxEvent(o._id))).errcode, 0);
+  assert.equal((await finance.fundsAlerts()).callbackMissing, 0);
+  Date.now = () => t0 + 25 * 3600e3;
+  assert.equal((await finance.fundsAlerts()).callbackMissing, 0);
+});
+
+test('P2-1 回调送达标记：早期订单没有付款记录不算失败；付款记录写失败落 errors（scope=pay-notify），不影响查单入账', async () => {
+  const o = await unpaidLive();
+  const KEY = 'test-internal-key';
+  mock.__state.source = 'wx_paycallback,scf'; mock.__state.openid = 'alice';
+  mock.__state.updateHook = (coll, id, data) => (coll === 'payments' && id === o._id && data.notifiedAt ? new Error('network timeout') : null);
+  try {
+    const r = await api.main({ action: '__payNotify', orderNo: o._id, internalKey: KEY, callbackVia: 'source' });
+    assert.equal(r.ok, true);
+  } finally { mock.__state.updateHook = null; }
+  assert.equal(store().orders[o._id].status, 'paid', '标记失败不影响入账');
+  const err = Object.values(store().errors || {}).find((e) => e.scope === 'pay-notify');
+  assert.ok(err, '写失败落库');
+  assert.equal(store().counters['pay-notify'].via, 'source');
+  // 没有独立付款记录的旧单号：update 报“不存在”，不写 errors
+  const before = Object.values(store().errors || {}).length;
+  await api.main({ action: '__payNotify', orderNo: 'LEGACY-NO-PAYMENT', internalKey: KEY, callbackVia: 'bogus' });
+  assert.equal(Object.values(store().errors || {}).filter((e) => e.scope === 'pay-notify').length, 1);
+  assert.ok(Object.values(store().errors || {}).length >= before);
+  assert.equal(store().counters['pay-notify'].via, 'unknown', '识别方式只认 source/legacy');
+});

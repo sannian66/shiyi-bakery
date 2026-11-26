@@ -8,16 +8,48 @@ const internalKey = () => {
   if (!key) console.error('[%s] 云函数环境变量 INTERNAL_KEY 未配置：正式环境 api 会拒绝这次内部调用，请按上线指南配置。', NAME);
   return key;
 };
+// 评审4 P2-1：识别回调以平台上下文 SOURCE 为准。官方 getWXContext 文档：SOURCE 为调用来源（逗号分隔的调用链），
+// 「wx_paycallback」= 微信支付回调；小程序端调用为 wx_client。平台可能把付款人注入成 OPENID，所以带 OPENID 的真实回调不能拒。
+// 兼容旧判定：没有 OPENID、来源也不是小程序端（wx_client）的调用，仍按回调处理（SOURCE 缺失或形态与文档不同时不至于全部拒收）。
+// 其余（非回调来源且带 OPENID，例如顾客在小程序里直接 callFunction('payNotify')）一律拒绝。
+const firstSource = (s) => (typeof s === 'string' ? s.split(',')[0].trim() : '');
+function callbackVia(ctx) {
+  const first = firstSource(ctx.SOURCE);
+  if (first === 'wx_paycallback') return 'source';
+  if (!ctx.OPENID && first !== 'wx_client') return 'legacy';
+  return '';
+}
+// 每次回调落库 payment_callbacks（被拒的调用见下方 counters/pay-notify-rejected；只记排障需要的：时间、来源、结果、单号、回调里的字段名与状态字段；不记 openid、签名等）。
+// 写库失败不影响应答微信；集合由 api 首次调用时自动创建。
+const STATUS_FIELDS = ['returnCode', 'return_code', 'resultCode', 'result_code', 'tradeType', 'trade_type', 'totalFee', 'total_fee', 'cashFee', 'cash_fee', 'timeEnd', 'time_end'];
+const SECRET = /openid|sign|nonce|key|appid|mch/i;
+async function record(event, ctx, via, result) {
+  const e = event && typeof event === 'object' ? event : {};
+  const fields = {};
+  for (const k of STATUS_FIELDS) if (e[k] !== undefined && typeof e[k] !== 'object') fields[k] = String(e[k]).slice(0, 40);
+  const row = { at: Date.now(), orderNo: String(e.outTradeNo || e.out_trade_no || '').slice(0, 64), result, via: via || 'rejected',
+    source: typeof ctx.SOURCE === 'string' ? ctx.SOURCE.slice(0, 128) : '', hasOpenid: !!ctx.OPENID,
+    eventKeys: Object.keys(e).filter((k) => !SECRET.test(k)).slice(0, 60).join(','), fields };
+  try {
+    // 被拒的调用只覆盖固定文档 counters/pay-notify-rejected（最近一次），顾客反复直接调用也不会刷出大量记录。
+    if (result === 'rejected') await cloud.database().collection('counters').doc('pay-notify-rejected').set({ data: row });
+    else await cloud.database().collection('payment_callbacks').add({ data: row });
+  } catch (err) { console.error('[%s] 回调记录写入失败', NAME, err && err.message); }
+}
 exports.main = async (event) => {
-  // 微信支付回调不带用户身份；小程序端直接 callFunction('payNotify') 会带 OPENID，一律拒绝，不替顾客发起查单。
-  if (cloud.getWXContext().OPENID) return { errcode: 403, errmsg: 'forbidden' };
+  const ctx = cloud.getWXContext();
+  const via = callbackVia(ctx);
+  if (!via) { await record(event, ctx, '', 'rejected'); return { errcode: 403, errmsg: 'forbidden' }; }
   const orderNo = event && (event.outTradeNo || event.out_trade_no);
-  if (!orderNo) return { errcode: 0, errmsg: '' };
+  if (!orderNo) { await record(event, ctx, via, 'no_order'); return { errcode: 0, errmsg: '' }; }
+  let result = 'retry';
   try {
     // 评审3 P2-1：顺带转发微信付款时间 time_end（对账单按微信时间归日）；api 仍以查单结果为准。
     const timeEnd = String(event.timeEnd || event.time_end || '').slice(0, 40);
-    const r = await cloud.callFunction({ name: 'api', data: { action: '__payNotify', orderNo, timeEnd, internalKey: internalKey() } });
-    if (!r.result || r.result.ok !== true) return { errcode: 1, errmsg: 'retry' };
-    return { errcode: 0, errmsg: '' };
-  } catch (e) { return { errcode: 1, errmsg: 'retry' }; }
+    const r = await cloud.callFunction({ name: 'api', data: { action: '__payNotify', orderNo, timeEnd, callbackVia: via, internalKey: internalKey() } });
+    if (r.result && r.result.ok === true) result = 'ok';
+    else if (r.result && r.result.code === 403) result = 'api_rejected';
+  } catch (e) { result = 'error'; }
+  await record(event, ctx, via, result);
+  return result === 'ok' ? { errcode: 0, errmsg: '' } : { errcode: 1, errmsg: 'retry' };
 };

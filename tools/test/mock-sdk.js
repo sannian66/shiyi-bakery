@@ -9,7 +9,8 @@ const versionOf = (n, id) => versions.get(vkey(n, id)) || 0;
 const bump = (n, id) => versions.set(vkey(n, id), versionOf(n, id) + 1);
 const state = { openid: 'user_A', payCalls: [], paidOrders: new Set(), paidAmounts: new Map(), refundStatuses: new Map(), refundFees: new Map(), msgCalls: [], msgFail: false, functionCalls: [],
   // 可选注入：payerOf(outTradeNo, record) 返回查单里的付款人字段（默认取付款记录 openid）。
-  // payHooks.unifiedOrder/queryOrder/closeOrder(p) 返回对象即替代默认响应（如 ORDERNOTEXIST）；getHook(coll, id) 返回 Error 即让 doc().get() 抛出。
+  // payHooks.unifiedOrder/queryOrder/closeOrder(p) 返回对象即替代默认响应（如 ORDERNOTEXIST）；
+  // getHook(coll, id) 返回 Error 即让 doc().get() 抛出；updateHook(coll, id, data) 同理作用于事务外 doc().update()。
   paidTimes: new Map(), payHooks: {}, closeCalls: [], queryCalls: [], getHook: null, env: TEST_ENV_DEFAULT(), source: undefined,
   uploadCalls: [], uploadHook: null,
   // 事务语义（评审3 P2-10 + P3-4 合并）：txMode 'serial'（默认）| 'optimistic'；txConflicts 为接下来几笔事务注入写冲突；
@@ -103,7 +104,9 @@ function docRef(name, id) {
       const d = coll(name)[id]; if (!d) throw new Error('document not exists'); return { data: clone(d) };
     },
     async set({ data }) { coll(name)[id] = { _id: id, ...clone(data) }; bump(name, id); return {}; },
-    async update({ data }) { const d = coll(name)[id]; if (!d) throw new Error('not exists'); patchDoc(d, data); bump(name, id); return { stats: { updated: 1 } }; },
+    async update({ data }) {
+      const injected = state.updateHook && state.updateHook(name, id, data); if (injected) throw injected; // 注入写失败（评审4 P2-1）
+      const d = coll(name)[id]; if (!d) throw new Error('not exists'); patchDoc(d, data); bump(name, id); return { stats: { updated: 1 } }; },
     async remove() { delete coll(name)[id]; bump(name, id); return {}; },
   };
 }
@@ -254,7 +257,7 @@ module.exports = {
   __reset() { store = {}; idSeq = 1; transactionTail = Promise.resolve(); state.payCalls = []; state.paidOrders = new Set(); state.paidAmounts = new Map(); state.refundStatuses = new Map();
     state.refundFees = new Map(); state.msgCalls = []; state.msgFail = false; state.functionCalls = []; delete state.functionHandler;
     state.payHooks = {}; state.payerOf = null; state.paidTimes = new Map();
-    state.closeCalls = []; state.queryCalls = []; state.getHook = null; state.env = TEST_ENV_DEFAULT(); state.source = undefined;
+    state.closeCalls = []; state.queryCalls = []; state.getHook = null; state.updateHook = null; state.env = TEST_ENV_DEFAULT(); state.source = undefined;
     state.createCollectionHook = null; state.uploadCalls = []; state.uploadHook = null; state.paidTimes = new Map();
     state.txMode = 'serial'; state.txConflicts = 0; state.txYield = false; state.txRetries = 0; state.txStats = null; versions = new Map(); Object.assign(txStats, { started: 0, committed: 0, conflicts: 0, retries: 0 });
     if (shopRef) Object.assign(shopRef, shopLimits); },
