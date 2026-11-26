@@ -1,7 +1,7 @@
 // 微信订阅消息：出餐 / 备好可取 / 发货时通知顾客。
 // 模板 ID 和字段对应关系在 shop.config.js 的 NOTIFY 里；没配置就什么都不发。
 // 顾客没点「允许」、模板填错等情况一律只记日志、返回 false，绝不影响出餐/发货本身。
-const { cloud, getSettings, now, int } = require('./common');
+const { C, cloud, getSettings, now, int, logError } = require('./common');
 const { remaining } = require('./order-model');
 const shop = require('../shop.config');
 
@@ -130,8 +130,22 @@ async function deliver(kind, order) {
     return { error: String(e && (e.errMsg || e.message) || '发送失败').slice(0, 100), errCode: e && e.errCode || '' };
   }
 }
-/** 发送一条通知。返回 true 表示微信已接收 */
-async function send(kind, order) { return !!(await deliver(kind, order)).sent; }
+/**
+ * 发送一条通知。返回 true 表示微信已接收。
+ * 评审4 P3-2：线上没开日志，失败只 console.warn 店员看不到。除 43101（顾客没允许，属正常）外，失败写 errors（scope=notify），
+ * 并在订单上记 notifyIssue（最近一次未送达的通知），后台订单详情展示；之后同类通知发送成功会清掉。记录失败不影响履约。
+ */
+async function send(kind, order) {
+  const r = await deliver(kind, order);
+  const id = order && order._id;
+  if (r.error && Number(r.errCode) !== 43101) {
+    await logError('notify', id || order && order.orderNo, { code: r.errCode, message: r.error }, { action: 'notify:' + kind, orderNo: order && order.orderNo || '' });
+    if (id) await C('orders').doc(id).update({ data: { notifyIssue: { kind, code: String(r.errCode || ''), msg: r.error, at: now() } } }).catch(() => {});
+  } else if (r.sent && id && order.notifyIssue && order.notifyIssue.kind === kind) {
+    await C('orders').doc(id).update({ data: { notifyIssue: null } }).catch(() => {});
+  }
+  return !!r.sent;
+}
 
 /**
  * 评审3 P2-2：给指定用户（店主）发一条与订单无关的通知，values 为「字段名 → 值」，按 NOTIFY[kind].fields 映射到模板。

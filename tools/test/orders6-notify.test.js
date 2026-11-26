@@ -89,3 +89,32 @@ test('P3-1 通知商品件数只算剩余、首行跳过已全退；金额取净
   assert.equal(allRefunded.items, '卷等2件'); assert.equal(allRefunded.amount, '0.00元');
   assert.equal(notify.valuesOf('ready', { orderNo: 'n4', items: [], total: 0 }, { shopName: '十一' }).items, '-');
 });
+
+test('P3-2 订阅通知失败（非 43101）写 errors 并在订单记 notifyIssue，后台详情可见；再次成功清除；43101 不记', async () => {
+  E.shop.NOTIFY = { ...E.shop.NOTIFY, ready: { id: 'TPL-READY', fields: { character_string1: 'orderNo' } } };
+  const o = await paidOrder();
+  const api = E.mock.cloud ? E.mock.cloud.openapi.subscribeMessage : require('wx-server-sdk').openapi.subscribeMessage;
+  const realSend = api.send;
+  try {
+    api.send = async () => { throw Object.assign(new Error('invalid template id'), { errCode: 40037 }); };
+    assert.equal(await notify.send('ready', { ...o, openid: 'alice' }), false);
+    assert.ok(E.all('errors').some((e) => e.scope === 'notify' && e.refId === o._id && e.action === 'notify:ready' && e.code === '40037'));
+    const detail = await admin.adminOrder({ id: o._id });
+    assert.equal(detail.notifyIssue.kind, 'ready'); assert.equal(detail.notifyIssue.code, '40037');
+    // 微信返回 errCode（不抛）同样落库
+    api.send = async () => ({ errCode: 47003, errMsg: 'argument invalid' });
+    assert.equal(await notify.send('ready', { ...o, openid: 'alice' }), false);
+    assert.equal((await E.read('orders', o._id)).notifyIssue.code, '47003');
+    api.send = realSend;
+    assert.equal(await notify.send('ready', { ...(await E.read('orders', o._id)), openid: 'alice' }), true);
+    assert.equal((await E.read('orders', o._id)).notifyIssue, null);
+    const before = E.all('errors').length;
+    E.mock.__state.msgFail = true;
+    assert.equal(await notify.send('ready', { ...o, openid: 'alice' }), false);
+    assert.equal(E.all('errors').length, before, '43101 顾客未授权属正常，不记');
+    // 无 _id 的单只记 errors，不写订单
+    E.mock.__state.msgFail = false; api.send = async () => { throw Object.assign(new Error('x'), { errCode: 500 }); };
+    assert.equal(await notify.send('ready', { orderNo: 'NO-ID', openid: 'alice', items: [{ name: '卷', qty: 1 }], total: 1 }), false);
+    assert.ok(E.all('errors').some((e) => e.refId === 'NO-ID'));
+  } finally { api.send = realSend; }
+});

@@ -48,6 +48,7 @@
     <view class="between"><text>当前订单金额</text><price value="{{o.total}}" size="md" /></view>
     <view wx:if="{{o.refundAmount}}" class="between small"><text>累计退款</text><text>¥{{f.money(o.refundAmount)}}</text></view>
   </view>
+  <view wx:if="{{o.notifyIssue}}" class="card small warn-text">最近一条顾客通知没有送达（{{o.notifyIssue.code || '发送失败'}}），请电话或企业微信告知顾客。</view>
   <view wx:if="{{o.remark}}" class="card small">备注：{{o.remark}}</view>
   <view wx:if="{{refunds.length}}" class="card">
     <view class="card-title">退款与返库</view>
