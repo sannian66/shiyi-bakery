@@ -35,6 +35,55 @@ function hasStarted(o) {
     ['shipped', 'completed'].includes(o.status)
   );
 }
+/** 没指定商品、运费和金额时：退全部剩余商品（纯函数）。 */
+function refundSelection(o, params) {
+  if (params.items !== undefined || params.shippingAmount !== undefined || params.amount !== undefined)
+    return params.items;
+  return o.items
+    .map((l) => ({ lineId: model.lineIdOf(l), qty: l.qty - (l.refundedQty || 0) }))
+    .filter((l) => l.qty > 0);
+}
+/** 按行 ID 校验所选商品与数量，算出退款明细与商品金额（纯函数，不合法直接 bad）。 */
+function refundItemsOf(o, params) {
+  const items = [];
+  let goodsAmount = 0;
+  const selectedItems = refundSelection(o, params);
+  if (!Array.isArray(selectedItems)) return { items, goodsAmount };
+  const seen = new Set();
+  for (const selected of selectedItems) {
+    if (seen.has(selected.lineId)) bad('退款商品重复');
+    seen.add(selected.lineId);
+    const l = o.items.find((x) => model.lineIdOf(x) === selected.lineId);
+    const qty = Number(selected.qty);
+    if (!l || !Number.isInteger(qty) || qty <= 0 || qty > l.qty - (l.refundedQty || 0))
+      bad('退款商品或数量超过可退数量');
+    if (o.refundAmount && o.schemaVersion !== 3 && !o.items.some((x) => x.refundedQty))
+      bad('历史退款未分配到商品，请先核对');
+    const amount = lineRefundAmount(l, qty);
+    goodsAmount += amount;
+    items.push({ lineId: selected.lineId, productId: l.productId, skuId: l.skuId, qty, amount, returnedQty: 0 });
+  }
+  return { items, goodsAmount };
+}
+/** 退运费：店员指定的金额；本次退完全部商品且还没产生配送成本时自动退剩余运费；不能超过可退运费（纯函数）。 */
+function refundShippingOf(o, params, items) {
+  let shippingAmount = params.shippingAmount === undefined ? 0 : money(params.shippingAmount, true);
+  const remainingShipping = Math.max(0, o.shippingFee - (o.shippingRefundedAmount || 0));
+  const qtyOf = (l) => (items.find((x) => x.lineId === model.lineIdOf(l)) || { qty: 0 }).qty;
+  const allGoods = items.length && o.items.every((l) => (l.refundedQty || 0) + qtyOf(l) === l.qty);
+  if (allGoods && !o.deliveryCostIncurred && !o.deliveryFeeIncurred && !o.shippedAt && !o.shipmentId)
+    shippingAmount = remainingShipping;
+  if (shippingAmount > remainingShipping) bad('运费退款超过可退运费');
+  return shippingAmount;
+}
+/** 退款总额；旧订单（未分摊到行）只按金额退时标 unallocated（纯函数）。 */
+function refundTotalOf(o, params, items, goodsAmount, shippingAmount) {
+  if (!items.length && !shippingAmount && params.amount !== undefined) {
+    if (o.schemaVersion === 3) bad('请按商品数量退款，运费请单独选择');
+    return { amount: money(params.amount), unallocated: true };
+  }
+  return { amount: goodsAmount + shippingAmount, unallocated: false };
+}
 async function refundOrder(operator, params) {
   await requireAdmin(operator);
   const ownerOk = await isOwnerOperator(operator);
@@ -56,52 +105,11 @@ async function refundOrder(operator, params) {
     if (!o || !['paid', 'shipped', 'completed', 'refunded'].includes(o.status)) bad('订单状态不支持退款');
     if (model.hasFinancialLock(o)) bad('订单有进行中的改单或退款，请先完成');
     await ensureLegacyPayment(tx, o);
-    const items = [];
-    let goodsAmount = 0;
-    const selectedItems =
-      params.items === undefined && params.shippingAmount === undefined && params.amount === undefined
-        ? o.items
-            .map((l) => ({ lineId: l.lineId || l.productId + ':' + l.skuId, qty: l.qty - (l.refundedQty || 0) }))
-            .filter((l) => l.qty > 0)
-        : params.items;
-    if (Array.isArray(selectedItems)) {
-      const seen = new Set();
-      for (const selected of selectedItems) {
-        if (seen.has(selected.lineId)) bad('退款商品重复');
-        seen.add(selected.lineId);
-        const l = o.items.find((x) => (x.lineId || x.productId + ':' + x.skuId) === selected.lineId);
-        const qty = Number(selected.qty);
-        if (!l || !Number.isInteger(qty) || qty <= 0 || qty > l.qty - (l.refundedQty || 0))
-          bad('退款商品或数量超过可退数量');
-        if (o.refundAmount && o.schemaVersion !== 3 && !o.items.some((x) => x.refundedQty))
-          bad('历史退款未分配到商品，请先核对');
-        const amount = lineRefundAmount(l, qty);
-        goodsAmount += amount;
-        items.push({ lineId: selected.lineId, productId: l.productId, skuId: l.skuId, qty, amount, returnedQty: 0 });
-      }
-    }
+    const { items, goodsAmount } = refundItemsOf(o, params);
     if (items.length && o.shipmentId && o.fulfillmentLocked && !['shipped', 'completed'].includes(o.status))
       bad('请先取消配送任务再退商品');
-    let shippingAmount = params.shippingAmount === undefined ? 0 : money(params.shippingAmount, true);
-    const remainingShipping = Math.max(0, o.shippingFee - (o.shippingRefundedAmount || 0));
-    const allGoods =
-      items.length &&
-      o.items.every(
-        (l) =>
-          (l.refundedQty || 0) +
-            (items.find((x) => x.lineId === (l.lineId || l.productId + ':' + l.skuId)) || { qty: 0 }).qty ===
-          l.qty,
-      );
-    if (allGoods && !o.deliveryCostIncurred && !o.deliveryFeeIncurred && !o.shippedAt && !o.shipmentId)
-      shippingAmount = remainingShipping;
-    if (shippingAmount > remainingShipping) bad('运费退款超过可退运费');
-    let amount = goodsAmount + shippingAmount;
-    let unallocated = false;
-    if (!items.length && !shippingAmount && params.amount !== undefined) {
-      if (o.schemaVersion === 3) bad('请按商品数量退款，运费请单独选择');
-      amount = money(params.amount);
-      unallocated = true;
-    }
+    const shippingAmount = refundShippingOf(o, params, items);
+    const { amount, unallocated } = refundTotalOf(o, params, items, goodsAmount, shippingAmount);
     if (!amount && !items.length) bad('请选择退款商品或运费');
     const staffCharge = await chargeStaffRefund(tx, { operator, ownerOk, parts: [{ order: o, amount }] });
     const requiresReturn = hasStarted(o) || !!o.paidAfterCancel;

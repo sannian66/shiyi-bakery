@@ -187,7 +187,7 @@ async function finishOrderRefund(tx, r, levels) {
   if (!o) bad('退款原订单需要核对');
   const data = { refundAmount: (o.refundAmount || 0) + r.amount };
   if (r.purpose === 'order') {
-    const key = (l) => l.lineId || l.productId + ':' + l.skuId;
+    const key = model.lineIdOf;
     const items = o.items.map((l) => {
       const selected = r.items.find((x) => x.lineId === key(l));
       return selected

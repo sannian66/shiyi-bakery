@@ -69,6 +69,102 @@ async function paidOrderIn(tx, order, payment, levels) {
   });
   return true;
 }
+/** 入账写回付款记录的字段（纯函数）。 */
+function paidPaymentData(p, transactionId, verified) {
+  const data = {
+    status: 'paid',
+    paidAt: now(),
+    transactionId,
+    method: p.method || 'wechat',
+    mock: p.environment === 'mock' || transactionId === 'MOCK',
+  };
+  // 评审3 P2-1：微信付款时间（查单 time_end，或回调带来的 time_end）落库，微信对账单按它归日，跨零点入账不再误报。
+  if (verified && verified.wxPaidAt > 0) data.wxPaidAt = verified.wxPaidAt;
+  if (verified && verified.review)
+    Object.assign(data, { reviewRequired: true, reviewReason: verified.review, reviewAt: now() });
+  return data;
+}
+/** 付款晚到（目标已取消/撤销/换了付款单）：标记需要自动原路退回并记待退流水。 */
+async function markLatePayment(tx, p, transactionId, note) {
+  await tx
+    .collection('payments')
+    .doc(p._id)
+    .update({ data: { automaticRefundRequired: true } });
+  await latePaymentLedger(tx, p, transactionId, note);
+  return { changed: true, payment: p, late: true };
+}
+async function applyOrderPayment(tx, p, transactionId, levels) {
+  const o = await read(tx, 'orders', p.orderId);
+  // 已取消（库存已返还）的订单不再改成已付款，晚到付款自动原路退回，避免超卖。
+  if (o && o.status !== 'cancelled' && (!o.currentPaymentId || o.currentPaymentId === p._id)) {
+    await paidOrderIn(tx, o, p, levels);
+    return null;
+  }
+  return markLatePayment(
+    tx,
+    p,
+    transactionId,
+    o && o.status === 'cancelled' ? '订单已取消付款晚到待退' : '已撤销付款晚到待退',
+  );
+}
+async function applyTopupPayment(tx, p, transactionId) {
+  const topup = await read(tx, 'topups', p.targetId);
+  if (!topup || topup.status !== 'unpaid') return markLatePayment(tx, p, transactionId, '充值晚到待退');
+  const u = await userIn(tx, p.openid);
+  u.balance += p.amount;
+  u.walletLots.push({ topupId: topup._id, available: p.amount, mock: !!p.mock });
+  await saveUser(tx, u);
+  await tx
+    .collection('topups')
+    .doc(topup._id)
+    .update({ data: { status: 'paid', paidAt: now(), paymentId: p._id, mock: !!p.mock } });
+  await ledger(tx, 'payment-' + p._id, {
+    type: 'topup',
+    openid: p.openid,
+    topupId: topup._id,
+    paymentId: p._id,
+    paymentMethod: 'wechat',
+    amount: p.amount,
+    walletDelta: p.amount,
+    cashDelta: transactionId === 'MOCK' ? 0 : p.amount,
+    mock: !!p.mock,
+    note: '等额充值',
+  });
+  return null;
+}
+async function applyChangePayment(tx, p, transactionId) {
+  const change = await read(tx, 'order_changes', p.targetId);
+  if (!change || change.status === 'cancelled') return markLatePayment(tx, p, transactionId, '改单补款晚到待退');
+  if (!['awaiting_payment', 'paid'].includes(change.status)) bad('改单状态需要核对');
+  const o = await read(tx, 'orders', p.orderId);
+  if (!o || o.pendingChangeId !== change._id) return markLatePayment(tx, p, transactionId, '改单补款晚到待退');
+  await tx
+    .collection('orders')
+    .doc(o._id)
+    .update({
+      data: {
+        paidAmount: (o.paidAmount || o.total) + p.amount,
+        paymentIds: [...new Set([...(o.paymentIds || [o.orderNo]), p._id])],
+      },
+    });
+  await tx
+    .collection('order_changes')
+    .doc(change._id)
+    .update({ data: { status: 'paid', paidAt: now() } });
+  await ledger(tx, 'payment-' + p._id, {
+    type: p.method === 'balance' ? 'balance_consume' : 'payment',
+    openid: p.openid,
+    orderId: p.orderId,
+    paymentId: p._id,
+    paymentMethod: p.method,
+    amount: p.amount,
+    cashDelta: p.method === 'wechat' && transactionId !== 'MOCK' ? p.amount : 0,
+    walletDelta: p.method === 'balance' ? -p.amount : 0,
+    mock: !!p.mock,
+    note: '改单补款',
+  });
+  return null;
+}
 async function markPaymentPaid(paymentNo, transactionId, verified) {
   const settings = await getSettings();
   const result = await txn(async (tx) => {
@@ -77,114 +173,14 @@ async function markPaymentPaid(paymentNo, transactionId, verified) {
     if (p.status === 'paid') return { changed: false, payment: p };
     if (verified && (verified.amount !== p.amount || verified.openid !== p.openid))
       bad('付款金额或付款人不一致，请核对'); // R2 P3-7：正式付款必须有付款人
-    const data = {
-      status: 'paid',
-      paidAt: now(),
-      transactionId,
-      method: p.method || 'wechat',
-      mock: p.environment === 'mock' || transactionId === 'MOCK',
-    };
-    // 评审3 P2-1：微信付款时间（查单 time_end，或回调带来的 time_end）落库，微信对账单按它归日，跨零点入账不再误报。
-    if (verified && verified.wxPaidAt > 0) data.wxPaidAt = verified.wxPaidAt;
-    if (verified && verified.review)
-      Object.assign(data, { reviewRequired: true, reviewReason: verified.review, reviewAt: now() });
+    const data = paidPaymentData(p, transactionId, verified);
     await tx.collection('payments').doc(paymentNo).update({ data });
     Object.assign(p, data);
-    if (p.purpose === 'order') {
-      const o = await read(tx, 'orders', p.orderId);
-      // 已取消（库存已返还）的订单不再改成已付款，晚到付款自动原路退回，避免超卖。
-      if (o && o.status !== 'cancelled' && (!o.currentPaymentId || o.currentPaymentId === p._id))
-        await paidOrderIn(tx, o, p, settings.memberLevels);
-      else {
-        await tx
-          .collection('payments')
-          .doc(p._id)
-          .update({ data: { automaticRefundRequired: true } });
-        await latePaymentLedger(
-          tx,
-          p,
-          transactionId,
-          o && o.status === 'cancelled' ? '订单已取消付款晚到待退' : '已撤销付款晚到待退',
-        );
-        return { changed: true, payment: p, late: true };
-      }
-    } else if (p.purpose === 'topup') {
-      const topup = await read(tx, 'topups', p.targetId);
-      if (!topup || topup.status !== 'unpaid') {
-        await tx
-          .collection('payments')
-          .doc(p._id)
-          .update({ data: { automaticRefundRequired: true } });
-        await latePaymentLedger(tx, p, transactionId, '充值晚到待退');
-        return { changed: true, payment: p, late: true };
-      }
-      const u = await userIn(tx, p.openid);
-      u.balance += p.amount;
-      u.walletLots.push({ topupId: topup._id, available: p.amount, mock: !!p.mock });
-      await saveUser(tx, u);
-      await tx
-        .collection('topups')
-        .doc(topup._id)
-        .update({ data: { status: 'paid', paidAt: now(), paymentId: p._id, mock: !!p.mock } });
-      await ledger(tx, 'payment-' + p._id, {
-        type: 'topup',
-        openid: p.openid,
-        topupId: topup._id,
-        paymentId: p._id,
-        paymentMethod: 'wechat',
-        amount: p.amount,
-        walletDelta: p.amount,
-        cashDelta: transactionId === 'MOCK' ? 0 : p.amount,
-        mock: !!p.mock,
-        note: '等额充值',
-      });
-    } else if (p.purpose === 'change') {
-      const change = await read(tx, 'order_changes', p.targetId);
-      if (!change || change.status === 'cancelled') {
-        await tx
-          .collection('payments')
-          .doc(p._id)
-          .update({ data: { automaticRefundRequired: true } });
-        await latePaymentLedger(tx, p, transactionId, '改单补款晚到待退');
-        return { changed: true, payment: p, late: true };
-      }
-      if (!['awaiting_payment', 'paid'].includes(change.status)) bad('改单状态需要核对');
-      const o = await read(tx, 'orders', p.orderId);
-      if (!o || o.pendingChangeId !== change._id) {
-        await tx
-          .collection('payments')
-          .doc(p._id)
-          .update({ data: { automaticRefundRequired: true } });
-        await latePaymentLedger(tx, p, transactionId, '改单补款晚到待退');
-        return { changed: true, payment: p, late: true };
-      }
-      await tx
-        .collection('orders')
-        .doc(o._id)
-        .update({
-          data: {
-            paidAmount: (o.paidAmount || o.total) + p.amount,
-            paymentIds: [...new Set([...(o.paymentIds || [o.orderNo]), p._id])],
-          },
-        });
-      await tx
-        .collection('order_changes')
-        .doc(change._id)
-        .update({ data: { status: 'paid', paidAt: now() } });
-      await ledger(tx, 'payment-' + p._id, {
-        type: p.method === 'balance' ? 'balance_consume' : 'payment',
-        openid: p.openid,
-        orderId: p.orderId,
-        paymentId: p._id,
-        paymentMethod: p.method,
-        amount: p.amount,
-        cashDelta: p.method === 'wechat' && transactionId !== 'MOCK' ? p.amount : 0,
-        walletDelta: p.method === 'balance' ? -p.amount : 0,
-        mock: !!p.mock,
-        note: '改单补款',
-      });
-    }
-    return { changed: true, payment: p };
+    let late = null;
+    if (p.purpose === 'order') late = await applyOrderPayment(tx, p, transactionId, settings.memberLevels);
+    else if (p.purpose === 'topup') late = await applyTopupPayment(tx, p, transactionId);
+    else if (p.purpose === 'change') late = await applyChangePayment(tx, p, transactionId);
+    return late || { changed: true, payment: p };
   });
   if (result.late) await refundLatePayment(result.payment);
   // 评审4 P3-3：钱已入账，生效失败记 commitError 退避重试，不抛给回调/顾客
