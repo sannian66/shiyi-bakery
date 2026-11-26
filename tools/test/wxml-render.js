@@ -59,6 +59,8 @@ function evaluate(expr, scope) {
     // eslint-disable-next-line no-new-func
     return new Function('s', 'with (s) { return (' + expr + '); }')(proxy);
   } catch (e) {
+    // 与 WXML 一致：路径上某一级是 undefined/null 时整个表达式取 undefined，不报错
+    if (e instanceof TypeError) return undefined;
     e.message += '：{{' + expr + '}}';
     throw e;
   }
@@ -144,9 +146,10 @@ function render(rel, data) {
 }
 
 /** 节点可见文字（压缩空白） */
+// 块级 view 前后按换行处理（读出来是一个空格），行内 text 直接相连
 function rawText(node) {
   if (node.text !== undefined) return node.text;
-  return (node.children || []).map(rawText).join('');
+  return (node.children || []).map((c) => (c.tag === 'view' ? ' ' + rawText(c) + ' ' : rawText(c))).join('');
 }
 function text(node) {
   return node ? rawText(node).replace(/\s+/g, ' ').trim() : '';
