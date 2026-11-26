@@ -375,5 +375,19 @@ test('P3-5 店员“取走”受领取窗口约束，核销记录与扫码核销
   await admin.serveOrder({ id: 'serve-ok' }, 'staff');
   const v = await read('verifications', 'serve-ok');
   assert.equal(v.orderId, 'serve-ok'); assert.equal(v.code, o.verificationCode || ''); assert.equal(v.via, 'serve');
+  assert.equal(v.manual, true); assert.equal(v.reason, '店员手工确认出餐/取走', 'O15 手工确认记默认原因');
   assert.equal((await read('orders', 'serve-ok')).status, 'completed');
+});
+
+test('O15 手工出餐带原因写入核销记录；扫码核销标 via=scan；已扫码核销的单不再写第二条记录', async () => {
+  const admin = require('../../cloudfunctions/api/lib/admin');
+  await seedOrder('serve-why', { fulfillment: 'pickup', readyAt: clock - 1000 });
+  await admin.completeOrder({ id: 'serve-why', reason: '顾客手机没电，核对手机号后取走' }, 'staff');
+  assert.equal((await read('verifications', 'serve-why')).reason, '顾客手机没电，核对手机号后取走');
+  const scanned = await seedOrder('scan-1', { fulfillment: 'pickup', readyAt: clock - 1000 });
+  await fulfillment.verifyOrder('staff', { code: scanned.verificationCode });
+  const v = await read('verifications', 'scan-1');
+  assert.equal(v.via, 'scan'); assert.equal(v.orderId, 'scan-1');
+  const keys = Object.keys(mock.__store().verifications || {}).filter((k) => k === scanned.verificationCode);
+  assert.equal(keys.length, 0, '不再以核销码作键');
 });

@@ -208,7 +208,7 @@ async function verifyOrder(openid, { code }) {
     if (!check.canVerify) bad(check.reason);
     const groupDinein = sourceOf(o) === 'group' && fulfillmentOf(o) === 'dinein';
     if (!groupDinein && !o.readyAt && o.preparationStatus !== 'ready') bad('商品还没备好');
-    const t = now(), v = { orderId: o._id || o.orderNo, code, verifiedAt: t, verifiedBy: openid, items: remaining(o).map((i) => ({ lineId: i.lineId || '', productId: i.productId, skuId: i.skuId, qty: i.qty })) };
+    const t = now(), v = { orderId: o._id || o.orderNo, code, verifiedAt: t, verifiedBy: openid, via: 'scan', items: remaining(o).map((i) => ({ lineId: i.lineId || '', productId: i.productId, skuId: i.skuId, qty: i.qty })) };
     const data = { verificationAt: t, verificationBy: openid, ...(groupDinein ? { preparationStatus: 'preparing', preparingAt: o.preparingAt || t, preparingBy: openid } : { status: 'completed', finishedAt: t }) };
     await tx.collection('verifications').doc(o._id || o.orderNo).set({ data: v });
     await tx.collection('orders').doc(o._id || o.orderNo).update({ data });
