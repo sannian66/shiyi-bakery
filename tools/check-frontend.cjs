@@ -1041,6 +1041,20 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   h.api(async(a)=>a==='createOrder'?{_id:'O2',total:100}:a==='payOrder'?{payment:{}}:a==='confirmPay'?{paid:true}:{});
   await p.submit();assert.deepEqual(h.events.filter(x=>x[0]==='redirect').map(x=>x[1]),['/pages/order/order?id=O2&fresh=1']);
  });
+ await test('第三轮UI P2 结算页重新报价时保留上一份金额（置灰禁付），不闪成商品价；失败才清空',async()=>{
+  const h=harness(),p=h.page('pages/checkout/checkout');p.setData({lines:[{productId:'p',skuId:'s',qty:1}],goods:1000});
+  h.api(async()=>({total:1500,shippingFee:500,goodsAmount:1000,quoteToken:'a',options:[]}));await p.refreshQuote();
+  assert.equal(p.data.quote.total,1500);
+  const d=defer();h.api(()=>d.promise);const pending=p.refreshQuote();
+  assert.equal(p.data.quoting,true);assert.equal(p.data.quoteReady,false,'核对中不能付款');assert.equal(p.data.quote.total,1500,'核对中仍显示上一份金额');
+  d.resolve({total:1600,shippingFee:600,goodsAmount:1000,quoteToken:'b',options:[]});await pending;
+  assert.equal(p.data.quote.total,1600);assert.equal(p.data.quoting,false);
+  h.api(async()=>{throw new Error('超出配送范围')});await p.refreshQuote();
+  assert.equal(p.data.quote,null);assert.match(p.data.quoteError,/超出/);
+  const wxml=fs.readFileSync(path.join(ROOT,'pages/checkout/checkout.wxml'),'utf8');
+  assert.ok(wxml.includes("{{quote ? '¥' + f.money(quote.shippingFee) : '待核对'}}"),'没有报价时运费显示待核对，不显示 ¥0');
+  assert.ok(/receipt-edge \{\{quoting \? 'quoting' : ''\}\}/.test(wxml),'核对中置灰');
+ });
  /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

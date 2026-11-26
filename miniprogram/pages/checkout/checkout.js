@@ -127,12 +127,13 @@ Page({
   },
   async refreshQuote() {
     const seq = this.quoteSeq = (this.quoteSeq || 0) + 1;
-    this.setData({ quoting: true, quoteReady: false, quoteError: '', quote: null });
+    // 重新报价时保留上一份金额（只置灰并禁止付款），不先清空成商品价再跳回，避免合计闪动（第三轮 UI P2）
+    this.setData({ quoting: true, quoteReady: false, quoteError: '' });
     try {
       const quote = await api.call('checkoutQuote', this.payload(), { silent: true });
       if (seq !== this.quoteSeq) return;
       this.applyQuote(quote);
-    } catch (e) { if (seq === this.quoteSeq) { this.setData({ quoteError: e.message, quoteReady: false, quoting: false }); this.updateHint(); } }
+    } catch (e) { if (seq === this.quoteSeq) { this.setData({ quote: null, quoteError: e.message, quoteReady: false, quoting: false }); this.updateHint(); } }
   },
   /** 采用一份报价（含 quoteToken）；下单时 QUOTE_CHANGED 返回的新报价也走这里 */
   applyQuote(quote) {
