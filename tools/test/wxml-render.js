@@ -59,7 +59,7 @@ function evaluate(expr, scope) {
     // eslint-disable-next-line no-new-func
     return new Function('s', 'with (s) { return (' + expr + '); }')(proxy);
   } catch (e) {
-    if (e instanceof SyntaxError) e.message += '：{{' + expr + '}}';
+    e.message += '：{{' + expr + '}}';
     throw e;
   }
 }
@@ -144,10 +144,12 @@ function render(rel, data) {
 }
 
 /** 节点可见文字（压缩空白） */
-function text(node) {
-  if (!node) return '';
+function rawText(node) {
   if (node.text !== undefined) return node.text;
-  return (node.children || []).map(text).join('').replace(/\s+/g, ' ').trim();
+  return (node.children || []).map(rawText).join('');
+}
+function text(node) {
+  return node ? rawText(node).replace(/\s+/g, ' ').trim() : '';
 }
 /** 深度优先查找满足条件的节点 */
 function findAll(node, pred, acc = []) {

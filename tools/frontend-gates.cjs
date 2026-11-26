@@ -190,10 +190,15 @@ function woff2Codepoints(buf) {
   }
   return out;
 }
+/** 手写字体子集实际收录的码位（读 styles/hand-font.js 的 WOFF2 cmap） */
+function handCodepoints(root = ROOT) {
+  const src = fs.readFileSync(path.join(root, 'styles/hand-font.js'), 'utf8');
+  return woff2Codepoints(Buffer.from(src.match(/base64,([A-Za-z0-9+/=]+)/)[1], 'base64'));
+}
 /** 子集里缺的字（应为空：新增文案后要运行 node tools/build-assets.mjs --fonts-only） */
 function missingHandGlyphs(root = ROOT) {
   const src = fs.readFileSync(path.join(root, 'styles/hand-font.js'), 'utf8');
-  const cps = woff2Codepoints(Buffer.from(src.match(/base64,([A-Za-z0-9+/=]+)/)[1], 'base64'));
+  const cps = handCodepoints(root);
   const lacks = (src.match(/^\/\/ 原字体没有的字（回退楷体）：(.*)$/m) || [])[1] || '';
   return [...handFontChars(root)].filter((c) => c.trim() && !cps.has(c.codePointAt(0)) && !lacks.includes(c));
 }
@@ -244,6 +249,7 @@ module.exports = {
   copyIssues,
   handFontChars,
   woff2Codepoints,
+  handCodepoints,
   missingHandGlyphs,
   BUDGET,
   packageSizes,
