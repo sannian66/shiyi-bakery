@@ -10,6 +10,8 @@ const changes = () => require('./lib/changes');
 const fulfillment = () => require('./lib/fulfillment');
 const labelPrinting = () => require('./lib/label-printing');
 const media = () => require('./lib/media');
+const paymentIssues = () => require('./lib/payment-issues');
+const fundsNotify = () => require('./lib/funds-notify');
 
 // 分发表只认自有属性（评审3 P2-1）：无原型对象 + 冻结，constructor / toString / __proto__ 等原型链键一律当未知操作。
 const routeTable = (routes) => Object.freeze(Object.assign(Object.create(null), routes));
@@ -95,7 +97,10 @@ const ADMIN = routeTable({
   refundIssues: (p, u) => finance().refundIssues(u, p),
   fundsReconcile: (p, u) => finance().fundsReconcile(u, p),
   wechatBillReconcile: (p, u) => finance().wechatBillReconcile(u, p), // 微信对账单逐笔核对（店主，函数内 requireOwner）
-  fundsAlerts: async (p, u) => { await auth.requireOwner(u); return finance().fundsAlerts(); },
+  fundsAlerts: async (p, u) => { await auth.requireOwner(u); return { ...await finance().fundsAlerts(), push: await fundsNotify().pushStatus() }; },
+  // 评审3 P2-3：卡住的付款（核验不一致、超时取消多次失败、付款人待核实）列表与店主结案（确认入账/原路退回/线下已处理）。
+  paymentIssues: (p, u) => paymentIssues().paymentIssues(u, p),
+  resolvePaymentIssue: (p, u) => paymentIssues().resolvePaymentIssue(u, p),
   startPreparation: (p, u) => fulfillment().startPreparation(u, p),
   verifyOrder: (p, u) => fulfillment().verifyOrder(u, p),
   verificationPreview: (p, u) => fulfillment().verificationPreview(u, p),
@@ -126,7 +131,7 @@ const ADMIN = routeTable({
 // tools/test/permission-matrix.test.js 逐条断言；新增或改动 action 时三处同步。
 const OWNER_ONLY = new Set([
   'createLabelPrinterPair', 'revokeLabelPrinter',
-  'financeLedger', 'memberAccounts', 'refundTopup', 'adjustBalance', 'walletReconcile', 'resolveRefund', 'fundsReconcile', 'wechatBillReconcile', 'fundsAlerts',
+  'financeLedger', 'memberAccounts', 'refundTopup', 'adjustBalance', 'walletReconcile', 'resolveRefund', 'fundsReconcile', 'wechatBillReconcile', 'fundsAlerts', 'paymentIssues', 'resolvePaymentIssue',
   'confirmShipmentCancellation', 'integrationSettings', 'saveIntegrationSettings', 'checkIntegration',
   'transferOwner', 'inviteInfo', 'setInviteCode',
 ]);
@@ -138,7 +143,8 @@ const TASK_MIN_MS = 5e3;     // 剩余不足 5 秒就不再开新的子任务
 const LAZY_MAINTENANCE_ACTIONS = new Set(['dashboard']); // 评审3 P3-17：兜底维护只在打开后台首页时做
 const LAZY_BUDGET_MS = 20e3; // 管理页兜底只占用很短时间，不拖慢店员操作；至少容得下一笔查单+关单（2×8 秒，R2 P3-6）
 // 先释放超时单和超时改单的库存，再按每日数量补货（与原顺序一致），资金维护与对账最后。
-const MAINTENANCE_TASKS = ['changes', 'expire', 'restock', 'finance', 'labels'];
+// alerts：资金异常有新增时推给店主（评审3 P2-2），排在资金维护之后。
+const MAINTENANCE_TASKS = ['changes', 'expire', 'restock', 'finance', 'alerts', 'labels'];
 const runTask = {
   restock: async (deadline) => {
     const auto = await catalog.autoRestock({ deadline });
@@ -149,6 +155,7 @@ const runTask = {
   changes: (deadline) => changes().maintenance({ deadline }),
   expire: (deadline) => orders.expireJob({ deadline }),
   finance: (deadline) => finance().maintenance({ deadline }),
+  alerts: () => fundsNotify().maintain(),
   labels: () => labelPrinting().expireLeases(), // 打印租约超时改待核对（P3-15：不在读接口里写）
 };
 async function runMaintenance(budgetMs) {
@@ -248,7 +255,9 @@ const INTERNAL = {
   __payNotify: async (event) => {
     const orderNo = String(event.orderNo || '').slice(0, 64);
     if (!orderNo) return { ok: false, msg: 'missing orderNo' };
-    try { return await orders.verifyAndMarkPaid(orderNo); } catch (e) {
+    // 评审3 P2-1：回调带的微信付款时间 time_end 作为查单缺字段时的补充（以查单结果为准）。
+    const timeEnd = String(event.timeEnd || '').slice(0, 40);
+    try { return await finance().verifyPayment(orderNo, { timeEnd }); } catch (e) {
       console.error('payNotify verify', e && e.message);
       return internalError('查单失败，等待微信重试')(e);
     }
@@ -291,6 +300,13 @@ async function resolveAction(action, openid) {
   if (LAZY_MAINTENANCE_ACTIONS.has(action)) try { await lazyMaintenance(); } catch (e) { await logError('maintenance', 'lazy', e, { action: 'maintenance:lazy' }); }
   return ADMIN[action];
 }
+// 评审3 P3-2：资金类接口必须带请求号（幂等键）。后端缺失时直接拒绝，不再每次生成新号——网络重试不会重复退款或重复调余额。
+const REQUEST_ID_REQUIRED = new Set(['createTopup', 'refundOrder', 'refundTopup', 'adjustBalance', 'refundMergedShipping', 'createOrderChange']);
+function assertRequestId(action, params) {
+  if (!REQUEST_ID_REQUIRED.has(action)) return;
+  const id = params && params.requestId;
+  if (!['string', 'number'].includes(typeof id) || !String(id).trim()) throw new BizError('缺少请求号，请刷新页面后重试', 400);
+}
 const CLIENT_CODES = [400, 401, 403, 404];
 async function handleUser(event, ctx) {
   const { action, ...params } = event || {};
@@ -298,6 +314,7 @@ async function handleUser(event, ctx) {
     if (!ctx.OPENID) throw new BizError('请在小程序内访问', 401);
     await ensureCollections();
     const fn = await resolveAction(action, ctx.OPENID);
+    assertRequestId(action, params);
     return { ok: true, data: await fn(params, ctx.OPENID, ctx) };
   } catch (e) {
     if (e instanceof BizError || CLIENT_CODES.includes(e.code)) {
@@ -320,4 +337,5 @@ exports.main = async (event, context) => {
 // 只读的路由清单，供权限矩阵测试核对（不改变任何行为）。
 exports.__routes = Object.freeze({
   PUBLIC: Object.keys(PUBLIC), ADMIN: Object.keys(ADMIN), OWNER_ONLY: [...OWNER_ONLY], INTERNAL: Object.keys(INTERNAL),
+  REQUEST_ID_REQUIRED: [...REQUEST_ID_REQUIRED],
 });

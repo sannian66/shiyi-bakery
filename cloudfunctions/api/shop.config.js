@@ -53,5 +53,8 @@ module.exports = {
   NOTIFY: {
     ready: { id: '', fields: {} },   // 例：{ character_string1: 'pickupNo', thing2: 'shop', thing3: 'tip' }
     shipped: { id: '', fields: {} }, // 例：{ thing1: 'items', thing2: 'expressCompany', character_string3: 'expressNo' }
+    // 店主资金提醒（评审3 P2-2）：可用字段 title 标题、summary 首条异常、count 异常项数、time 时间、tip 处理提示。
+    // 例：{ thing1: 'title', thing2: 'summary', number3: 'count', time4: 'time' }。不填则只在后台首页显示、记录不推送。
+    fundsAlert: { id: '', fields: {} },
   },
 };

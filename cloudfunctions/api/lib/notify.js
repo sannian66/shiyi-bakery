@@ -34,7 +34,8 @@ const enabled = (kind) => !!(conf(kind).id && Object.keys(conf(kind).fields || {
 /** 给小程序端用：需要顾客授权的模板 ID */
 function tmplIds() {
   const out = {};
-  for (const kind of ['ready', 'shipped']) if (enabled(kind)) out[kind] = conf(kind).id;
+  // fundsAlert：店主资金提醒（评审3 P2-2），店主在后台首页授权
+  for (const kind of ['ready', 'shipped', 'fundsAlert']) if (enabled(kind)) out[kind] = conf(kind).id;
   return out;
 }
 
@@ -111,4 +112,24 @@ async function send(kind, order) {
   }
 }
 
-module.exports = { tmplIds, send, enabled, valuesOf, shapeOf };
+/**
+ * 评审3 P2-2：给指定用户（店主）发一条与订单无关的通知，values 为「字段名 → 值」，按 NOTIFY[kind].fields 映射到模板。
+ * 返回 { sent } / { skipped: 'no_template' } / { error, errCode }，由调用方记录推送状态；从不抛错。
+ */
+async function sendTo(kind, openid, values, page) {
+  if (!enabled(kind)) return { skipped: 'no_template' };
+  if (!openid) return { skipped: 'no_owner' };
+  try {
+    const data = {};
+    for (const [key, name] of Object.entries(conf(kind).fields)) data[key] = { value: fit(key, values[name]) };
+    const r = await cloud.openapi.subscribeMessage.send({ touser: openid, templateId: conf(kind).id, page,
+      miniprogramState: STATE[shop.QRCODE_ENV] || 'formal', lang: 'zh_CN', data });
+    if (r && r.errCode) return { error: String(r.errMsg || '发送失败').slice(0, 100), errCode: r.errCode };
+    return { sent: true };
+  } catch (e) {
+    // 43101 = 店主没有授权（或授权次数已用完）
+    return { error: String(e && (e.errMsg || e.message) || '发送失败').slice(0, 100), errCode: e && e.errCode || '' };
+  }
+}
+
+module.exports = { tmplIds, send, sendTo, enabled, valuesOf, shapeOf, cnTime };

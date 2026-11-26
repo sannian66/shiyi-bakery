@@ -14,7 +14,9 @@ exports.main = async (event) => {
   const orderNo = event && (event.outTradeNo || event.out_trade_no);
   if (!orderNo) return { errcode: 0, errmsg: '' };
   try {
-    const r = await cloud.callFunction({ name: 'api', data: { action: '__payNotify', orderNo, internalKey: internalKey() } });
+    // 评审3 P2-1：顺带转发微信付款时间 time_end（对账单按微信时间归日）；api 仍以查单结果为准。
+    const timeEnd = String(event.timeEnd || event.time_end || '').slice(0, 40);
+    const r = await cloud.callFunction({ name: 'api', data: { action: '__payNotify', orderNo, timeEnd, internalKey: internalKey() } });
     if (!r.result || r.result.ok !== true) return { errcode: 1, errmsg: 'retry' };
     return { errcode: 0, errmsg: '' };
   } catch (e) { return { errcode: 1, errmsg: 'retry' }; }

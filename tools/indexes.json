@@ -812,6 +812,47 @@
       ],
       "for": "平台已取消但订单暂不能退回待配送的运单告警（fulfillment.courierCancelAlert，O4-P2）",
       "source": "code"
+    },
+    {
+      "collection": "payments",
+      "fields": [
+        {
+          "name": "verifyErrorAt",
+          "order": "desc"
+        }
+      ],
+      "for": "付款核验不一致待结案列表（payment-issues.paymentIssues，评审3 P2-3）",
+      "source": "money4"
+    },
+    {
+      "collection": "payments",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "reviewRequired",
+          "order": "asc"
+        },
+        {
+          "name": "paidAt",
+          "order": "desc"
+        }
+      ],
+      "for": "降级入账、付款人待核实列表与告警（payment-issues，评审3 P2-4）",
+      "source": "money4"
+    },
+    {
+      "collection": "refunds",
+      "fields": [
+        {
+          "name": "wechatSuccessAfterClose",
+          "order": "asc"
+        }
+      ],
+      "for": "已撤销/已结束退款微信仍成功告警（finance.fundsAlerts，评审3 P3-1）",
+      "source": "money4"
     }
   ]
 }

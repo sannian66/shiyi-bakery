@@ -9,6 +9,7 @@ const shop = require('../shop.config');
 
 const DAY_MS = 24 * 3600e3;
 const COUNTER = 'wechat-bill';
+const MANUAL_COUNTER = 'wechat-bill-manual'; // 店主手动核对的结果（评审3 P3-3）
 const MAX_ANOMALIES = 50;
 const LOCAL_CAP = 3000;
 const CATCH_UP_DAYS = 7;
@@ -179,43 +180,68 @@ async function checkLocal(range, seenPay, seenRefund, totals, date) {
   return { carry, truncated: local.truncated };
 }
 
-/** 核对指定一天（day 为当天任意时刻，默认昨天），结果写 counters/wechat-bill。scheduled=true 时推进定时进度。 */
+/** 核对指定一天（day 为当天任意时刻，默认昨天）。scheduled=true 时结果写 counters/wechat-bill 并推进定时进度；
+ * 手动核对（评审3 P3-3）结果另存 counters/wechat-bill-manual，只把该天差异数写进 recent（首页近 7 天告警），
+ * 不改定时进度的 carry/carryDay、状态、失败次数与重试时间，避免盖住定时失败或丢掉前一天待复查的单。 */
 async function wechatBillReconcile({ day, scheduled = false } = {}) {
   const start = day ? cnDayStart(Number(day)) : cnDayStart() - DAY_MS;
   const prev = await getDoc('counters', COUNTER) || {};
-  const base = { day: cnDate(start), from: start, at: now() };
+  const base = { day: cnDate(start), from: start, at: now(), ...(scheduled ? {} : { manual: true }) };
   if (pay.isMock() || !shop.MCH_ID) {
     const out = { ...base, status: 'skipped', reason: '未开通正式微信支付（模拟或未填商户号），不需要核对微信对账单' };
+    if (!scheduled) return saveManual(out);
     const { _id, ...rest } = prev;
     await C('counters').doc(COUNTER).set({ data: { ...rest, ...out } });
     return out;
   }
   let r;
   try {
-    // 前一天留下的「本地有、账单暂未见」只在核对紧接着的下一天时复查
-    const prevCarry = prev.carryDay === cnDate(start - DAY_MS) ? prev.carry || [] : [];
-    r = await reconcileDay(start, prevCarry);
+    r = await reconcileDay(start, await carryFor(start, prev, scheduled));
   } catch (e) {
     r = { error: String(e && e.message || '下载或解析失败').slice(0, 120) };
   }
-  const fails = r.unsupported || r.error ? (prev.fails || 0) + 1 : 0;
   if (r.unsupported || r.error) {
-    const out = { ...base, status: r.unsupported ? 'unavailable' : 'error',
-      error: r.unsupported ? '云支付没有下载对账单接口' : r.error, fails, nextCheckAt: now() + RETRY_MS[Math.min(fails, RETRY_MS.length) - 1] };
+    const error = r.unsupported ? '云支付没有下载对账单接口' : r.error;
+    const status = r.unsupported ? 'unavailable' : 'error';
+    await logError('wechat-bill', base.day, { code: status.toUpperCase(), message: error });
+    if (!scheduled) return saveManual({ ...base, status, error });
+    const fails = (prev.fails || 0) + 1;
+    const out = { ...base, status, error, fails, nextCheckAt: now() + RETRY_MS[Math.min(fails, RETRY_MS.length) - 1] };
     const { _id, ...rest } = prev;
     await C('counters').doc(COUNTER).set({ data: { ...rest, ...out } });
-    await logError('wechat-bill', base.day, { code: out.status.toUpperCase(), message: out.error });
     return out;
   }
-  const recent = { ...(prev.recent || {}) };
-  if (r.anomalyCount) recent[base.day] = r.anomalyCount; else delete recent[base.day];
+  if (r.anomalyCount) await logError('wechat-bill', base.day, { code: 'ANOMALY', message: r.anomalyCount + ' 项微信对账单差异' });
+  const recent = recentWith(prev.recent, base.day, r.anomalyCount);
+  const result = { ...base, status: 'done', error: '', anomalyCount: r.anomalyCount, anomalies: r.anomalies,
+    totals: r.totals, truncated: r.truncated, carry: r.carry.slice(0, 200), carryDay: base.day };
+  if (!scheduled) {
+    // 手动：只更新该天差异数；其余定时字段原样保留（文档不存在时也只建 recent）
+    const { _id, ...rest } = prev;
+    await C('counters').doc(COUNTER).set({ data: { ...rest, recent } });
+    return saveManual(result);
+  }
+  const out = { ...result, fails: 0, nextCheckAt: 0, recent, lastDoneFrom: Math.max(prev.lastDoneFrom || 0, start) };
+  await C('counters').doc(COUNTER).set({ data: out });
+  return out;
+}
+/** 前一天留下的「本地有、账单暂未见」只在核对紧接着的下一天时复查；手动核对时定时进度没有就用上次手动的。 */
+async function carryFor(start, prev, scheduled) {
+  const want = cnDate(start - DAY_MS);
+  if (prev.carryDay === want) return prev.carry || [];
+  if (scheduled) return [];
+  const m = await getDoc('counters', MANUAL_COUNTER);
+  return m && m.carryDay === want ? m.carry || [] : [];
+}
+function recentWith(old, day, count) {
+  const recent = { ...(old || {}) };
+  if (count) recent[day] = count; else delete recent[day];
   const keep = cnDate(cnDayStart() - CATCH_UP_DAYS * DAY_MS);
   Object.keys(recent).forEach((d) => { if (d < keep) delete recent[d]; });
-  const out = { ...base, status: 'done', error: '', fails: 0, nextCheckAt: 0, anomalyCount: r.anomalyCount, anomalies: r.anomalies,
-    totals: r.totals, truncated: r.truncated, recent, carry: r.carry.slice(0, 200), carryDay: base.day,
-    lastDoneFrom: Math.max(prev.lastDoneFrom || 0, scheduled ? start : 0) };
-  await C('counters').doc(COUNTER).set({ data: out });
-  if (r.anomalyCount) await logError('wechat-bill', base.day, { code: 'ANOMALY', message: r.anomalyCount + ' 项微信对账单差异' });
+  return recent;
+}
+async function saveManual(out) {
+  await C('counters').doc(MANUAL_COUNTER).set({ data: out });
   return out;
 }
 
@@ -238,7 +264,9 @@ async function alert() {
   const c = await getDoc('counters', COUNTER);
   if (!c || pay.isMock() || !shop.MCH_ID) return { wechatBillAnomalies: 0, wechatBillStatus: c ? c.status : '' };
   const anomalies = Object.values(c.recent || {}).reduce((s, n) => s + n, 0);
-  return { wechatBillAnomalies: anomalies, wechatBillStatus: c.status, wechatBillDay: c.day, wechatBillError: ['error', 'unavailable'].includes(c.status) ? c.error : '' };
+  // 评审3 P2-4：云支付没有下载接口（unavailable）是环境能力缺失，降级为提示，不作为待处理告警；下载报错（error）仍告警。
+  return { wechatBillAnomalies: anomalies, wechatBillStatus: c.status, wechatBillDay: c.day, wechatBillError: c.status === 'error' ? c.error : '',
+    wechatBillUnsupported: c.status === 'unavailable' };
 }
 
-module.exports = { toFen, parseBill, wechatBillReconcile, maintain, alert, COUNTER };
+module.exports = { toFen, parseBill, wechatBillReconcile, maintain, alert, COUNTER, MANUAL_COUNTER };

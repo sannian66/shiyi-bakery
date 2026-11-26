@@ -10,9 +10,12 @@ const bump = (n, id) => versions.set(vkey(n, id), versionOf(n, id) + 1);
 const state = { openid: 'user_A', payCalls: [], paidOrders: new Set(), paidAmounts: new Map(), refundStatuses: new Map(), refundFees: new Map(), msgCalls: [], msgFail: false, functionCalls: [],
   // 可选注入：payerOf(outTradeNo, record) 返回查单里的付款人字段（默认取付款记录 openid）。
   // payHooks.unifiedOrder/queryOrder/closeOrder(p) 返回对象即替代默认响应（如 ORDERNOTEXIST）；getHook(coll, id) 返回 Error 即让 doc().get() 抛出。
-  payHooks: {}, closeCalls: [], queryCalls: [], getHook: null, env: TEST_ENV_DEFAULT(), source: undefined, uploadCalls: [], uploadHook: null,
-  // 事务语义（评审3 P2-10）：txMode 'serial'（默认）| 'optimistic'；txConflicts 为接下来几笔事务注入写冲突；txYield 读后让出以交错并发事务。
-  txMode: 'serial', txConflicts: 0, txYield: false };
+  paidTimes: new Map(), payHooks: {}, closeCalls: [], queryCalls: [], getHook: null, env: TEST_ENV_DEFAULT(), source: undefined,
+  uploadCalls: [], uploadHook: null,
+  // 事务语义（评审3 P2-10 + P3-4 合并）：txMode 'serial'（默认）| 'optimistic'；txConflicts 为接下来几笔事务注入写冲突；
+  // txYield 每次读写及提交前让出事件循环以交错并发事务；txRetries 为冲突后自动重跑次数（默认 0：先提交者胜、冲突抛 -502001）。
+  // txStats 若由用例设为对象，则同时累计 commits/conflicts/retries（money4 用例用）；__txStats() 返回全局计数。
+  txMode: 'serial', txConflicts: 0, txYield: false, txRetries: 0, txStats: null };
 function TEST_ENV_DEFAULT() { return 'test-env'; }
 // 内存测试环境 test-env 视同店主在 shop.config.js 的 MOCK_ENVS 中登记的测试环境；
 // 测试用邀请码 / 一次性开店码对应店主在后台或云函数环境变量里配置的值，生产默认均为空。
@@ -117,13 +120,23 @@ function txObject(docOf) {
   };
 }
 const conflictError = () => Object.assign(new Error('DATABASE_TRANSACTION_CONFLICT: transaction write conflict'), { errCode: -502001 });
-const txStats = { started: 0, committed: 0, conflicts: 0 };
+const txStats = { started: 0, committed: 0, conflicts: 0, retries: 0 };
 /**
  * 乐观事务，按快照隔离（与云数据库一致：事务内读到的是开始时的快照，先提交者胜）：
  * 开始时拍下整库快照与版本号；读从快照取，写先缓冲在事务内；提交时只要写集里任何文档在事务开始后被别人改过，
  * 就抛写冲突（-502001）、不落任何写入。只读的文档不参与冲突判断，因此“写偏斜”这类并发缺陷在测试里也能暴露出来。
  */
 async function optimisticTransaction(fn) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await optimisticAttempt(fn); } catch (e) {
+      if (e.errCode !== -502001 || !e.mockConflict || attempt >= (state.txRetries || 0)) throw e;
+      txStats.retries++; if (state.txStats) state.txStats.retries++;
+    }
+  }
+}
+const txYieldTurn = () => (state.txYield ? new Promise((r) => setImmediate(r)) : null);
+function countConflict() { txStats.conflicts++; if (state.txStats) state.txStats.conflicts++; return Object.assign(conflictError(), { mockConflict: true }); }
+async function optimisticAttempt(fn) {
   txStats.started++;
   const snap = clone(store); const startVersions = new Map(versions);
   const local = new Map();  // key -> 事务内当前视图（null 表示已删除/不存在）
@@ -137,25 +150,26 @@ async function optimisticTransaction(fn) {
     async get() {
       const injected = state.getHook && state.getHook(n, id); if (injected) throw injected;
       const k = view(n, id);
-      if (state.txYield) await new Promise((r) => setImmediate(r));
+      await txYieldTurn();
       const d = local.get(k); if (!d) throw new Error('document not exists'); return { data: clone(d) };
     },
-    async set({ data }) { const k = view(n, id); local.set(k, { _id: id, ...clone(data) }); writes.add(k); return {}; },
-    async update({ data }) { const k = view(n, id); const d = local.get(k); if (!d) throw new Error('not exists'); patchDoc(d, data); writes.add(k); return { stats: { updated: 1 } }; },
-    async remove() { const k = view(n, id); local.set(k, null); writes.add(k); return {}; },
+    async set({ data }) { await txYieldTurn(); const k = view(n, id); local.set(k, { _id: id, ...clone(data) }); writes.add(k); return {}; },
+    async update({ data }) { await txYieldTurn(); const k = view(n, id); const d = local.get(k); if (!d) throw new Error('not exists'); patchDoc(d, data); writes.add(k); return { stats: { updated: 1 } }; },
+    async remove() { await txYieldTurn(); const k = view(n, id); local.set(k, null); writes.add(k); return {}; },
   });
   const r = await fn(txObject(docOf));
+  await txYieldTurn();
   // 提交（同步、原子）。
-  if (state.txConflicts > 0) { state.txConflicts--; txStats.conflicts++; throw conflictError(); }
+  if (state.txConflicts > 0) { state.txConflicts--; throw countConflict(); }
   for (const k of writes) {
-    if ((versions.get(k) || 0) !== (startVersions.get(k) || 0)) { txStats.conflicts++; throw conflictError(); }
+    if ((versions.get(k) || 0) !== (startVersions.get(k) || 0)) throw countConflict();
   }
   for (const k of writes) {
     const i = k.indexOf('/'); const n = k.slice(0, i), id = k.slice(i + 1); const d = local.get(k);
     if (d) coll(n)[id] = d; else delete coll(n)[id];
     bump(n, id);
   }
-  txStats.committed++;
+  txStats.committed++; if (state.txStats) state.txStats.commits++;
   return r;
 }
 const db = {
@@ -173,7 +187,7 @@ const db = {
       const snap = clone(store); const vsnap = new Map(versions);
       try {
         const r = await fn(txObject((n, id) => docRef(n, id)));
-        if (state.txConflicts > 0) { state.txConflicts--; txStats.conflicts++; throw conflictError(); }
+        if (state.txConflicts > 0) { state.txConflicts--; throw countConflict(); }
         txStats.committed++;
         return r;
       } catch (e) { store = snap; versions = vsnap; throw e; }
@@ -200,6 +214,7 @@ module.exports = {
       const record = (store.payments || {})[p.outTradeNo] || (store.orders || {})[p.outTradeNo] || {};
       const amount = state.paidAmounts.has(p.outTradeNo) ? state.paidAmounts.get(p.outTradeNo) : request ? request.totalFee : record.amount || record.total;
       return state.paidOrders.has(p.outTradeNo) ? { returnCode: 'SUCCESS', trade_state: 'SUCCESS', transaction_id: 'TX' + p.outTradeNo, total_fee: amount, out_trade_no: p.outTradeNo,
+          ...(state.paidTimes.has(p.outTradeNo) ? { time_end: state.paidTimes.get(p.outTradeNo) } : {}),
           ...(state.payerOf ? state.payerOf(p.outTradeNo, record) : record.openid ? { openid: record.openid } : {}) }
         : { returnCode: 'SUCCESS', trade_state: 'NOTPAY' };
     },
@@ -238,10 +253,10 @@ module.exports = {
   __state: state,
   __reset() { store = {}; idSeq = 1; transactionTail = Promise.resolve(); state.payCalls = []; state.paidOrders = new Set(); state.paidAmounts = new Map(); state.refundStatuses = new Map();
     state.refundFees = new Map(); state.msgCalls = []; state.msgFail = false; state.functionCalls = []; delete state.functionHandler;
-    state.payHooks = {}; state.payerOf = null;
+    state.payHooks = {}; state.payerOf = null; state.paidTimes = new Map();
     state.closeCalls = []; state.queryCalls = []; state.getHook = null; state.env = TEST_ENV_DEFAULT(); state.source = undefined;
-    state.createCollectionHook = null; state.uploadCalls = []; state.uploadHook = null;
-    state.txMode = 'serial'; state.txConflicts = 0; state.txYield = false; versions = new Map(); Object.assign(txStats, { started: 0, committed: 0, conflicts: 0 });
+    state.createCollectionHook = null; state.uploadCalls = []; state.uploadHook = null; state.paidTimes = new Map();
+    state.txMode = 'serial'; state.txConflicts = 0; state.txYield = false; state.txRetries = 0; state.txStats = null; versions = new Map(); Object.assign(txStats, { started: 0, committed: 0, conflicts: 0, retries: 0 });
     if (shopRef) Object.assign(shopRef, shopLimits); },
   __store: () => store,
   __txStats: () => ({ ...txStats }),

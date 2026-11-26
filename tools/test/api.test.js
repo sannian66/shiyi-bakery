@@ -20,7 +20,12 @@ ordersLib.createOrder = async (openid, p = {}) => rawCreateOrder(openid, p.quote
 const validAddress = { userName: '测试顾客', telNumber: '13800000000', provinceName: '浙江省', cityName: '杭州市', countyName: '西湖区', detailInfo: '测试路1号' };
 
 const as = (openid) => (mock.__state.openid = openid);
-async function call(action, params = {}) { return api.main({ action, ...params }, {}); }
+// 评审3 P3-2：资金类接口必须带请求号；这里的旧用例每次调用都相当于一次新请求，自动补一个不重复的请求号（缺号被拒的用例见 money4.test.js）。
+let requestSeq = 0;
+async function call(action, params = {}) {
+  const extra = api.__routes.REQUEST_ID_REQUIRED.includes(action) && !('requestId' in params) ? { requestId: 'api-test-' + (++requestSeq) } : {};
+  return api.main({ action, ...params, ...extra }, {});
+}
 async function ok(action, params) { const r = await call(action, params); assert.equal(r.ok, true, `${action}: ${r.msg}`); return r.data; }
 async function fail(action, params, re) { const r = await call(action, params); assert.equal(r.ok, false, `${action} 应该失败`); if (re) assert.match(r.msg, re); return r; }
 

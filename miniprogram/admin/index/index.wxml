@@ -10,6 +10,13 @@
     <view wx:for="{{fundsAlert.items}}" wx:key="*this">· {{item}}</view>
     <view wx:if="{{!fundsAlert.items}}">{{fundsAlert.text}}</view>
   </view>
+  <view wx:if="{{isOwner && alertSubscribable}}" class="small muted" hover-class="tap-dim" aria-role="button" bindtap="subscribeFundsAlert">
+    <text>🔔 资金异常微信提醒：点此允许（每允许一次可收一条）</text>
+    <text wx:if="{{fundsAlert.push.lastPush && fundsAlert.push.lastPush.status === 'failed'}}"> · 上次推送失败，请再点允许</text>
+  </view>
+  <view wx:if="{{isOwner && fundsAlert && fundsAlert.notices && fundsAlert.notices.length}}" class="small muted">
+    <view wx:for="{{fundsAlert.notices}}" wx:key="*this">{{item}}</view>
+  </view>
 
   <view wx:if="{{d.courierCancelled}}" class="warn small" hover-class="tap-dim" aria-role="button" data-url="/admin/fulfillment/fulfillment?kind=courier" bindtap="go">
     <view>⚠ {{d.courierCancelled}} 单跑腿被配送平台取消（店里没有发起），订单已退回待配送：点此到发货管理重新发单，或联系顾客改自取/退款。</view>

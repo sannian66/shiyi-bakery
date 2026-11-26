@@ -90,10 +90,22 @@ async function query(paymentNo) {
   }
   const state = String(field(r, 'tradeState') || '');
   const rawAmount = field(r, 'totalFee', 'cashFee');
-  // 服务商模式下付款人在小程序 appid 下的 openid 为 sub_openid，优先使用；普通商户只有 openid。
   return { paid: state === 'SUCCESS', state, amount: rawAmount === undefined ? null : Number(rawAmount),
-    paymentNo: field(r, 'outTradeNo') || paymentNo, openid: field(r, 'subOpenid') || field(r, 'openid') || '',
-    transactionId: field(r, 'transactionId') || '', wxPaidAt: wxTimeMs(field(r, 'timeEnd')), summary: summarize(r) };
+    paymentNo: field(r, 'outTradeNo') || paymentNo, ...payerOf(r),
+    transactionId: field(r, 'transactionId') || '', wxPaidAt: wxTimeMs(field(r, 'timeEnd', 'successTime', 'paidTime')), summary: summarize(r) };
+}
+/**
+ * 评审3 P2-4：查单结果里的付款人。服务商模式下小程序 appid 下的 openid 是 sub_openid（优先，可信度最高）；
+ * 普通商户或部分返回只有 openid（服务商模式下可能是服务商 appid 的 openid）；V3 风格放在 payer 对象里。
+ * 返回 { openid, payerField }：payerField=sub_openid 表示明确的小程序付款人，openid 表示来源不确定，'' 表示缺失。
+ */
+function payerOf(r) {
+  const payer = field(r, 'payer');
+  const nested = payer && typeof payer === 'object' ? payer : {};
+  const sub = field(r, 'subOpenid') || field(nested, 'subOpenid');
+  if (sub) return { openid: String(sub), payerField: 'sub_openid' };
+  const plain = field(r, 'openid', 'payerOpenid') || field(nested, 'openid', 'spOpenid');
+  return plain ? { openid: String(plain), payerField: 'openid' } : { openid: '', payerField: '' };
 }
 /** 关单：已关闭或微信侧不存在都视为已关闭；已付款返回 paid，由调用方查单入账，不能取消。 */
 async function close(paymentNo) {
@@ -139,9 +151,18 @@ async function refund({ orderNo, refundNo, total, amount, reason }) {
   }
   return { ok: true, summary: summarize(r) };
 }
-/** wx 时间串（yyyy-MM-dd HH:mm:ss 或 yyyyMMddHHmmss，北京时间）转毫秒；解析不了返回 0。 */
+/**
+ * 微信时间转毫秒；解析不了返回 0。评审3 P2-4：兼容多种形态——
+ * yyyyMMddHHmmss / yyyy-MM-dd HH:mm:ss（北京时间，V2）、带时区的 RFC3339（V3，如 2026-11-26T23:59:50+08:00）、
+ * 毫秒或秒时间戳（数字或 10/13 位数字串）。
+ */
 function wxTimeMs(v) {
-  const d = String(v || '').replace(/\D/g, '');
+  if (typeof v === 'number') return Number.isFinite(v) && v > 0 ? (v < 1e11 ? v * 1000 : v) : 0;
+  const raw = String(v || '').trim();
+  if (/^\d{13}$/.test(raw)) return Number(raw);
+  if (/^\d{10}$/.test(raw)) return Number(raw) * 1000;
+  if (/T.*(Z|[+-]\d{2}:?\d{2})$/i.test(raw)) { const t = Date.parse(raw); return Number.isFinite(t) ? t : 0; }
+  const d = raw.replace(/\D/g, '');
   if (d.length < 14) return 0;
   const t = Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), +d.slice(8, 10), +d.slice(10, 12), +d.slice(12, 14)) - 8 * 3600e3;
   return Number.isFinite(t) ? t : 0;
@@ -193,8 +214,10 @@ async function queryRefund(refundNo) {
  * 其他失败抛 BizError，调用方降级并告警。
  */
 async function downloadBill({ billDate, billType }) {
-  if (typeof cloud.cloudPay.downloadBill !== 'function') return { unsupported: true };
-  const r = await call('downloadBill', { subMchId: shop.MCH_ID, billDate, billType, nonceStr: nonce() });
+  // 评审3 P2-4：接口名未经真实环境确认，兼容 downloadBill / downloadbill；都没有就降级（不抛错）。
+  const name = ['downloadBill', 'downloadbill'].find((n) => typeof cloud.cloudPay[n] === 'function');
+  if (!name) return { unsupported: true };
+  const r = await call(name, { subMchId: shop.MCH_ID, billDate, billType, nonceStr: nonce() });
   if (typeof r === 'string' || Buffer.isBuffer(r)) return { text: String(r) };
   if (r && typeof r === 'object') {
     for (const k of Object.keys(r)) {
@@ -211,4 +234,4 @@ async function downloadBill({ billDate, billType }) {
 }
 module.exports = { downloadBill, isMock, unavailable, currentEnv, mockEnvAllowed, mockEnvLooksTest, mockConfirmed, assertMockConfirmed,
   MIN_PAY_WINDOW_MS, PAY_TIMEOUT_MS, wxTime, unifiedOrder, unifiedPayment,
-  query, close, refund, queryRefund, refundDesc, wxTimeMs, isTransientRefund, summarize, field };
+  query, close, refund, queryRefund, refundDesc, wxTimeMs, payerOf, isTransientRefund, summarize, field };
