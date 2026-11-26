@@ -1072,6 +1072,16 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   q.setData({method:'balance'});assert.equal(q.balanceOk(),false);
   o.api(async()=>({availableBalance:50}));await q.retryWallet();assert.equal(q.data.insufficient,true);assert.equal(q.data.method,'wechat');
  });
+ await test('第三轮UI P2 后台订单详情“已出餐”先二次确认，取消则不调用；底栏履约按钮处理中置灰',async()=>{
+  const h=harness(),p=h.page('admin/order/order');p.id='O1';p.load=async()=>{};p.setData({o:{_id:'O1',pickupNo:'A12',status:'paid'}});h.api(async()=>({}));
+  let modal=null;h.wx.showModal=r=>{modal=r;r.success({confirm:false})};
+  await p.serve();assert.ok(modal&&/确认已出餐/.test(modal.title)&&/A12 号/.test(modal.content)&&/不能撤销/.test(modal.content));
+  assert.ok(!h.calls.some(c=>c.action==='serveOrder'),'取消不出餐');
+  h.wx.showModal=r=>r.success({confirm:true});await p.serve();await new Promise(r=>setImmediate(r));
+  assert.equal(h.calls.filter(c=>c.action==='serveOrder').length,1);
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/order/order.wxml'),'utf8');
+  for(const a of ['start','ready','serve','fulfillment'])assert.ok(new RegExp('aria-disabled="\\{\\{busy\\}\\}"\\s+bindtap="'+a+'"').test(wxml),a+' 处理中置灰');
+ });
  /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
