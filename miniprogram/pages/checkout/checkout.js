@@ -277,8 +277,9 @@ Page({
       const ready = this.applyQuote(next);
       if (!ready) { wx.showToast({ title: this.data.quoteError || '费用有更新，请重新确认', icon: 'none' }); return null; }
       if (this.data.method === 'balance' && (!this.data.wallet || this.data.wallet.availableBalance < next.total)) { wx.showToast({ title: '费用有更新，余额不足，请选微信或先充值', icon: 'none' }); return null; }
-      const ok = await this.confirmAmount(prev, next.total);
-      if (!ok) return null;
+      // 评审4 P3-5：只是报价过期（页面停留超过 10 分钟）且金额没变，直接用新凭证重提，不再弹“费用有更新”
+      const silent = e.data && e.data.reason === 'expired' && prev != null && next.total === prev;
+      if (!silent && !(await this.confirmAmount(prev, next.total))) return null;
       return this.placeOrder(attempt + 1);
     }
   },
