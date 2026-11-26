@@ -324,3 +324,64 @@ test('P3-7 领取开始前标记备好：通知文案写明领取开始时间（
     /面包备好啦/,
   );
 });
+
+// ---------- P3-3 首页“到店单超时未核销”按领取截止时间筛选 ----------
+function inStoreOrder(id, extra) {
+  return E.put('orders', id, {
+    orderNo: id,
+    openid: 'c',
+    source: 'menu',
+    fulfillment: 'pickup',
+    mode: 'takeout',
+    status: 'paid',
+    items: [{ productId: 'p', skuId: 's', qty: 1, price: 100 }],
+    mock: false,
+    transactionId: 'TX',
+    ...extra,
+  });
+}
+test('P3-3 先付款、领取窗口在后天的 100 多张团购单不会挤掉真正超时的到店单；三种截止依据都计入且总数不封顶 100', async () => {
+  const t0 = E.env.clock;
+  await E.put('settings', 'shop', { shopName: '十一' });
+  for (let i = 0; i < 120; i++)
+    await inStoreOrder('G' + String(i).padStart(3, '0'), {
+      source: 'group',
+      groupId: 'g',
+      paidAt: t0 - 72 * H + i,
+      pickupStartAt: t0 + 40 * H,
+      pickupEndAt: t0 + 48 * H,
+    });
+  await inStoreOrder('M1', { paidAt: t0 - 24 * H, pickupAt: t0 - 20 * H }); // 预约自取，已超时
+  await inStoreOrder('M2', { paidAt: t0 - 13 * H, fulfillment: 'dinein' }); // 未预约，付款超过 12 小时
+  await inStoreOrder('M3', { paidAt: t0 - 3 * H, pickupAt: t0 + H }); // 预约还没到，未超时
+  await inStoreOrder('G-old', {
+    source: 'group',
+    groupId: 'g',
+    paidAt: t0 - 96 * H,
+    pickupEndAt: t0 - H,
+  }); // 团购领取窗口已过
+  await inStoreOrder('G-ext', {
+    source: 'group',
+    groupId: 'g',
+    paidAt: t0 - 96 * H,
+    pickupEndAt: t0 - H,
+    pickupExtendedUntil: t0 + H,
+  }); // 已延长，未超时
+  await inStoreOrder('G-ver', {
+    source: 'group',
+    groupId: 'g',
+    fulfillment: 'dinein',
+    paidAt: t0 - 96 * H,
+    pickupEndAt: t0 - H,
+    verificationAt: t0 - 2 * H,
+  }); // 已核销待出餐，不算未核销
+  const d = await admin.dashboard();
+  assert.equal(d.overdueInStore, 3);
+  assert.deepEqual(d.overdueInStoreOrders.map((o) => o.orderNo).sort(), ['G-old', 'M1', 'M2']);
+  // 超过 100 单时计数不封顶
+  for (let i = 0; i < 105; i++) await inStoreOrder('X' + i, { paidAt: t0 - 13 * H - i });
+  const d2 = await admin.dashboard();
+  assert.equal(d2.overdueInStore, 108);
+  assert.equal(d2.overdueInStoreOrders.length, 10);
+  assert.equal(d2.overdueInStoreOrders[0].orderNo, 'M1', '按截止时间最早的排前');
+});

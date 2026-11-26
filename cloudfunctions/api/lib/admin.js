@@ -378,17 +378,56 @@ function inStoreDeadline(o) {
   if (Number(o.pickupAt) > 0) return Number(o.pickupAt) + OVERDUE_AFTER_PICKUP_MS;
   return (Number(o.paidAt) || 0) + OVERDUE_DEFAULT_MS;
 }
+/**
+ * 评审5-订单 P3-3：按领取截止时间本身筛选，不再取最早付款的 100 单再过滤（提前很久付款的团购单会把真正超时的单挤掉）。
+ * 截止时间由三种依据之一决定（与 inStoreDeadline 同口径），各自一条按依据字段排序的查询，用 count() 计总数、取最早 10 单展示：
+ * 团购领取窗口（pickupEndAt，延长后取较晚者）、普通预约自取（pickupAt + 2 小时）、其余（付款后 12 小时）。
+ */
+const unset = (field) => _.or([{ [field]: _.exists(false) }, { [field]: 0 }]);
+function overdueQueries(t) {
+  const base = [pendingWhere('instore'), unset('verificationAt')];
+  return [
+    {
+      field: 'pickupEndAt',
+      where: _.and([
+        ...base,
+        { pickupEndAt: _.gt(0) },
+        { pickupEndAt: _.lt(t) },
+        _.or([{ pickupExtendedUntil: _.exists(false) }, { pickupExtendedUntil: _.lt(t) }]),
+      ]),
+    },
+    {
+      field: 'pickupAt',
+      where: _.and([
+        ...base,
+        unset('pickupEndAt'),
+        { pickupAt: _.gt(0) },
+        { pickupAt: _.lt(t - OVERDUE_AFTER_PICKUP_MS) },
+      ]),
+    },
+    {
+      field: 'paidAt',
+      where: _.and([...base, unset('pickupEndAt'), unset('pickupAt'), { paidAt: _.lt(t - OVERDUE_DEFAULT_MS) }]),
+    },
+  ];
+}
 async function overdueInStore() {
   const t = now();
-  const r = await C('orders')
-    .where(_.and([pendingWhere('instore'), { paidAt: _.lt(t - OVERDUE_AFTER_PICKUP_MS) }]))
-    .orderBy('paidAt', 'asc')
-    .orderBy('_id', 'asc')
-    .limit(100)
-    .get();
-  const list = r.data.filter((o) => !o.verificationAt && inStoreDeadline(o) < t);
+  const parts = await Promise.all(
+    overdueQueries(t).map(async (q) => {
+      const [list, total] = await Promise.all([
+        C('orders').where(q.where).orderBy(q.field, 'asc').orderBy('_id', 'asc').limit(10).get(),
+        C('orders').where(q.where).count(),
+      ]);
+      return { list: list.data, total: total.total };
+    }),
+  );
+  const list = parts
+    .flatMap((x) => x.list)
+    .filter((o) => inStoreDeadline(o) < t)
+    .sort((a, b) => inStoreDeadline(a) - inStoreDeadline(b));
   return {
-    overdueInStore: list.length,
+    overdueInStore: parts.reduce((n, x) => n + x.total, 0),
     overdueInStoreOrders: list.slice(0, 10).map((o) => ({
       _id: o._id,
       orderNo: o.orderNo || o._id,
