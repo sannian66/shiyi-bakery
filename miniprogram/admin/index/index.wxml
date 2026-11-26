@@ -18,6 +18,11 @@
     <view>请按上线指南给5个云函数配置同一个 INTERNAL_KEY 并重新部署。</view>
   </view>
   <view wx:if="{{d && d.timerOk === false}}" class="warn small">⚠ 近30分钟未收到定时任务心跳，请检查api触发器和云函数日志。当前打开后台时会兜底执行订单维护与自动补货。</view>
+  <view wx:if="{{d.maintenanceAlerts && d.maintenanceAlerts.length}}" class="warn small">
+    <view>⚠ 维护任务异常（定时任务在跑，但下面的子任务一直失败）：</view>
+    <view wx:for="{{d.maintenanceAlerts}}" wx:key="task">· {{item.text}}</view>
+    <view>详细错误已记入数据库 errors 集合（scope=maintenance），请把截图发给开发处理。</view>
+  </view>
 
   <!-- 数据到达前不显示 ¥0 / 0 单 / 全部“关”的假状态（RU2）：骨架 → 数据 / 错误 + 重试 -->
   <view wx:if="{{!d && !loadError}}" class="state-loading">

@@ -237,7 +237,7 @@ function pendingWhere(kind) {
 }
 async function dashboard() {
   const start = cnDayStart();
-  const [todayOrders, pendingDinein, pendingDelivery, pendingShip, unpaid, secret, beat, testCount, authAlerts] = await Promise.all([
+  const [todayOrders, pendingDinein, pendingDelivery, pendingShip, unpaid, secret, beat, testCount, authAlerts, maintenanceState] = await Promise.all([
     getAll(C('orders').where({ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']), mock: _.neq(true), transactionId: _.neq('MOCK') }).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), Infinity),
     C('orders').where(pendingWhere('instore')).count(),
     C('orders').where(pendingWhere('courier')).count(),
@@ -247,6 +247,7 @@ async function dashboard() {
     getDoc('counters', 'timer'),
     C('orders').where(_.and([{ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']) }, _.or([{ mock: true }, { transactionId: 'MOCK' }])])).count(),
     auth.internalAuthAlerts(), // 评审3 P2-2：内部调用被拒（缺密钥 / 不一致）逐条提醒，按来源云函数各一条
+    getDoc('counters', 'maintenance-state'),
   ]);
   const income = todayOrders.reduce((s, o) => s + netReceived(o), 0);
   return {
@@ -264,7 +265,22 @@ async function dashboard() {
     internalAuthAlerts: authAlerts,
     // 「超时未付款自动取消」「每天自动补货」都靠定时任务；它没在跑时在首页提醒店主
     timerOk: !!beat && beat.at > now() - TIMER_STALE_MIN * 60e3,
+    // 评审3 P2-9：心跳正常不等于维护成功；某个子任务连续失败达到阈值单独提醒“维护任务异常”
+    maintenanceAlerts: maintenanceAlerts(maintenanceState),
   };
+}
+
+const MAINTENANCE_ALERT_FAILS = 3;
+const MAINTENANCE_NAMES = { changes: '撤销超时改单', expire: '超时未付款取消', restock: '每日自动补货', finance: '退款核对与资金对账', labels: '打印任务超时处理' };
+/** 维护子任务连续失败 ≥3 轮：逐条给出任务名、次数与最近错误（截断），详细记录在 errors（scope=maintenance）。 */
+function maintenanceAlerts(state) {
+  const fails = state && state.fails && typeof state.fails === 'object' ? state.fails : {};
+  const last = state && state.lastError && typeof state.lastError === 'object' ? state.lastError : {};
+  return Object.keys(fails).filter((k) => Number(fails[k]) >= MAINTENANCE_ALERT_FAILS).sort().map((task) => {
+    const msg = String((last[task] && last[task].msg) || '').slice(0, 60);
+    return { task, fails: Number(fails[task]), at: Number(last[task] && last[task].at) || 0,
+      text: (MAINTENANCE_NAMES[task] || task) + '连续失败 ' + Number(fails[task]) + ' 轮' + (msg ? '：' + msg : '') };
+  });
 }
 
 /** 资金流水净额：优先用聚合一次算出，不支持聚合时分页累加。 */

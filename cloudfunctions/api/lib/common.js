@@ -146,6 +146,7 @@ async function logError(scope, refId, e, extra) {
     code: String(e && (e.code || e.errCode) || '').slice(0, 60), msg: String(e && (e.message || e.errMsg) || e || '').slice(0, 300), at: now() };
   const safe = (k, v) => (/openid|secret|token|sign|key/i.test(k) ? undefined : v);
   if (extra && typeof extra === 'object') row.extra = String(JSON.stringify(extra, safe) || '').slice(0, 1000);
+  if (extra && typeof extra.action === 'string') row.action = extra.action.slice(0, 60); // 评审3 P2-9：维护子任务 / 意外 500 带上 action，便于在 errors 里筛
   console.error('[' + row.scope + ']', row.refId, row.code, row.msg);
   try { await C('errors').add({ data: row }); } catch (err) { console.error('logError write failed', err && err.message); }
   return row;

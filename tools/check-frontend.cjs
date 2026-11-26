@@ -550,6 +550,16 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const tpl = fs.readFileSync(path.join(ROOT, 'admin/index/index.wxml'), 'utf8');
   assert.ok(tpl.includes('wx:if="{{d.internalAuthAlerts && d.internalAuthAlerts.length}}"') && tpl.includes('wx:for="{{d.internalAuthAlerts}}" wx:key="source"') && tpl.includes('{{item.text}}'), '逐条列出');
  });
+ await test('评审3 P2-9 后台首页在 timerOk 之外单独提醒“维护任务异常”，逐条列出子任务', async () => {
+  const h = harness(), p = h.page('admin/index/index');
+  const alerts = [{ task: 'finance', fails: 3, text: '退款核对与资金对账连续失败 3 轮：boom' }];
+  h.api((action) => action === 'dashboard' ? { timerOk: true, maintenanceAlerts: alerts } : {});
+  await p.load();
+  eq(p.data.d.maintenanceAlerts, alerts);
+  const tpl = fs.readFileSync(path.join(ROOT, 'admin/index/index.wxml'), 'utf8');
+  assert.ok(tpl.includes('wx:if="{{d.maintenanceAlerts && d.maintenanceAlerts.length}}"') && tpl.includes('维护任务异常') && tpl.includes('wx:for="{{d.maintenanceAlerts}}" wx:key="task"'));
+  assert.ok(tpl.indexOf('d.timerOk === false') < tpl.indexOf('d.maintenanceAlerts'), '与心跳提醒并列、互不替代');
+ });
  await test('R2 P2-2 资金页核对微信对账单：一致、差异与下载失败分别提示', async () => {
   const h = harness(), p = h.page('admin/finance/finance');
   h.api((action) => action === 'wechatBillReconcile' ? { day: '20261125', status: 'done', anomalyCount: 1, anomalies: [{ kind: 'wx_paid_local_unpaid', ref: 'T1', expected: 100 }], totals: { tradeRows: 3, refundRows: 1 } } : {});

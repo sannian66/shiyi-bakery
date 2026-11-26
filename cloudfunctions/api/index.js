@@ -1,6 +1,6 @@
 // 十一的面包 · 业务云函数入口
 // 小程序端统一调用：wx.cloud.callFunction({ name: 'api', data: { action, ...params } })
-const { cloud, C, now, txn, getDoc, txGet, ensureCollections, BizError, getSettings } = require('./lib/common');
+const { cloud, C, now, txn, getDoc, txGet, ensureCollections, BizError, getSettings, logError } = require('./lib/common');
 const catalog = require('./lib/catalog');
 const orders = require('./lib/orders');
 const admin = require('./lib/admin');
@@ -153,6 +153,9 @@ async function runMaintenance(budgetMs) {
   // 轮转时补货仍排在超时取消之后，避免先补货再返库叠加超过当天数量。
   if (order.indexOf('restock') < order.indexOf('expire')) order.splice(order.indexOf('expire'), 0, ...order.splice(order.indexOf('restock'), 1));
   const skipped = [];
+  // 评审3 P2-9：每个子任务连续失败次数跨轮累计（成功清零、没轮到保持不变），后台首页连续失败达到阈值就提醒“维护任务异常”。
+  const fails = { ...(state && state.fails && typeof state.fails === 'object' ? state.fails : {}) };
+  const lastError = { ...(state && state.lastError && typeof state.lastError === 'object' ? state.lastError : {}) };
   for (const name of order) {
     if (deadline - now() < TASK_MIN_MS) { skipped.push(name); out.tasks[name] = { skipped: true }; continue; }
     const t0 = now();
@@ -162,12 +165,16 @@ async function runMaintenance(budgetMs) {
       else if (name === 'restock') out.restocked = r;
       else out[name] = r;
       out.tasks[name] = { ok: true, ms: now() - t0 };
+      fails[name] = 0;
     } catch (e) {
-      console.error('maintenance ' + name, e && e.message);
-      out.tasks[name] = { ok: false, ms: now() - t0, error: String(e && e.message || e).slice(0, 120) };
+      const error = String(e && e.message || e).slice(0, 120);
+      out.tasks[name] = { ok: false, ms: now() - t0, error };
+      fails[name] = (Number(fails[name]) || 0) + 1;
+      lastError[name] = { at: now(), msg: error };
+      await logError('maintenance', name, e, { action: 'maintenance:' + name, consecutive: fails[name] }); // 线上日志没开：失败落库
     }
   }
-  try { await C('counters').doc('maintenance-state').set({ data: { at: now(), skipped, tasks: out.tasks } }); } catch (e) { console.error('maintenance state write', e.message); }
+  try { await C('counters').doc('maintenance-state').set({ data: { at: now(), skipped, tasks: out.tasks, fails, lastError } }); } catch (e) { await logError('maintenance', 'state-write', e, { action: 'maintenance:state' }); }
   return out;
 }
 
@@ -272,7 +279,7 @@ async function resolveAction(action, openid) {
   if (!(await auth.isAdmin(openid))) throw new BizError('没有管理权限', 403);
   if (OWNER_ONLY.has(action)) await auth.requireOwner(openid);
   // 店员打开管理页时顺带处理（触发器没上传时的兜底）；兜底失败不影响店员本次操作
-  try { await lazyMaintenance(); } catch (e) { console.error('lazy maintenance', e && e.message); }
+  try { await lazyMaintenance(); } catch (e) { await logError('maintenance', 'lazy', e, { action: 'maintenance:lazy' }); }
   return ADMIN[action];
 }
 const CLIENT_CODES = [400, 401, 403, 404];
@@ -287,7 +294,8 @@ async function handleUser(event, ctx) {
     if (e instanceof BizError || CLIENT_CODES.includes(e.code)) {
       return { ok: false, code: e.code || 400, msg: e.message, ...(e.data ? { data: e.data } : {}) }; // QUOTE_CHANGED 附新报价
     }
-    console.error(action, e);
+    // 评审3 P2-9：意外 500 写 errors（scope=api、action、截断后的消息与时间；不含请求参数原文）
+    await logError('api', typeof action === 'string' ? action : '', e, { action: typeof action === 'string' ? action : '' });
     return { ok: false, code: 500, msg: '服务开小差了，请稍后再试' };
   }
 }
