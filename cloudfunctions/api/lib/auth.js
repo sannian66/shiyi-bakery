@@ -42,11 +42,17 @@ const INTERNAL_ACTIONS = ['__payNotify', '__logisticsNotify', '__fulfillmentWork
 const internalKey = () => String(process.env[INTERNAL_KEY_ENV] || '');
 const digest = (s) => crypto.createHash('sha256').update(String(s)).digest();
 const sameSecret = (a, b) => crypto.timingSafeEqual(digest(a), digest(b));
+// 评审4 P3-2：正式环境的 INTERNAL_KEY 至少 32 位、不同字符不少于 10 个（`openssl rand -hex 32` 生成的 64 位十六进制满足）；
+// 太短或太单调（1、abcabc…、全是同一个字符）一律按“没配置”拒绝并告警，不让弱密钥变成可信内部调用。
+const INTERNAL_KEY_MIN_LEN = 32;
+const INTERNAL_KEY_MIN_DISTINCT = 10;
+const weakKey = (k) => k.length < INTERNAL_KEY_MIN_LEN || new Set(k).size < INTERNAL_KEY_MIN_DISTINCT;
+const mockOk = async () => pay.isMock() && await pay.mockConfirmed();
 
 // 内部 action → 发起调用的云函数（评审3 P2-2：告警写明是哪个云函数被拒，店主知道该去改哪个的环境变量）。
 const INTERNAL_SOURCE = { __payNotify: 'payNotify', __logisticsNotify: 'logisticsNotify', __fulfillmentWorker: 'fulfillmentWorker', __labelPrinterBridge: 'printBridge' };
-// 原因：unconfigured = api 自己没配 INTERNAL_KEY；missing = 调用方没带密钥（多半是那个云函数没配）；mismatch = 两边的值不一致。
-const INTERNAL_ALERT_REASONS = ['unconfigured', 'missing', 'mismatch'];
+// 原因：unconfigured = api 自己没配 INTERNAL_KEY；weak = api 配的密钥太弱（评审4 P3-2）；missing = 调用方没带密钥（多半是那个云函数没配）；mismatch = 两边的值不一致。
+const INTERNAL_ALERT_REASONS = ['unconfigured', 'weak', 'missing', 'mismatch'];
 /**
  * 固定一个文档（counters/internal-auth-alert）：顶层是最近一次，sources.<云函数> 按来源各留最近一次和累计次数，
  * 不会被刷出大量记录；只记来源、原因和时间，不记任何密钥内容。后台首页 dashboard 读最近 24 小时的逐条提醒。
@@ -80,11 +86,17 @@ async function checkInternalCall(event, openid, source = '') {
   const key = internalKey();
   if (!key) {
     // 评审3 P3-1：与付款一致，模拟环境还要过第二道确认（环境 ID 像测试环境，或 settings/secret.mockPayEnv 等于当前环境），否则按正式环境拒绝。
-    if (pay.isMock() && await pay.mockConfirmed()) return { ok: true, trusted: false };
+    if (await mockOk()) return { ok: true, trusted: false };
     console.error('[内部入口] 云函数环境变量 INTERNAL_KEY 未配置，已拒绝 ' + action +
       '。请按 docs/上线指南.md 给 api、payNotify、logisticsNotify、printBridge、fulfillmentWorker 配置同一个 INTERNAL_KEY。');
     await recordInternalAlert(action, 'unconfigured');
     return { ok: false, reason: 'unconfigured' };
+  }
+  // 弱密钥只在通过二次确认的模拟测试环境照常比对（方便本地/测试环境），正式环境拒绝。
+  if (weakKey(key) && !(await mockOk())) {
+    console.error('[内部入口] 云函数环境变量 INTERNAL_KEY 太弱（要求至少 ' + INTERNAL_KEY_MIN_LEN + ' 位、不同字符不少于 ' + INTERNAL_KEY_MIN_DISTINCT + ' 个），已拒绝 ' + action + '。请按 docs/上线指南.md 重新生成并给5个云函数配置同一个值。');
+    await recordInternalAlert(action, 'weak');
+    return { ok: false, reason: 'weak-key' };
   }
   const given = event && event.internalKey;
   if (typeof given !== 'string' || !given || !sameSecret(given, key)) {
@@ -96,11 +108,14 @@ async function checkInternalCall(event, openid, source = '') {
   return { ok: true, trusted: true };
 }
 /** 后台首页提醒：正式环境（含未通过二次确认的模拟环境）没配内部密钥时，支付回调、物流回调、打印桥都会被拒绝。 */
-const internalKeyMissing = async () => !internalKey() && !(pay.isMock() && await pay.mockConfirmed());
+const internalKeyMissing = async () => !internalKey() && !(await mockOk());
+/** 后台首页提醒（评审4 P3-2）：正式环境配了 INTERNAL_KEY 但太弱，内部调用会被拒绝。 */
+const internalKeyWeak = async () => !!internalKey() && weakKey(internalKey()) && !(await mockOk());
 
 const ALERT_WINDOW_MS = 24 * 3600e3;
 const ALERT_TEXT = {
   unconfigured: (fn) => 'api 没配 INTERNAL_KEY，' + fn + ' 的调用被拒绝',
+  weak: (fn) => 'api 的 INTERNAL_KEY 太弱（不足32位或字符太单调），' + fn + ' 的调用被拒绝',
   missing: (fn) => fn + ' 调用 api 没带内部密钥（多半是 ' + fn + ' 没配 INTERNAL_KEY），已被拒绝',
   mismatch: (fn) => fn + ' 的 INTERNAL_KEY 与 api 不一致，调用被拒绝',
 };
@@ -118,5 +133,5 @@ async function internalAuthAlerts(at = now()) {
 
 module.exports = {
   admins, ownerIn, ensureOwnerMark, isAdminUser, isAdmin, requireAdmin, isOwner, requireOwner,
-  INTERNAL_KEY_ENV, INTERNAL_ACTIONS, INTERNAL_SOURCE, checkInternalCall, isPayCallbackChain, internalKeyMissing, internalAuthAlerts,
+  INTERNAL_KEY_ENV, INTERNAL_ACTIONS, INTERNAL_SOURCE, checkInternalCall, isPayCallbackChain, internalKeyMissing, internalKeyWeak, internalAuthAlerts,
 };

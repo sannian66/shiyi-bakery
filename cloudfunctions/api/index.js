@@ -41,7 +41,7 @@ const PUBLIC = routeTable({
   payTopup: (p, u, ctx) => finance().payTopup(u, p, ctx),
   confirmTopup: (p, u) => finance().confirmTopup(u, p),
   payChange: (p, u, ctx) => changes().payChange(u, p, ctx),
-  confirmChange: (p, u) => changes().confirmChange(u, p),
+  confirmChange: (p, u) => changes().confirmChange(u, p).then(orders.customerChange), // 评审4 P3-5：顾客侧白名单
   verificationQrcode: (p, u) => fulfillment().verificationQrcode(u, p),
 });
 
@@ -309,6 +309,17 @@ function assertRequestId(action, params) {
   const id = params && params.requestId;
   if (!['string', 'number'].includes(typeof id) || !String(id).trim()) throw new BizError('缺少请求号，请刷新页面后重试', 400);
 }
+// 评审4 P3-7：标识类参数（订单/商品/团/运单 ID、核销码、标签页、游标、请求号等）只接受字符串或数字。
+// 传对象/数组会被云数据库当成嵌套字段匹配或操作符，入口统一拒绝，各函数里仍按需 str()/int() 截断。
+const SCALAR_PARAMS = ['id', 'orderId', 'groupId', 'productId', 'skuId', 'categoryId', 'tableId', 'openid', 'shipmentId', 'batchId',
+  'refundId', 'changeId', 'paymentId', 'topupId', 'printerId', 'jobId', 'code', 'tab', 'status', 'scope', 'stage', 'awaiting',
+  'cursor', 'groupCursor', 'requestId', 'quoteToken', 'resolution', 'dir', 'since', 'page', 'pageSize', 'limit', 'groupLimit', 'days', 'from', 'to'];
+function assertScalarParams(params) {
+  for (const k of SCALAR_PARAMS) {
+    const v = params[k];
+    if (v !== undefined && v !== null && !['string', 'number', 'boolean'].includes(typeof v)) throw new BizError('参数格式不正确：' + k, 400);
+  }
+}
 const CLIENT_CODES = [400, 401, 403, 404];
 async function handleUser(event, ctx) {
   const { action, ...params } = event || {};
@@ -317,6 +328,7 @@ async function handleUser(event, ctx) {
     await ensureCollections();
     const fn = await resolveAction(action, ctx.OPENID);
     assertRequestId(action, params);
+    assertScalarParams(params);
     return { ok: true, data: await fn(params, ctx.OPENID, ctx) };
   } catch (e) {
     if (e instanceof BizError || CLIENT_CODES.includes(e.code)) {

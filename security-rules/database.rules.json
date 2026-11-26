@@ -96,6 +96,10 @@
     "payment_callbacks": {
       "read": false,
       "write": false
+    },
+    "verification_qrcodes": {
+      "read": false,
+      "write": false
     }
   }
 }

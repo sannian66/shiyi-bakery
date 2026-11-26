@@ -32,7 +32,7 @@ async function setup() {
   mock.__reset(); common.resetSecretCache();
   Object.assign(wxPay, original); delete wxPay.downloadBill;
   shop.MCH_ID = ''; shop.MOCK_PAY = true;
-  process.env.INTERNAL_KEY = 'test-internal-key';
+  process.env.INTERNAL_KEY = 'test-internal-key-0123456789abcdefXYZ';
   await put('users', 'boss', { role: 'admin', owner: true, createdAt: 1 });
   await put('users', 'staff', { role: 'admin', createdAt: 2 });
   await put('users', 'alice', { role: 'customer' });

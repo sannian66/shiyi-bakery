@@ -2,6 +2,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const E = require('./orders6-env');
+// 评审4 P3-3（sec5）：快递100 回调盐不足 16 位一律验签失败，测试用足长的盐。
+const SALT = 'salt-0123456789abcdef';
 const fulfillment = E.lib('fulfillment'),
   admin = E.lib('admin'),
   orders = E.lib('orders');
@@ -46,7 +48,7 @@ async function shippedOrder(id = 'e1', sid = 'S1', patch = {}) {
     state: 'in_transit',
     taskId: 'T-' + sid,
     waybill: 'SF-' + sid,
-    callbackSalt: 'salt',
+    callbackSalt: SALT,
     submittedAt: E.env.clock - 60e3,
     printedAt: E.env.clock - 50e3,
     handedOverAt: E.env.clock,
@@ -77,7 +79,7 @@ test.afterEach(() => {
 
 test('P2-2 退回→登记退回→新建运单→签收：订单正常完成，旧运单作废留痕，顾客端状态正确', async () => {
   await shippedOrder();
-  await E.kdPush(fulfillment, 'SF-S1', 'salt', 6, '已退回寄件人');
+  await E.kdPush(fulfillment, 'SF-S1', SALT, 6, '已退回寄件人');
   assert.equal((await E.read('shipments', 'S1')).state, 'exception');
   let view = await orders.orderDetail('c1', { id: 'e1' });
   assert.equal(view.shipmentStatus, 'exception', '顾客端：物流异常（退回中）');
@@ -112,7 +114,7 @@ test('P2-2 退回→登记退回→新建运单→签收：订单正常完成，
   assert.equal((await E.read('orders', 'e1')).reshipCount, 1);
 
   // 旧运单迟到的签收轨迹不再改订单
-  await E.kdPush(fulfillment, 'SF-S1', 'salt', 3, '已签收');
+  await E.kdPush(fulfillment, 'SF-S1', SALT, 3, '已签收');
   assert.equal((await E.read('orders', 'e1')).status, 'paid');
   assert.equal((await E.read('shipments', 'S1')).state, 'returned');
 
@@ -143,7 +145,7 @@ test('P2-2 退回→登记退回→新建运单→签收：订单正常完成，
 
 test('P2-2 退回后手工补快递单号：订单直接已发货并清掉待重发', async () => {
   await shippedOrder();
-  await E.kdPush(fulfillment, 'SF-S1', 'salt', 14, '拒签');
+  await E.kdPush(fulfillment, 'SF-S1', SALT, 14, '拒签');
   await fulfillment.returnShipment('boss', { id: 'S1', reason: '拒签退回' });
   const r = await admin.shipOrder({ id: 'e1', expressNo: 'SF-NEW' }, 'boss');
   assert.equal(r.ok, true);
@@ -160,7 +162,7 @@ test('P2-2 登记退回的前置条件：只认异常运单、跑腿须返回完
   await shippedOrder();
   await assert.rejects(fulfillment.returnShipment('boss', { id: 'S1', reason: 'x' }), /退回、拒签等异常/);
   await assert.rejects(fulfillment.returnShipment('boss', { id: 'nope', reason: 'x' }), /不存在/);
-  await E.kdPush(fulfillment, 'SF-S1', 'salt', 6, '退回');
+  await E.kdPush(fulfillment, 'SF-S1', SALT, 6, '退回');
   await E.C('orders')
     .doc('e1')
     .update({ data: { pendingRefundId: 'R1' } });

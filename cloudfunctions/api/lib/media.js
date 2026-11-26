@@ -4,6 +4,8 @@
 // 只依赖 common，不依赖业务模块。
 const https = require('https');
 const crypto = require('crypto');
+const dns = require('dns');
+const net = require('net');
 const { cloud, bad, now, logError } = require('./common');
 
 const UPLOAD_DIRS = ['products', 'groups', 'shop'];   // 商品图、团购图文、店铺（店招/二维码/品牌故事）
@@ -22,6 +24,41 @@ function sniff(buf) {
   return '';
 }
 
+// 评审4 P3-6（防 SSRF）：服务端只下载 wx.cloud.CDN 临时文件所在的腾讯域名，不再请求店员传来的任意 https 地址。
+// 规则：https、默认 443 端口、不带账号密码、主机名不是 IP 字面量且以下列后缀结尾；DNS 解析结果是内网/回环/链路本地地址也拒绝（防解析到内网）。
+// 如果真机上临时 CDN 换了域名导致传图失败，把新域名后缀加到这里（只加腾讯/微信自己的域名）。
+const CDN_HOST_SUFFIXES = ['.qq.com', '.qcloud.la', '.myqcloud.com', '.tencentcos.cn', '.qpic.cn'];
+/** 返回规范化后的地址；不合规返回空串。 */
+function allowedRemote(value) {
+  let u;
+  try { u = new URL(String(value)); } catch (_) { return ''; }
+  if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443')) return '';
+  const host = u.hostname.toLowerCase();
+  if (!host || net.isIP(host) || host.startsWith('[')) return '';
+  return CDN_HOST_SUFFIXES.some((s) => host.endsWith(s)) ? u.href : '';
+}
+/** 内网、回环、链路本地、运营商 NAT、组播等不可作为下载目标的地址。 */
+function privateAddress(ip) {
+  const v = String(ip || '').toLowerCase().replace(/^::ffff:/, '');
+  if (net.isIPv4(v)) {
+    const [a, b] = v.split('.').map(Number);
+    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 198 && (b === 18 || b === 19));
+  }
+  if (net.isIPv6(v)) return v === '::' || v === '::1' || /^f[cd]/.test(v) || /^fe[89ab]/.test(v) || /^ff/.test(v);
+  return true;
+}
+/** https.get 的 lookup：解析到内网地址时报错，不发起连接（兼容 Node16 单地址与 Node20+ all:true 两种回调形态）。 */
+function safeLookup(hostname, options, callback) {
+  if (typeof options === 'function') { callback = options; options = {}; }
+  dns.lookup(hostname, options, (err, address, family) => {
+    if (err) return callback(err);
+    const list = Array.isArray(address) ? address : [{ address, family }];
+    if (!list.length || list.some((x) => privateAddress(x.address))) return callback(new Error('图片地址不可访问'));
+    return callback(null, address, family);
+  });
+}
+
 /**
  * 小程序端用 wx.cloud.CDN 标记临时文件，云函数收到的是临时 CDN 的 https 地址：只取 https、不跟随跳转、
  * 限时限大小（超限同时销毁请求和响应并立即 reject，不挂到云函数超时）。
@@ -30,7 +67,7 @@ function fetchRemote(url) {
   return new Promise((resolve, reject) => {
     let done = false;
     const finish = (fn, v) => { if (!done) { done = true; fn(v); } };
-    const req = https.get(url, (res) => {
+    const req = https.get(url, { lookup: safeLookup }, (res) => {
       if (res.statusCode !== 200) { res.resume(); return finish(reject, new Error('图片读取失败（' + res.statusCode + '）')); }
       const chunks = []; let length = 0;
       res.on('data', (part) => {
@@ -50,8 +87,10 @@ const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 async function readImage(value) {
   if (typeof value !== 'string' || !value) bad('请选择要上传的图片');
   let buf;
-  if (/^https:\/\//i.test(value)) {
-    try { buf = await module.exports.fetchRemote(value); } catch (e) { bad(/太大/.test(e.message) ? '图片太大，请换一张' : '图片读取失败，请重试'); }
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
+    const url = allowedRemote(value);
+    if (!url) bad('图片地址不对：只接受小程序上传的临时文件');
+    try { buf = await module.exports.fetchRemote(url); } catch (e) { bad(/太大/.test(e.message) ? '图片太大，请换一张' : '图片读取失败，请重试'); }
   } else {
     const raw = value.replace(/^data:image\/\w+;base64,/, '');
     if (raw.length > Math.ceil(MAX_BYTES / 3) * 4 || !BASE64.test(raw)) bad('图片太大或格式不对，请换一张');
@@ -102,4 +141,5 @@ async function uploadImage(operator, { dir, file, thumb, medium } = {}) {
   return { fileID: up.fileID, thumbFileID, mediumFileID };
 }
 
-module.exports = { UPLOAD_DIRS, THUMB_DIRS, COVER_DIRS, MAX_BYTES, sniff, fetchRemote, readImage, uploadImage };
+module.exports = { UPLOAD_DIRS, THUMB_DIRS, COVER_DIRS, MAX_BYTES, CDN_HOST_SUFFIXES, sniff, allowedRemote, privateAddress, safeLookup,
+  fetchRemote, readImage, uploadImage };

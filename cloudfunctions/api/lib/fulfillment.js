@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { cloud, C, _, bad, txn, now, getDoc, txGet, str, int } = require('./common');
+const { cloud, C, _, bad, txn, now, getDoc, txGet, str, int, logError } = require('./common');
 const notify = require('./notify');
 const kuaidi = require('./integrations/kuaidi100');
 const dada = require('./integrations/dada');
@@ -225,21 +225,28 @@ async function verificationQrcode(openid, { id }) {
     });
   }
   if (String(code).length > 28) bad('核销码过长，请联系店铺');
-  // 评审2 P3-5/P3-6：同一核销码、同一版本（正式/体验/开发）只生成并上传一次，之后复用文件，不能被反复调用刷配额和存储。
+  // 评审2 P3-5/P3-6：同一核销码、同一版本（正式/体验/开发）只生成一次，之后复用，不能被反复调用刷配额。
+  // 评审4 P3-4：核销码图片是取货凭证，不再放进公开可读的云存储；PNG 存在客户端不可读的 verification_qrcodes 集合，
+  // 每次由云函数核对归属后以 data URL 返回。旧版放在 qrcodes/verify-* 的文件顺手删除并清掉订单上的文件号。
   const qrEnv = shop.QRCODE_ENV || '';
-  const cached = (o) => o.verificationQrFileId && o.verificationQrCode === code && (o.verificationQrEnv || '') === qrEnv;
-  if (cached(old)) return { fileID: old.verificationQrFileId, code, orderId: id };
-  const r = await cloud.openapi.wxacode.getUnlimited({ scene: 'v=' + code, page: 'pages/order/order', checkPath: false, envVersion: shop.QRCODE_ENV, width: 600, lineColor: { r: 47, g: 42, b: 38 } });
-  if (!r.buffer) bad('生成核销码失败，请确认小程序已发布');
-  // 文件名由订单号、核销码和版本决定：并发两次请求覆盖同一个文件，不会越传越多。
-  const up = await cloud.uploadFile({ cloudPath: 'qrcodes/verify-' + id + '-' + hash(code + ':' + qrEnv).slice(0, 12) + '.png', fileContent: r.buffer });
-  const fileID = await txn(async (tx) => {
-    const o = await txDoc(tx, 'orders', id);
-    if (cached(o)) return o.verificationQrFileId; // 并发时先写入的为准
-    if (o.verificationCode === code) await tx.collection('orders').doc(id).update({ data: { verificationQrFileId: up.fileID, verificationQrCode: code, verificationQrEnv: qrEnv } });
-    return up.fileID;
-  });
-  return { fileID, code, orderId: id };
+  if (old.verificationQrFileId) await dropLegacyQr(id, old.verificationQrFileId);
+  const saved = await getDoc('verification_qrcodes', id);
+  if (saved && saved.code === code && (saved.env || '') === qrEnv && saved.png) return { image: QR_PREFIX + saved.png, code, orderId: id };
+  const r = await cloud.openapi.wxacode.getUnlimited({ scene: 'v=' + code, page: 'pages/order/order', checkPath: false, envVersion: shop.QRCODE_ENV, width: 600,
+    lineColor: { r: 47, g: 42, b: 38 } });
+  if (!r.buffer || !r.buffer.length) bad('生成核销码失败，请确认小程序已发布');
+  if (r.buffer.length > QR_MAX_BYTES) bad('生成核销码失败，请稍后再试');
+  const png = Buffer.from(r.buffer).toString('base64');
+  // 文档号就是订单号：并发两次请求覆盖同一份，不会越存越多；核销码一经生成不再变化。
+  await C('verification_qrcodes').doc(id).set({ data: { orderId: id, code, env: qrEnv, png, createdAt: now() } });
+  return { image: QR_PREFIX + png, code, orderId: id };
+}
+const QR_PREFIX = 'data:image/png;base64,';
+const QR_MAX_BYTES = 512 * 1024;
+/** 旧版公开存储里的核销码图片：删文件（失败记 errors、不影响这次取码），再清订单字段，下次不再尝试。 */
+async function dropLegacyQr(id, fileID) {
+  try { await cloud.deleteFile({ fileList: [fileID] }); } catch (e) { await logError('verify-qr-cleanup', id, e); return; }
+  await C('orders').doc(id).update({ data: { verificationQrFileId: _.remove(), verificationQrCode: _.remove(), verificationQrEnv: _.remove() } });
 }
 async function extendPickup(openid, { id, until }) {
   await requireAdmin(openid); const end = int(until); if (end <= now()) bad('延长时间必须晚于现在');

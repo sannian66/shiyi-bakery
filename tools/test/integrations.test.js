@@ -205,8 +205,9 @@ test('快递100 print / cancel / subscribe', async () => {
 });
 
 test('快递100 verifyCallback：MD5(param+salt) 大写比较', () => {
-  const sig = kuaidi.md5('{"a":1}' + 'salt');
-  assert.equal(kuaidi.verifyCallback('{"a":1}', sig.toLowerCase(), 'salt'), true);
-  assert.equal(kuaidi.verifyCallback('{"a":1}', sig, 'other'), false);
-  assert.equal(kuaidi.verifyCallback('{"a":1}', '', 'salt'), false);
+  const salt = 'salt-0123456789abcdef';
+  const sig = kuaidi.md5('{"a":1}' + salt);
+  assert.equal(kuaidi.verifyCallback('{"a":1}', sig.toLowerCase(), salt), true);
+  assert.equal(kuaidi.verifyCallback('{"a":1}', sig, 'other-0123456789abcdef'), false);
+  assert.equal(kuaidi.verifyCallback('{"a":1}', '', salt), false);
 });

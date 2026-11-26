@@ -2,6 +2,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const E = require('./orders6-env');
+// 评审4 P3-3（sec5）：快递100 回调盐不足 16 位一律验签失败，测试用足长的盐。
+const SALT = 'salt-0123456789abcdef';
 const fulfillment = E.lib('fulfillment'),
   orders = E.lib('orders');
 const dada = E.lib('integrations/dada');
@@ -41,7 +43,7 @@ async function expressOrder(id = 'e1', sid = 'S1') {
     state: 'in_transit',
     taskId: 'T-' + sid,
     waybill: 'SF-' + sid,
-    callbackSalt: 'salt',
+    callbackSalt: SALT,
     submittedAt: E.env.clock - 60e3,
     printedAt: E.env.clock - 50e3,
     handedOverAt: E.env.clock,
@@ -100,7 +102,7 @@ test('P3-4 快递100 state=13 清关异常记异常；10/11/12 清关中仍在�
     assert.equal(fulfillment.kuaidiTransportState(code), 'in_transit', code);
   assert.equal(fulfillment.kuaidiTransportState('13'), 'exception');
   await expressOrder();
-  await E.kdPush(fulfillment, 'SF-S1', 'salt', 13, '清关异常，海关查验');
+  await E.kdPush(fulfillment, 'SF-S1', SALT, 13, '清关异常，海关查验');
   assert.equal((await E.read('shipments', 'S1')).state, 'exception');
   const o = await E.read('orders', 'e1');
   assert.equal(o.logisticsStatus, 'exception');
@@ -110,7 +112,7 @@ test('P3-4 快递100 state=13 清关异常记异常；10/11/12 清关中仍在�
 
 test('P3-4 快递100 停止监控（abort）：在途件记异常、不自动确认收货；已签收不回退', async () => {
   await expressOrder();
-  await E.kdPush(fulfillment, 'SF-S1', 'salt', 0, '运输中', { status: 'abort', message: '3天无轨迹' });
+  await E.kdPush(fulfillment, 'SF-S1', SALT, 0, '运输中', { status: 'abort', message: '3天无轨迹' });
   const s = await E.read('shipments', 'S1');
   assert.equal(s.state, 'exception');
   assert.equal(s.monitoringError, '3天无轨迹');
@@ -122,7 +124,7 @@ test('P3-4 快递100 停止监控（abort）：在途件记异常、不自动确
   assert.equal((await fulfillment.returnShipment('boss', { id: 'S1', reason: '单号停更，联系快递确认退回' })).ok, true);
 
   await expressOrder('e2', 'S2');
-  await E.kdPush(fulfillment, 'SF-S2', 'salt', 3, '已签收', { status: 'abort', message: '签收后停止' });
+  await E.kdPush(fulfillment, 'SF-S2', SALT, 3, '已签收', { status: 'abort', message: '签收后停止' });
   assert.equal((await E.read('shipments', 'S2')).state, 'completed');
 });
 
@@ -132,14 +134,14 @@ test('P3-4 无轨迹的 abort 推送：在途运单记异常，未交寄运单�
     const param = JSON.stringify({ status: 'abort', message: '单号错误', ...extra });
     return fulfillment.handleCallback({ body: { taskId: 'T-S1', param, sign: E.real.md5(param + salt) } });
   };
-  await push('salt');
+  await push(SALT);
   let s = await E.read('shipments', 'S1');
   assert.equal(s.state, 'exception');
   assert.equal(s.monitoringError, '单号错误');
   await E.C('shipments')
     .doc('S1')
     .update({ data: { state: 'awaiting_pickup', handedOverAt: 0 } });
-  await push('salt', { message: '再次中止' });
+  await push(SALT, { message: '再次中止' });
   s = await E.read('shipments', 'S1');
   assert.equal(s.state, 'awaiting_pickup');
   assert.equal(s.monitoringError, '再次中止');

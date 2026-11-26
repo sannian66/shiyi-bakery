@@ -38,7 +38,7 @@ async function setup() {
   delete wxPay.downloadBill;
   shop.MCH_ID = '';
   shop.MOCK_PAY = true;
-  process.env.INTERNAL_KEY = 'test-internal-key';
+  process.env.INTERNAL_KEY = 'test-internal-key-0123456789abcdefXYZ';
   await put('users', 'boss', { role: 'admin', owner: true, createdAt: 1 });
   await put('users', 'alice', { role: 'customer' });
   await put('products', 'p', {
@@ -577,7 +577,7 @@ test('P2-1 api 内部入口：带 OPENID 只放行 wx_paycallback 调用链的 _
     mock.__state.openid = openid;
     return api.main(data);
   };
-  const KEY = 'test-internal-key';
+  const KEY = 'test-internal-key-0123456789abcdefXYZ';
   assert.equal(
     (await call('wx_client', 'mallory', { action: '__payNotify', orderNo: o._id, internalKey: KEY })).code,
     403,
@@ -640,7 +640,7 @@ test('P2-1 首页告警：近 24 小时已入账但没收到回调的正式微�
 
 test('P2-1 回调送达标记：早期订单没有付款记录不算失败；付款记录写失败落 errors（scope=pay-notify），不影响查单入账', async () => {
   const o = await unpaidLive();
-  const KEY = 'test-internal-key';
+  const KEY = 'test-internal-key-0123456789abcdefXYZ';
   mock.__state.source = 'wx_paycallback,scf';
   mock.__state.openid = 'alice';
   mock.__state.updateHook = (coll, id, data) =>

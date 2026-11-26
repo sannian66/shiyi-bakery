@@ -13,7 +13,7 @@ const state = { openid: 'user_A', payCalls: [], paidOrders: new Set(), paidAmoun
   // （inTx 区分事务内读与普通读，用例据此在“事务读之后、提交之前”用写接口模拟并发写，不要依赖第几次读这类内部细节）。
   // updateHook(coll, id, data) 同理作用于事务外 doc().update()（评审4 P2-1 注入写失败）。
   paidTimes: new Map(), payHooks: {}, closeCalls: [], queryCalls: [], getHook: null, env: TEST_ENV_DEFAULT(), source: undefined,
-  uploadCalls: [], uploadHook: null,
+  uploadCalls: [], uploadHook: null, deleteCalls: [], deleteHook: null,
   // 事务语义（评审4-code P2-2：默认与真实云数据库一致）：txMode 'optimistic'（默认，快照隔离、写先缓冲、先提交者胜）| 'serial'
   // （仅供个别需要确定顺序的用例显式打开，或 SHIYI_TX=serial 全量对照）；txConflicts 为接下来几笔事务注入写冲突；
   // txYield 每次读写及提交前让出事件循环以交错并发事务（默认开）；txRetries 为冲突后自动重跑次数
@@ -280,6 +280,11 @@ module.exports = {
     const injected = state.uploadHook && state.uploadHook(cloudPath); if (injected) throw injected;
     state.uploadCalls.push({ cloudPath, size: fileContent ? fileContent.length : 0 }); return { fileID: 'cloud://' + cloudPath };
   },
+  // deleteCalls 记录服务端删除的云文件；deleteHook(fileList) 返回 Error 即让这次删除失败。
+  async deleteFile({ fileList }) {
+    const injected = state.deleteHook && state.deleteHook(fileList); if (injected) throw injected;
+    state.deleteCalls.push(...fileList); return { fileList: fileList.map((fileID) => ({ fileID, status: 0 })) };
+  },
   async callFunction(p) { state.functionCalls.push(p); return state.functionHandler ? state.functionHandler(p) : {}; },
   __state: state,
   __reset() { store = {}; idSeq = 1; transactionTail = Promise.resolve(); state.payCalls = []; state.paidOrders = new Set(); state.paidAmounts = new Map(); state.refundStatuses = new Map();
@@ -287,6 +292,7 @@ module.exports = {
     state.payHooks = {}; state.payerOf = null; state.paidTimes = new Map();
     state.closeCalls = []; state.queryCalls = []; state.getHook = null; state.updateHook = null; state.env = TEST_ENV_DEFAULT(); state.source = undefined;
     state.createCollectionHook = null; state.uploadCalls = []; state.uploadHook = null; state.paidTimes = new Map();
+    state.deleteCalls = []; state.deleteHook = null;
     Object.assign(state, TX_DEFAULTS()); state.txStats = null; versions = new Map();
     Object.assign(txStats, { started: 0, committed: 0, conflicts: 0, retries: 0 });
     if (shopRef) Object.assign(shopRef, shopLimits); },

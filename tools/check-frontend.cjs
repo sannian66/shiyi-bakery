@@ -1629,9 +1629,10 @@ await test('资金异常提醒（评审3 P2-2）：配置了模板时店主首�
   }
   // 核销二维码裂图
   const h = harness(), p = h.page('pages/order/order'); p.id = 'o1'; let qrCalls = 0;
-  h.api(async (a) => { if (a === 'verificationQrcode') { qrCalls++; return { fileID: 'cloud://new' }; } return {}; });
-  p.setData({ o: { verificationCode: 'V1' }, qr: 'cloud://old' }); h.storage.set(p.qrKey(p.data.o), 'cloud://old');
-  await p.onQrError(); assert.equal(qrCalls, 1); assert.equal(p.data.qr, 'cloud://new'); assert.equal(h.storage.get(p.qrKey(p.data.o)), 'cloud://new');
+  h.api(async (a) => { if (a === 'verificationQrcode') { qrCalls++; return { image: 'data:image/png;base64,TkVX' }; } return {}; });
+  p.setData({ o: { verificationCode: 'V1' }, qr: 'data:image/png;base64,T0xE' });
+  await p.onQrError(); assert.equal(qrCalls, 1); assert.equal(p.data.qr, 'data:image/png;base64,TkVX');
+  assert.equal(h.storage.get('verify-qr:o1:V1'), undefined, '评审4 P3-4：核销码图片不写本地缓存');
   await p.onQrError(); assert.equal(qrCalls, 1, '同一次进入只重试一次，避免反复请求'); assert.equal(p.data.qr, '');
   assert.ok(/class="verification-qr"[^>]*binderror="onQrError"|binderror="onQrError"[^>]*class="verification-qr"/.test(fs.readFileSync(path.join(ROOT, 'pages/order/order.wxml'), 'utf8')));
   // 拨号

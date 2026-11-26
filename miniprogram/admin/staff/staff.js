@@ -6,7 +6,7 @@ const ask = (opts) => new Promise((res) => wx.showModal({ ...opts, success: res,
 
 Page({
   // isOwner：我是不是店主。只有店主能移除别的店员、看和换邀请码、把店主交给别人
-  data: { list: [], isOwner: false, code: '', codeState: '', loaded: false, loadError: '', busy: false },
+  data: { list: [], isOwner: false, code: '', codeState: '', probing: false, loaded: false, loadError: '', busy: false },
   onShow() { this.load(); },
 
   // 加载中 / 失败 / 列表三态（第三轮 UI P3）：失败给原因和重试，刷新失败保留原列表
@@ -77,7 +77,8 @@ Page({
     else if (info.usedAt) codeState = `已被「${info.usedBy || '店员'}」使用，已作废；再招人请换一个`;
     else if (info.oneTime && !info.active) codeState = '已过期，请换一个';
     else if (info.oneTime) codeState = `一次性使用，${time(info.expiresAt, true)} 前有效`;
-    this.setData({ code: info.code || '', codeState });
+    // 评审4 P3-1：有人在乱试邀请码（全店输错达到阈值）时提醒店主可以重新生成
+    this.setData({ code: info.code || '', codeState, probing: !!info.probing });
   },
   copyCode() { if (this.data.code) wx.setClipboardData({ data: this.data.code, fail: (err) => privacy.explainFail(err, '复制') }); },
 

@@ -20,7 +20,7 @@ const entrypoints = [
   { name: 'worker', main: worker.main, id: 'timer-diagnostic-worker' },
 ];
 test.beforeEach(() => {
-  mock.__reset(); process.env.INTERNAL_KEY = 'test-internal-key'; ctx = { SOURCE: 'wx_trigger', OPENID: '' }; businessCalls = 0; diagnosticErrors = [];
+  mock.__reset(); process.env.INTERNAL_KEY = 'test-internal-key-0123456789abcdefXYZ'; ctx = { SOURCE: 'wx_trigger', OPENID: '' }; businessCalls = 0; diagnosticErrors = [];
   mock.getWXContext = () => ({ ...ctx }); Date.now = () => 1800000000123;
   console.error = (...args) => diagnosticErrors.push(args);
   orders.expireJob = async () => { businessCalls++; return { cancelled: 0, autoCompleted: 0 }; };
@@ -145,9 +145,9 @@ test('API内部转发（含 worker 经 wx_trigger,scf 调来）不写诊断，�
   const diag = { ...mock.__store().counters['timer-diagnostic-api'] };
   Date.now = () => 1800000999999;
   ctx = { SOURCE: 'wx_trigger,scf', OPENID: '' };
-  await api.main({ action: '__fulfillmentWorker', internalKey: 'test-internal-key' });
+  await api.main({ action: '__fulfillmentWorker', internalKey: 'test-internal-key-0123456789abcdefXYZ' });
   ctx = { SOURCE: 'wx_http,scf', OPENID: '' };
-  for (const action of ['__payNotify', '__logisticsNotify', '__labelPrinterBridge']) await api.main({ action, internalKey: 'test-internal-key' });
+  for (const action of ['__payNotify', '__logisticsNotify', '__labelPrinterBridge']) await api.main({ action, internalKey: 'test-internal-key-0123456789abcdefXYZ' });
   assert.deepEqual(mock.__store().counters['timer-diagnostic-api'], diag, '诊断没有被内部调用改写');
   assert.deepEqual(mock.__store().counters.timer, beat);
 });

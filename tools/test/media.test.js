@@ -126,7 +126,9 @@ test('原图上传失败：返回“图片上传失败”，写 errors（scope=u
 // ---------- 临时 CDN 地址下载（wx.cloud.CDN） ----------
 function fakeGet(plan) {
   const real = https.get;
-  https.get = (url, cb) => {
+  https.get = (url, opts, cb) => {
+    if (typeof opts === 'function') cb = opts;
+    plan.opts = opts;
     const req = new EventEmitter(); req.destroyed = false;
     req.destroy = () => { req.destroyed = true; };
     req.setTimeout = (ms, fn) => { if (plan.timeout) setImmediate(fn); };
@@ -149,21 +151,21 @@ test('临时 CDN https 地址：下载后校验；非 200、超时、网络错�
   as('staff');
   let plan = { chunks: [JPG.slice(0, 10), JPG.slice(10)] }; let restore = fakeGet(plan);
   try {
-    const r = await call('uploadImage', { dir: 'products', file: 'https://tmp.example-cdn.test/a.jpg' });
-    assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(plan.url, 'https://tmp.example-cdn.test/a.jpg');
+    const r = await call('uploadImage', { dir: 'products', file: 'https://tmp.vweixinf.tc.qq.com/a.jpg' });
+    assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(plan.url, 'https://tmp.vweixinf.tc.qq.com/a.jpg');
   } finally { restore(); }
   for (const [p, re] of [[{ status: 404 }, /读取失败/], [{ error: true }, /读取失败/], [{ timeout: true }, /读取失败/]]) {
     restore = fakeGet(p);
-    try { const r = await call('uploadImage', { dir: 'products', file: 'https://tmp.example-cdn.test/b.jpg' }); assert.equal(r.code, 400); assert.match(r.msg, re); } finally { restore(); }
+    try { const r = await call('uploadImage', { dir: 'products', file: 'https://tmp.vweixinf.tc.qq.com/b.jpg' }); assert.equal(r.code, 400); assert.match(r.msg, re); } finally { restore(); }
   }
   // 超过上限：同时销毁请求和响应，立即拒绝
   const big = Buffer.alloc(1024 * 1024, 7);
   plan = { chunks: [JPG, big, big, big, big] }; restore = fakeGet(plan);
   try {
-    const r = await call('uploadImage', { dir: 'products', file: 'https://tmp.example-cdn.test/c.jpg' });
+    const r = await call('uploadImage', { dir: 'products', file: 'https://tmp.vweixinf.tc.qq.com/c.jpg' });
     assert.equal(r.code, 400); assert.match(r.msg, /太大/);
     assert.equal(plan.res.destroyed, true); assert.equal(plan.req.destroyed, true);
   } finally { restore(); }
-  // http（非 https）按 base64 处理，格式不对被拒
-  assert.match((await call('uploadImage', { dir: 'products', file: 'http://evil.test/x.jpg' })).msg, /格式不对/);
+  // http（非 https）与外站地址不下载（评审4 P3-6）
+  assert.match((await call('uploadImage', { dir: 'products', file: 'http://evil.test/x.jpg' })).msg, /只接受小程序上传的临时文件/);
 });

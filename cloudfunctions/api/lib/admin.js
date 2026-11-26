@@ -73,11 +73,14 @@ function inviteState(secret, t = now(), configOk = false) {
 
 async function inviteInfo(openid) {
   await requireOwner(openid);
-  const secret = await getDoc('settings', 'secret');
-  const st = inviteState(secret, now(), await configInviteAllowed());
+  const [secret, global] = await Promise.all([getDoc('settings', 'secret'), getDoc('counters', GLOBAL_ID)]);
+  const t = now();
+  const st = inviteState(secret, t, await configInviteAllowed());
   let usedBy = '';
   if (st.usedAt && secret.inviteUsedBy) usedBy = ((await getDoc('users', secret.inviteUsedBy)) || {}).nickname || '店员';
-  return { code: st.code, expiresAt: st.expiresAt, usedAt: st.usedAt, usedBy, active: st.active, oneTime: st.oneTime };
+  // 评审4 P3-1：全店输错达到阈值进入严格模式时提醒店主「有人在乱试」，可重新生成邀请码
+  const probing = !!global && global.lockedUntil > t;
+  return { code: st.code, expiresAt: st.expiresAt, usedAt: st.usedAt, usedBy, active: st.active, oneTime: st.oneTime, probing };
 }
 /** 10 位随机码，去掉了容易看混的 0/O、1/I/L；生成到通过强度校验为止。 */
 function randomCode() {
@@ -106,7 +109,10 @@ async function setInviteCode(openid, { code, random }) {
 
 // 邀请码输对就是管理员（能退款、能看顾客电话地址），所以要防「一个个试」：
 // 同一个微信连续输错 JOIN_MAX_FAILS 次，锁 JOIN_LOCK_MIN 分钟，锁定期间输对也不算；
-// 另有全店计数：一小时内所有人合计输错 GLOBAL_MAX_FAILS 次，全店暂停加入一小时（多个微信号叠加也绕不过）。
+// 另有全店计数（评审4 P3-1 改）：只在店里有一个还能用的店员邀请码时，才把输错计入全店（没有码可猜时乱输不算）；
+// 一小时内合计输错 GLOBAL_MAX_FAILS 次，进入一小时「严格模式」：每个微信只剩一次机会，输错立刻个人锁一小时，
+// 但输对的新店员照常加入（不再全店暂停，顾客刷不掉店员加入）。邀请码是 10 位随机码，N 个微信号每小时只能猜 N 次。
+// 店主在店员页会看到「有人在乱试」，可重新生成邀请码（清零全店计数）。计数文档的 lockedUntil 即严格模式截止时间。
 const JOIN_MAX_FAILS = 5;
 const JOIN_LOCK_MIN = 60;
 const GLOBAL_MAX_FAILS = 20;
@@ -124,25 +130,28 @@ async function matchJoinCode(tx, { first, input, t, configOk }) {
     return { kind: 'bootstrap', patch, exists: !!secret };
   }
   const st = inviteState(secret, t, configOk);
-  if (!st.active || !sameCode(input, st.code)) return null;
+  if (!st.active || !sameCode(input, st.code)) return { kind: 'miss', countGlobal: st.active };
   return { kind: st.oneTime ? 'invite' : 'config', exists: !!secret };
 }
-async function recordJoinFail(tx, u, ref, t, global) {
+async function recordJoinFail(tx, u, ref, t, global, { countGlobal = false, strict = false } = {}) {
   // 上一次输错已经是很久以前的事（超过锁定时长）就重新计数，偶尔手滑不会攻成一次锁定
   const recent = u && u.joinFailAt > t - JOIN_LOCK_MIN * 60e3;
   const fails = (recent ? u.joinFails || 0 : 0) + 1;
-  const lock = fails >= JOIN_MAX_FAILS;
+  // 严格模式下输错一次就个人锁一小时
+  const lock = fails >= JOIN_MAX_FAILS || strict;
   const patch = { joinFails: lock ? 0 : fails, joinFailAt: t, joinLockedUntil: lock ? t + JOIN_LOCK_MIN * 60e3 : 0 };
   if (u) await ref.update({ data: patch });
   else await ref.set({ data: { role: 'customer', createdAt: t, ...patch } });
-  const inWindow = global && global.windowAt > t - 60 * 60e3;
-  const gFails = (inWindow ? global.fails || 0 : 0) + 1;
-  const gLock = gFails >= GLOBAL_MAX_FAILS;
-  // 开店码阶段（不受全店锁）的失败不解除已有的全店锁
-  const keepLock = global && global.lockedUntil > t ? global.lockedUntil : 0;
-  await tx.collection('counters').doc(GLOBAL_ID).set({ data: { windowAt: inWindow ? global.windowAt : t, fails: gLock ? 0 : gFails,
-    lockedUntil: gLock ? t + JOIN_LOCK_MIN * 60e3 : keepLock, lastLockAt: gLock ? t : global && global.lastLockAt || 0 } });
-  return { left: JOIN_MAX_FAILS - fails, lockedMin: lock || gLock ? JOIN_LOCK_MIN : 0 };
+  // 开店码阶段、没有可用邀请码时的输错不计入全店，也不动已有的严格模式
+  if (countGlobal) {
+    const inWindow = global && global.windowAt > t - 60 * 60e3;
+    const gFails = (inWindow ? global.fails || 0 : 0) + 1;
+    const gLock = gFails >= GLOBAL_MAX_FAILS;
+    const keepLock = global && global.lockedUntil > t ? global.lockedUntil : 0;
+    await tx.collection('counters').doc(GLOBAL_ID).set({ data: { windowAt: inWindow ? global.windowAt : t, fails: gLock ? 0 : gFails,
+      lockedUntil: gLock ? t + JOIN_LOCK_MIN * 60e3 : keepLock, lastLockAt: gLock ? t : global && global.lastLockAt || 0 } });
+  }
+  return { left: JOIN_MAX_FAILS - fails, lockedMin: lock ? JOIN_LOCK_MIN : 0, strict };
 }
 
 async function joinAdmin(openid, { code, nickname }) {
@@ -159,11 +168,12 @@ async function joinAdmin(openid, { code, nickname }) {
     const u = await txGet(tx, 'users', openid);
     if (u && u.joinLockedUntil > t) return { lockedMin: Math.ceil((u.joinLockedUntil - t) / 60e3) };
     const global = await txGet(tx, 'counters', GLOBAL_ID);
-    // 评审3 P3-3：全店锁只挡店员邀请码；店里还没有店员时（开店码）不受全店锁影响，否则任何顾客都能让店开不起来。
+    // 评审3 P3-3：全店计数只管店员邀请码；店里还没有店员时（开店码）不受影响，否则任何顾客都能让店开不起来。
     // 开店码仍受个人 5 次锁，且必须足够强（P3-2），逐个微信号去猜不现实。
-    if (!first && global && global.lockedUntil > t) return { lockedMin: Math.ceil((global.lockedUntil - t) / 60e3), global: true };
+    // 评审4 P3-1：严格模式不挡输对的人，只让输错的人立刻个人锁定。
+    const strict = !first && !!global && global.lockedUntil > t;
     const hit = input ? await matchJoinCode(tx, { first, input, t, configOk }) : null;
-    if (!hit) return recordJoinFail(tx, u, ref, t, global);
+    if (!hit || hit.kind === 'miss') return recordJoinFail(tx, u, ref, t, global, { countGlobal: !!hit && hit.countGlobal, strict });
     if (hit.kind === 'weakBootstrap') return { weakBootstrap: true };
     // 已经是店员的人再输一次：只更新称呼，不动加入时间和店主身份，也不消耗一次性邀请码
     const already = auth.isAdminUser(u);
@@ -180,7 +190,7 @@ async function joinAdmin(openid, { code, nickname }) {
   });
   if (r.ok) return { isAdmin: true };
   if (r.weakBootstrap) bad('开店码太简单，已停用：请到云开发数据库 settings/secret 把 bootstrapCode 换成 8 位以上、字母数字混合、无 1234 这类连续字符的新码（环境变量 ADMIN_BOOTSTRAP_CODE 同理）');
-  if (r.global) bad(`尝试的人太多了，店员加入已暂停，请 ${r.lockedMin} 分钟后再试`);
+  if (r.strict) bad(`最近有人在乱试邀请码，现在每个微信只能试一次：请向店主确认邀请码，${r.lockedMin} 分钟后再试`);
   if (r.lockedMin) bad(`输错太多次了，请 ${r.lockedMin} 分钟后再试`);
   bad(`邀请码不对或已失效，还能试 ${r.left} 次`);
 }
@@ -278,7 +288,7 @@ async function overdueInStore() {
 async function dashboard() {
   const start = cnDayStart();
   const [today, pendingDinein, pendingDelivery, pendingShip, unpaid, secret, beat, testCount,
-    authAlerts, maintenanceState, keyMissing, courier, transport, changePayments, overdue] = await Promise.all([
+    authAlerts, maintenanceState, keyMissing, courier, transport, changePayments, overdue, keyWeak] = await Promise.all([
     getAllCapped(C('orders').where({ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']), mock: _.neq(true), transactionId: _.neq('MOCK') }).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), Infinity),
     C('orders').where(pendingWhere('instore')).count(),
     C('orders').where(pendingWhere('courier')).count(),
@@ -294,6 +304,7 @@ async function dashboard() {
     require('./fulfillment').transportExceptionAlert(),
     require('./changes').awaitingChangePayments(), // 评审4 P2-3：等顾客补款的改单
     overdueInStore(), // 评审4 P3-9：到店单超过领取时间未核销
+    auth.internalKeyWeak(), // 评审4 P3-2
   ]);
   const todayOrders = today.rows;
   const income = todayOrders.reduce((s, o) => s + netReceived(o), 0);
@@ -311,6 +322,7 @@ async function dashboard() {
     // 只在有一个还能用的弱邀请码时提醒（一次性邀请码平时没有可用码是正常状态）
     weakInviteCode: invite.active && isWeakCode(invite.code),
     internalKeyMissing: keyMissing,
+    internalKeyWeak: keyWeak,
     internalAuthAlerts: authAlerts,
     // 「超时未付款自动取消」「每天自动补货」都靠定时任务；它没在跑时在首页提醒店主
     timerOk: !!beat && beat.at > now() - TIMER_STALE_MIN * 60e3,
@@ -419,17 +431,19 @@ async function stats({ days }) {
 // ---------- 订单 ----------
 async function adminOrders({ tab = 'dinein', page = 0, groupId, since, includeArchived = false }) {
   const base = includeArchived ? {} : { archived: _.neq(true) };
-  if (groupId) base.groupId = groupId;
+  if (groupId) base.groupId = str(groupId, 64); // 评审4 P3-7：与其他店员查询一致先转字符串，对象不会变成嵌套字段匹配
   if (since) base.paidAt = _.gt(int(since));
   const meanings = { dinein: ['dinein', 'pickup'], delivery: ['courier', 'delivery'], ship: ['express', 'mail'] };
+  const others = { shipped: { status: 'shipped' }, done: { status: _.in(['completed', 'refunded']) }, all: { status: _.neq('unpaid') } };
+  const has = (m, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(m, k); // tab='constructor' 等原型键不当成筛选
   let where;
-  if (meanings[tab]) {
+  if (has(meanings, tab)) {
     base.status = 'paid';
     where = _.and([base, _.or([
       { fulfillment: _.in(meanings[tab]) },
       { fulfillment: _.exists(false), type: _.in(tab === 'ship' ? ['mail', 'group'] : tab === 'delivery' ? ['delivery'] : IN_STORE) },
     ])]);
-  } else where = { ...base, ...({ shipped: { status: 'shipped' }, done: { status: _.in(['completed', 'refunded']) }, all: { status: _.neq('unpaid') } }[tab] || { status: _.neq('unpaid') }) };
+  } else where = { ...base, ...(has(others, tab) ? others[tab] : { status: _.neq('unpaid') }) };
   const asc = tab === 'dinein' || tab === 'delivery' || tab === 'ship'; // 待处理按先来后到
   const r = await C('orders').where(where).orderBy(asc ? 'paidAt' : 'createdAt', asc ? 'asc' : 'desc').orderBy('_id', asc ? 'asc' : 'desc').skip(Math.max(0, int(page)) * 20).limit(20).get();
   return r.data.map(stripOrder);
