@@ -72,7 +72,10 @@ async function previewIn(tx, params) {
   // 已退过的运费继续免收：只抵新运费以内的部分，改单后仍记为已退运费，不重复向顾客收取。
   const shippingWaived = Math.min(o.shippingRefundedAmount || 0, nextBill.shippingFee || 0);
   const difference = nextBill.total - shippingWaived - (paid - (o.refundAmount || 0));
-  const quoteToken = crypto.createHash('sha256').update(JSON.stringify({ version: o.version || 0, nextBill, shippingWaived, nextAddress, remark: params.remark === undefined ? o.remark || '' : str(params.remark, 200) })).digest('hex');
+  // O14：指纹只取金额、商品、数量与地址备注；占用时间（reservedAt、批次 at）每次预览都是当时时间，不能进指纹，否则加量改单预览后永远对不上。
+  const untimed = ({ reservedAt, reservations, ...l }) => ({ ...l, batches: (reservations || []).map((b) => b.qty) });
+  const priced = { ...nextBill, items: (nextBill.items || []).map(untimed) };
+  const quoteToken = crypto.createHash('sha256').update(JSON.stringify({ version: o.version || 0, nextBill: priced, shippingWaived, nextAddress, remark: params.remark === undefined ? o.remark || '' : str(params.remark, 200) })).digest('hex');
   return { quoteToken, o, selection, nextBill, shippingWaived, nextAddress, nextRemark: params.remark === undefined ? o.remark || '' : str(params.remark, 200),
     difference, reservedItems, returnedItems, oldGoodsNet: o.items.reduce((s, l) => s + (l.netAmount === undefined ? l.price * l.qty : l.netAmount) - (l.refundedAmount || 0), 0) };
 }
@@ -91,7 +94,9 @@ async function createOrderChange(operator, params) {
     const old = await finance.read(tx, 'order_changes', id);
     if (old) { if (old.signature !== signature) bad('同一次改单请求内容不一致'); return old; }
     const p = await previewIn(tx, params); const o = p.o;
-    if (params.quoteToken && params.quoteToken !== p.quoteToken) bad('报价已变化，请重新预览后确认');
+    // O14：报价凭证必填，提交前必须先预览并按预览结果确认；缺失或与当前重算不一致都不改单。
+    if (!params.quoteToken) bad('请先预览改单差价再确认');
+    if (params.quoteToken !== p.quoteToken) bad('报价已变化，请重新预览后确认');
     // RM3：改单退差价同样计入店员单笔、本单累计与当日累计限额，不能用多次改单拆分绕过。
     const staffCharge = p.difference < 0 ? await finance.chargeStaffRefund(tx, { operator, ownerOk, parts: [{ order: o, amount: -p.difference }] }) : null;
     await finance.ensureLegacyPayment(tx, o);

@@ -20,6 +20,9 @@ const catalog = require('../../cloudfunctions/api/lib/catalog');
 const orders = require('../../cloudfunctions/api/lib/orders');
 const finance = require('../../cloudfunctions/api/lib/finance');
 const changes = require('../../cloudfunctions/api/lib/changes');
+const rawCreateChange = changes.createOrderChange; // O14：改单必须带预览报价凭证，测试按前端流程先预览再提交
+const previewToken = async (op, p) => (await changes.previewOrderChange(op, p).catch(() => ({}))).quoteToken || '';
+changes.createOrderChange = async (op, p = {}) => rawCreateChange(op, p.quoteToken !== undefined ? p : { ...p, quoteToken: await previewToken(op, p) });
 const api = require('../../cloudfunctions/api/index');
 const LIB = path.join(__dirname, '../../cloudfunctions/api/lib');
 const db = mock.database();

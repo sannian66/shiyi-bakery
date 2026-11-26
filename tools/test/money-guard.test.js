@@ -17,6 +17,9 @@ const orders = require('../../cloudfunctions/api/lib/orders');
 const place = async (openid, p) => orders.createOrder(openid, { ...p, quoteToken: (await orders.checkoutQuote(openid, p)).quoteToken });
 const finance = require('../../cloudfunctions/api/lib/finance');
 const changes = require('../../cloudfunctions/api/lib/changes');
+const rawCreateChange = changes.createOrderChange; // O14：改单必须带预览报价凭证，测试按前端流程先预览再提交
+const previewToken = async (op, p) => (await changes.previewOrderChange(op, p).catch(() => ({}))).quoteToken || '';
+changes.createOrderChange = async (op, p = {}) => rawCreateChange(op, p.quoteToken !== undefined ? p : { ...p, quoteToken: await previewToken(op, p) });
 const catalog = require('../../cloudfunctions/api/lib/catalog');
 const api = require('../../cloudfunctions/api');
 const { C } = common;

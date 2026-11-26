@@ -17,6 +17,9 @@ const catalog = require('../../cloudfunctions/api/lib/catalog');
 const orders = require('../../cloudfunctions/api/lib/orders');
 const finance = require('../../cloudfunctions/api/lib/finance');
 const changes = require('../../cloudfunctions/api/lib/changes');
+const rawCreateChange = changes.createOrderChange; // O14：改单必须带预览报价凭证，测试按前端流程先预览再提交
+const previewToken = async (op, p) => (await changes.previewOrderChange(op, p).catch(() => ({}))).quoteToken || '';
+changes.createOrderChange = async (op, p = {}) => rawCreateChange(op, p.quoteToken !== undefined ? p : { ...p, quoteToken: await previewToken(op, p) });
 const realNow = Date.now;
 let clock;
 const put = (c, id, d) => common.C(c).doc(id).set({ data: d });
@@ -312,4 +315,15 @@ test('P3-8 自取时间填了非法值被拒；不填按“尽快”照常下单
   await assert.rejects(buy('alice', 1, 't2', 's', { pickupTime: 'abc' }), /有效的取货时间/);
   const o = await buy('alice', 1, 't3');
   assert.equal(o.pickupTime, '');
+});
+
+test('O14 改单必须带预览报价凭证：缺失或过期的凭证都不改单、不占库存', async () => {
+  const o = await buy('alice', 2, 'o'); await finance.payOrder('alice', { id: o._id });
+  await assert.rejects(rawCreateChange('boss', { id: o._id, requestId: 'n1', items: [{ productId: 'p', skuId: 's', qty: 3 }] }), /请先预览/);
+  await assert.rejects(rawCreateChange('boss', { id: o._id, requestId: 'n2', quoteToken: 'x'.repeat(64), items: [{ productId: 'p', skuId: 's', qty: 3 }] }), /报价已变化/);
+  const after = await common.getDoc('orders', o._id); assert.ok(!after.pendingChangeId);
+  const { quoteToken } = await changes.previewOrderChange('boss', { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 3 }] });
+  clock += 20e3; // 预览后过一会儿再确认：加量行的占用时间变了，但金额商品没变，凭证仍有效
+  const c = await rawCreateChange('boss', { id: o._id, requestId: 'n3', quoteToken, items: [{ productId: 'p', skuId: 's', qty: 3 }] });
+  assert.equal(c.difference > 0, true);
 });
