@@ -1,6 +1,6 @@
 // 云支付只负责微信协议；订单、充值、补款的独立付款记录由 finance 管理。
 const crypto = require('crypto');
-const { cloud, bad, BizError, withTimeout } = require('./common');
+const { cloud, bad, BizError, withTimeout, getDoc } = require('./common');
 const shop = require('../shop.config');
 const nonce = () => crypto.randomBytes(16).toString('hex');
 // 模拟支付只在 shop.config.js 的 MOCK_ENVS 白名单环境生效；其他环境没有商户号就是「未开通收款」。
@@ -10,6 +10,18 @@ const currentEnv = () => {
 const mockEnvAllowed = () => Array.isArray(shop.MOCK_ENVS) && shop.MOCK_ENVS.includes(currentEnv());
 const isMock = () => !shop.MCH_ID && !!shop.MOCK_PAY && mockEnvAllowed();
 const unavailable = () => !shop.MCH_ID && !isMock();
+// R2 P3-9：模拟收款的第二道独立确认（防止把正式环境 ID 误填进 MOCK_ENVS 后出现「白吃」的单）：
+// 环境 ID 本身带 test/dev/staging/sandbox 字样，或店主在数据库 settings/secret 写入 mockPayEnv 等于当前环境 ID。
+const TEST_ENV_NAME = /test|dev|staging|sandbox/i;
+const mockEnvLooksTest = () => TEST_ENV_NAME.test(currentEnv());
+async function mockConfirmed() {
+  if (mockEnvLooksTest()) return true;
+  const secret = await getDoc('settings', 'secret');
+  return !!secret && !!secret.mockPayEnv && secret.mockPayEnv === currentEnv();
+}
+async function assertMockConfirmed() {
+  if (!await mockConfirmed()) bad('模拟收款未确认：当前环境 ID 不像测试环境。确为测试环境请在数据库 settings/secret 写 mockPayEnv=当前环境 ID；正式环境请从 MOCK_ENVS 删除并填写商户号');
+}
 // 微信 JSAPI 统一下单要求 time_expire 距当前至少 5 分钟，留 1 分钟余量。
 const MIN_PAY_WINDOW_MS = 6 * 60e3;
 const wxTime = (ts) => new Date(ts + 8 * 3600e3).toISOString().replace(/\D/g, '').slice(0, 14);
@@ -175,5 +187,5 @@ async function queryRefund(refundNo) {
   }
   return { ...refundStatusOf(r, refundNo), refundNo, summary: summarize(r) };
 }
-module.exports = { isMock, unavailable, currentEnv, mockEnvAllowed, MIN_PAY_WINDOW_MS, PAY_TIMEOUT_MS, wxTime, unifiedOrder, unifiedPayment,
+module.exports = { isMock, unavailable, currentEnv, mockEnvAllowed, mockEnvLooksTest, mockConfirmed, assertMockConfirmed, MIN_PAY_WINDOW_MS, PAY_TIMEOUT_MS, wxTime, unifiedOrder, unifiedPayment,
   query, close, refund, queryRefund, refundDesc, wxTimeMs, isTransientRefund, summarize, field };

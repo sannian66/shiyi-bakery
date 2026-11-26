@@ -13,6 +13,8 @@ module.exports = {
   // 允许模拟支付的云开发环境 ID 白名单（在「云开发控制台 → 设置」里复制，例如 'shiyi-test-xxxx'）。
   // 只有 MCH_ID 为空、MOCK_PAY 为 true、且当前环境在这里面，才会走模拟支付；其他环境一律按「收款未开通」拒绝下单。
   // 正式环境千万不要填进来。留空 = 任何环境都不能模拟付款。
+  // 第二道确认：环境 ID 里要带 test / dev / staging / sandbox 字样；不带的测试环境，需在数据库 settings/secret 里加一项
+  // mockPayEnv: '该环境 ID'，否则模拟付款会被拒绝，后台首页也会出现资金告警。
   MOCK_ENVS: [],
 
   // 店内USB标签打印客户端的HTTPS服务地址，开通printBridge后填写；留空时暂不配对电脑。

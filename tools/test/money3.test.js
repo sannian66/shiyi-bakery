@@ -376,3 +376,23 @@ test('P3-8 余额对账一批流水超过读取上限（截断）时逐人汇总
   const r2 = await finance.walletReconcile('boss', {});
   assert.deepEqual(r2.differences.map((d) => [d.openid, !!d.unchecked]), [['bob', true]]);
 });
+
+// ---------- P3-9：正式环境误进模拟白名单 ----------
+test('P3-9 环境 ID 不像测试环境却在 MOCK_ENVS：模拟付款被拒并进首页告警；店主在 settings/secret 确认 mockPayEnv 后才可模拟', async () => {
+  const env = 'shiyi-1g2h3j';
+  shop.MOCK_ENVS.push(env); mock.__state.env = env; mock.__state.openid = 'alice';
+  try {
+    const o = await create();
+    await assert.rejects(finance.payOrder('alice', { id: o._id }), /模拟收款未确认/);
+    assert.equal(store().orders[o._id].status, 'unpaid');
+    const a = await finance.fundsAlerts();
+    assert.equal(a.mockSuspicious, true);
+    assert.match(a.text, /模拟收款/);
+    const sec = store().settings && store().settings.secret || {};
+    await put('settings', 'secret', { ...sec, _id: undefined, mockPayEnv: env });
+    common.resetSecretCache();
+    assert.deepEqual(await finance.payOrder('alice', { id: o._id }), { mock: true, paid: true });
+  } finally { shop.MOCK_ENVS.splice(shop.MOCK_ENVS.indexOf(env), 1); }
+  mock.__state.env = 'test-env';
+  assert.equal((await finance.fundsAlerts()).mockSuspicious, false, '测试环境名不告警');
+});

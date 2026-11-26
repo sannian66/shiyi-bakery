@@ -417,6 +417,7 @@ async function payRecord(openid, paymentNo, method, ctx) {
     return { paid: true, balance: walletSummary(await getDoc('users', openid)).balance };
   }
   if (pay.isMock()) {
+    await pay.assertMockConfirmed(); // R2 P3-9
     await txn(async (tx) => {
       const current = await read(tx, 'payments', paymentNo);
       if (!current || current.status !== 'unpaid' || current.expireAt <= now()) bad('付款单已关闭或超时');
@@ -1445,7 +1446,10 @@ async function fundsAlerts() {
     verifyErrors: verify.total, ...reconcileAlert(recon),
     walletDifferences: wallet && (wallet.differences || []).length || 0, legacyBalances: wallet && (wallet.legacy || []).length || 0,
     unsettledPayments: unsettled.total, stuckChanges: paidChanges.total, balanceHeld: held.total, expireStuck: expireStuck.total };
+  // R2 P3-9：正在模拟收款、且环境 ID 不像测试环境（只靠 settings/secret 确认）时作为资金告警，提醒店主确认不是正式环境。
+  alerts.mockPay = pay.isMock(); alerts.mockSuspicious = alerts.mockPay && !pay.mockEnvLooksTest();
   const parts = [];
+  if (alerts.mockSuspicious) parts.push('当前环境正在模拟收款（顾客付款不扣钱）且环境 ID 不像测试环境，若是正式环境请立即从 MOCK_ENVS 删除并填写商户号');
   if (alerts.stuckChanges) parts.push(alerts.stuckChanges + ' 笔改单补款已付但改单未生效');
   if (alerts.balanceHeld) parts.push(alerts.balanceHeld + ' 笔余额已扣但订单未落账');
   if (alerts.expireStuck) parts.push(alerts.expireStuck + ' 笔超时订单多次取消失败（库存仍占用，可能已付款）');
