@@ -141,4 +141,5 @@ async function uploadImage(operator, { dir, file, thumb, medium } = {}) {
   return { fileID: up.fileID, thumbFileID, mediumFileID };
 }
 
-module.exports = { UPLOAD_DIRS, THUMB_DIRS, COVER_DIRS, MAX_BYTES, CDN_HOST_SUFFIXES, sniff, allowedRemote, privateAddress, safeLookup, fetchRemote, readImage, uploadImage };
+module.exports = { UPLOAD_DIRS, THUMB_DIRS, COVER_DIRS, MAX_BYTES, CDN_HOST_SUFFIXES, sniff, allowedRemote, privateAddress, safeLookup,
+  fetchRemote, readImage, uploadImage };
