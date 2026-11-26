@@ -62,19 +62,25 @@ function quoteDelivery({ goods, lat, lng, settings }) {
   return { available: true, inRange: true, distanceM: distance, maxM: int(tier.maxM), originalFee, fee: free ? 0 : originalFee, waived: free };
 }
 
-/** 把整单满减按商品金额比例分摊到每一行，保证加起来正好等于 discount（余数给最后一行） */
+/**
+ * 把整单满减按商品金额比例分摊到每一行，保证加起来正好等于 discount。
+ * 每行先按比例向下取整（不超过该行金额），余数从最后一行往前依次补，每行封顶为该行金额（R2 P3-5：任何一行实付都不会为负）。
+ */
 function splitDiscount(lines, discount) {
   const d = Math.max(0, int(discount));
   if (!d || !lines.length) return lines.map(() => 0);
-  const total = lines.reduce((s, l) => s + l.price * l.qty, 0);
+  const amounts = lines.map((l) => Math.max(0, l.price * l.qty));
+  const total = amounts.reduce((s, a) => s + a, 0);
   if (total <= 0) return lines.map(() => 0);
-  let left = Math.min(d, total);
-  return lines.map((l, i) => {
-    if (i === lines.length - 1) return left;
-    const share = Math.min(left, Math.floor((l.price * l.qty * d) / total));
-    left -= share;
-    return share;
-  });
+  const target = Math.min(d, total);
+  const shares = amounts.map((a) => Math.min(a, Math.floor((a * target) / total)));
+  let left = target - shares.reduce((s, x) => s + x, 0);
+  for (let i = lines.length - 1; i >= 0 && left > 0; i--) {
+    const n = Math.min(left, amounts[i] - shares[i]);
+    shares[i] += n;
+    left -= n;
+  }
+  return shares;
 }
 
 module.exports = { distanceM, fullReduceOf, quoteDelivery, splitDiscount, yuan };
