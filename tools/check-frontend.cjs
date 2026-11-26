@@ -1157,6 +1157,14 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.equal(h.calls.filter(c=>c.action==='saveProduct').length,1);assert.equal(p.data.togglingId,'');
   const wxml=fs.readFileSync(path.join(ROOT,'admin/products/products.wxml'),'utf8');assert.ok(wxml.includes("loaded ? '共 ' + total"));assert.ok(/aria-label="\{\{item\.onSale \? '下架' : '上架'\}\}\{\{item\.name\}\}"/.test(wxml));
  });
+ await test('第三轮UI P3 团购管理：截团/重新开放说明后果并防连点；加载失败只显示页内失败态',async()=>{
+  const h=harness(),p=h.page('admin/groups/groups');h.api(async()=>[]);await p.load();assert.equal(h.calls[0].opts.silent,true);
+  let m=null;h.wx.showModal=r=>{m=r;r.success({confirm:true})};const d=defer();h.api(async(a)=>a==='closeGroup'?d.promise:[]);
+  p.close(ev({id:'G1',closed:true}));assert.match(m.content,/重新开放后/);await new Promise(r=>setImmediate(r));assert.equal(p.data.closingId,'G1');
+  p.close(ev({id:'G1',closed:true}));d.resolve({});await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+  assert.equal(h.calls.filter(c=>c.action==='closeGroup').length,1);
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/groups/groups.wxml'),'utf8');assert.ok(/aria-disabled="\{\{closingId === item\._id\}\}"/.test(wxml));
+ });
  /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
