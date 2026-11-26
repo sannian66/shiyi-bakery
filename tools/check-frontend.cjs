@@ -813,6 +813,32 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   }
   assert.ok(/class="d-img" src="\{\{f\.img\(/.test(read('pages/menu/menu.wxml')) && /class="feature-image" src="\{\{f\.img\(/.test(read('pages/index/index.wxml')), '大图仍用原图');
  });
+ await test('评审2-UI #10 手写字体不再内联进 app.wxss：启动时 loadFontFace 全局加载一次，https 优先、包内 Data URL 兜底，旧基础库楷体回退', async () => {
+  const appWxss = fs.readFileSync(path.join(ROOT, 'app.wxss'), 'utf8');
+  assert.ok(!/@import\s+["'][^"']*font\.wxss/.test(appWxss) && !/@font-face/.test(appWxss), 'app.wxss 不再内联字体');
+  for (const f of files(ROOT).filter((x) => x.endsWith('.wxss'))) assert.ok(fs.statSync(f).size < 40 * 1024 && !/base64,/.test(fs.readFileSync(f, 'utf8')), path.relative(ROOT, f) + ' 不能内联大资源');
+  assert.ok(/\.hand \{[^}]*"ShiyiHand", "Kaiti SC"/.test(appWxss), '加载前/失败时楷体回退');
+  assert.match(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'), /loadHandFont\(config\)/);
+  const run = async (sdk, url, failFirst) => {
+   const h = harness(); const loads = [];
+   h.wx.getAppBaseInfo = () => ({ SDKVersion: sdk });
+   h.wx.loadFontFace = (o) => { loads.push(o); if (failFirst && loads.length === 1) o.fail({ status: 'error' }); else o.success({ status: 'loaded' }); };
+   const font = h.load(path.join(ROOT, 'utils/font.js'));
+   const used = await font.loadHandFont({ HAND_FONT_URL: url });
+   return { used, loads };
+  };
+  let r = await run('3.8.1', '');
+  assert.equal(r.used, 'local'); assert.equal(r.loads.length, 1); assert.equal(r.loads[0].global, true); assert.equal(r.loads[0].family, 'ShiyiHand');
+  assert.match(r.loads[0].source, /^url\("data:font\/woff2;base64,/);
+  r = await run('3.8.1', 'https://cdn.example.com/hand.woff'); assert.equal(r.used, 'https://cdn.example.com/hand.woff'); assert.equal(r.loads.length, 1, 'https 成功就不再加载包内');
+  r = await run('3.8.1', 'https://cdn.example.com/hand.woff', true); assert.equal(r.used, 'local', 'https 失败退回包内');
+  r = await run('3.6.0', ''); assert.equal(r.used, ''); assert.equal(r.loads.length, 0, '基础库不支持 Data URL 时不硬加载，楷体回退');
+  r = await run('3.6.0', 'http://insecure/x.woff'); assert.equal(r.loads.length, 0, '只接受 https');
+  r = await run('2.30.0', 'https://cdn.example.com/hand.woff'); assert.equal(r.used, 'https://cdn.example.com/hand.woff');
+  const h = harness(); delete h.wx.loadFontFace; assert.equal(await h.load(path.join(ROOT, 'utils/font.js')).loadHandFont({}), '', '没有接口也不报错');
+  assert.ok(!fs.existsSync(path.join(ROOT, 'styles/font.wxss')) && /module\.exports = 'data:font\/woff2;base64,/.test(fs.readFileSync(path.join(ROOT, 'styles/hand-font.js'), 'utf8')));
+  assert.match(fs.readFileSync(path.join(ROOT, '../tools/build-assets.mjs'), 'utf8'), /miniprogram\/styles\/hand-font\.js/, '字体生成脚本写 JS 模块');
+ });
  /* UI3_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

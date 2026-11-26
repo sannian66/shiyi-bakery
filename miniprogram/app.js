@@ -1,6 +1,8 @@
-const { CLOUD_ENV } = require('./config');
+const config = require('./config');
+const { CLOUD_ENV } = config;
 const api = require('./utils/api');
 const privacy = require('./utils/privacy');
+const { loadHandFont } = require('./utils/font');
 
 App({
   globalData: {
@@ -17,6 +19,7 @@ App({
   onLaunch() {
     wx.cloud.init({ env: CLOUD_ENV || undefined, traceUser: true });
     privacy.init(); // 自有隐私弹窗（评审2-UI #9）
+    loadHandFont(config); // 手写字体全局加载一次，不再内联进 app.wxss（评审2-UI #10）
     this.startLogin();
   },
 
