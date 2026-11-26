@@ -10,8 +10,12 @@ const changes = () => require('./lib/changes');
 const fulfillment = () => require('./lib/fulfillment');
 const labelPrinting = () => require('./lib/label-printing');
 
+// 分发表只认自有属性（评审3 P2-1）：无原型对象 + 冻结，constructor / toString / __proto__ 等原型链键一律当未知操作。
+const routeTable = (routes) => Object.freeze(Object.assign(Object.create(null), routes));
+const own = (table, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key);
+
 // 顾客可调用（无需管理员）
-const PUBLIC = {
+const PUBLIC = routeTable({
   login: (p, u) => admin.login(u),
   joinAdmin: (p, u) => admin.joinAdmin(u, p),
   settings: () => getSettings(),
@@ -36,10 +40,10 @@ const PUBLIC = {
   payChange: (p, u, ctx) => changes().payChange(u, p, ctx),
   confirmChange: (p, u) => changes().confirmChange(u, p),
   verificationQrcode: (p, u) => fulfillment().verificationQrcode(u, p),
-};
+});
 
 // 仅管理员
-const ADMIN = {
+const ADMIN = routeTable({
   createLabelPrinterPair: (p, u) => labelPrinting().createLabelPrinterPair(u, p),
   labelPrintJobs: (p, u) => labelPrinting().labelPrintJobs(u, p),
   createLabelPrintJob: (p, u) => labelPrinting().createLabelPrintJob(u, p),
@@ -114,7 +118,7 @@ const ADMIN = {
   transferOwner: (p, u) => admin.transferOwner(u, p),
   inviteInfo: (p, u) => admin.inviteInfo(u),
   setInviteCode: (p, u) => admin.setInviteCode(u, p),
-};
+});
 
 // 店主专属（评审2 P2-7）：入口先查店主，函数里面还会再查一次（双保险）。完整的每个 action 角色见 docs/权限矩阵.md，
 // tools/test/permission-matrix.test.js 逐条断言；新增或改动 action 时三处同步。
@@ -263,8 +267,8 @@ function handleTimer(event, ctx) {
 }
 /** 顾客 / 店员 / 店主 action：角色以 docs/权限矩阵.md 为准。 */
 async function resolveAction(action, openid) {
-  if (PUBLIC[action]) return PUBLIC[action];
-  if (!ADMIN[action]) throw new BizError('未知操作：' + action, 404);
+  if (own(PUBLIC, action)) return PUBLIC[action];
+  if (!own(ADMIN, action)) throw new BizError('未知操作：' + String(action).slice(0, 40), 404);
   if (!(await auth.isAdmin(openid))) throw new BizError('没有管理权限', 403);
   if (OWNER_ONLY.has(action)) await auth.requireOwner(openid);
   // 店员打开管理页时顺带处理（触发器没上传时的兜底）；兜底失败不影响店员本次操作
@@ -290,7 +294,7 @@ async function handleUser(event, ctx) {
 
 exports.main = async (event, context) => {
   const ctx = cloud.getWXContext();
-  if (event && Object.prototype.hasOwnProperty.call(INTERNAL, event.action)) return handleInternal(event, ctx.OPENID); // 内部转发不写诊断
+  if (event && own(INTERNAL, event.action)) return handleInternal(event, ctx.OPENID); // 内部转发不写诊断
   await recordTimerDiagnostic(event, ctx);
   if (isTimerEvent(event)) return handleTimer(event, ctx);
   return handleUser(event, ctx);

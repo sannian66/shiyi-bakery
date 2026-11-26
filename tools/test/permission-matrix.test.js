@@ -155,3 +155,36 @@ test('入口 OWNER_ONLY 是双保险：即使函数内漏查，店员也进不�
     assert.equal(r.code, 403); assert.match(r.msg, NOT_OWNER);
   } finally { fulfillment.integrationSettings = original; }
 });
+
+// ---------- 评审3 P2-1：分发表只认自有属性 ----------
+const PROTO_KEYS = ['constructor', 'toString', 'valueOf', '__proto__', 'hasOwnProperty', 'isPrototypeOf', 'propertyIsEnumerable',
+  'toLocaleString', '__defineGetter__', '__lookupGetter__', '__defineSetter__', '__lookupSetter__'];
+
+test('原型链键（constructor / toString / __proto__ …）对顾客、店员、店主、无 OPENID 一律未知操作，不回显参数、不写库', async () => {
+  for (const who of ['cust', 'staff', 'boss']) {
+    as(who); await call('login'); // 先让建集合等首次写入发生，后面比对快照
+    for (const action of PROTO_KEYS) {
+      const before = JSON.stringify(mock.__store());
+      const r = await call(action, { echo: 'x' });
+      assert.equal(r.ok, false, who + ' ' + action + '：' + JSON.stringify(r));
+      assert.equal(r.code, 404, who + ' ' + action + ' 应 404：' + JSON.stringify(r));
+      assert.match(r.msg, /未知操作/);
+      assert.equal(r.data, undefined, '不回显参数');
+      if (who === 'cust') assert.equal(JSON.stringify(mock.__store()), before, action + ' 不应写库');
+    }
+  }
+  as('');
+  for (const action of PROTO_KEYS) {
+    const r = await call(action);
+    assert.equal(r.ok, false); assert.notEqual(r.code, 500, action + ' 无 OPENID 不应 500');
+  }
+});
+
+test('分发表本身没有原型、已冻结：路由清单不含原型链键', () => {
+  for (const key of PROTO_KEYS) {
+    assert.ok(!routes.PUBLIC.includes(key) && !routes.ADMIN.includes(key) && !routes.INTERNAL.includes(key), key);
+  }
+  const src = fs.readFileSync(path.join(__dirname, '../../cloudfunctions/api/index.js'), 'utf8');
+  assert.match(src, /const PUBLIC = routeTable\(/); assert.match(src, /const ADMIN = routeTable\(/);
+  assert.match(src, /Object\.create\(null\)/);
+});
