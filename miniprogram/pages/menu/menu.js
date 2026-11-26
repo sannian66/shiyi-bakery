@@ -270,6 +270,7 @@ Page({
   pickSku(e) { this.setData({ detailSku: e.currentTarget.dataset.i, detailQty: 1 }); },
   detailQtyChange(e) { this.setData({ detailQty: e.detail.value }); },
   previewImg(e) {
+    if (!e.currentTarget.dataset.src) return; // 没有图片时不打开空预览（评审3-UI P3-11）
     wx.previewImage({ current: e.currentTarget.dataset.src, urls: this.data.detail.images });
   },
   addDetail() {

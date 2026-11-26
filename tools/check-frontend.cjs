@@ -1397,6 +1397,23 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.ok(skelH && swiperH && Number(skelH) >= Number(swiperH), '骨架不矮于轮播');
   assert.ok(/bindtouchstart="pauseHero"/.test(wxml));
  });
+ await test('UI5 P2-5 团购详情图片：商品图用 360px 小图并懒加载、封面用中图，预览仍传原图；P3-11/12 无图不可点“查看大图”，读屏说明是哪一款', async () => {
+  const g = fs.readFileSync(path.join(ROOT, 'pages/group/group.wxml'), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+  const imgs = [...g.matchAll(/<image\b(?:[^<>"']|"[^"]*"|'[^']*')*>/g)].map((m) => m[0]);
+  assert.ok(imgs.every((t) => !/\ssrc="\{\{(?:f\.img\()?(?:item\.image|g\.cover)\)?\}\}"/.test(t)), '团购详情不再直接加载原图');
+  const item = imgs.find((t) => /bindtap="preview"/.test(t)) || '';
+  assert.ok(/src="\{\{f\.thumb\(item\.image\)\}\}"/.test(item) && /\blazy-load\b/.test(item) && /data-src="\{\{item\.image\}\}"/.test(item), '商品图小图+懒加载，预览原图');
+  assert.ok(/aria-label="\{\{item\.name\}\}，查看大图"/.test(item), '读屏说明是哪一款');
+  assert.ok(/wx:if="\{\{item\.image\}\}"/.test(item), '有图才可点');
+  assert.ok(imgs.some((t) => /class="it-img"/.test(t) && /wx:else/.test(t) && /aria-hidden="true"/.test(t) && !/bindtap/.test(t)), '无图占位不可点');
+  assert.ok(imgs.some((t) => /class="cover"/.test(t) && /src="\{\{f\.cover\(g\.cover\)\}\}"/.test(t)), '封面用中图');
+  const m = fs.readFileSync(path.join(ROOT, 'pages/menu/menu.wxml'), 'utf8');
+  const dimgs = [...m.matchAll(/<image\b(?:[^<>"']|"[^"]*"|'[^']*')*>/g)].map((x) => x[0]).filter((t) => /class="d-img"/.test(t));
+  assert.ok(dimgs.some((t) => /wx:if="\{\{item\}\}"/.test(t) && /bindtap="previewImg"/.test(t) && /aria-label="\{\{detail\.name\}\}，查看大图"/.test(t)));
+  assert.ok(dimgs.some((t) => /wx:else/.test(t) && /aria-hidden="true"/.test(t) && !/bindtap/.test(t)), '菜单详情无图占位不可点');
+  const h = harness(), p = h.page('pages/menu/menu'); let previews = 0; h.wx.previewImage = () => previews++;
+  p.setData({ detail: { images: [] } }); p.previewImg(ev({ src: '' })); assert.equal(previews, 0, '空图不打开预览');
+ });
  /* UI5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

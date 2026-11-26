@@ -131,7 +131,8 @@
     <block wx:if="{{detail}}">
       <swiper class="d-swiper" indicator-dots="{{detail.images.length > 1}}" indicator-color="{{ui.lineUi}}" indicator-active-color="{{ui.ink}}" circular>
         <swiper-item wx:for="{{detail.images.length ? detail.images : ['']}}" wx:key="*this">
-          <image class="d-img" src="{{f.img(item)}}" mode="aspectFill" data-src="{{item}}" bindtap="previewImg" aria-role="button" aria-label="查看大图" />
+          <image wx:if="{{item}}" class="d-img" src="{{f.img(item)}}" mode="aspectFill" data-src="{{item}}" bindtap="previewImg" aria-role="button" aria-label="{{detail.name}}，查看大图" />
+          <image wx:else class="d-img" src="/images/bread.png" mode="aspectFill" aria-hidden="true" />
         </swiper-item>
       </swiper>
       <view class="d-body">
