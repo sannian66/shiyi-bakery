@@ -1,5 +1,12 @@
 const api = require('../../utils/api');
 const { navigate } = require('../../utils/util');
+/** 弹输入框/确认框的操作防连点：快速双击只弹一个框（UI5 自查） */
+const once = (fn) => async function (...args) {
+  if (this.asking) return undefined;
+  this.asking = true;
+  try { return await fn.apply(this, args); } finally { this.asking = false; }
+};
+const ask = (opts) => new Promise((res) => wx.showModal({ ...opts, success: res, fail: () => res({ confirm: false }) }));
 
 Page({
   data: { groups: [], categories: [], total: 0, loaded: false, loadError: '', autoRestockTime: '', togglingId: '' },
@@ -42,10 +49,10 @@ Page({
   },
 
   // 快速改库存（每天出炉后用）
-  async quickStock(e) {
+  quickStock: once(async function (e) {
     const p = this.findProduct(e.currentTarget.dataset.id);
     if (p.skus.length > 1) return this.edit(e);
-    const r = await new Promise((res) => wx.showModal({ title: `「${p.name}」今天有几个？`, editable: true, placeholderText: '留空 = 不限量', content: p.skus[0].stock == null ? '' : String(p.skus[0].stock), success: res }));
+    const r = await ask({ title: `「${p.name}」今天有几个？`, editable: true, placeholderText: '留空 = 不限量', content: p.skus[0].stock == null ? '' : String(p.skus[0].stock) });
     if (!r.confirm) return;
     const v = r.content.trim();
     const stock = v === '' ? null : parseInt(v, 10);
@@ -59,10 +66,11 @@ Page({
     } catch (err) {
       if (api.isCode(err, 'STOCK_CHANGED')) { wx.showModal({ title: '库存刚刚变了', content: (err.message || '库存已经变化') + '。已为你刷新，请看一眼再改。', showCancel: false, confirmText: '好的' }); this.load(); }
     }
-  },
+    return undefined;
+  }),
 
   // 一键补货：把填了「每日数量」的商品，库存恢复成每日数量（每天出炉后点一下）
-  restock() {
+  restock: once(async function () {
     const n = this.dailyCount || 0;
     if (!n) {
       wx.showModal({
@@ -71,23 +79,18 @@ Page({
       });
       return;
     }
-    wx.showModal({
-      title: '一键补货？', confirmText: '补货',
-      content: `会把 ${n} 个商品的库存恢复成各自的「每日数量」，没填每日数量的商品不变。`,
-      success: async (r) => {
-        if (!r.confirm) return;
-        try {
-          const res = await api.call('restock', {}, { loading: '补货中' });
-          // O4-P2：没在本次时间内做完的补货/订单顺延由后台定时任务接着做，明确告诉店员
-          if (res.carryPending) {
-            wx.showModal({ title: '补货已开始', showCancel: false, confirmText: '知道了',
-              content: `已补货 ${res.products} 个商品${res.restockPending ? `，还有 ${res.restockPending} 个商品` : ''}；未付款订单的库存占用正在后台继续处理，约 2 分钟内完成，期间库存数字可能还会变化。` });
-          } else wx.showToast({ title: `已补货 ${res.products} 个商品`, icon: 'none' });
-          this.load();
-        } catch (e) {}
-      },
-    });
-  },
+    const r = await ask({ title: '一键补货？', confirmText: '补货', content: `会把 ${n} 个商品的库存恢复成各自的「每日数量」，没填每日数量的商品不变。` });
+    if (!r.confirm) return;
+    try {
+      const res = await api.call('restock', {}, { loading: '补货中' });
+      // O4-P2：没在本次时间内做完的补货/订单顺延由后台定时任务接着做，明确告诉店员
+      if (res.carryPending) {
+        wx.showModal({ title: '补货已开始', showCancel: false, confirmText: '知道了',
+          content: `已补货 ${res.products} 个商品${res.restockPending ? `，还有 ${res.restockPending} 个商品` : ''}；未付款订单的库存占用正在后台继续处理，约 2 分钟内完成，期间库存数字可能还会变化。` });
+      } else wx.showToast({ title: `已补货 ${res.products} 个商品`, icon: 'none' });
+      this.load();
+    } catch (e) {}
+  }),
 
   findProduct(id) {
     for (const g of this.data.groups) for (const p of g.items) if (p._id === id) return p;
@@ -105,8 +108,8 @@ Page({
     });
   },
 
-  async editCat(c) {
-    const r = await new Promise((res) => wx.showModal({ title: c._id ? '改分类名（清空=删除）' : '新建分类', editable: true, content: c.name || '', placeholderText: '分类名', success: res }));
+  editCat: once(async function (c) {
+    const r = await ask({ title: c._id ? '改分类名（清空=删除）' : '新建分类', editable: true, content: c.name || '', placeholderText: '分类名' });
     if (!r.confirm) return;
     const name = (r.content || '').trim();
     if (!name && !c._id) return wx.showToast({ title: '分类名不能为空', icon: 'none' });
@@ -120,5 +123,5 @@ Page({
       else if (name) await api.call('saveCategory', { category: { _id: c._id, name, sort: c.sort } });
       this.load();
     } catch (e) {}
-  },
+  }),
 });

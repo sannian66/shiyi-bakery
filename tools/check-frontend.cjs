@@ -1576,6 +1576,18 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.ok(/class="op step\{\{sel >= bars\.length - 1 \? ' is-busy' : ''\}\}"(?:[^>"]|"[^"]*")*data-d="1" bindtap="step"[^>]*>后一天 ›/.test(w));
   assert.ok(/\.step \{[^}]*min-height: var\(--hit\)/.test(fs.readFileSync(path.join(ROOT, 'admin/stats/stats.wxss'), 'utf8')), '按钮热区 88rpx 高');
  });
+ await test('UI5 自查 后台弹输入框的操作防连点：快速双击改库存/一键补货/改分类/新建分类只弹一个框，弹窗失败也能再点', async () => {
+  const h = harness(), p = h.page('admin/products/products'); let pending = [];
+  h.wx.showModal = (r) => pending.push(r); h.wx.showActionSheet = (r) => r.success({ tapIndex: 0 });
+  p.setData({ groups: [{ items: [{ _id: 'P1', name: '可颂', skus: [{ id: 's', stock: 3 }] }] }], categories: [] }); p.dailyCount = 2; p.load = () => {};
+  const a = p.quickStock(ev({ id: 'P1' })); p.quickStock(ev({ id: 'P1' })); assert.equal(pending.length, 1, '改库存只弹一个框');
+  pending[0].success({ confirm: false }); await a; pending = [];
+  const b = p.restock(); p.restock(); assert.equal(pending.length, 1, '一键补货只弹一个确认'); pending[0].success({ confirm: false }); await b; pending = [];
+  const c = p.editCat({}); p.editCat({}); assert.equal(pending.length, 1, '改分类只弹一个框'); pending[0].fail(); await c; pending = [];
+  p.quickStock(ev({ id: 'P1' })); assert.equal(pending.length, 1, '弹窗失败后不会卡住');
+  const he = harness(), e = he.page('admin/product-edit/product-edit'); let n = []; he.wx.showModal = (r) => n.push(r);
+  e.newCategory(); e.newCategory(); assert.equal(n.length, 1, '新建分类只弹一个框');
+ });
  /* UI5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
