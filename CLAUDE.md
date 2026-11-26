@@ -73,7 +73,7 @@ node tools/build-assets.mjs                # 会重新生成其他插画，需�
 
 - 测试命令只用 `npm test` 或 `node --test tools/test/*.test.js`（必须带 `*.test.js`：只写目录在 Node 22 上会报 Cannot find module）。测试和检查的数量不要写进文档，以 `npm test` / `check-frontend` 的输出为准。
 - 只跑部分测试：`node tools/test/run-tests.cjs fulfillment.test.js`（按完整文件名精确匹配，可省略 `.test.js`）。
-- 内存SDK（`tools/test/mock-sdk.js`）的事务只暴露 `collection(n).doc(id)`，事务内 where/orderBy/get/count/add、集合级 update/remove、空 id 直接抛错；默认串行，`__state.txMode='optimistic'` 按快照隔离并发（先提交者胜，写集冲突抛 -502001），`txConflicts` 注入冲突、`txYield` 交错执行；并发用例见 `tx-concurrency.test.js`（评审3 P2-10）。
+- 内存SDK（`tools/test/mock-sdk.js`）的事务只暴露 `collection(n).doc(id)`，事务内 where/orderBy/get/count/add、集合级 update/remove、空 id 直接抛错；默认与云数据库一致（评审4-code P2-2）：乐观快照隔离、写先缓冲、事务内读到自己的写，写集文档在事务开始后被任何人（含事务外写接口）改过就冲突（-502001），按 `txRetries`（默认2，同 SDK 回调式事务自动重跑）重跑，失败只丢弃本事务写集；只读文档不参与冲突判断（要防写偏斜须把守卫文档写进写集）。`txConflicts` 注入冲突、`txYield`（默认开）交错执行；`txMode='serial'` 只给需要确定顺序的用例显式打开，`SHIYI_TX=serial` 全量对照；并发用例见 `tx-concurrency.test.js`、`code4-tx.test.js`。
 - Node 版本：云函数线上运行时为 Nodejs16.13（`package.json` 的 `engines` 与 CI 最低版本），云函数代码不得用 16.13 没有的语法和全局对象（ESLint 已拦截 `structuredClone`、`fetch`）；本地开发建议 Node 22（`.nvmrc`）。Node 16 没有 `node:test`，`npm test` 自动改用 `tools/test/run-tests.cjs` 的逐文件兼容层；CI 在 16.13/18/22 上跑，并核对 16.13 与 22 的用例总数一致。lint、循环依赖检查需要 Node 18.18+。
 - 门禁只许变严：消掉 warning 后运行 `node tools/check-lint.cjs --update` 收紧基线；消掉循环后从 `tools/check-cycles.cjs` 的 `BASELINE` 删除。不要为让 CI 通过而提高基线或登记新循环。
 
