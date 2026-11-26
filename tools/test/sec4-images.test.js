@@ -1,0 +1,54 @@
+// 评审3 P3-6：图片地址只允许当前云环境的 cloud:// 文件和包内 /images/；外站 https 不能新写入（旧数据原样保存不拦）。
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Module = require('module');
+const mock = require('./mock-sdk');
+const resolve = Module._resolveFilename;
+Module._resolveFilename = function (req, ...rest) { return req === 'wx-server-sdk' ? require.resolve('./mock-sdk') : resolve.call(this, req, ...rest); };
+const shop = require('../../cloudfunctions/api/shop.config');
+const api = require('../../cloudfunctions/api');
+const { C } = require('../../cloudfunctions/api/lib/common');
+
+const store = () => mock.__store();
+const as = (openid) => { mock.__state.openid = openid; };
+const call = (action, p = {}) => api.main({ action, ...p }, {});
+const OWN = 'cloud://test-env.7465-test-env-1300000000/products/a.jpg';
+const OTHER_ENV = 'cloud://other-env.6f74-other-env-1300000000/products/a.jpg';
+const EXTERNAL = 'https://evil.example/track.png';
+const sku = [{ id: 's', name: '单个', price: 1200, stock: 10 }];
+const originalError = console.error;
+test.beforeEach(async () => {
+  mock.__reset(); shop.MOCK_PAY = true; shop.MCH_ID = ''; console.error = () => {};
+  await C('users').doc('boss').set({ data: { role: 'admin', owner: true, createdAt: 1 } });
+  await C('counters').doc('timer').set({ data: { at: Date.now() } });
+  as('boss');
+});
+test.afterEach(() => { console.error = originalError; });
+
+test('商品图：外站 https、别的云环境、/images/ 里带 .. 都拒绝；当前环境 cloud:// 与包内图可存', async () => {
+  for (const bad of [EXTERNAL, OTHER_ENV, '/images/../app.js', 'javascript:alert(1)']) {
+    const r = await call('saveProduct', { product: { name: '卷', images: [bad], skus: sku } });
+    assert.equal(r.ok, false, bad); assert.match(r.msg, /有效图片/, bad);
+  }
+  const r = await call('saveProduct', { product: { name: '卷', images: [OWN, '/images/bread.png'], skus: sku } });
+  assert.equal(r.ok, true, JSON.stringify(r));
+});
+
+test('旧商品已存的外链图原样提交不拦，新增外链仍拒绝', async () => {
+  await C('products').doc('old').set({ data: { name: '老卷', images: [EXTERNAL], skus: sku, onSale: true, createdAt: 1 } });
+  assert.equal((await call('saveProduct', { product: { _id: 'old', name: '老卷', images: [EXTERNAL] } })).ok, true);
+  const r = await call('saveProduct', { product: { _id: 'old', name: '老卷', images: [EXTERNAL, 'https://another.example/x.png'] } });
+  assert.match(r.msg, /有效图片/);
+  assert.deepEqual(store().products.old.images, [EXTERNAL]);
+});
+
+test('团购封面与图文块、店铺设置图片同样只认当前环境', async () => {
+  const p = (await call('saveProduct', { product: { name: '卷', skus: sku } })).data;
+  const group = (over) => ({ title: '团', startAt: Date.now() - 1000, endAt: Date.now() + 3600e3, items: [{ productId: p._id, skuId: 's', price: 1000 }], ...over });
+  assert.match((await call('saveGroup', { group: group({ cover: EXTERNAL }) })).msg, /有效图片/);
+  assert.match((await call('saveGroup', { group: group({ descriptionBlocks: [{ type: 'image', image: OTHER_ENV }] }) })).msg, /有效图片/);
+  assert.equal((await call('saveGroup', { group: group({ cover: OWN, descriptionBlocks: [{ type: 'image', image: OWN }] }) })).ok, true);
+  assert.match((await call('saveSettings', { settings: { brandStoryImage: EXTERNAL } })).msg, /有效图片/);
+  assert.match((await call('saveSettings', { settings: { brandStoryBlocks: [{ type: 'image', image: EXTERNAL }] } })).msg, /有效图片/);
+  assert.equal((await call('saveSettings', { settings: { brandStoryImage: OWN } })).ok, true);
+});

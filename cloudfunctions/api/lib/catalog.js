@@ -1,6 +1,6 @@
 // 商品、分类、桌台、开团 —— 顾客侧只读 + 管理侧增删改
 const crypto = require('crypto');
-const { C, _, bad, now, txn, cnDate, cnHM, getDoc, txGet, getAll, getSettings, str, int, cleanContentBlocks, logError } = require('./common');
+const { C, _, bad, now, txn, cnDate, cnHM, getDoc, txGet, getAll, getSettings, str, int, cleanContentBlocks, cleanImageUrl, storedImages, logError } = require('./common');
 const { PAID_STATES, lineReservedAt, isOldBatch, lineBatches, takeBatches, liveBatches } = require('./order-model');
 
 const PRODUCT_FIELDS = ['name', 'subtitle', 'description', 'images', 'categoryId', 'dinein', 'pickup', 'delivery', 'mail', 'onSale', 'sort', 'skus'];
@@ -384,7 +384,11 @@ async function saveProduct({ product, requestId }, operator = '') {
   if ('name' in data) { data.name = str(data.name, 40); if (!data.name) bad('请填写商品名称'); }
   if ('subtitle' in data) data.subtitle = str(data.subtitle, 60);
   if ('description' in data) data.description = str(data.description, 1000);
-  if ('images' in data) data.images = (Array.isArray(data.images) ? data.images : []).slice(0, 9).map((x) => str(x, 300));
+  if ('images' in data) {
+    // 评审3 P3-6：只认当前环境 cloud:// 与包内图；编辑时原来已存的图原样提交不拦。
+    const keep = p._id && (Array.isArray(data.images) ? data.images : []).some((x) => typeof x === 'string' && /^https?:|^cloud:/.test(x)) ? storedImages(((await getDoc('products', String(p._id))) || {}).images) : [];
+    data.images = (Array.isArray(data.images) ? data.images : []).slice(0, 9).map((x) => cleanImageUrl(x, 300, keep)).filter(Boolean);
+  }
   if ('categoryId' in data) data.categoryId = str(data.categoryId, 64);
   for (const k of ['dinein', 'pickup', 'delivery', 'mail', 'onSale']) if (k in data) data[k] = !!data[k];
   if ('sort' in data) data.sort = int(data.sort);
@@ -517,6 +521,7 @@ async function saveGroup({ group, requestId }) {
 
   const old = g._id ? await getDoc('groups', g._id) : null;
   if (g._id && !old) bad('团不存在');
+  const oldImages = old ? storedImages(old.cover, old.descriptionBlocks) : []; // 评审3 P3-6：已存图片原样提交不拦
   const oldItems = new Map(((old && old.items) || []).map((i) => [i.productId + '|' + i.skuId, i]));
   const chosenKeys = new Set(g.items.map((i) => i.productId + '|' + i.skuId));
   if (chosenKeys.size !== g.items.length) bad('同一商品规格不能重复加入团购');
@@ -559,9 +564,9 @@ async function saveGroup({ group, requestId }) {
   const pickupEndAt = int(g.pickupEndAt == null ? old && old.pickupEndAt : g.pickupEndAt);
   if (allowed.some((f) => f === 'dinein' || f === 'pickup') && (!pickupStartAt || pickupEndAt <= pickupStartAt)) bad('请填写有效的到店领取时间');
   const data = {
-    title, description: str(g.description, 1000), cover: str(g.cover, 300),
+    title, description: str(g.description, 1000), cover: cleanImageUrl(g.cover, 300, oldImages),
     startAt, endAt, shipNote: str(g.shipNote, 60), freeShipping: !!g.freeShipping,
-    descriptionBlocks: g.descriptionBlocks === undefined ? old && old.descriptionBlocks || [] : cleanContentBlocks(g.descriptionBlocks),
+    descriptionBlocks: g.descriptionBlocks === undefined ? old && old.descriptionBlocks || [] : cleanContentBlocks(g.descriptionBlocks, oldImages),
     allowedFulfillments: allowed, pickupStartAt, pickupEndAt,
     shipAt: int(g.shipAt == null ? old && old.shipAt : g.shipAt),
     defaultCarrier: str(g.defaultCarrier == null ? old && old.defaultCarrier : g.defaultCarrier, 40),

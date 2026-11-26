@@ -177,7 +177,7 @@ test('P3-4：转交店主在一个事务里完成，失败时两处标记都不�
 test('P2-3：店员不能改联系电话、二维码、地址、运费满减；原样提交不拦；图片地址做前缀校验', async () => {
   await openShop();
   as('staff'); await call('joinAdmin', { code: shop.ADMIN_INVITE_CODE });
-  const tries = { contactPhone: '13900000000', contactQrcode: 'cloud://evil.png', phone: '1', address: '别处', shippingFee: 0,
+  const tries = { contactPhone: '13900000000', contactQrcode: 'cloud://test-env.7465-test-env-1300000000/shop/evil.png', phone: '1', address: '别处', shippingFee: 0,
     freeShippingOver: 1, fullReduceTiers: [{ over: 100, off: 99 }], deliveryTiers: [{ maxM: 9000, fee: 0 }], deliveryFreeOver: 1, shopName: '假店', latitude: 1 };
   for (const [k, v] of Object.entries(tries)) {
     const r = await call('saveSettings', { settings: { [k]: v } });
@@ -191,7 +191,7 @@ test('P2-3：店员不能改联系电话、二维码、地址、运费满减；�
     assert.match((await call('saveSettings', { settings: { brandStoryImage: bad } })).msg, /有效图片/, bad);
     assert.match((await call('saveSettings', { settings: { contactQrcode: bad } })).msg, /有效图片/, bad);
   }
-  assert.equal((await call('saveSettings', { settings: { brandStoryImage: 'cloud://ok.jpg' } })).ok, true);
+  assert.equal((await call('saveSettings', { settings: { brandStoryImage: 'cloud://test-env.7465-test-env-1300000000/shop/ok.jpg' } })).ok, true);
 });
 
 // ---------- P2-4：顾客侧订单白名单 ----------

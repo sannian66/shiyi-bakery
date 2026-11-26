@@ -1,6 +1,6 @@
 // 店员 / 订单处理 / 统计 / 桌码 / 设置
 const crypto = require('crypto');
-const { cloud, db, C, _, bad, now, txn, cnDate, cnHM, cnDayStart, getDoc, txGet, getAll, getSettings, cleanSettings, str, int } = require('./common');
+const { cloud, db, C, _, bad, now, txn, cnDate, cnHM, cnDayStart, getDoc, txGet, getAll, getSettings, cleanSettings, storedImages, str, int } = require('./common');
 const { PAID_STATES, stripOrder } = require('./orders');
 const pay = require('./pay');
 const notify = require('./notify');
@@ -541,12 +541,13 @@ async function tableQrcode({ id }) {
 
 // ---------- 设置 ----------
 // 顾客联系店家、付款金额和充值本金都依赖这些设置，只有店主能改；营业时间、公告、商品展示等日常设置店员可改。
+const IMAGE_KEYS = ['brandStoryImage', 'contactQrcode', 'brandStoryBlocks']; // 已存图片原样提交不拦（评审3 P3-6）
 const OWNER_SETTINGS = ['shopName', 'phone', 'contactPhone', 'contactQrcode', 'address', 'latitude', 'longitude',
   'shippingFee', 'freeShippingOver', 'fullReduceTiers', 'deliveryTiers', 'deliveryMaxM', 'deliveryFreeOver',
   'rechargeOpen', 'topupTiers', 'memberLevels'];
 async function saveSettings({ settings }, openid) {
-  const data = cleanSettings(settings || {});
   const old = await getSettings();
+  const data = cleanSettings(settings || {}, storedImages(IMAGE_KEYS.map((k) => old[k])));
   // 店主专属（评审2 P2-3）：联系方式、地址、运费满减、充值会员等，店员原样提交（值没变）不拦，改了才要店主。
   const changed = OWNER_SETTINGS.filter((k) => k in data && JSON.stringify(data[k]) !== JSON.stringify(old[k]));
   if (changed.length && !(await auth.isOwner(openid))) bad('联系电话、二维码、地址、运费满减、充值会员等设置只有店主可以修改', 403);
