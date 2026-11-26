@@ -27,6 +27,7 @@
     <view wx:for="{{d.transportExceptionOrders}}" wx:key="_id" hover-class="tap-dim" aria-role="button" data-url="/admin/order/order?id={{item._id}}" bindtap="go">· 订单 {{item.orderNo}} ›</view>
   </view>
   <view wx:if="{{d.internalKeyMissing}}" class="warn small"><text class="warn-mark">注意</text>云函数环境变量 INTERNAL_KEY 没有配置：支付回调、物流回调和打印电脑会被拒绝。请按上线指南给5个云函数配置同一个值。</view>
+  <view wx:if="{{d.internalKeyWeak}}" class="warn small"><text class="warn-mark">注意</text>云函数环境变量 INTERNAL_KEY 太弱（不足32位或字符太单调）：支付回调、物流回调和打印电脑会被拒绝。请按上线指南重新生成一个，给5个云函数配置同一个值。</view>
   <view wx:if="{{d.internalAuthAlerts && d.internalAuthAlerts.length}}" class="warn small">
     <view><text class="warn-mark">注意</text>近24小时有云函数内部调用被拒绝，支付回调、运单推进或打印可能停摆：</view>
     <view wx:for="{{d.internalAuthAlerts}}" wx:key="source">· {{item.text}}</view>

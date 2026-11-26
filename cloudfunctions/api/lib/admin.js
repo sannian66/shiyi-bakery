@@ -257,7 +257,7 @@ function pendingWhere(kind) {
 async function dashboard() {
   const start = cnDayStart();
   const [today, pendingDinein, pendingDelivery, pendingShip, unpaid, secret, beat, testCount,
-    authAlerts, maintenanceState, keyMissing, courier, transport] = await Promise.all([
+    authAlerts, maintenanceState, keyMissing, courier, transport, keyWeak] = await Promise.all([
     getAllCapped(C('orders').where({ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']), mock: _.neq(true), transactionId: _.neq('MOCK') }).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), Infinity),
     C('orders').where(pendingWhere('instore')).count(),
     C('orders').where(pendingWhere('courier')).count(),
@@ -271,6 +271,7 @@ async function dashboard() {
     auth.internalKeyMissing(),
     require('./fulfillment').courierCancelAlert(),
     require('./fulfillment').transportExceptionAlert(),
+    auth.internalKeyWeak(), // 评审4 P3-2
   ]);
   const todayOrders = today.rows;
   const income = todayOrders.reduce((s, o) => s + netReceived(o), 0);
@@ -288,6 +289,7 @@ async function dashboard() {
     // 只在有一个还能用的弱邀请码时提醒（一次性邀请码平时没有可用码是正常状态）
     weakInviteCode: invite.active && isWeakCode(invite.code),
     internalKeyMissing: keyMissing,
+    internalKeyWeak: keyWeak,
     internalAuthAlerts: authAlerts,
     // 「超时未付款自动取消」「每天自动补货」都靠定时任务；它没在跑时在首页提醒店主
     timerOk: !!beat && beat.at > now() - TIMER_STALE_MIN * 60e3,

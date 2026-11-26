@@ -202,7 +202,7 @@ test('超时未付款：定时任务取消并返还团量', async () => {
 
 test('真实支付模式：统一下单参数、回调查单入账、超时前已付不被取消、退款', async () => {
   const s = await setupShop();
-  shop.MOCK_PAY = false; shop.MCH_ID = '1900000109'; process.env.INTERNAL_KEY = 'test-internal-key';
+  shop.MOCK_PAY = false; shop.MCH_ID = '1900000109'; process.env.INTERNAL_KEY = 'test-internal-key-0123456789abcdefXYZ';
   try {
     as('cust');
     const o = await ok('createOrder', { type: 'dinein', tableId: s.table, items: [{ productId: s.p1, skuId: s.sku(s.p1, 0), qty: 2 }] });
@@ -221,7 +221,7 @@ test('真实支付模式：统一下单参数、回调查单入账、超时前�
     as('');
     // 正式环境没带共享密钥的内部调用被拒（P2-1），带密钥才查单入账
     assert.equal((await api.main({ action: '__payNotify', orderNo: o.orderNo })).code, 403);
-    await api.main({ action: '__payNotify', orderNo: o.orderNo, internalKey: 'test-internal-key' });
+    await api.main({ action: '__payNotify', orderNo: o.orderNo, internalKey: 'test-internal-key-0123456789abcdefXYZ' });
     as('cust');
     const d = await ok('order', { id: o._id });
     assert.equal(d.status, 'paid');
