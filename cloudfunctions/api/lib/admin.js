@@ -51,21 +51,29 @@ function inviteWeakness(code) {
   return '';
 }
 const isWeakCode = (code) => !!inviteWeakness(code);
-/** 当前邀请码状态：active=还能用（未使用、未过期）。旧数据没有过期时间的邀请码按已过期处理，需店主重新生成。 */
-function inviteState(secret, t = now()) {
+// 码比较先 sha256 再定长比较（评审3 P3-2），不按前缀逐字节短路。
+const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
+const sameCode = (a, b) => !!a && !!b && crypto.timingSafeEqual(sha(a), sha(b));
+/** shop.config 的 ADMIN_INVITE_CODE 只在通过模拟二次确认的测试环境生效（评审3 P3-1 余项，与付款、内部入口同口径）。 */
+const configInviteAllowed = async () => !!shop.ADMIN_INVITE_CODE && pay.isMock() && await pay.mockConfirmed();
+/**
+ * 当前邀请码状态：active=还能用（未使用、未过期）。旧数据没有过期时间的邀请码按已过期处理，需店主重新生成。
+ * configOk：调用方先用 configInviteAllowed() 算好（这里保持同步）。
+ */
+function inviteState(secret, t = now(), configOk = false) {
   const s = secret || {};
   if (s.inviteCode) {
     const expired = !s.inviteExpiresAt || s.inviteExpiresAt <= t;
     return { code: String(s.inviteCode), expiresAt: s.inviteExpiresAt || 0, usedAt: s.inviteUsedAt || 0, active: !s.inviteUsedAt && !expired, oneTime: true };
   }
-  if (shop.ADMIN_INVITE_CODE && pay.isMock()) return { code: String(shop.ADMIN_INVITE_CODE), expiresAt: 0, usedAt: 0, active: true, oneTime: false };
+  if (configOk && shop.ADMIN_INVITE_CODE) return { code: String(shop.ADMIN_INVITE_CODE), expiresAt: 0, usedAt: 0, active: true, oneTime: false };
   return { code: '', expiresAt: 0, usedAt: 0, active: false, oneTime: true };
 }
 
 async function inviteInfo(openid) {
   await requireOwner(openid);
   const secret = await getDoc('settings', 'secret');
-  const st = inviteState(secret);
+  const st = inviteState(secret, now(), await configInviteAllowed());
   let usedBy = '';
   if (st.usedAt && secret.inviteUsedBy) usedBy = ((await getDoc('users', secret.inviteUsedBy)) || {}).nickname || '店员';
   return { code: st.code, expiresAt: st.expiresAt, usedAt: st.usedAt, usedBy, active: st.active, oneTime: st.oneTime };
@@ -89,6 +97,8 @@ async function setInviteCode(openid, { code, random }) {
     const cur = await txGet(tx, 'settings', 'secret');
     if (cur) await tx.collection('settings').doc('secret').update({ data });
     else await tx.collection('settings').doc('secret').set({ data });
+    // 评审3 P3-3：店主换了新码，之前别人乱试攒下的全店计数/锁作废（与打印配对一致），新店员不必等一小时。
+    if (await txGet(tx, 'counters', GLOBAL_ID)) await tx.collection('counters').doc(GLOBAL_ID).update({ data: { fails: 0, lockedUntil: 0, windowAt: 0, resetAt: t, resetBy: openid } });
   });
   return { code: c, expiresAt: data.inviteExpiresAt };
 }
@@ -102,16 +112,18 @@ const GLOBAL_MAX_FAILS = 20;
 const GLOBAL_ID = 'join-fails-global';
 
 /** 在事务里判断这次输入的码：开店码（店里还没有店员时）或店主的一次性邀请码。 */
-async function matchJoinCode(tx, { first, input, t }) {
+async function matchJoinCode(tx, { first, input, t, configOk }) {
   const secret = await txGet(tx, 'settings', 'secret');
   if (first) {
     const bootstrap = String(secret && secret.bootstrapCode || (!(secret && secret.bootstrapUsedAt) && process.env.ADMIN_BOOTSTRAP_CODE) || '');
-    if (!bootstrap || input !== bootstrap) return null;
+    if (!sameCode(input, bootstrap)) return null;
+    // 评审3 P3-2：太弱的开店码（1234、纯数字等）一律不生效；只有输入的正是这个码时才告诉对方原因，乱试的人看不到。
+    if (inviteWeakness(bootstrap)) return { kind: 'weakBootstrap' };
     const patch = { bootstrapCode: '', bootstrapUsedAt: t, bootstrapUsedBy: '' };
     return { kind: 'bootstrap', patch, exists: !!secret };
   }
-  const st = inviteState(secret, t);
-  if (!st.active || !st.code || input !== st.code) return null;
+  const st = inviteState(secret, t, configOk);
+  if (!st.active || !sameCode(input, st.code)) return null;
   return { kind: st.oneTime ? 'invite' : 'config', exists: !!secret };
 }
 async function recordJoinFail(tx, u, ref, t, global) {
@@ -125,8 +137,10 @@ async function recordJoinFail(tx, u, ref, t, global) {
   const inWindow = global && global.windowAt > t - 60 * 60e3;
   const gFails = (inWindow ? global.fails || 0 : 0) + 1;
   const gLock = gFails >= GLOBAL_MAX_FAILS;
+  // 开店码阶段（不受全店锁）的失败不解除已有的全店锁
+  const keepLock = global && global.lockedUntil > t ? global.lockedUntil : 0;
   await tx.collection('counters').doc(GLOBAL_ID).set({ data: { windowAt: inWindow ? global.windowAt : t, fails: gLock ? 0 : gFails,
-    lockedUntil: gLock ? t + JOIN_LOCK_MIN * 60e3 : 0, lastLockAt: gLock ? t : global && global.lastLockAt || 0 } });
+    lockedUntil: gLock ? t + JOIN_LOCK_MIN * 60e3 : keepLock, lastLockAt: gLock ? t : global && global.lastLockAt || 0 } });
   return { left: JOIN_MAX_FAILS - fails, lockedMin: lock || gLock ? JOIN_LOCK_MIN : 0 };
 }
 
@@ -136,6 +150,7 @@ async function joinAdmin(openid, { code, nickname }) {
   // 店里还一个店员都没有：只能用一次性开店码（settings/secret.bootstrapCode，或云函数环境变量 ADMIN_BOOTSTRAP_CODE）成为店主，
   // 普通邀请码在首位店主出现前不生效；开店码、邀请码都在下面的事务里核销，并发也只有一个人成功。
   const first = !(await C('users').where({ role: 'admin' }).count()).total;
+  const configOk = first ? false : await configInviteAllowed();
   // 「查次数 → 比对 → 记一笔」放在同一个事务里：同时发很多次请求也只能一次一次地算，绕不过次数限制。
   // 注意事务里不能直接抛错（会把刚记的失败次数一起回滚），所以先把结果带出来再报错。
   const r = await txn(async (tx) => {
@@ -143,9 +158,12 @@ async function joinAdmin(openid, { code, nickname }) {
     const u = await txGet(tx, 'users', openid);
     if (u && u.joinLockedUntil > t) return { lockedMin: Math.ceil((u.joinLockedUntil - t) / 60e3) };
     const global = await txGet(tx, 'counters', GLOBAL_ID);
-    if (global && global.lockedUntil > t) return { lockedMin: Math.ceil((global.lockedUntil - t) / 60e3), global: true };
-    const hit = input ? await matchJoinCode(tx, { first, input, t }) : null;
+    // 评审3 P3-3：全店锁只挡店员邀请码；店里还没有店员时（开店码）不受全店锁影响，否则任何顾客都能让店开不起来。
+    // 开店码仍受个人 5 次锁，且必须足够强（P3-2），逐个微信号去猜不现实。
+    if (!first && global && global.lockedUntil > t) return { lockedMin: Math.ceil((global.lockedUntil - t) / 60e3), global: true };
+    const hit = input ? await matchJoinCode(tx, { first, input, t, configOk }) : null;
     if (!hit) return recordJoinFail(tx, u, ref, t, global);
+    if (hit.kind === 'weakBootstrap') return { weakBootstrap: true };
     // 已经是店员的人再输一次：只更新称呼，不动加入时间和店主身份，也不消耗一次性邀请码
     const already = !!u && u.role === 'admin';
     const secretRef = tx.collection('settings').doc('secret');
@@ -160,6 +178,7 @@ async function joinAdmin(openid, { code, nickname }) {
     return { ok: true };
   });
   if (r.ok) return { isAdmin: true };
+  if (r.weakBootstrap) bad('开店码太简单，已停用：请到云开发数据库 settings/secret 把 bootstrapCode 换成 8 位以上、字母数字混合、无 1234 这类连续字符的新码（环境变量 ADMIN_BOOTSTRAP_CODE 同理）');
   if (r.global) bad(`尝试的人太多了，店员加入已暂停，请 ${r.lockedMin} 分钟后再试`);
   if (r.lockedMin) bad(`输错太多次了，请 ${r.lockedMin} 分钟后再试`);
   bad(`邀请码不对或已失效，还能试 ${r.left} 次`);
@@ -252,6 +271,7 @@ async function dashboard() {
     auth.internalKeyMissing(),
   ]);
   const income = todayOrders.reduce((s, o) => s + netReceived(o), 0);
+  const invite = inviteState(secret, now(), await configInviteAllowed());
   return {
     todayCount: todayOrders.length,
     todayIncome: income,
@@ -262,7 +282,7 @@ async function dashboard() {
     unpaid: unpaid.total,
     mockPay: pay.isMock(),
     // 只在有一个还能用的弱邀请码时提醒（一次性邀请码平时没有可用码是正常状态）
-    weakInviteCode: inviteState(secret).active && isWeakCode(inviteState(secret).code),
+    weakInviteCode: invite.active && isWeakCode(invite.code),
     internalKeyMissing: keyMissing,
     internalAuthAlerts: authAlerts,
     // 「超时未付款自动取消」「每天自动补货」都靠定时任务；它没在跑时在首页提醒店主
