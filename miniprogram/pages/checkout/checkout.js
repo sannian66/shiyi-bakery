@@ -206,7 +206,7 @@ Page({
   clearPickupTime() { this.setData({ pickupTime: '', pickupLabel: '' }); this.refreshQuote(); },
   onPickupPhone(e) { this.setData({ pickupPhone: e.detail.value }); },
   onRemark(e) { this.setData({ remark: e.detail.value }); },
-  chooseMethod(e) { const method = e.currentTarget.dataset.method; if (method === 'balance' && !this.data.wallet) { wx.showToast({ title: '余额还没拿到，请点“重试”或选微信', icon: 'none' }); return; } this.setData({ method }); },
+  chooseMethod(e) { const method = e.currentTarget.dataset.method; if (method === 'balance' && !this.data.wallet) { wx.showToast({ title: '余额还没拿到，请先点“点这里重试”或改选微信', icon: 'none' }); return; } this.setData({ method }); },
   goRecharge() { navigate('/pages/member/member'); },
   openMap() {
     const s = this.data.settings;
@@ -225,7 +225,7 @@ Page({
     if (!this.data.quoteReady) return this.explainNotReady();
     const phone = this.data.fulfillment === 'pickup' ? String(this.data.pickupPhone || '') : '';
     if (phone && phone.length !== 11) return wx.showToast({ title: '联系电话需11位，或清空不填', icon: 'none' });
-    if (this.data.method === 'balance' && !this.data.wallet) return wx.showToast({ title: '余额还没拿到，请点“重试”或选微信', icon: 'none' });
+    if (this.data.method === 'balance' && !this.data.wallet) return wx.showToast({ title: '余额还没拿到，请先点“点这里重试”或改选微信', icon: 'none' });
     if (this.data.method === 'balance' && this.data.wallet.availableBalance < this.data.quote.total) return wx.showToast({ title: '余额不足，请选微信或先充值', icon: 'none' });
     this.setData({ submitting: true });
     try {

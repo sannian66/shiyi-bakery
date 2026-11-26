@@ -46,7 +46,7 @@
   <view wx:if="{{o.inStore}}" class="card" hover-class="tap-hover" aria-role="button" bindtap="openMap">
     <view class="between">
       <text>{{o.fulfillment === 'pickup' ? '到店自取' : '到店堂食'}}</text>
-      <text wx:if="{{o.tableName}}" class="stamp blue">{{o.tableName}}</text>
+      <text wx:if="{{o.tableName}}" class="stamp blue dyn">{{o.tableName}}</text>
     </view>
     <view class="small">{{shop.address}}</view>
     <view class="small muted">{{o.pickupTimeText || shop.hours}} · 导航 ›</view>
@@ -104,7 +104,7 @@
     <view class="between">
       <text>支付方式</text>
       <text wx:if="{{wallet}}" class="muted small">可用余额 ¥{{f.money(wallet.availableBalance)}}</text>
-      <text wx:elif="{{walletError}}" class="small link-text" hover-class="tap-dim" bindtap="retryWallet" aria-role="button">余额没拿到 · 重试</text>
+      <text wx:elif="{{walletError}}" class="small link-text" hover-class="tap-dim" bindtap="retryWallet" aria-role="button">余额没拿到 · 点这里重试</text>
       <text wx:else class="muted small">余额读取中…</text>
     </view>
     <view class="choice {{method === 'wechat' ? 'on' : ''}}" aria-role="radio" aria-checked="{{method === 'wechat'}}" hover-class="tap-hover" data-method="wechat" bindtap="chooseMethod">微信全额支付</view>
@@ -124,7 +124,7 @@
   <view class="bottom-bar">
     <view class="link contact-link" hover-class="tap-dim" bindtap="contact" aria-role="button">联系店家</view><view class="flex1"></view>
     <block wx:if="{{o.status === 'unpaid'}}">
-      <view class="btn ghost" hover-class="btn-hover" aria-role="button" bindtap="cancel">取消</view>
+      <view class="btn ghost {{confirming || expired ? 'disabled' : ''}}" hover-class="{{confirming || expired ? 'none' : 'btn-hover'}}" aria-role="button" aria-disabled="{{busy || confirming || expired}}" bindtap="cancel">取消</view>
       <button class="btn" disabled="{{busy || confirming || expired}}" loading="{{busy}}" bindtap="pay">{{confirming ? '确认中' : expired ? '已超时' : '去付款'}}</button>
     </block>
     <button wx:elif="{{o.status === 'shipped'}}" class="btn" disabled="{{busy}}" bindtap="receive">确认收货</button>

@@ -64,7 +64,7 @@
       </view>
     </view>
   </view>
-  <view class="center muted small joined">已有 {{g.joined}} 人接龙</view>
+  <view class="center muted small joined">{{g.joined}} 人已接龙</view>
   <view class="bottom-bar-space"></view>
 
   <view class="bottom-bar">

@@ -12,7 +12,7 @@
   <view class="card">
     <view class="field">
       <text class="field-label">一句话</text>
-      <input class="field-input" value="{{s.slogan}}" data-k="slogan" bindinput="onInput" maxlength="40" />
+      <input aria-label="一句话" class="field-input" value="{{s.slogan}}" data-k="slogan" bindinput="onInput" maxlength="40" />
     </view>
     <view class="field">
       <text class="field-label">营业时间</text>
@@ -52,7 +52,7 @@
     <view wx:else class="small muted hero-tip">{{products.length ? '所有在售商品均已添加。' : '暂无可选的在售商品，请先上架商品。'}}</view>
     <view class="field" bindtap="chooseStoryImage" hover-class="tap-dim" aria-role="button">
       <text class="field-label">故事整图</text>
-      <image src="{{s.brandStoryImage || '/images/story.jpg'}}" class="story-thumb" mode="aspectFit" aria-label="品牌故事配图" />
+      <image src="{{s.brandStoryImage && s.brandStoryImage !== '/images/story.jpg' ? s.brandStoryImage : '/images/story-750.jpg'}}" class="story-thumb" mode="aspectFit" aria-label="品牌故事配图" />
       <text class="op">替换</text>
     </view>
     <view class="small muted">也可编辑图文故事；没有图文块时展示整图。</view>
@@ -62,7 +62,7 @@
   <view class="card">
     <view class="switch-row">
       <text>按每周时段自动接单</text>
-      <switch color="{{ui.ink}}" checked="{{s.scheduleEnabled}}" data-k="scheduleEnabled" bindchange="onSwitch" />
+      <switch aria-label="按每周时段自动接单" color="{{ui.ink}}" checked="{{s.scheduleEnabled}}" data-k="scheduleEnabled" bindchange="onSwitch" />
     </view>
     <view wx:for="{{openingDays}}" wx:for-item="day" wx:key="day" class="opening-day">
       <view class="between"><text>{{day.name}}</text><text class="op" data-day="{{day.day}}" bindtap="addOpeningSlot" hover-class="tap-dim" aria-role="button">+ 时段</text></view>
@@ -81,11 +81,11 @@
     <view class="small muted">仅控制普通点单；团购预售按开团时间，已付款订单继续处理。</view>
     <view class="switch-row">
       <text>临时暂停全部普通接单</text>
-      <switch color="{{ui.ink}}" checked="{{s.temporarilyClosed}}" data-k="temporarilyClosed" bindchange="onSwitch" />
+      <switch aria-label="临时暂停全部普通接单" color="{{ui.ink}}" checked="{{s.temporarilyClosed}}" data-k="temporarilyClosed" bindchange="onSwitch" />
     </view>
     <view class="field">
       <text class="field-label">暂停原因</text>
-      <input class="field-input" value="{{s.pauseReason}}" data-k="pauseReason" bindinput="onInput" />
+      <input aria-label="暂停原因" class="field-input" value="{{s.pauseReason}}" data-k="pauseReason" bindinput="onInput" />
     </view>
     <view class="field">
       <text class="field-label">恢复时间</text>
@@ -103,7 +103,7 @@
   <view class="card">
     <view class="field">
       <text class="field-label">邮费（元）</text>
-      <input class="field-input" type="digit" disabled="{{!isOwner}}" value="{{shippingFee}}" data-k="shippingFee" bindinput="onMoney" />
+      <input aria-label="邮费（元）" class="field-input" type="digit" disabled="{{!isOwner}}" value="{{shippingFee}}" data-k="shippingFee" bindinput="onMoney" />
     </view>
     <view class="field">
       <text class="field-label">满额包邮</text>
@@ -111,7 +111,7 @@
     </view>
     <view class="field">
       <text class="field-label">邮寄说明</text>
-      <input class="field-input" value="{{s.mailNote}}" data-k="mailNote" bindinput="onInput" maxlength="60" />
+      <input aria-label="邮寄说明" class="field-input" value="{{s.mailNote}}" data-k="mailNote" bindinput="onInput" maxlength="60" />
     </view>
   </view>
 
@@ -132,7 +132,7 @@
 
   <view class="adm-section">外卖配送（按距离）</view>
   <view class="card">
-    <view class="switch-row"><text>外卖接单</text><switch color="{{ui.ink}}" checked="{{s.deliveryOpen}}" data-k="deliveryOpen" bindchange="onSwitch" /></view>
+    <view class="switch-row"><text>外卖接单</text><switch aria-label="外卖接单" color="{{ui.ink}}" checked="{{s.deliveryOpen}}" data-k="deliveryOpen" bindchange="onSwitch" /></view>
     <view wx:for="{{tiers}}" wx:key="index" class="field">
       <text class="field-label">最远</text>
       <input class="field-input" type="digit" disabled="{{!isOwner}}" value="{{item.maxKm}}" data-i="{{index}}" data-k="maxKm" bindinput="onTier" placeholder="公里" placeholder-class="placeholder" />
@@ -181,10 +181,10 @@
   <block wx:if="{{isOwner}}">
     <view class="adm-section">会员与等额充值（店主）</view>
     <view class="card">
-      <view class="switch-row"><text>开放余额充值</text><switch color="{{ui.ink}}" checked="{{s.rechargeOpen}}" data-k="rechargeOpen" bindchange="onSwitch" /></view>
+      <view class="switch-row"><text>开放余额充值</text><switch aria-label="开放余额充值" color="{{ui.ink}}" checked="{{s.rechargeOpen}}" data-k="rechargeOpen" bindchange="onSwitch" /></view>
       <view wx:for="{{topups}}" wx:key="index" class="field">
         <text class="field-label">充值（元）</text>
-        <input class="field-input" type="digit" value="{{item.yuan}}" data-i="{{index}}" bindinput="onTopup" />
+        <input aria-label="充值（元）" class="field-input" type="digit" value="{{item.yuan}}" data-i="{{index}}" bindinput="onTopup" />
         <text class="op" data-i="{{index}}" bindtap="deleteTopup" hover-class="tap-dim" aria-role="button" aria-label="删除第{{index + 1}}档充值">删除</text>
       </view>
       <view class="op" bindtap="addTopup" hover-class="tap-dim" aria-role="button">+ 充值档位</view>

@@ -18,7 +18,7 @@
       </view>
       <block wx:else>
         <textarea class="block-text" value="{{item.text}}" data-i="{{index}}" bindinput="input" auto-height maxlength="5000" placeholder="支持换行" />
-        <view class="bold"><text>加粗</text><switch checked="{{item.bold}}" color="{{ui.ink}}" data-i="{{index}}" bindchange="bold" /></view>
+        <view class="bold"><text>加粗</text><switch aria-label="加粗" checked="{{item.bold}}" color="{{ui.ink}}" data-i="{{index}}" bindchange="bold" /></view>
       </block>
     </view>
     <view class="add">

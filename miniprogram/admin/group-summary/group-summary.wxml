@@ -47,7 +47,7 @@
         <view class="small">已收邮费 ¥{{f.money(group.totalShipping)}}</view>
         <view class="field">
           <text class="field-label">最终应收（元）</text>
-          <input class="field-input" type="digit" value="{{group.expectedShippingYuan}}" data-i="{{gi}}" bindinput="expectedShipping" />
+          <input aria-label="最终应收（元）" class="field-input" type="digit" value="{{group.expectedShippingYuan}}" data-i="{{gi}}" bindinput="expectedShipping" />
           <text class="op {{mergingBusy ? 'is-busy' : ''}}" data-i="{{gi}}" bindtap="refundMerged" hover-class="tap-dim" aria-role="button" aria-disabled="{{mergingBusy}}">{{mergingBusy ? '退款中…' : '确认退差额'}}</text>
         </view>
       </block>

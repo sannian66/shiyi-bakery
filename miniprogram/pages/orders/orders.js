@@ -53,7 +53,7 @@ Page({
     const seq = this.fetchSeq = (this.fetchSeq || 0) + 1, tab = this.data.tab, page = reset ? 0 : this.page;
     this.setData({ loading: true });
     try {
-      const r = await api.call('myOrders', { tab, page });
+      const r = await api.call('myOrders', { tab, page }, { silent: true }); // 失败在页内显示（空态或刷新条），不再另外弹窗（评审4-UI P3-5）
       if (seq !== this.fetchSeq || tab !== this.data.tab) return;
       this.page = page + 1;
       const rows = r.map(decorateOrder);

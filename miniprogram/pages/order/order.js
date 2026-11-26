@@ -141,9 +141,9 @@ Page({
   },
   chooseMethod(e) { this.setData({ method: e.currentTarget.dataset.method }); },
   /** 余额不足时点余额支付：去充值 */
-  balanceTap(e) { if (this.data.insufficient) return this.goRecharge(); if (!this.data.wallet) { wx.showToast({ title: '余额还没拿到，请点“重试”或选微信', icon: 'none' }); return; } this.chooseMethod(e); },
+  balanceTap(e) { if (this.data.insufficient) return this.goRecharge(); if (!this.data.wallet) { wx.showToast({ title: '余额还没拿到，请先点“点这里重试”或改选微信', icon: 'none' }); return; } this.chooseMethod(e); },
   balanceOk() {
-    if (this.data.method === 'balance' && !this.data.wallet) { wx.showToast({ title: '余额还没拿到，请点“重试”或选微信', icon: 'none' }); return false; }
+    if (this.data.method === 'balance' && !this.data.wallet) { wx.showToast({ title: '余额还没拿到，请先点“点这里重试”或改选微信', icon: 'none' }); return false; }
     if (this.data.method === 'balance' && this.data.insufficient) { wx.showToast({ title: '余额不足，请选微信或先充值', icon: 'none' }); return false; }
     return true;
   },
@@ -165,7 +165,8 @@ Page({
     this.setData({ busy: true });
     try { const c = this.data.o.pendingChange; await pay.payChange(c._id || c.id, this.data.method, this.hooks()); await this.load(); } finally { this.setData({ busy: false }); }
   },
-  cancel() { if (this.data.busy) return; wx.showModal({ title: '取消这个订单？', confirmText: '取消订单', cancelText: '再想想', success: (r) => r.confirm && this.guarded('cancelOrder') }); },
+  // 评审4-UI P3-1：支付确认中/已超时等关单时不能取消（后端会拒绝，前端不给自相矛盾的操作）
+  cancel() { if (this.data.busy || this.payBlocked()) return; wx.showModal({ title: '取消这个订单？', confirmText: '取消订单', cancelText: '再想想', success: (r) => r.confirm && !this.data.confirming && !this.data.expired && this.guarded('cancelOrder') }); },
   receive() { if (this.data.busy) return; wx.showModal({ title: '确认已经收到商品？', success: (r) => r.confirm && this.guarded('confirmReceive') }); },
   async guarded(action) { if (this.data.busy) return; this.setData({ busy: true }); try { await api.call(action, { id: this.id }, { loading: true }); await this.load(); } catch (e) {} finally { this.setData({ busy: false }); } },
   copy(e) { wx.setClipboardData({ data: e.currentTarget.dataset.v, fail: (err) => privacy.explainFail(err, '复制') }); },

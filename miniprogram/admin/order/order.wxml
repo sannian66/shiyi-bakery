@@ -9,7 +9,7 @@
 <view wx:else class="page">
   <view class="head">
     <view class="st">{{o.statusText}}</view>
-    <view wx:if="{{o.pickupNo}}" class="pk num">{{o.pickupNo}} <text class="stamp blue">{{o.tableName || o.typeText}}</text></view>
+    <view wx:if="{{o.pickupNo}}" class="pk num">{{o.pickupNo}} <text class="stamp blue dyn">{{o.tableName || o.typeText}}</text></view>
   </view>
   <view wx:if="{{o.archived}}" class="card"><text>已归档，账务和统计仍保留。</text><text class="op {{busy ? 'is-busy' : ''}}" aria-role="button" aria-disabled="{{busy}}" hover-class="tap-dim" bindtap="restore">恢复订单</text></view>
   <view wx:if="{{o.pendingChange}}" class="card">

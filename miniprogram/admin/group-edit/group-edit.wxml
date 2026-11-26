@@ -28,7 +28,7 @@
     </view>
     <view class="switch-row">
       <view><view>本团包邮</view><view class="field-tip">关掉则按店铺邮费规则</view></view>
-      <switch color="{{ui.ink}}" checked="{{g.freeShipping}}" data-k="freeShipping" bindchange="onSwitch" />
+      <switch aria-label="本团包邮" color="{{ui.ink}}" checked="{{g.freeShipping}}" data-k="freeShipping" bindchange="onSwitch" />
     </view>
   </view>
 

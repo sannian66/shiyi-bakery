@@ -86,7 +86,7 @@ Page({
       if (!r.confirm || this.data.busy) return;
       this.setData({ busy: true, error: '' });
       try {
-        await api.call('verifyOrder', { code: this.data.code }, { loading: '核销确认' });
+        await api.call('verifyOrder', { code: this.data.code }, { loading: '核销确认', silent: true }); // 错误显示在页内错误卡片，不重复弹窗（P3-5）
         wx.showToast({ title: '核销成功', icon: 'success' });
         this.setData({ preview: null, code: '' }); await this.load();
       } catch (e) { this.setData({ error: e.message, preview: null }); }
