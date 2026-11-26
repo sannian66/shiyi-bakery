@@ -351,3 +351,27 @@ test('O19 团内商品或规格被归档后仍能改团（改截团时间、说�
     items: [{ productId: 'old', skuId: 'x', price: 700 }, { productId: 'p', skuId: 's', price: 900 }] } });
   assert.equal((await read('groups', 'g')).items.find((i) => i.productId === 'p').price, 900);
 });
+
+test('O16 自取时间存完整时间戳；跨午夜营业时段内可约次日凌晨，其余仍只约今天且在营业时段内', () => {
+  const rules = require('../../cloudfunctions/api/lib/rules');
+  const at = (d, hm) => Date.parse(`2027-01-0${d}T${hm}:00+08:00`); // 4 日周一，5 日周二
+  // 普通营业：今天 12:00 约 18:30 → 当天 18:30 的时间戳
+  assert.deepEqual(rules.pickupPlan({}, '18:30', at(4, '12:00')), { problem: '', at: at(4, '18:30') });
+  assert.match(rules.pickupPlan({}, '00:10', at(4, '23:55')).problem, /只能预约今天/);
+  // 周一 18:00–02:00 跨午夜营业：23:30 约 01:00 → 周二 01:00；约 03:00 超出营业仍拒
+  const night = { scheduleEnabled: true, openingHours: [{ day: 1, slots: [{ start: '18:00', end: '02:00' }] }, { day: 2, slots: [{ start: '18:00', end: '02:00' }] }] };
+  assert.deepEqual(rules.pickupPlan(night, '01:00', at(4, '23:30')), { problem: '', at: at(5, '01:00') });
+  assert.notEqual(rules.pickupPlan(night, '03:00', at(4, '23:30')).problem, '');
+  // 已过零点、仍在前一天的跨午夜时段：00:30 约 01:30 是今天（周二）凌晨，按周一时段放行
+  assert.deepEqual(rules.pickupPlan(night, '01:30', at(5, '00:30')), { problem: '', at: at(5, '01:30') });
+  // 没有跨午夜时段时，不接受次日预约
+  const day = { scheduleEnabled: true, openingHours: [{ day: 1, slots: [{ start: '10:00', end: '23:59' }] }] };
+  assert.match(rules.pickupPlan(day, '00:10', at(4, '23:55')).problem, /只能预约今天/);
+});
+
+test('O16 下单时存 pickupAt 时间戳', async () => {
+  const o = await buy('alice', 1, 'pt', 's', { pickupTime: '23:30' });
+  assert.equal(o.pickupTime, '23:30');
+  assert.equal(o.pickupAt, common.cnDayStart(clock) + (23 * 60 + 30) * 60e3);
+  assert.equal((await buy('bob', 1, 'pt2')).pickupAt, 0, '不选时间即“尽快”');
+});

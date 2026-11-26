@@ -263,7 +263,7 @@ const ORDER_REF_FIELDS = ['_id', 'orderNo', 'status', 'source', 'type', 'fulfill
 const pick = (o, fields) => Object.fromEntries(fields.filter((k) => o[k] !== undefined && o[k] !== '').map((k) => [k, o[k]]));
 const orderRef = (o) => pick(o, ORDER_REF_FIELDS);
 // RO1：列表行只带发货/核销页需要的字段（不含 openid、价格快照、配送报价、付款流水等），详情走 adminOrder。
-const LIST_FIELDS = [...ORDER_REF_FIELDS, 'mode', 'groupTitle', 'tableName', 'pickupNo', 'pickupTime', 'pickupPhone', 'pickupStartAt', 'pickupEndAt',
+const LIST_FIELDS = [...ORDER_REF_FIELDS, 'mode', 'groupTitle', 'tableName', 'pickupNo', 'pickupTime', 'pickupAt', 'pickupPhone', 'pickupStartAt', 'pickupEndAt',
   'pickupExtendedUntil', 'preparingAt', 'verificationAt', 'verificationCode', 'shipmentId', 'shippedAt', 'createdAt', 'remark', 'transactionId'];
 const LIST_ITEM_FIELDS = ['lineId', 'productId', 'skuId', 'name', 'skuName', 'qty', 'refundedQty'];
 const LIST_ADDRESS_FIELDS = ['name', 'phone', 'province', 'city', 'district', 'detail'];

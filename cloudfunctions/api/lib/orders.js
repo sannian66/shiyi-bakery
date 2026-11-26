@@ -289,13 +289,15 @@ async function createOrder(openid, params) {
   if (selection.source === 'menu' && selection.fulfillment === 'dinein') {
     table = await getDoc('tables', params.tableId); if (!table || table.deleted) bad('请先扫桌上的二维码');
   }
+  let pickupAt = 0;
   // P3-8：不填自取时间表示“尽快”；填了就必须是营业时间内的有效 HH:MM，非法值不再静默存成空。
   if (selection.source === 'menu' && selection.fulfillment === 'pickup' && params.pickupTime !== undefined && params.pickupTime !== null && params.pickupTime !== '') {
-    const problem = rules.pickupTimeProblem(settings, params.pickupTime);
-    if (problem) bad(problem);
+    const plan = rules.pickupPlan(settings, params.pickupTime);
+    if (plan.problem) bad(plan.problem);
+    pickupAt = plan.at; // O16：存完整时间戳，跨午夜的预约不会被当成“今天凌晨”
   }
   // RO6：事务写冲突（热点团/商品/取餐号）按同一请求号重试；仍冲突返回 BUSY 可重试提示。
-  try { return await withTxRetry(() => placeOrder(openid, params, { selection, settings, requested, addr, table, orderNo, signature })); }
+  try { return await withTxRetry(() => placeOrder(openid, params, { selection, settings, requested, addr, table, orderNo, signature, pickupAt })); }
   catch (e) {
     if (!e.quoteProblem) throw e;
     const quote = await checkoutQuote(openid, params);
@@ -319,7 +321,7 @@ async function claimUnpaidSlot(tx, openid, orderNo, expireAt) {
   if (live.length >= limit) bad(`你还有 ${live.length} 张未付款的订单，请先支付或取消后再下单`, 'UNPAID_LIMIT');
   await tx.collection('counters').doc(id).set({ data: { kind: 'unpaid-orders', orders: [...live, { id: orderNo, expireAt }], updatedAt: now() } });
 }
-async function placeOrder(openid, params, { selection, settings, requested, addr, table, orderNo, signature }) {
+async function placeOrder(openid, params, { selection, settings, requested, addr, table, orderNo, signature, pickupAt = 0 }) {
   return txn(async (tx) => {
     const existing = await readDoc(tx, 'orders', orderNo);
     if (existing) { if (existing.requestSignature !== signature) bad('同一次下单请求内容不一致'); return stripOrder(existing); }
@@ -334,7 +336,7 @@ async function placeOrder(openid, params, { selection, settings, requested, addr
     const doc = { schemaVersion: 3, version: 0, orderNo, openid, ...selection, channel: selection.source,
       groupId: group ? group._id : '', groupTitle: group ? group.title : '', shipNote: group ? group.shipNote || '' : '',
       tableId: table ? table._id : '', tableName: table ? table.name : '', status: 'unpaid', ...amounts, pricingPolicy: policy,
-      address: addr, remark: str(params.remark, 200), pickupNo: '', pickupTime: isHM(params.pickupTime) ? params.pickupTime : '',
+      address: addr, remark: str(params.remark, 200), pickupNo: '', pickupTime: isHM(params.pickupTime) ? params.pickupTime : '', pickupAt,
       pickupPhone: str(params.pickupPhone, 20).replace(/[^\d+\- ]/g, ''), pickupStartAt: group && group.pickupStartAt || 0, pickupEndAt: group && group.pickupEndAt || 0,
       shipAt: group && group.shipAt || 0, preparationStatus: 'queued', paidAmount: 0, refundAmount: 0,
       shippingRefundedAmount: 0, createdAt: now(), expireAt: now() + shop.UNPAID_TIMEOUT_MIN * 60e3, currentPaymentId: orderNo,
