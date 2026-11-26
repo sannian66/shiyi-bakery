@@ -65,13 +65,17 @@ async function recordInternalAlert(action, reason) {
     await logError('internal-auth', action, e, { reason, source }); // 评审3 P3-13：告警写失败也落库，不只打日志
   }
 }
+/** 调用链首段为 wx_paycallback（平台注入的 SOURCE，顾客无法伪造）。 */
+const isPayCallbackChain = (source) => typeof source === 'string' && source.split(',')[0].trim() === 'wx_paycallback';
 /**
  * 校验内部调用。返回 { ok, trusted }：trusted=true 表示密钥已核对，调用方提供的 clientIp 等信封字段才可信。
  * 没配置 INTERNAL_KEY：只有模拟收款的测试环境放行（trusted=false），正式环境拒绝并写清楚日志。
  */
-async function checkInternalCall(event, openid) {
+async function checkInternalCall(event, openid, source = '') {
   const action = event && event.action;
-  if (openid) return { ok: false, reason: 'openid' };
+  // 评审4 P2-1：微信支付回调链（payNotify 被 wx_paycallback 触发，再调 api，SOURCE 为 "wx_paycallback,scf"）可能带着付款人 OPENID，
+  // 只有这一种带 OPENID 的内部调用放行（仍要核对密钥）；其他带 OPENID 的调用（小程序端 wx_client 等）一律拒绝。
+  if (openid && !(action === '__payNotify' && isPayCallbackChain(source))) return { ok: false, reason: 'openid' };
   const key = internalKey();
   if (!key) {
     // 评审3 P3-1：与付款一致，模拟环境还要过第二道确认（环境 ID 像测试环境，或 settings/secret.mockPayEnv 等于当前环境），否则按正式环境拒绝。
@@ -113,5 +117,5 @@ async function internalAuthAlerts(at = now()) {
 
 module.exports = {
   admins, ownerIn, ensureOwnerMark, isAdmin, requireAdmin, isOwner, requireOwner,
-  INTERNAL_KEY_ENV, INTERNAL_ACTIONS, INTERNAL_SOURCE, checkInternalCall, internalKeyMissing, internalAuthAlerts,
+  INTERNAL_KEY_ENV, INTERNAL_ACTIONS, INTERNAL_SOURCE, checkInternalCall, isPayCallbackChain, internalKeyMissing, internalAuthAlerts,
 };
