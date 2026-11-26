@@ -59,8 +59,12 @@ test('维护子任务失败写 errors（scope=maintenance、action、消息、�
       assert.match(row.msg, /refund query boom/);
       assert.ok(row.at > 0);
     }
-    // 后台首页：心跳正常（timerOk）但维护任务异常，逐条提醒
+    // 后台首页：心跳正常（timerOk）但维护任务异常，逐条提醒；部署级告警只给店主（评审5-UI P3-13），店员拿不到
     as('staff');
+    const sd = (await call('dashboard')).data;
+    assert.equal(sd.timerOk, null);
+    assert.deepEqual(sd.maintenanceAlerts, []);
+    as('boss');
     const d = (await call('dashboard')).data;
     assert.equal(d.timerOk, true);
     assert.equal(d.maintenanceAlerts.length, 1);
@@ -71,7 +75,7 @@ test('维护子任务失败写 errors（scope=maintenance、action、消息、�
     boom = false;
     await timer();
     assert.equal(store().counters['maintenance-state'].fails.finance, 0);
-    as('staff');
+    as('boss');
     assert.deepEqual((await call('dashboard')).data.maintenanceAlerts, []);
   } finally {
     finance.maintenance = real;

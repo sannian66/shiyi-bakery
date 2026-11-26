@@ -25,7 +25,10 @@
     <view wx:if="{{o.shipmentStatus === 'exception'}}" class="small warn-text" aria-role="alert">快递显示退回、拒签或派送异常，店家正在核对处理，有需要会联系你</view>
     <view wx:elif="{{o.shipmentStatus === 'reship' && o.status === 'paid'}}" class="small warn-text" aria-role="alert">包裹已退回店里，店家会重新安排发货；如需改地址请联系店家</view>
     <!-- 整行可点复制，“复制”用块级 .link（≥72rpx 热区），与订单号同写法（评审5-UI P3-12） -->
-    <view wx:if="{{o.expressNo}}" class="between express-row" hover-class="tap-dim" aria-role="button" aria-label="快递单号 {{o.expressCompany}} {{o.expressNo}}，点按复制" data-v="{{o.expressNo}}" bindtap="copy"><text class="muted break-all">{{o.expressCompany}} {{o.expressNo}}</text><text class="link" aria-hidden="true">复制</text></view>
+    <view wx:if="{{o.expressNo}}" class="between express-row" hover-class="tap-dim" aria-role="button" aria-label="快递单号 {{o.expressCompany}} {{o.expressNo}}，点按复制" data-v="{{o.expressNo}}" bindtap="copy">
+      <text class="muted break-all">{{o.expressCompany}} {{o.expressNo}}</text>
+      <text class="link" aria-hidden="true">复制</text>
+    </view>
   </view>
   <view wx:if="{{o.pendingChange}}" class="card">
     <view class="card-title">店铺发起的订单修改</view>
