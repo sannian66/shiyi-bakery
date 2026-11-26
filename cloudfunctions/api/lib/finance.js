@@ -1380,17 +1380,22 @@ async function fundsReconcile(operator, { day } = {}) {
 /** 首页资金告警（后端字段，前端只显示一条告警条）：需要处理的退款、长时间未完成、晚到待退、查单不一致、对账异常。 */
 async function fundsAlerts() {
   const t = now();
-  const [failed, attention, stuck, late, verify, recon, wallet] = await Promise.all([
+  const [failed, attention, stuck, late, verify, recon, wallet, unsettled] = await Promise.all([
     C('refunds').where({ status: 'failed' }).count(),
     C('refunds').where({ status: 'processing', needsAttention: true }).count(),
     C('refunds').where({ status: 'processing', createdAt: _.lt(t - 6 * 3600e3) }).count(),
     C('payments').where({ automaticRefundRequired: true, createdAt: _.lt(t - 3600e3) }).count(),
     C('payments').where({ verifyErrorAt: _.gt(0), status: _.neq('paid') }).count(),
-    getDoc('counters', 'funds-reconcile'), getDoc('counters', 'wallet-reconcile')]);
+    getDoc('counters', 'funds-reconcile'), getDoc('counters', 'wallet-reconcile'),
+    // R2 P2-1：已发起微信支付、过期 30 分钟仍没核对（查单关单一直失败）的付款：钱可能已到商户号却没入账。
+    C('payments').where(_.and([{ status: 'unpaid' }, { environment: 'live' }, { expireAt: _.lt(t - SWEEP_ALERT_MS) }, { sweptAt: _.exists(false) },
+      _.or([{ initiatedAt: _.gt(0) }, { initiatingAt: _.gt(0) }])])).count()]);
   const alerts = { failedRefunds: failed.total, attentionRefunds: attention.total, stuckRefunds: stuck.total, lateRefunds: late.total,
     verifyErrors: verify.total, reconcileDay: recon && recon.day || '', reconcileAnomalies: recon && recon.anomalyCount || 0,
-    walletDifferences: wallet && (wallet.differences || []).length || 0, legacyBalances: wallet && (wallet.legacy || []).length || 0 };
+    walletDifferences: wallet && (wallet.differences || []).length || 0, legacyBalances: wallet && (wallet.legacy || []).length || 0,
+    unsettledPayments: unsettled.total };
   const parts = [];
+  if (alerts.unsettledPayments) parts.push(alerts.unsettledPayments + ' 笔已发起微信付款超时未核对（可能已收款未入账）');
   if (alerts.failedRefunds) parts.push(alerts.failedRefunds + ' 笔退款失败待结案');
   if (alerts.attentionRefunds + alerts.stuckRefunds) parts.push(Math.max(alerts.attentionRefunds, alerts.stuckRefunds) + ' 笔退款长时间未完成');
   if (alerts.lateRefunds) parts.push(alerts.lateRefunds + ' 笔晚到付款待退回');
@@ -1437,6 +1442,43 @@ async function maintainPayments(deadline) {
   }
   return true;
 }
+// ---------- R2 P2-1：超时未付款单兜底查单（重点是充值：回调全部丢失、顾客也没回到页面确认时） ----------
+// 付款期限过后 10 分钟仍是 unpaid 的付款记录：先给订单超时取消、改单撤销各自的流程处理；之后统一向微信查单，
+// 已付款就入账（订单/充值/补款各按原规则，晚到的自动退回），未付款就关单；充值单同时标记 closed。
+const SWEEP_GRACE_MS = 10 * 60e3;
+const SWEEP_ALERT_MS = 30 * 60e3;
+async function closeExpiredPayment(p) {
+  const wechat = paymentMayExist(p);
+  if (wechat) {
+    const w = await closeWechatPayment(p);
+    if (w.paid) return 'paid';
+  }
+  return txn(async (tx) => {
+    const cur = await read(tx, 'payments', p._id);
+    if (!cur || cur.status !== 'unpaid') return 'changed';
+    const data = { sweptAt: now(), ...(wechat ? { wxClosedAt: now() } : {}) };
+    if (cur.purpose === 'topup') {
+      data.status = 'closed';
+      const t = await read(tx, 'topups', cur.targetId);
+      if (t && t.status === 'unpaid') await tx.collection('topups').doc(t._id).update({ data: { status: 'closed', closedAt: now() } });
+    }
+    await tx.collection('payments').doc(p._id).update({ data });
+    return 'closed';
+  });
+}
+async function sweepExpiredPayments(deadline, out) {
+  const t = now();
+  const list = await C('payments').where(_.and([{ status: 'unpaid' }, { expireAt: _.lt(t - SWEEP_GRACE_MS) }, { sweptAt: _.exists(false) }, due(t)]))
+    .orderBy('expireAt', 'asc').limit(20).get();
+  for (const p of list.data) {
+    if (!hasTime(deadline, paymentMayExist(p) ? 2 * WECHAT_STEP_MS() : 2e3)) return false;
+    try {
+      const r = await closeExpiredPayment(p);
+      if (r === 'paid') out.sweptPaid++; else if (r === 'closed') out.sweptClosed++;
+    } catch (e) { await deferPayment(p, 'payment-sweep', e); }
+  }
+  return true;
+}
 async function maintainBatches(deadline) {
   const list = await C('shipping_refund_batches').where(_.and([{ status: 'processing' }, due(now())])).orderBy('nextCheckAt', 'asc').limit(10).get();
   for (const b of list.data) {
@@ -1449,6 +1491,8 @@ async function maintenance({ deadline } = {}) {
   const out = { refundsChecked: 0 };
   if (!await maintainRefunds(deadline, out)) return { ...out, partial: true };
   if (!await maintainPayments(deadline)) return { ...out, partial: true };
+  out.sweptPaid = 0; out.sweptClosed = 0;
+  if (!await sweepExpiredPayments(deadline, out)) return { ...out, partial: true };
   if (!await maintainBatches(deadline)) return { ...out, partial: true };
   if (!timeLeft(deadline)) return { ...out, partial: true };
   const c = await getDoc('counters', 'wallet-reconcile');

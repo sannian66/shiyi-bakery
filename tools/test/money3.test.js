@@ -246,3 +246,53 @@ test('P3-10 店员不能改满减/邮费/配送费规则（403），原值照传
   assert.deepEqual(o.fullReduceTiers.map((t) => [t.over, t.off]), [[10000, 1000]]);
   assert.equal(o.shippingFee, 800);
 });
+
+// ---------- P2-1：充值回调全部丢失（复现：docs/审计/repro/topup-notify-lost.js） ----------
+test('P2-1 充值付款后回调全部丢失、顾客也没回来确认：定时维护查单入账，余额到账', async () => {
+  live(); mock.__state.openid = 'alice';
+  const t = await finance.createTopup('alice', { amount: 10000, requestId: 'r1' });
+  await finance.payTopup('alice', { id: t._id }, {});
+  mock.__state.paidOrders.add(t._id);
+  const base = Date.now();
+  // 过期 30 分钟后、查单一直失败前：首页告警能看到这笔
+  const realQuery = mock.cloudPay.queryOrder;
+  mock.cloudPay.queryOrder = async () => ({ returnCode: 'FAIL', returnMsg: 'SYSTEMERROR' });
+  Date.now = () => base + 50 * 60e3;
+  await finance.maintenance({ deadline: Date.now() + 50e3 });
+  const a = await finance.fundsAlerts();
+  assert.equal(a.unsettledPayments, 1);
+  assert.match(a.text, /超时未核对/);
+  mock.cloudPay.queryOrder = realQuery;
+  for (let h = 1; h <= 48; h += 6) {
+    Date.now = () => base + h * 3600e3;
+    await finance.maintenance({ deadline: Date.now() + 50e3 });
+  }
+  const pay = store().payments[t._id];
+  assert.equal(pay.status, 'paid');
+  assert.equal(store().topups[t._id].status, 'paid');
+  assert.equal(store().users.alice.balance, 10000);
+  assert.ok(mock.__state.queryCalls.includes(t._id), '维护查过这笔单');
+  assert.equal((await finance.fundsAlerts()).unsettledPayments, 0);
+});
+
+test('P2-1 充值发起后没付款：过期后维护向微信关单，充值单标记 closed；没发起过的直接关闭', async () => {
+  live(); mock.__state.openid = 'alice';
+  const t = await finance.createTopup('alice', { amount: 10000, requestId: 'r2' });
+  await finance.payTopup('alice', { id: t._id }, {});
+  const t2 = await finance.createTopup('alice', { amount: 10000, requestId: 'r3' });
+  const base = Date.now();
+  Date.now = () => base + 30 * 60e3;
+  const r = await finance.maintenance({ deadline: Date.now() + 50e3 });
+  assert.equal(r.sweptClosed, 2);
+  assert.ok(mock.__state.closeCalls.includes(t._id));
+  assert.ok(!mock.__state.closeCalls.includes(t2._id), '没发起微信支付的不用关单');
+  assert.equal(store().topups[t._id].status, 'closed');
+  assert.equal(store().payments[t._id].status, 'closed');
+  assert.equal(store().topups[t2._id].status, 'closed');
+  // 关单后微信不可能再收款；万一回调晚到也按充值晚到自动退回
+  mock.__state.paidOrders.add(t._id);
+  await C('payments').doc(t._id).update({ data: { status: 'unpaid' } }); // 模拟极端：关单前一瞬已付款、回调晚到
+  await finance.verifyPayment(t._id);
+  assert.equal(store().payments[t._id].automaticRefundRequired, false, '充值单已关闭，晚到付款自动退回');
+  assert.equal(store().users.alice.balance || 0, 0);
+});
