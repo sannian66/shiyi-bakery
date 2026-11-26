@@ -1,5 +1,5 @@
 const api = require('../../utils/api');
-const { cnDate, cnHM, cnTs, requestId } = require('../../utils/util');
+const { cnDate, cnHM, cnTs, requestId, parseYuan, yuanInput } = require('../../utils/util');
 const { chooseImages, uploadImages, uploadFailed } = require('../../utils/upload');
 
 // 开团、截团、取货、交寄时间一律按北京时间（F14），不随店员手机时区
@@ -52,7 +52,7 @@ Page({
             blocks: g.descriptionBlocks && g.descriptionBlocks.length ? g.descriptionBlocks : g.description ? [{ id: 'legacy-intro', type: 'paragraph', text: g.description, bold: false }] : [],
             pickupDate: ymd(new Date(g.pickupStartAt || deliveryDay.getTime())), pickupStartTime: g.pickupStartAt ? hm(new Date(g.pickupStartAt)) : '10:00', pickupEndTime: g.pickupEndAt ? hm(new Date(g.pickupEndAt)) : '19:00', shipDate: ymd(new Date(g.shipAt || deliveryDay.getTime())), shipTime: g.shipAt ? hm(new Date(g.shipAt)) : '10:00',
             startDate: ymd(s), startTime: hm(s), endDate: ymd(e), endTime: hm(e),
-            items: g.items.map((i) => ({ ...i, key: i.productId + '|' + i.skuId, price: String(i.price / 100), stock: i.stock == null ? '' : String(i.stock) })),
+            items: g.items.map((i) => ({ ...i, key: i.productId + '|' + i.skuId, price: yuanInput(i.price), stock: i.stock == null ? '' : String(i.stock) })),
           });
         }
       }
@@ -95,7 +95,7 @@ Page({
   onCarrier(e) { const carrier = this.data.carriers[Number(e.detail.value)]; if (carrier) this.setData({ 'g.defaultCarrier': carrier.code }); },
   confirmPick() {
     const old = new Map(this.data.items.map((i) => [i.key, i]));
-    const items = this.data.candidates.filter((c) => c.on).map((c) => old.get(c.key) || { ...c, price: String(c.originPrice / 100), stock: '', sold: 0 });
+    const items = this.data.candidates.filter((c) => c.on).map((c) => old.get(c.key) || { ...c, price: yuanInput(c.originPrice), stock: '', sold: 0 });
     this.setData({ items, pickOpen: false });
   },
   onItem(e) {
@@ -118,11 +118,11 @@ Page({
     if (!items.length) return wx.showToast({ title: '请选择团购商品', icon: 'none' });
     const startAt = toTs(startDate, startTime), endAt = toTs(endDate, endTime);
     if (endAt <= startAt) return wx.showToast({ title: '截团时间要晚于开团时间', icon: 'none' });
-    for (const it of items) if (!(parseFloat(it.price) > 0)) return wx.showToast({ title: `「${it.name}」请填团购价`, icon: 'none' });
+    for (const it of items) if (!(parseYuan(it.price) > 0)) return wx.showToast({ title: String(it.price || '').trim() ? `「${it.name}」团购价格式不对，最多两位小数` : `「${it.name}」请填团购价`, icon: 'none' });
     const group = {
       _id: id || undefined, title: g.title, description: g.description, cover: g.cover, shipNote: g.shipNote, freeShipping: g.freeShipping,
       startAt, endAt, closed, descriptionBlocks: blocks, allowedFulfillments: g.allowedFulfillments, defaultCarrier: g.defaultCarrier || '', pickupStartAt: toTs(pickupDate, pickupStartTime), pickupEndAt: toTs(pickupDate, pickupEndTime), shipAt: toTs(shipDate, shipTime),
-      items: items.map((it) => ({ productId: it.productId, skuId: it.skuId, price: Math.round(parseFloat(it.price) * 100), stock: it.stock === '' ? null : parseInt(it.stock, 10) || 0 })),
+      items: items.map((it) => ({ productId: it.productId, skuId: it.skuId, price: parseYuan(it.price), stock: it.stock === '' ? null : parseInt(it.stock, 10) || 0 })),
     };
     // 新开团带 requestId：超时重试不会开出两个团（F8）
     if (!id) this.createRequestId = this.createRequestId || requestId('group');

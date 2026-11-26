@@ -840,6 +840,37 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.ok(!fs.existsSync(path.join(ROOT, 'styles/font.wxss')) && /module\.exports = 'data:font\/woff2;base64,/.test(fs.readFileSync(path.join(ROOT, 'styles/hand-font.js'), 'utf8')));
   assert.match(fs.readFileSync(path.join(ROOT, '../tools/build-assets.mjs'), 'utf8'), /miniprogram\/styles\/hand-font\.js/, '字体生成脚本写 JS 模块');
  });
+ await test('金额格式统一：util.money / fmt.wxs / price 组件同一写法；店员输入元统一走 parseYuan（最多两位小数，格式不对提示而不是悄悄截断）', async () => {
+  const h = harness(); const util = h.load(path.join(ROOT, 'utils/util.js'));
+  const fmt = { exports: {} }; vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'utils/fmt.wxs'), 'utf8'), { module: fmt, getRegExp: (p, f) => new RegExp(p, f) });
+  let priceDef; vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'components/price/price.js'), 'utf8'), { require: () => util, Component: (d) => { priceDef = d; } });
+  for (const fen of [0, 1, 10, 105, 1200, 1250, 1999, 100000, -150, null]) {
+   const inst = { data: {}, setData(p) { Object.assign(this.data, p); } }; priceDef.observers['value, origin'].call(inst, fen, 0);
+   assert.equal(fmt.exports.money(fen), util.money(fen), 'fmt.wxs 与 util.money 一致：' + fen); assert.equal(inst.data.text, util.money(fen), 'price 组件一致：' + fen);
+  }
+  assert.equal(util.money(1250), '12.5'); assert.equal(util.money(1205), '12.05');
+  const P = util.parseYuan;
+  assert.equal(P('12'), 1200); assert.equal(P('12.5'), 1250); assert.equal(P('0.07'), 7); assert.equal(P(' ¥19.99 '), 1999); assert.equal(P('1.10'), 110);
+  for (const bad of ['', '12元', '1.234', 'abc', '-3', '1,000', '.5', '12.']) assert.ok(Number.isNaN(P(bad)), '拒绝：' + bad);
+  assert.equal(P('-3.5', { allowNegative: true }), -350); assert.equal(util.yuanInput(1250), '12.5'); assert.equal(util.yuanInput(null), '');
+  // 后台各处元→分不再手写 *100 / parseFloat
+  for (const rel of ['admin/finance/finance.js', 'admin/fulfillment/fulfillment.js', 'admin/group-summary/group-summary.js', 'admin/order/order.js', 'admin/group-edit/group-edit.js', 'admin/product-edit/product-edit.js', 'admin/settings/settings.js']) {
+   const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+   assert.ok(!/(?:Number|parseFloat)\([^)]*\)\s*\|\|\s*0\)\s*\*\s*100\b|(?:Number|parseFloat)\([^()]*\)\s*\*\s*100\b/.test(code), rel + ' 元→分请用 parseYuan');
+  }
+  // 时间格式统一：页面不自己拼 UTC+8，全部走 util 的北京时间函数
+  for (const f of files(ROOT).filter((x) => x.endsWith('.js') && !x.endsWith(path.join('utils', 'util.js')))) assert.ok(!/\+ 8 \* 3600e3|toISOString\(\)\.slice/.test(fs.readFileSync(f, 'utf8')), path.relative(ROOT, f) + ' 北京时间请用 util.cnDate/cnHM/time');
+  // 行为：退款运费格式不对时提示，不发请求；商品价格「12元」被拦
+  const o = harness(); const op = o.page('admin/order/order'); op.id = 'O1';
+  op.setData({ o: { shippingFee: 1000 }, refundLines: [], shippingAmount: '3.456' }); await op.submitRefund();
+  assert.ok(o.events.some((x) => x[0] === 'toast' && /格式不对/.test(x[1].title))); assert.ok(!o.calls.some((c) => c.action === 'refundOrder'));
+  const pe = harness(); const pp = pe.page('admin/product-edit/product-edit');
+  pp.setData({ loaded: true, loadError: '', p: { name: '卷', dinein: true, images: [] }, skus: [{ id: '', name: '默认', price: '12元', stock: '', dailyStock: '' }], multi: false, categories: [], catIndex: -1 });
+  await pp.save(); assert.ok(pe.events.some((x) => x[0] === 'toast' && /价格格式不对/.test(x[1].title))); assert.ok(!pe.calls.some((c) => c.action === 'saveProduct'));
+  const st = harness(); const sp = st.page('admin/settings/settings');
+  sp.setData({ s: {}, shippingFee: '8.888', freeShippingOver: '', reduces: [], tiers: [], deliveryMaxKm: '5', deliveryFreeYuan: '', levels: [], topups: [], openingDays: [], isOwner: false });
+  await sp.save(); assert.ok(st.events.some((x) => x[0] === 'toast' && /邮费格式不对/.test(x[1].title))); assert.ok(!st.calls.some((c) => c.action === 'saveSettings'));
+ });
  /* UI3_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

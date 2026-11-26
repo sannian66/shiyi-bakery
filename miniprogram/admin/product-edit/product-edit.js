@@ -1,9 +1,9 @@
 const api = require('../../utils/api');
 const { chooseImages, uploadImages, uploadFailed } = require('../../utils/upload');
-const { requestId } = require('../../utils/util');
+const { requestId, parseYuan, yuanInput } = require('../../utils/util');
 
-const yuan = (fen) => (fen == null || fen === '' ? '' : String(fen / 100));
-const fen = (y) => Math.round(parseFloat(y) * 100);
+const yuan = yuanInput; // 金额格式统一：分 ↔ 元 走 util
+const fen = (y) => parseYuan(y);
 const newSku = (name = '默认') => ({ id: '', name, price: '', stock: '', dailyStock: '' });
 /** 输入框里的数量：留空 = null（不限 / 不补货） */
 const qty = (v) => (v === '' || v == null ? null : Math.max(0, parseInt(v, 10) || 0));
@@ -154,7 +154,7 @@ Page({
     if (!p.dinein && !p.pickup && !p.delivery && !p.mail) return wx.showToast({ title: '堂食、自取、外卖、邮寄至少开一个', icon: 'none' });
     for (const s of skus) {
       if (multi && !s.name.trim()) return wx.showToast({ title: '规格名不能为空', icon: 'none' });
-      if (!(parseFloat(s.price) > 0)) return wx.showToast({ title: `请填写${multi ? '「' + s.name + '」的' : ''}价格`, icon: 'none' });
+      if (!(parseYuan(s.price) > 0)) return wx.showToast({ title: String(s.price || '').trim() ? `${multi ? '「' + s.name + '」的' : ''}价格格式不对，最多两位小数` : `请填写${multi ? '「' + s.name + '」的' : ''}价格`, icon: 'none' });
     }
     const product = {
       _id: id || undefined,

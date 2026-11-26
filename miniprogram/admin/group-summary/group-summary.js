@@ -1,5 +1,5 @@
 const api = require('../../utils/api');
-const { decorateOrder, money, navigate } = require('../../utils/util');
+const { decorateOrder, money, parseYuan, navigate } = require('../../utils/util');
 const privacy = require('../../utils/privacy');
 
 Page({
@@ -32,8 +32,9 @@ Page({
   expectedShipping(e) { this.mergeRequest = null; this.setData({ [`s.mergeGroups[${e.currentTarget.dataset.i}].expectedShippingYuan`]: e.detail.value }); },
   async refundMerged(e) {
     if (this.data.mergingBusy) return;
-    const group = this.data.s.mergeGroups[Number(e.currentTarget.dataset.i)]; const expectedShippingAmount = Math.round(Number(group.expectedShippingYuan) * 100);
-    if (!Number.isFinite(expectedShippingAmount) || expectedShippingAmount < 0 || expectedShippingAmount >= group.totalShipping) return wx.showToast({ title: '应收需低于已收，才能退差额', icon: 'none' });
+    const group = this.data.s.mergeGroups[Number(e.currentTarget.dataset.i)]; const expectedShippingAmount = parseYuan(group.expectedShippingYuan);
+    if (!Number.isFinite(expectedShippingAmount)) return wx.showToast({ title: String(group.expectedShippingYuan || '').trim() ? '应收邮费格式不对，最多两位小数' : '请填写合包后应收邮费（包邮填 0）', icon: 'none' });
+    if (expectedShippingAmount >= group.totalShipping) return wx.showToast({ title: '应收需低于已收，才能退差额', icon: 'none' });
     wx.showModal({ title: `确认退多收邮费 ¥${money(group.totalShipping - expectedShippingAmount)}？`, content: '按原订单逐笔原路退款，保留各笔记录；不会改变商品库存。', success: async (r) => {
       if (!r.confirm) return; this.setData({ mergingBusy: true });
       const signature = group.id + ':' + expectedShippingAmount;

@@ -1,6 +1,6 @@
 const app = getApp();
 const api = require('../../utils/api');
-const { decorateOrder, time, navigate } = require('../../utils/util');
+const { decorateOrder, time, navigate, cnDate, cnHM } = require('../../utils/util');
 const privacy = require('../../utils/privacy');
 
 function decoded(value) {
@@ -17,9 +17,9 @@ function scanCode(value) {
   const match = text.match(/(?:^|[?&])(?:v|code)=([A-Za-z0-9_-]{8,28})(?:$|&)/);
   return match ? match[1] : /^[A-Za-z0-9_-]{8,28}$/.test(text) ? text : '';
 }
+// 时间格式统一：北京时间日期/时刻走 util（与开团、营业时段同一实现）
 function dateParts(ts) {
-  const d = new Date(ts + 8 * 3600e3).toISOString();
-  return { date: d.slice(0, 10), clock: d.slice(11, 16) };
+  return { date: cnDate(ts), clock: cnHM(ts) };
 }
 function displayOrder(o) {
   return { ...decorateOrder(o), items: (o.items || []).map((i) => ({ ...i, leftQty: Math.max(0, i.qty - (i.refundedQty || 0)) })).filter((i) => i.leftQty > 0) };

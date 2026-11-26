@@ -1,5 +1,5 @@
 const api = require('../../utils/api');
-const { decorateOrder, money, time, refundLabel, navigate } = require('../../utils/util');
+const { decorateOrder, money, parseYuan, time, refundLabel, navigate } = require('../../utils/util');
 const refundResolve = require('../../utils/refund-resolve');
 const privacy = require('../../utils/privacy');
 const NEED_OWNER = 'NEED_OWNER';
@@ -61,14 +61,16 @@ Page({
   estimateRefund() {
     const o = this.data.o; let amount = 0;
     this.data.refundLines.forEach((l) => { const net = l.netAmount == null ? l.price * l.qty - (l.discountAmount || 0) : l.netAmount; if (l.selectedQty) amount += Math.max(0, Math.floor(net * ((l.refundedQty || 0) + l.selectedQty) / l.qty) - (l.refundedAmount || 0)); });
-    let fee = Math.max(0, Math.round((Number(this.data.shippingAmount) || 0) * 100));
+    let fee = Math.max(0, parseYuan(this.data.shippingAmount) || 0);
     if (this.data.refundLines.every((l) => l.maxQty === l.selectedQty) && !o.deliveryCostIncurred && !o.shipmentId && !o.shippedAt) fee = Math.max(0, o.shippingFee - (o.shippingRefundedAmount || 0));
     this.setData({ refundEstimate: amount + fee });
   },
   async submitRefund() {
     if (this.data.busy) return;
     const items = this.data.refundLines.filter((l) => l.selectedQty > 0).map((l) => ({ lineId: l.lineId, qty: l.selectedQty }));
-    const shippingAmount = Math.round((Number(this.data.shippingAmount) || 0) * 100);
+    const shippingText = String(this.data.shippingAmount || '').trim();
+    const shippingAmount = shippingText ? parseYuan(shippingText) : 0;
+    if (!Number.isFinite(shippingAmount)) return wx.showToast({ title: '运费金额格式不对，最多两位小数', icon: 'none' });
     if (!items.length && !(shippingAmount > 0)) return wx.showToast({ title: '请选择退款商品或运费', icon: 'none' });
     const yes = await ask({ title: `确认退款约 ¥${money(this.data.refundEstimate)}？`, content: '将按实付金额原路退款。已制作或交付的商品，需要退回验收后再恢复库存。', confirmText: '确认退款' }); if (!yes.confirm) return;
     this.refundToken = this.refundToken || token('refund'); this.setData({ busy: true });
