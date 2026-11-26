@@ -331,6 +331,11 @@ async function placeOrder(openid, params, { selection, settings, requested, addr
     if (existing) { if (existing.requestSignature !== signature) bad('同一次下单请求内容不一致'); return customerOrder(existing); }
     const group = selection.source === 'group' ? await groupIn(tx, params.groupId) : null;
     if (group && !(group.allowedFulfillments || ['express']).includes(selection.fulfillment)) bad('该团未开放此交付方式');
+    // 评审4 P2-1：店主关「团购邮寄」与顾客下单并发时，以事务内重读的开关为准（已下的单不受影响）。
+    if (group && selection.fulfillment === 'express') {
+      const shopDoc = await readDoc(tx, 'settings', 'shop');
+      if (shopDoc && shopDoc.mailOpen === false) bad(rules.MAIL_CLOSED);
+    }
     if (group && ['pickup', 'dinein'].includes(selection.fulfillment) && (!group.pickupStartAt || !group.pickupEndAt || group.pickupEndAt < now())) bad('该团领取时间尚未配置或已过期');
     const lines = await snapshotLines(tx, selection, requested, group);
     const policy = pricingPolicy(settings, group); const amounts = bill(lines, policy, selection, addr);
@@ -393,9 +398,18 @@ async function confirmReceive(openid, { id }) {
 }
 // 前端按 shipmentStatus 显示「已创建运单 · 待交寄 / 配送中」；后端实际写的是 logisticsStatus，这里统一换算。
 const SHIPMENT_STATUS = { waybill_created: 'created', printing: 'created', print_failed: 'created', awaiting_pickup: 'waiting_pickup', courier_waiting: 'waiting_pickup', in_transit: 'delivering' };
+/**
+ * 评审4 P2-2：顾客看到的物流异常：运单异常（退签/退回/拒签等）且仍是已发货 → exception（“物流异常，店家正在处理”）；
+ * 店员已登记退回、订单回到待发货 → reship（“包裹已退回，待重新发货”）。
+ */
+function shipmentStatusOf(o) {
+  if (o.status === 'shipped' && o.logisticsExceptionAt > 0) return 'exception';
+  if (o.status === 'paid' && o.awaitingReshipAt > 0 && !o.shipmentId) return 'reship';
+  return o.shipmentId ? SHIPMENT_STATUS[o.logisticsStatus] || '' : '';
+}
 function stripOrder(order) {
   const o = orderShape(order); const { openid, transactionId, requestSignature, verificationBy, preparingBy, readyBy, pickupExtendedBy, ...rest } = o;
-  return { ...rest, shipmentStatus: o.shipmentId ? SHIPMENT_STATUS[o.logisticsStatus] || '' : '', mock: !!o.mock || transactionId === 'MOCK', paidAmount: o.paidAmount || (PAID_STATES.includes(o.status) || o.status === 'refunded' ? o.total : 0),
+  return { ...rest, shipmentStatus: shipmentStatusOf(o), mock: !!o.mock || transactionId === 'MOCK', paidAmount: o.paidAmount || (PAID_STATES.includes(o.status) || o.status === 'refunded' ? o.total : 0),
     netPaidAmount: Math.max(0, (o.paidAmount || (PAID_STATES.includes(o.status) || o.status === 'refunded' ? o.total : 0)) - (o.refundAmount || 0)) };
 }
 async function enrichOrder(o) { return { ...stripOrder(o), ...await finance().orderFinance(o) }; }

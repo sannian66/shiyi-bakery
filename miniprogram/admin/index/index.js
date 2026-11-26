@@ -72,7 +72,7 @@ Page({
     if (!this.data.settings || this.data.switching) return;
     if (!v) {
       const name = SWITCH_NAMES[key] || '接单';
-      const ok = await new Promise((resolve) => wx.showModal({ title: '暂停' + name + '？', content: '顾客马上就不能下这类单了，已付款的订单照常处理。', confirmText: '暂停', success: (r) => resolve(!!r.confirm), fail: () => resolve(false) }));
+      const ok = await new Promise((resolve) => wx.showModal({ title: '暂停' + name + '？', content: key === 'mailOpen' ? '顾客马上就不能选团购快递邮寄了（团购到店领取不受影响），已付款的订单照常发货。' : '顾客马上就不能下这类单了，已付款的订单照常处理。', confirmText: '暂停', success: (r) => resolve(!!r.confirm), fail: () => resolve(false) }));
       // 取消：把开关拨回原状态（switch 已在界面上变了）
       if (!ok) return this.setData({ ['settings.' + key]: true });
     }

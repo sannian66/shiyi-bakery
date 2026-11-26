@@ -66,17 +66,22 @@ const STATUS = {
 const FULFILLMENT = { dinein: '堂食', pickup: '到店自取', courier: '跑腿配送', express: '快递邮寄' };
 const PREPARATION = { queued: '待制作', preparing: '制作中', ready: '已备好' };
 function fulfillmentOf(o) { return o.fulfillment === 'mail' ? 'express' : o.fulfillment === 'delivery' ? 'courier' : o.fulfillment || ({ group: 'express', mail: 'express', delivery: 'courier', pickup: 'pickup', dinein: 'dinein' }[o.type]) || 'express'; }
-/** 运单状态兼容读取：后端字段尚在调整（logisticsStatus / shipmentStatus / shipment.status），这里统一归成 created | delivering | '' */
+/** 运单状态兼容读取：后端字段尚在调整（logisticsStatus / shipmentStatus / shipment.status），这里统一归成 created | delivering | exception | reship | '' */
 const SHIP_CREATED = ['created', 'printed', 'printing', 'waiting_pickup', 'awaiting_pickup', 'waybill_created', 'courier_waiting', 'accepted', 'dispatched'];
 const SHIP_MOVING = ['delivering', 'picked_up', 'in_transit', 'transit', 'shipping'];
 function shipmentState(o) {
   const sh = o && o.shipment && typeof o.shipment === 'object' ? o.shipment : {};
   const raw = (o && (o.shipmentStatus || o.logisticsStatus)) || sh.status || sh.state || sh.logisticsStatus || '';
+  if (raw === 'exception' || raw === 'reship') return raw; // 评审4 P2-2：物流异常 / 退回待重发
   return SHIP_CREATED.includes(raw) ? 'created' : SHIP_MOVING.includes(raw) ? 'delivering' : '';
 }
 function statusText(o) {
   if (o.pendingRefundId) return '退款处理中 · 履约暂停';
+  if (o.pendingChange && o.pendingChange.difference > 0 && o.pendingChange.status === 'awaiting_payment') return '待补款 · 店家修改了订单'; // 评审4 P2-3
   if (o.pendingChangeId || o.changeLock || o.activeChangeId || (o.pendingChange && !['applied', 'completed', 'cancelled', 'expired', 'rejected'].includes(o.pendingChange.status))) return '改单处理中 · 履约暂停';
+  // 评审4 P2-2：物流异常 / 退回待重发，后端 shipmentStatus 已换算
+  if (o.status === 'shipped' && o.shipmentStatus === 'exception') return '物流异常 · 店家正在处理';
+  if (o.status === 'paid' && o.shipmentStatus === 'reship') return '包裹已退回 · 待重新发货';
   if (o.status === 'paid') {
     const ship = shipmentState(o);
     if (ship === 'created') return '已创建运单 · 待交寄';

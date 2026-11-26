@@ -297,6 +297,19 @@ await test('资金异常提醒（评审3 P2-2）：配置了模板时店主首�
    h.api((action) => { if (action === 'checkoutQuote') return quote(100, 'q1'); if (action === 'createOrder') return { _id: 'O9', total: 180 }; return { paid: true }; });
    await p.refreshQuote(); await p.submit();
    assert.equal(modals, 1, '旧后端建单金额与报价不一致时付款前确认'); assert.equal(h.calls.filter((c) => c.action === 'payOrder').length, 0); eq(h.events.at(-1), ['redirect', '/pages/order/order?id=O9']); }
+  // 评审4 P3-5：报价仅过期、金额不变 → 不弹窗，直接用新凭证重提；过期但金额变了仍要确认
+  { const { h, p } = setup(); let modals = 0, creates = 0; h.wx.showModal = (r) => { modals++; r.success({ confirm: true }); };
+   const expired = (q) => Object.assign(new Error('报价已过期'), { code: 'QUOTE_CHANGED', data: { reason: 'expired', quote: q } });
+   h.api((action) => { if (action === 'checkoutQuote') return quote(100, 'q1'); if (action === 'createOrder') { creates++; if (creates === 1) throw expired(quote(100, 'q5')); return { _id: 'O5', total: 100 }; } return { paid: true }; });
+   await p.refreshQuote(); await p.submit();
+   const orders = h.calls.filter((c) => c.action === 'createOrder');
+   assert.equal(modals, 0, '金额未变不弹“费用有更新”'); assert.equal(orders.length, 2); assert.equal(orders[1].params.quoteToken, 'q5');
+   assert.equal(h.calls.filter((c) => c.action === 'payOrder').length, 1); }
+  { const { h, p } = setup(); let modals = 0, creates = 0; h.wx.showModal = (r) => { modals++; r.success({ confirm: true }); };
+   const expired = (q) => Object.assign(new Error('报价已过期'), { code: 'QUOTE_CHANGED', data: { reason: 'expired', quote: q } });
+   h.api((action) => { if (action === 'checkoutQuote') return quote(100, 'q1'); if (action === 'createOrder') { creates++; if (creates === 1) throw expired(quote(110, 'q6')); return { _id: 'O6', total: 110 }; } return { paid: true }; });
+   await p.refreshQuote(); await p.submit();
+   assert.equal(modals, 1, '过期且金额变化仍需确认'); assert.equal(h.calls.filter((c) => c.action === 'createOrder').length, 2); }
  });
  await test('结算底栏显示缺项与合计，跑腿缺手机号不放行', async () => {
   const h = harness(), p = h.page('pages/checkout/checkout');

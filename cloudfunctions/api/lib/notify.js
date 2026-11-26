@@ -1,7 +1,8 @@
 // 微信订阅消息：出餐 / 备好可取 / 发货时通知顾客。
 // 模板 ID 和字段对应关系在 shop.config.js 的 NOTIFY 里；没配置就什么都不发。
 // 顾客没点「允许」、模板填错等情况一律只记日志、返回 false，绝不影响出餐/发货本身。
-const { cloud, getSettings, now } = require('./common');
+const { C, cloud, getSettings, now, int, logError } = require('./common');
+const { remaining } = require('./order-model');
 const shop = require('../shop.config');
 
 const STATE = { release: 'formal', trial: 'trial', develop: 'developer' };
@@ -35,7 +36,8 @@ const enabled = (kind) => !!(conf(kind).id && Object.keys(conf(kind).fields || {
 function tmplIds() {
   const out = {};
   // fundsAlert：店主资金提醒（评审3 P2-2），店主在后台首页授权
-  for (const kind of ['ready', 'shipped', 'fundsAlert']) if (enabled(kind)) out[kind] = conf(kind).id;
+  // changePayment：改单补款提醒（评审4 P2-3），顾客下单时与 ready/shipped 一起授权
+  for (const kind of ['ready', 'shipped', 'fundsAlert', 'changePayment']) if (enabled(kind)) out[kind] = conf(kind).id;
   return out;
 }
 
@@ -46,12 +48,19 @@ function cnTime(ts) {
   return `${d.getUTCFullYear()}年${d.getUTCMonth() + 1}月${d.getUTCDate()}日 ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
 }
 
-/** 「海盐黄油卷等3件」，保证不超过 20 个字 */
+/**
+ * 「海盐黄油卷等3件」，保证不超过 20 个字。评审4 P3-1：只算剩余（未退）的件数，首行取第一件还有剩余的商品；
+ * 全部退完（极少见，一般不会再发通知）时回退原明细。
+ */
 function itemsText(order) {
-  const n = order.items.reduce((s, i) => s + i.qty, 0);
+  const left = remaining(order), list = left.length ? left : order.items || [];
+  if (!list.length) return '-';
+  const n = list.reduce((s, i) => s + i.qty, 0);
   const more = n > 1 ? `等${n}件` : '';
-  return order.items[0].name.slice(0, 20 - more.length) + more;
+  return String(list[0].name || '').slice(0, 20 - more.length) + more;
 }
+/** 评审4 P3-1：通知金额取净实收（累计实付 − 累计退款），旧单无 paidAmount 时用 total。 */
+const netAmount = (order) => Math.max(0, int(order.paidAmount || order.total) - int(order.refundAmount));
 
 function valuesOf(kind, order, settings) {
   const a = order.address || {};
@@ -59,11 +68,16 @@ function valuesOf(kind, order, settings) {
   const common = {
     items: itemsText(order),
     orderNo: order.orderNo,
-    amount: (order.total / 100).toFixed(2) + '元',
+    amount: (netAmount(order) / 100).toFixed(2) + '元',
     shop: settings.shopName,
     type: typeName(shape),
     time: cnTime(now()),
   };
+  if (kind === 'changePayment') {
+    const deadline = order.changeExpireAt ? cnTime(order.changeExpireAt) : '';
+    return { ...common, amount: (Math.max(0, order.changeDifference || 0) / 100).toFixed(2) + '元', deadline,
+      tip: deadline ? '订单已修改，请在' + deadline.slice(-5) + '前补款' : '订单已修改，请到订单页补款' };
+  }
   if (kind === 'shipped') {
     return {
       ...common,
@@ -89,9 +103,13 @@ function fit(key, value) {
   return max ? v.slice(0, max) : v;
 }
 
-/** 发送一条通知。返回 true 表示微信已接收 */
-async function send(kind, order) {
-  if (!enabled(kind) || !order || !order.openid) return false;
+/**
+ * 发送一条订单通知，返回 { sent } / { skipped: 'no_template' | 'no_openid' } / { error, errCode }；从不抛错。
+ * 评审4 P2-3：改单补款按结果记录推送状态，失败落库。
+ */
+async function deliver(kind, order) {
+  if (!enabled(kind)) return { skipped: 'no_template' };
+  if (!order || !order.openid) return { skipped: 'no_openid' };
   try {
     const values = valuesOf(kind, order, await getSettings());
     const data = {};
@@ -104,12 +122,29 @@ async function send(kind, order) {
       lang: 'zh_CN',
       data,
     });
-    return !r || !r.errCode;
+    if (r && r.errCode) return { error: String(r.errMsg || '发送失败').slice(0, 100), errCode: r.errCode };
+    return { sent: true };
   } catch (e) {
     // 43101 = 顾客没有允许通知，属于正常情况
     console.warn('notify fail', kind, order.orderNo, e.errCode || '', e.errMsg || e.message);
-    return false;
+    return { error: String(e && (e.errMsg || e.message) || '发送失败').slice(0, 100), errCode: e && e.errCode || '' };
   }
+}
+/**
+ * 发送一条通知。返回 true 表示微信已接收。
+ * 评审4 P3-2：线上没开日志，失败只 console.warn 店员看不到。除 43101（顾客没允许，属正常）外，失败写 errors（scope=notify），
+ * 并在订单上记 notifyIssue（最近一次未送达的通知），后台订单详情展示；之后同类通知发送成功会清掉。记录失败不影响履约。
+ */
+async function send(kind, order) {
+  const r = await deliver(kind, order);
+  const id = order && order._id;
+  if (r.error && Number(r.errCode) !== 43101) {
+    await logError('notify', id || order && order.orderNo, { code: r.errCode, message: r.error }, { action: 'notify:' + kind, orderNo: order && order.orderNo || '' });
+    if (id) await C('orders').doc(id).update({ data: { notifyIssue: { kind, code: String(r.errCode || ''), msg: r.error, at: now() } } }).catch((e) => console.error('notifyIssue write failed', e && e.message));
+  } else if (r.sent && id && order.notifyIssue && order.notifyIssue.kind === kind) {
+    await C('orders').doc(id).update({ data: { notifyIssue: null } }).catch((e) => console.error('notifyIssue clear failed', e && e.message));
+  }
+  return !!r.sent;
 }
 
 /**
@@ -132,4 +167,4 @@ async function sendTo(kind, openid, values, page) {
   }
 }
 
-module.exports = { tmplIds, send, sendTo, enabled, valuesOf, shapeOf, cnTime };
+module.exports = { tmplIds, send, deliver, sendTo, enabled, valuesOf, shapeOf, cnTime };

@@ -56,5 +56,9 @@ module.exports = {
     // 店主资金提醒（评审3 P2-2）：可用字段 title 标题、summary 首条异常、count 异常项数、time 时间、tip 处理提示。
     // 例：{ thing1: 'title', thing2: 'summary', number3: 'count', time4: 'time' }。不填则只在后台首页显示、记录不推送。
     fundsAlert: { id: '', fields: {} },
+    // 改单补款提醒（评审4 P2-3）：店里改单需顾客补款时推给顾客。可用字段 orderNo 订单号、amount 需补金额、items 修改后商品、
+    // deadline 补款截止时间、shop 店名、time 发送时间、tip 提示。例：{ character_string1: 'orderNo', amount2: 'amount', time3: 'deadline', thing4: 'tip' }。
+    // 不填则不推送：后台首页列出“等顾客补款”的改单，顾客订单页顶部醒目提示，由店员联系顾客。
+    changePayment: { id: '', fields: {} },
   },
 };

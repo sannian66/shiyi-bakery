@@ -303,8 +303,10 @@ test('P2-3 改单补款已付但生效一直失败：落库 commitError，超过
   await C('orders').doc(o._id).update({ data: { version: 99 } }); // 让生效时版本校验失败
   await changes.payChange('alice', { id: c._id });
   mock.__state.paidOrders.add(c.paymentId);
-  await assert.rejects(changes.confirmChange('alice', { id: c._id }), /版本/);
+  // 评审4 P3-3：钱已入账后生效失败不再抛给顾客，改为立即落 commitError 并退避（原断言 rejects /版本/ 即该问题的旧行为）
+  await changes.confirmChange('alice', { id: c._id });
   assert.equal(store().order_changes[c._id].status, 'paid');
+  assert.match(store().order_changes[c._id].commitError, /版本/);
   await changes.maintenance({ deadline: Date.now() + 30e3 });
   assert.match(store().order_changes[c._id].commitError, /版本/);
   assert.equal((await finance.fundsAlerts()).stuckChanges, 0, '刚付款不立刻告警');

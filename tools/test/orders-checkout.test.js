@@ -138,11 +138,13 @@ test('超时取消按到期先后处理，查单失败的单退避 5 分钟，�
     clock += 10; const normal = (await placed('v'))._id;
     cp.queryOrder = async (p) => (zombies.includes(p.outTradeNo) ? { returnCode: 'SUCCESS', result_code: 'FAIL', err_code: 'SYSTEMERROR' } : realQuery.call(cp, p));
     clock += 60 * 60e3;
+    // 评审4 P3-8：同一轮预算内取下一页。先处理最早到期的 30 笔（都查单失败、退避），同一轮接着取到后来的正常单并取消。
     const first = await orders.expireJob();
-    assert.equal(first.cancelled, 0, '先处理最早到期的 30 笔，都查单失败');
+    assert.equal(first.cancelled, 1, '30 笔查单失败退避后，同一轮继续处理后面的正常单');
     assert.ok((await read('orders', zombies[0])).expireCheckAt > clock);
+    assert.equal((await read('orders', normal)).status, 'cancelled');
     const second = await orders.expireJob();
-    assert.equal(second.cancelled, 1); assert.equal((await read('orders', normal)).status, 'cancelled');
+    assert.equal(second.cancelled, 0, '退避中的单本轮不再查');
     clock += 5 * 60e3 + 1; cp.queryOrder = realQuery;
     assert.equal((await orders.expireJob()).cancelled, 30);
   } finally { cp.queryOrder = realQuery; }
