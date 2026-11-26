@@ -93,10 +93,17 @@
   <view class="bottom-bar">
     <text class="muted small flex1">{{o.locked ? '资金处理中，履约暂停' : o.preparationText}}</text>
     <block wx:if="{{o.status === 'paid' && !o.locked}}">
-      <view wx:if="{{o.preparationStatus === 'queued' && (o.source !== 'group' || o.fulfillment !== 'dinein' || o.verifiedAt || o.verificationAt)}}" class="btn" hover-class="btn-hover" aria-role="button" bindtap="start">开始制作</view>
-      <view wx:elif="{{o.preparationStatus === 'preparing'}}" class="btn" hover-class="btn-hover" aria-role="button" bindtap="ready">已备好</view>
-      <view wx:elif="{{o.fulfillment === 'dinein' && o.readyAt}}" class="btn" hover-class="btn-hover" aria-role="button" bindtap="serve">已出餐</view>
-      <view wx:elif="{{!o.inStore}}" class="btn" hover-class="btn-hover" aria-role="button" bindtap="fulfillment">去发货</view>
+      <view
+        wx:if="{{o.preparationStatus === 'queued' && (o.source !== 'group' || o.fulfillment !== 'dinein' || o.verifiedAt || o.verificationAt)}}"
+        class="btn {{busy ? 'disabled' : ''}}"
+        hover-class="{{busy ? 'none' : 'btn-hover'}}"
+        aria-role="button"
+        aria-disabled="{{busy}}"
+        bindtap="start"
+      >开始制作</view>
+      <view wx:elif="{{o.preparationStatus === 'preparing'}}" class="btn {{busy ? 'disabled' : ''}}" hover-class="{{busy ? 'none' : 'btn-hover'}}" aria-role="button" aria-disabled="{{busy}}" bindtap="ready">已备好</view>
+      <view wx:elif="{{o.fulfillment === 'dinein' && o.readyAt}}" class="btn {{busy ? 'disabled' : ''}}" hover-class="{{busy ? 'none' : 'btn-hover'}}" aria-role="button" aria-disabled="{{busy}}" bindtap="serve">已出餐</view>
+      <view wx:elif="{{!o.inStore}}" class="btn {{busy ? 'disabled' : ''}}" hover-class="{{busy ? 'none' : 'btn-hover'}}" aria-role="button" aria-disabled="{{busy}}" bindtap="fulfillment">去发货</view>
     </block>
   </view>
   <sheet show="{{refundOpen}}" title="按商品退款" bind:close="closeRefund">

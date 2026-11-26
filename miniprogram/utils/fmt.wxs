@@ -11,8 +11,15 @@ function img(src, fallback) {
 // 列表缩略图（评审2-UI #11）：上传时带 _t 标记的图有 360px 小图 _t_s，其他图（旧图、包内图）原样返回
 function thumb(src, fallback) {
   if (!src) return fallback || '/images/bread.png';
-  var re = getRegExp('_t\\.(\\w+)$');
+  var re = getRegExp('_tm?\\.(\\w+)$');
   return re.test(src) ? src.replace(re, '_t_s.$1') : src;
+}
+// 团购列表整行封面（第三轮 UI P2）：带 _tm 标记的取 750px 中图 _t_m，只带 _t 的退回 360px 小图，旧图原样
+function cover(src, fallback) {
+  if (!src) return fallback || '/images/bread.png';
+  var mid = getRegExp('_tm\\.(\\w+)$');
+  if (mid.test(src)) return src.replace(mid, '_t_m.$1');
+  return thumb(src, fallback);
 }
 function left(stock, sold) {
   if (stock === null || stock === undefined) return -1;
@@ -23,4 +30,4 @@ function pct(stock, sold) {
   var p = Math.round(((sold || 0) / stock) * 100);
   return p > 100 ? 100 : p;
 }
-module.exports = { money: money, img: img, thumb: thumb, left: left, pct: pct };
+module.exports = { money: money, img: img, thumb: thumb, cover: cover, left: left, pct: pct };

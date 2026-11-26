@@ -59,7 +59,17 @@ Page({
           .then((s) => s && this.setData({ settings: s, status: menuStatus(s, this.data.mode) }))
           .catch((e) => console.error('refreshSettings', e)); // 设置刷新失败不影响点单，沿用旧设置
       }
-    } else this.refreshCart();
+    } else { this.refreshCart(); this.openPendingProduct(); }
+  },
+
+  /** 首页“特色商品 / 今日出炉”点进来：菜单就绪后打开该商品详情；当前模式下没有这款时说明原因 */
+  openPendingProduct() {
+    const id = app.globalData.openProductId;
+    if (!id) return;
+    app.globalData.openProductId = '';
+    const p = this.findProduct(id);
+    if (!p) { wx.showToast({ title: '这款现在不在当前菜单里，可能已售完', icon: 'none' }); return; }
+    this.openDetail({ currentTarget: { dataset: { id } } });
   },
 
   onHide() {
@@ -106,6 +116,7 @@ Page({
       this.refreshCart();
       cart.notifyChange(notice); // 托盘被同步修改时告诉顾客（评审2-UI #18）
       wx.nextTick(() => this.measure());
+      this.openPendingProduct();
     } catch (e) {
       if (seq !== this.menuSeq) return;
       const msg = e.message || '网络不太好';

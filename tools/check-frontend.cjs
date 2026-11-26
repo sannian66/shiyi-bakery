@@ -393,7 +393,7 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const a = harness(), admin = a.page('admin/orders/orders'); a.api(() => { throw new Error('断网'); });
   await admin.reload(); assert.equal(admin.data.loadError, '断网');
   assert.ok(fs.readFileSync(path.join(ROOT, 'admin/orders/orders.wxml'), 'utf8').includes('catchtap="goFulfillment"'), 'RU17 去发货直达发货页');
-  admin.goFulfillment(); eq(a.events.at(-1), ['navigate', '/admin/fulfillment/fulfillment']);
+  admin.goFulfillment(); eq(a.events.at(-1), ['navigate', '/admin/fulfillment/fulfillment']); admin.goFulfillment(ev({ id: 'o9' })); eq(a.events.at(-1), ['navigate', '/admin/fulfillment/fulfillment?orderId=o9']);
  });
  await test('RU2 后台首页：数据未到不显示 ¥0/全关开关，失败给重试，设置失败不显示开关；暂停接单需确认', async () => {
   const h = harness(), p = h.page('admin/index/index');
@@ -752,7 +752,7 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.equal(p.data.busyIds.o2, true, '请求中按钮显示处理中'); g.resolve(); await run; assert.equal(p.data.busyIds.o2, false);
   assert.equal(typeof p.deliver, 'undefined', '#28 无入口的 deliver 已删除');
   const wxml = fs.readFileSync(path.join(ROOT, 'admin/orders/orders.wxml'), 'utf8');
-  assert.equal((wxml.match(/busyIds\[item\._id\] \? 'disabled'/g) || []).length, 3, '三个推进按钮都有处理中样式');
+  assert.equal((wxml.match(/busyIds\[item\._id\] \? 'disabled'/g) || []).length, 4, '三个推进按钮与恢复按钮都有处理中样式（恢复为第三轮 UI P3 新增）');
   // #14 后台首页
   const a = harness(); let pending = 1, rang = 0, played = 0;
   a.wx.vibrateLong = () => { rang++; }; a.wx.createInnerAudioContext = () => ({ stop() {}, play() { played++; } });
@@ -921,7 +921,7 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
    const emptyTag = wxml.match(/<empty wx:if="([^"]*)"[^>]*>/g).find((x) => empty.test(x)); assert.match(emptyTag, /loaded &&/, rel + ' 空态只在加载成功后显示');
    fail = false; await p.load(); assert.equal(p.data.loaded, true); assert.equal(p.data.loadError, '');
   }
-  assert.match(fs.readFileSync(path.join(ROOT, 'admin/staff/staff.wxml'), 'utf8'), /wx:if="\{\{!loaded\}\}"[\s\S]*bindtap="load"/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'admin/staff/staff.wxml'), 'utf8'), /wx:if="\{\{!loaded && !loadError\}\}"[\s\S]*bindtap="load"/); // 第三轮 UI P3 起改为加载中/失败/列表三态
   assert.match(fs.readFileSync(path.join(ROOT, 'admin/label-printer/label-printer.wxml'), 'utf8'), /loadError[^>]*bindtap="refresh"|bindtap="refresh"[^>]*>\{\{loadError\}\}/);
   // 静态：后台页面凡有 load() 且调接口的，WXML 都要有失败或未加载分支
   const app = JSON.parse(fs.readFileSync(path.join(ROOT, 'app.json'), 'utf8'));
@@ -991,6 +991,215 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   p.confirmPick();const keys=p.data.items.map(i=>i.key);
   assert.deepEqual(keys,['old|x','p|s','q|s']);assert.equal(p.data.items[1].price,'9','已选条目保留原团购价');
  });
+ /* UI4_TESTS_START */
+ await test('第三轮UI P1 发货页加载失败显示失败态和重试，不显示“没有待安排”假空态',async()=>{
+  const h=harness(),p=h.page('admin/fulfillment/fulfillment');p.selected=new Set();
+  h.api(async()=>{throw new Error('网络断了')});await p.load();
+  assert.equal(p.data.loaded,false);assert.equal(p.data.loading,false);assert.match(p.data.loadError,/网络断了/);
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/fulfillment/fulfillment.wxml'),'utf8');
+  assert.ok(/<empty wx:if="\{\{loaded && !groups\.length\}\}" text="没有待安排的配送订单"/.test(wxml),'空态只在加载成功后出现');
+  assert.ok(/wx:elif="\{\{loadError && !loaded\}\}"[^>]*text="待发货订单没拿到/.test(wxml)&&/bindtap="load"[^>]*>重新加载/.test(wxml),'失败态带重新加载');
+  h.api(async()=>({groups:[{id:'g1',fulfillment:'express',orderIds:['o1'],orders:[],totalShipping:0,receiver:{}}],shipments:[],availability:{}}));await p.load();
+  assert.equal(p.data.loaded,true);assert.equal(p.data.loadError,'');assert.equal(p.data.groups.length,1);
+  h.api(async()=>{throw new Error('又断了')});await p.load();
+  assert.equal(p.data.groups.length,1,'刷新失败保留原列表');assert.match(p.data.loadError,/又断了/);
+ });
+ await test('第三轮UI P2 核销页列表加载失败不与“没有待核销”空态同时出现，也不占用查单错误',async()=>{
+  const h=harness(),p=h.page('admin/verification/verification');
+  h.api(async()=>{throw new Error('网络断了')});await p.load();
+  assert.equal(p.data.listLoaded,false);assert.match(p.data.listError,/网络断了/);assert.equal(p.data.error,'','查单错误区不显示列表失败');
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/verification/verification.wxml'),'utf8');
+  assert.ok(/<empty wx:if="\{\{listLoaded && !orders\.length\}\}" text="没有待核销/.test(wxml),'空态只在加载成功后出现');
+  assert.ok(/wx:elif="\{\{listError && !listLoaded\}\}"/.test(wxml),'首次失败显示失败态');
+  h.api(async()=>({orders:[{_id:'o1',status:'paid',fulfillment:'pickup',items:[]}]}));await p.load();
+  assert.equal(p.data.listLoaded,true);assert.equal(p.data.listError,'');assert.equal(p.data.orders.length,1);
+ });
+ await test('第三轮UI P2 资金页流水加载失败不显示 ¥0 汇总和“没有流水”空态，给重新加载',async()=>{
+  const h=harness(),p=h.page('admin/finance/finance');p.onLoad({});
+  h.api(async(a)=>{if(a==='financeLedger')throw new Error('网络断了');return {refunds:[]}});await p.load();
+  assert.equal(p.data.loaded,false);assert.match(p.data.error,/网络断了/);
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/finance/finance.wxml'),'utf8');
+  assert.ok(/<view wx:if="\{\{loaded\}\}" class="card summary">/.test(wxml),'汇总只在加载成功后显示');
+  assert.ok(/<block wx:if="\{\{loaded\}\}">[\s\S]*没有充值记录[\s\S]*没有流水[\s\S]*<\/block>/.test(wxml),'空态只在加载成功后显示');
+  assert.ok(/<empty wx:elif="\{\{!loaded\}\}" plain="\{\{true\}\}" text="资金流水没拿到/.test(wxml),'首次失败显示失败态');
+  h.api(async(a)=>a==='financeLedger'?{ledger:[],users:[],topups:[],summary:{cash:100,wallet:0,sales:100}}:{refunds:[]});await p.load();
+  assert.equal(p.data.loaded,true);assert.equal(p.data.error,'');assert.equal(p.data.summary.cash,100);
+ });
+ await test('第三轮UI P2 支付取消/失败/出错都离开结算页进订单详情，可在详情继续付款',async()=>{
+  for(const mode of ['cancel','fail','throw']){
+   const h=harness(),p=h.page('pages/checkout/checkout');p.scope='dinein';p.token='t';
+   p.setData({quoteReady:true,quote:{total:100,quoteToken:'q'},lines:[{productId:'p',skuId:'s',qty:1}]});
+   h.wx.requestPayment=r=>mode==='throw'?(()=>{throw new Error('boom')})():r.fail({errMsg:mode==='cancel'?'requestPayment:fail cancel':'requestPayment:fail'});
+   h.api(async(a)=>a==='createOrder'?{_id:'O1',total:100}:a==='payOrder'?{payment:{timeStamp:'1'}}:{});
+   await p.submit();
+   const nav=h.events.filter(x=>x[0]==='redirect');assert.equal(nav.length,1,mode+' 应跳到订单详情');assert.match(nav[0][1],/^\/pages\/order\/order\?id=O1$/);
+   if(mode==='cancel')assert.ok(h.events.some(x=>x[0]==='toast'&&/订单保留/.test(x[1].title)),'取消付款提示订单保留可继续付款');
+   assert.equal(p.data.submitting,false);
+  }
+  const h=harness(),p=h.page('pages/checkout/checkout');p.scope='dinein';p.token='t';
+  p.setData({quoteReady:true,quote:{total:100,quoteToken:'q'},lines:[{productId:'p',skuId:'s',qty:1}]});
+  h.api(async(a)=>a==='createOrder'?{_id:'O2',total:100}:a==='payOrder'?{payment:{}}:a==='confirmPay'?{paid:true}:{});
+  await p.submit();assert.deepEqual(h.events.filter(x=>x[0]==='redirect').map(x=>x[1]),['/pages/order/order?id=O2&fresh=1']);
+ });
+ await test('第三轮UI P2 结算页重新报价时保留上一份金额（置灰禁付），不闪成商品价；失败才清空',async()=>{
+  const h=harness(),p=h.page('pages/checkout/checkout');p.setData({lines:[{productId:'p',skuId:'s',qty:1}],goods:1000});
+  h.api(async()=>({total:1500,shippingFee:500,goodsAmount:1000,quoteToken:'a',options:[]}));await p.refreshQuote();
+  assert.equal(p.data.quote.total,1500);
+  const d=defer();h.api(()=>d.promise);const pending=p.refreshQuote();
+  assert.equal(p.data.quoting,true);assert.equal(p.data.quoteReady,false,'核对中不能付款');assert.equal(p.data.quote.total,1500,'核对中仍显示上一份金额');
+  d.resolve({total:1600,shippingFee:600,goodsAmount:1000,quoteToken:'b',options:[]});await pending;
+  assert.equal(p.data.quote.total,1600);assert.equal(p.data.quoting,false);
+  h.api(async()=>{throw new Error('超出配送范围')});await p.refreshQuote();
+  assert.equal(p.data.quote,null);assert.match(p.data.quoteError,/超出/);
+  const wxml=fs.readFileSync(path.join(ROOT,'pages/checkout/checkout.wxml'),'utf8');
+  assert.ok(wxml.includes("{{quote ? '¥' + f.money(quote.shippingFee) : '待核对'}}"),'没有报价时运费显示待核对，不显示 ¥0');
+  assert.ok(/receipt-edge \{\{quoting \? 'quoting' : ''\}\}/.test(wxml),'核对中置灰');
+ });
+ await test('第三轮UI P2 余额读取失败显示“没拿到 · 重试”不显示 ¥0，选余额支付先提示重试',async()=>{
+  for(const rel of ['pages/checkout/checkout','pages/order/order']){
+   const wxml=fs.readFileSync(path.join(ROOT,rel+'.wxml'),'utf8');
+   assert.ok(/wx:if="\{\{wallet\}\}"[^>]*>(可用)?余额 ¥\{\{f\.money\(wallet\.availableBalance\)\}\}/.test(wxml),rel+' 只有拿到余额才显示金额');
+   assert.ok(/wx:elif="\{\{walletError\}\}"[^>]*bindtap="retryWallet"[^>]*>余额没拿到 · 重试/.test(wxml),rel+' 失败显示重试');
+  }
+  const h=harness(),p=h.page('pages/checkout/checkout');
+  h.api(async()=>{throw new Error('网络断了')});await p.loadWallet();
+  assert.equal(p.data.wallet,null);assert.match(p.data.walletError,/网络断了/);
+  p.chooseMethod(ev({method:'balance'}));assert.equal(p.data.method,'wechat');assert.ok(h.events.some(x=>x[0]==='toast'&&/余额还没拿到/.test(x[1].title)));
+  h.api(async()=>({availableBalance:5000}));await p.retryWallet();assert.equal(p.data.walletError,'');assert.equal(p.data.wallet.availableBalance,5000);
+  h.api(async()=>{throw new Error('又断了')});await p.loadWallet();assert.equal(p.data.wallet.availableBalance,5000,'刷新失败保留原余额');assert.equal(p.data.walletError,'');
+  const o=harness(),q=o.page('pages/order/order');q.loadSeq=1;q.setData({o:{status:'unpaid',total:100}});
+  o.api(async()=>{throw new Error('网络断了')});await q.loadWallet(1);assert.match(q.data.walletError,/网络断了/);
+  q.setData({method:'balance'});assert.equal(q.balanceOk(),false);
+  o.api(async()=>({availableBalance:50}));await q.retryWallet();assert.equal(q.data.insufficient,true);assert.equal(q.data.method,'wechat');
+ });
+ await test('第三轮UI P2 后台订单详情“已出餐”先二次确认，取消则不调用；底栏履约按钮处理中置灰',async()=>{
+  const h=harness(),p=h.page('admin/order/order');p.id='O1';p.load=async()=>{};p.setData({o:{_id:'O1',pickupNo:'A12',status:'paid'}});h.api(async()=>({}));
+  let modal=null;h.wx.showModal=r=>{modal=r;r.success({confirm:false})};
+  await p.serve();assert.ok(modal&&/确认已出餐/.test(modal.title)&&/A12 号/.test(modal.content)&&/不能撤销/.test(modal.content));
+  assert.ok(!h.calls.some(c=>c.action==='serveOrder'),'取消不出餐');
+  h.wx.showModal=r=>r.success({confirm:true});await p.serve();await new Promise(r=>setImmediate(r));
+  assert.equal(h.calls.filter(c=>c.action==='serveOrder').length,1);
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/order/order.wxml'),'utf8');
+  for(const a of ['start','ready','serve','fulfillment'])assert.ok(new RegExp('aria-disabled="\\{\\{busy\\}\\}"\\s+bindtap="'+a+'"').test(wxml),a+' 处理中置灰');
+ });
+ await test('第三轮UI P2 团购列表封面不用原图：团购图另存 750px 中图，列表取中图，中图失败退回小图，旧图原样',async()=>{
+  const fmt={exports:{}};vm.runInNewContext(fs.readFileSync(path.join(ROOT,'utils/fmt.wxs'),'utf8'),{module:fmt,getRegExp:(p,fl)=>new RegExp(p,fl)});const f=fmt.exports;
+  assert.equal(f.cover('cloud://e/groups/1-a_tm.jpg'),'cloud://e/groups/1-a_t_m.jpg');
+  assert.equal(f.thumb('cloud://e/groups/1-a_tm.jpg'),'cloud://e/groups/1-a_t_s.jpg','带中图的图小图路径不变');
+  assert.equal(f.cover('cloud://e/products/1-a_t.jpg'),'cloud://e/products/1-a_t_s.jpg','只有小图时用小图');
+  assert.equal(f.cover('cloud://e/groups/old.jpg'),'cloud://e/groups/old.jpg');assert.equal(f.cover(''),'/images/bread.png');
+  const h=harness();const up_=[];let failMid=false;
+  h.wx.compressImage=(r)=>r.success({tempFilePath:r.src+'@'+r.compressedWidth+'.jpg'});
+  h.wx.cloud={uploadFile:async({cloudPath,filePath})=>{if(failMid&&/_t_m\./.test(cloudPath))throw new Error('net');up_.push([cloudPath,filePath]);return {fileID:'cloud://e/'+cloudPath}}};
+  const up=h.load(path.join(ROOT,'utils/upload.js'));
+  const [id]=await up.uploadImages(['a.jpg'],'groups');
+  assert.match(id,/_tm\.jpg$/);assert.ok(up_.some(([p,src])=>p==='groups/'+id.split('/').pop().replace('_tm.','_t_m.')&&/@750/.test(src)),'中图 750px');
+  assert.ok(up_.some(([p])=>'cloud://e/'+p===f.thumb(id)),'小图存在');assert.ok(up_.some(([p])=>'cloud://e/'+p===f.cover(id)),'中图存在');
+  up_.length=0;failMid=true;const [b]=await up.uploadImages(['b.jpg'],'groups');assert.match(b,/_t\.jpg$/,'中图失败只标小图');
+  up_.length=0;failMid=false;const [c]=await up.uploadImages(['c.jpg'],'products');assert.match(c,/_t\.jpg$/);assert.equal(up_.length,2,'商品图不传中图');
+  const wxml=fs.readFileSync(path.join(ROOT,'pages/groups/groups.wxml'),'utf8');assert.ok(/class="cover"[^>]*src="\{\{f\.cover\(/.test(wxml),'团购列表封面用中图');
+ });
+ await test('第三轮UI P2 首页特色商品/今日出炉点进去直接打开该商品详情；菜单里没有时提示原因',async()=>{
+  const h=harness(),home=h.page('pages/index/index');
+  home.setData({heroProducts:[{_id:'p1',dinein:false,name:'可颂'}],featured:[{_id:'p2',dinein:true,name:'吐司'}]});
+  home.goProduct(ev({shelf:'hero',i:0}));assert.equal(h.app.globalData.openProductId,'p1');assert.equal(h.app.globalData.menuMode,'takeout');eq(h.events.at(-1),['tab','/pages/menu/menu']);
+  const menu=h.page('pages/menu/menu');menu.setData({mode:'takeout'});
+  h.api(async()=>({categories:[{_id:'c',name:'面包'}],products:[{_id:'p1',categoryId:'c',name:'可颂',images:[],skus:[{id:'s',name:'默认',price:800,stock:null}]}]}));
+  await menu.loadMenu();assert.equal(menu.data.detail&&menu.data.detail._id,'p1','打开了详情');assert.equal(h.app.globalData.openProductId,'','只打开一次');
+  menu.setData({detail:null});home.goProduct(ev({i:0}));h.app.globalData.menuMode='takeout';menu.openPendingProduct();
+  assert.equal(menu.data.detail,null);assert.ok(h.events.some(x=>x[0]==='toast'&&/不在当前菜单/.test(x[1].title)));
+ });
+ await test('第三轮UI P3 店员页：加载失败给原因和重试；改称呼不能为空；移除/转交/换码处理中不能连点',async()=>{
+  const h=harness(),p=h.page('admin/staff/staff');
+  h.api(async()=>{throw new Error('网络断了')});await p.load();assert.equal(p.data.loaded,false);assert.match(p.data.loadError,/网络断了/);
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/staff/staff.wxml'),'utf8');assert.ok(/<empty wx:elif="\{\{!loaded\}\}" plain="\{\{true\}\}" text="店员列表没拿到/.test(wxml));
+  h.api(async(a)=>a==='staff'?[{_id:'u1',me:true,owner:true,nickname:'十一',createdAt:1},{_id:'u2',nickname:'小王',createdAt:1}]:a==='inviteInfo'?{code:'abc12345',oneTime:true,active:true,expiresAt:2}:{});
+  await p.load();assert.equal(p.data.loaded,true);assert.equal(p.data.list.length,2);
+  h.wx.showModal=r=>r.success({confirm:true,content:'   '});await p.rename();assert.ok(!h.calls.some(c=>c.action==='renameStaff'),'空称呼不提交');
+  const d=defer();h.api(async(a)=>a==='removeStaff'?d.promise:[]);h.wx.showModal=r=>r.success({confirm:true});
+  const first=p.remove(ev({i:1}));await new Promise(r=>setImmediate(r));assert.equal(p.data.busy,true);await p.remove(ev({i:1}));await p.transfer(ev({i:1}));
+  d.resolve({});await first;assert.equal(h.calls.filter(c=>c.action==='removeStaff').length,1);assert.ok(!h.calls.some(c=>c.action==='transferOwner'));assert.equal(p.data.busy,false);
+ });
+ await test('第三轮UI P3 桌台页：新增/删除处理中防连点、桌名不能为空、加载失败不重复弹提示、按钮有无障碍说明',async()=>{
+  const h=harness(),p=h.page('admin/tables/tables');h.api(async()=>[{_id:'t1',name:'1 号桌',sort:0}]);await p.load();
+  assert.equal(h.calls[0].opts.silent,true,'加载失败只显示页内失败态');
+  h.wx.showModal=r=>r.success({confirm:true,content:'  '});await p.add();assert.ok(!h.calls.some(c=>c.action==='saveTable'));assert.ok(h.events.some(x=>x[0]==='toast'&&/不能为空/.test(x[1].title)));
+  const d=defer();h.api(async(a)=>a==='saveTable'?d.promise:[]);h.wx.showModal=r=>r.success({confirm:true,content:'窗边'});
+  const first=p.add();await new Promise(r=>setImmediate(r));await p.add();await p.del(ev({i:0}));d.resolve({});await first;
+  assert.equal(h.calls.filter(c=>c.action==='saveTable').length,1,'连点只建一张');assert.ok(!h.calls.some(c=>c.action==='deleteTable'));
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/tables/tables.wxml'),'utf8');
+  assert.ok(/aria-label="\{\{item\.name\}\}，点按改名"/.test(wxml)&&/aria-label="删除\{\{item\.name\}\}"/.test(wxml)&&/aria-label="\{\{qrName\}\}的点单二维码/.test(wxml));
+ });
+ await test('第三轮UI P3 标签打印页：加载失败不与“还没有配对/暂无任务”空态同时出现，失败不重复弹提示，首次加载有骨架',async()=>{
+  const h=harness(),p=h.page('admin/label-printer/label-printer');p.onLoad({orderId:'O1'});p.visible=true;
+  h.api(async()=>{throw new Error('网络断了')});await p.load();
+  assert.equal(p.data.loaded,false);assert.match(p.data.loadError,/网络断了/);assert.ok(h.calls.every(c=>c.opts&&c.opts.silent),'失败只在页内显示');
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/label-printer/label-printer.wxml'),'utf8');
+  assert.ok(/<empty wx:if="\{\{loaded && !devices\.length\}\}"/.test(wxml)&&/<empty wx:if="\{\{loaded && !jobs\.length\}\}"/.test(wxml),'空态只在加载成功后显示');
+  assert.ok(/wx:if="\{\{loading && !loaded\}\}" class="state-loading"/.test(wxml));
+  h.api(async(a)=>a==='labelPrintJobs'?{devices:[],jobs:[]}:a==='adminOrder'?{_id:'O1',status:'paid',items:[]}:{});await p.load();assert.equal(p.data.loaded,true);assert.equal(p.data.loadError,'');
+  p.onUnload();
+ });
+ await test('第三轮UI P3 团购汇总：失败文案带上下文；订单筛选后为空有说明；退差额处理中置灰',async()=>{
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/group-summary/group-summary.wxml'),'utf8');
+  assert.ok(wxml.includes('text="团购汇总没拿到：{{loadError}}"'));
+  assert.ok(wxml.includes("wx:if=\"{{onlyUnshipped ? !s.unshipped : !s.orders.length}}\"")&&/没有待发货的订单/.test(wxml)&&/这个团还没有订单/.test(wxml));
+  assert.ok(/class="op \{\{mergingBusy \? 'is-busy' : ''\}\}"[^>]*bindtap="refundMerged"[^>]*aria-disabled="\{\{mergingBusy\}\}"/.test(wxml));
+  const h=harness(),p=h.page('admin/group-summary/group-summary');p.onLoad({id:'G1'});h.api(async()=>{throw new Error('网络断了')});await p.load();assert.match(p.data.loadError,/网络断了/);
+ });
+ await test('第三轮UI P3 商品管理：清空分类名删除分类先确认；上下架处理中防连点；加载前不显示“共 0 个商品”',async()=>{
+  const h=harness(),p=h.page('admin/products/products');h.api(async()=>({categories:[],products:[]}));
+  const modals=[];h.wx.showModal=r=>{modals.push(r);r.success(modals.length===1?{confirm:true,content:''}:{confirm:false})};
+  await p.editCat({_id:'c1',name:'吐司'});assert.equal(modals.length,2);assert.match(modals[1].title,/删除分类「吐司」/);assert.ok(!h.calls.some(c=>c.action==='deleteCategory'),'取消确认不删除');
+  h.wx.showModal=r=>r.success({confirm:true,content:''});await p.editCat({});assert.ok(!h.calls.some(c=>c.action==='saveCategory'),'新建空名不提交');
+  const d=defer();h.api(async(a)=>a==='saveProduct'?d.promise:{categories:[],products:[]});
+  const first=p.toggleSale(ev({id:'p1',on:true}));assert.equal(p.data.togglingId,'p1');await p.toggleSale(ev({id:'p1',on:true}));d.resolve({});await first;
+  assert.equal(h.calls.filter(c=>c.action==='saveProduct').length,1);assert.equal(p.data.togglingId,'');
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/products/products.wxml'),'utf8');assert.ok(wxml.includes("loaded ? '共 ' + total"));assert.ok(/aria-label="\{\{item\.onSale \? '下架' : '上架'\}\}\{\{item\.name\}\}"/.test(wxml));
+ });
+ await test('第三轮UI P3 团购管理：截团/重新开放说明后果并防连点；加载失败只显示页内失败态',async()=>{
+  const h=harness(),p=h.page('admin/groups/groups');h.api(async()=>[]);await p.load();assert.equal(h.calls[0].opts.silent,true);
+  let m=null;h.wx.showModal=r=>{m=r;r.success({confirm:true})};const d=defer();h.api(async(a)=>a==='closeGroup'?d.promise:[]);
+  p.close(ev({id:'G1',closed:true}));assert.match(m.content,/重新开放后/);await new Promise(r=>setImmediate(r));assert.equal(p.data.closingId,'G1');
+  p.close(ev({id:'G1',closed:true}));d.resolve({});await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+  assert.equal(h.calls.filter(c=>c.action==='closeGroup').length,1);
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/groups/groups.wxml'),'utf8');assert.ok(/aria-disabled="\{\{closingId === item\._id\}\}"/.test(wxml));
+ });
+ await test('第三轮UI P3 后台订单列表：“去发货”带上这一单进发货页预选；恢复归档单防连点',async()=>{
+  const h=harness(),p=h.page('admin/orders/orders');p.goFulfillment(ev({id:'O 1'}));
+  assert.ok(h.events.some(x=>(x[0]==='navigate'||x[0]==='redirect')&&x[1]==='/admin/fulfillment/fulfillment?orderId=O%201'));
+  const d=defer();h.api(async(a)=>a==='restoreOrder'?d.promise:[]);p.reload=async()=>{};
+  const first=p.restore(ev({id:'A'}));await p.restore(ev({id:'A'}));d.resolve({});await first;
+  assert.equal(h.calls.filter(c=>c.action==='restoreOrder').length,1);assert.equal(p.data.busyIds.A,false);
+ });
+ await test('第三轮UI P3 店铺设置：保存中按钮显示“保存中…”并置灰；删除档位按钮写清删什么',async()=>{
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/settings/settings.wxml'),'utf8');
+  assert.ok(wxml.includes("{{saving ? '保存中…' : '保存'}}")&&/aria-disabled="\{\{saving\}\}"/.test(wxml));
+  assert.ok(!/aria-role="button">删<\/text>/.test(wxml),'不再用单字“删”');
+  for(const fn of ['delReduce','delTier','deleteTopup','deleteLevel'])assert.ok(new RegExp('bindtap="'+fn+'"[^>]*aria-label="删除').test(wxml),fn);
+  const js=fs.readFileSync(path.join(ROOT,'admin/settings/settings.js'),'utf8');assert.ok(/this\.setData\(\{ saving: true \}\)/.test(js)&&/this\.setData\(\{ saving: false \}\)/.test(js));
+ });
+ await test('第三轮UI P3 商品编辑：归档后先清掉未保存提醒再返回并提示；新建空分类名给提示',async()=>{
+  const h=harness(),p=h.page('admin/product-edit/product-edit');let disabled=0;h.wx.disableAlertBeforeUnload=()=>disabled++;h.wx.enableAlertBeforeUnload=()=>{};
+  p.setData({id:'P1'});p.markDirty();h.api(async()=>({}));p.remove();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+  assert.ok(disabled>0,'归档后关闭离开提醒');assert.equal(p.dirty,false);assert.ok(h.events.some(x=>x[0]==='toast'&&x[1].title==='已归档'));eq(h.events.at(-1),['back']);
+  h.wx.showModal=r=>r.success({confirm:true,content:' '});await p.newCategory();assert.ok(!h.calls.some(c=>c.action==='saveCategory'));assert.ok(h.events.some(x=>x[0]==='toast'&&/分类名不能为空/.test(x[1].title)));
+ });
+ await test('第三轮UI P3 无障碍：所有 <image> 要么 aria-hidden（装饰/与文字重复），要么有 aria-label（二维码、封面、可点图）',()=>{
+  for(const file of files(ROOT).filter(f=>f.endsWith('.wxml'))){
+   const code=fs.readFileSync(file,'utf8').replace(/<!--[\s\S]*?-->/g,'');
+   for(const m of code.matchAll(/<image\b(?:[^<>"']|"[^"]*"|'[^']*')*>/g))assert.ok(/aria-hidden=|aria-label=/.test(m[0]),path.relative(ROOT,file)+': '+m[0].slice(0,80)+' 缺 aria-hidden 或 aria-label');
+  }
+ });
+ await test('第三轮UI P3 布局：订单号/对账引用等无空格长串可换行，不撑出屏幕；资金页订单号写明可点按复制',()=>{
+  const read=(rel)=>fs.readFileSync(path.join(ROOT,rel),'utf8');
+  assert.equal((read('admin/finance/finance.wxml').match(/class="small break-all">\{\{item\.text\}\} · \{\{item\.ref\}\}/g)||[]).length,2);
+  assert.ok(/class="small muted break-all"[^>]*bindtap="copy"[^>]*>订单 \{\{item\.orderId\}\}（点按复制）/.test(read('admin/finance/finance.wxml')));
+  assert.ok(/shippingBatch\.results\}\}" wx:key="orderId" class="small break-all"/.test(read('admin/group-summary/group-summary.wxml')));
+  assert.ok(/class="order-ref break-all"[^>]*>原单 \{\{oid\}\}/.test(read('admin/fulfillment/fulfillment.wxml')));
+  assert.ok(/\.break-all \{ word-break: break-all;/.test(read('app.wxss')));
+ });
+ /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
 })().catch(e=>{console.error(e);process.exitCode=1});

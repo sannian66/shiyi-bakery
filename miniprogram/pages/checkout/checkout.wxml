@@ -110,7 +110,7 @@
   </view>
   <view wx:if="{{quoteError}}" class="card quote-error">{{quoteError}}</view>
   <view wx:if="{{quote.fulfillmentNote}}" class="tip small muted">{{quote.fulfillmentNote}}</view>
-  <view class="card receipt receipt-edge">
+  <view class="card receipt receipt-edge {{quoting ? 'quoting' : ''}}">
     <view class="r-title">我的订单</view>
     <view wx:for="{{lines}}" wx:key="skuId" class="line">
       <image class="thumb" aria-hidden="true" src="{{f.thumb(item.image)}}" mode="aspectFill" />
@@ -125,7 +125,7 @@
     <view wx:if="{{quote.discountAmount}}" class="between sum-row"><text>优惠</text><text>-¥{{f.money(quote.discountAmount)}}</text></view>
     <view wx:if="{{mode === 'takeout' && fulfillment !== 'pickup'}}" class="between sum-row">
       <text>{{fulfillment === 'courier' ? '配送费' : '邮费'}}</text>
-      <text>¥{{f.money(quote.shippingFee)}}</text>
+      <text>{{quote ? '¥' + f.money(quote.shippingFee) : '待核对'}}</text>
     </view>
     <view class="between"><text>合计</text><price value="{{quote ? quote.total : goods}}" size="md" /></view>
   </view>
@@ -137,7 +137,12 @@
     </view>
   </view>
   <view class="card">
-    <view class="between"><text>支付方式</text><text class="small muted">余额 ¥{{f.money(wallet.availableBalance)}}</text></view>
+    <view class="between">
+      <text>支付方式</text>
+      <text wx:if="{{wallet}}" class="small muted">余额 ¥{{f.money(wallet.availableBalance)}}</text>
+      <text wx:elif="{{walletError}}" class="small link-text" hover-class="tap-dim" bindtap="retryWallet" aria-role="button">余额没拿到 · 重试</text>
+      <text wx:else class="small muted">余额读取中…</text>
+    </view>
     <view wx:if="{{wallet.mock}}" class="small muted">当前是测试付款，测试余额仅供测试使用。</view>
     <view aria-role="radiogroup" aria-label="支付方式">
       <view class="choice pay-method {{method === 'wechat' ? 'on' : ''}}" aria-role="radio" aria-checked="{{method === 'wechat'}}" hover-class="tap-hover" data-method="wechat" bindtap="chooseMethod">微信全额支付</view>
@@ -157,7 +162,7 @@
   <view class="bottom-bar-space"></view>
   <view class="bottom-bar">
     <view class="total">
-      <view class="row"><text class="small">合计 </text><price value="{{quote ? quote.total : goods}}" size="lg" /></view>
+      <view class="row {{quoting ? 'quoting' : ''}}"><text class="small">合计 </text><price value="{{quote ? quote.total : goods}}" size="lg" /></view>
       <!-- 缺项允许两行，不再单行截断（RU7） -->
       <view class="small hint {{quoting || quoteReady ? 'muted' : 'warn-text'}}" aria-live="polite">{{quoting ? '正在核对费用…' : quoteReady ? (quote.discountAmount ? '已优惠 ¥' + f.money(quote.discountAmount) : '费用已确认') : missingHint}}</view>
     </view>

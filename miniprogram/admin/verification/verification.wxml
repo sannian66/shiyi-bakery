@@ -47,7 +47,12 @@
     <view wx:if="{{item.windowText}}" class="muted small">{{item.windowText}}</view>
     <view wx:for="{{item.items}}" wx:for-item="it" wx:key="lineId" class="small">{{it.name}} · {{it.skuName}} ×{{it.leftQty}}</view>
   </view>
-  <empty wx:if="{{!loading && !orders.length}}" text="没有待核销的到店订单" />
+  <view wx:if="{{loading && !listLoaded}}" class="state-loading" aria-label="正在加载"><view class="skel skel-card short"></view></view>
+  <empty wx:elif="{{listError && !listLoaded}}" plain="{{true}}" text="待到店订单没拿到：{{listError}}">
+    <view class="btn small" bindtap="load" hover-class="btn-hover" aria-role="button">重新加载</view>
+  </empty>
+  <view wx:elif="{{listError}}" class="state-error" bindtap="load" hover-class="tap-dim" aria-role="button">列表可能不是最新的 · 点这里刷新</view>
+  <empty wx:if="{{listLoaded && !orders.length}}" text="没有待核销的到店订单" />
   <home-btn />
 </view>
 <privacy-sheet />

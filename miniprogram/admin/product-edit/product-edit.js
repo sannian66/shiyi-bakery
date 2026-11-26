@@ -127,10 +127,11 @@ Page({
   onSwitch(e) { this.setData({ ['p.' + e.currentTarget.dataset.k]: e.detail.value }); this.markDirty(); },
   onCat(e) { this.setData({ catIndex: Number(e.detail.value) }); this.markDirty(); },
   async newCategory() {
-    const r = await new Promise((res) => wx.showModal({ title: '新建分类', editable: true, placeholderText: '比如：欧包 / 甜品 / 吐司', success: res }));
-    if (!r.confirm || !r.content.trim()) return;
+    const r = await new Promise((res) => wx.showModal({ title: '新建分类', editable: true, placeholderText: '比如：欧包 / 甜品 / 吐司', success: res, fail: () => res({ confirm: false }) }));
+    if (!r.confirm) return;
+    if (!(r.content || '').trim()) return wx.showToast({ title: '分类名不能为空', icon: 'none' });
     try {
-      const { _id } = await api.call('saveCategory', { category: { name: r.content.trim() } });
+      const { _id } = await api.call('saveCategory', { category: { name: r.content.trim() } }, { loading: '新建中' });
       const categories = this.data.categories.concat({ _id, name: r.content.trim() });
       this.setData({ categories, catIndex: categories.length - 1 });
     } catch (e) {}
@@ -193,11 +194,15 @@ Page({
     wx.showModal({
       title: '归档这个商品？', content: '商品将从售卖列表移除，历史订单和统计保留。暂时不卖也可以关掉「上架」。', confirmText: '归档', confirmColor: '#c9573d',
       success: async (r) => {
-        if (!r.confirm) return;
+        if (!r.confirm || this.removing) return;
+        this.removing = true;
         try {
           await api.call('deleteProduct', { id: this.data.id }, { loading: true });
+          // 已归档：清掉“未保存改动”提醒再返回，避免返回时又弹“确定离开”（第三轮 UI P3）
+          this.clearDirty();
+          wx.showToast({ title: '已归档', icon: 'none' });
           wx.navigateBack();
-        } catch (e) {}
+        } catch (e) {} finally { this.removing = false; }
       },
     });
   },

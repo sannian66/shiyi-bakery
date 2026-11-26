@@ -8,7 +8,7 @@
 </view>
 <empty wx:elif="{{!g}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" bindtap="load" hover-class="btn-hover" aria-role="button">重新加载</view></empty>
 <view wx:else class="page">
-  <image wx:if="{{g.cover}}" class="cover" src="{{g.cover}}" mode="aspectFill" />
+  <image wx:if="{{g.cover}}" class="cover" src="{{g.cover}}" mode="aspectFill" aria-label="{{g.title}}封面" />
   <view class="head">
     <view class="title">{{g.title}}</view>
     <view class="clock">

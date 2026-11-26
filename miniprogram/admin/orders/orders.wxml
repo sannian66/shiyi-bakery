@@ -38,7 +38,15 @@
     <view wx:if="{{item.paidAfterCancel}}" class="remark small">⚠ 这单超时取消后又付款成功了，请核对库存</view>
     <view class="between foot">
       <text class="small muted">{{item.statusText}} · ¥{{f.money(item.total)}}<text wx:if="{{item.groupTitle}}"> · {{item.groupTitle}}</text></text>
-      <view wx:if="{{item.archived}}" class="btn small ghost" hover-class="btn-hover" catchtap="restore" data-id="{{item._id}}" aria-role="button">恢复</view>
+      <view
+        wx:if="{{item.archived}}"
+        class="btn small ghost {{busyIds[item._id] ? 'disabled' : ''}}"
+        hover-class="btn-hover"
+        catchtap="restore"
+        data-id="{{item._id}}"
+        aria-role="button"
+        aria-disabled="{{!!busyIds[item._id]}}"
+      >恢复</view>
       <view
         wx:elif="{{item.status === 'paid' && !item.locked && item.preparationStatus === 'queued' && (item.source !== 'group' || item.fulfillment !== 'dinein' || item.verificationAt || item.verifiedAt)}}"
         class="btn act-btn {{busyIds[item._id] ? 'disabled' : ''}}"

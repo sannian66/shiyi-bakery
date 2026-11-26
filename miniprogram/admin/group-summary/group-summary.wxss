@@ -13,3 +13,5 @@
 
 /* 整行可点，热区 ≥72rpx（RU13） */
 .only-row { min-height: 72rpx; }
+
+.list-empty { text-align: center; padding: var(--sp-4) var(--gutter); }

@@ -14,10 +14,13 @@
 <view wx:elif="{{loaded}}" class="tip small muted">邀请码只有店主能看到，需要的话找店主要。移除店员也要找店主。</view>
 
 <!-- 店员列表到达前显示骨架，不让店主误以为没有店员；网络失败时可重试（评审2-UI 收尾） -->
-<view wx:if="{{!loaded}}" class="state-loading" aria-label="正在加载店员">
+<view wx:if="{{!loaded && !loadError}}" class="state-loading" aria-label="正在加载店员">
   <view class="skel skel-card short"></view>
-  <view class="state-error" bindtap="load" hover-class="tap-dim" aria-role="button">一直没出来？点这里重新加载</view>
 </view>
+<empty wx:elif="{{!loaded}}" plain="{{true}}" text="店员列表没拿到：{{loadError}}">
+  <view class="btn small" bindtap="load" hover-class="btn-hover" aria-role="button">重新加载</view>
+</empty>
+<view wx:elif="{{loadError}}" class="state-error" bindtap="load" hover-class="tap-dim" aria-role="button">列表可能不是最新的 · 点这里刷新</view>
 <view class="adm-list">
   <view wx:for="{{list}}" wx:key="_id" class="item">
     <view class="flex1">

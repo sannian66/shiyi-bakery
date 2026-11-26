@@ -13,7 +13,7 @@
         </view>
       </view>
       <view wx:if="{{item.type === 'image'}}" data-i="{{index}}" bindtap="image" hover-class="tap-dim" aria-role="button">
-        <image wx:if="{{item.image}}" src="{{item.image}}" mode="widthFix" class="image" />
+        <image wx:if="{{item.image}}" src="{{item.image}}" mode="widthFix" class="image" aria-label="图文配图" />
         <view wx:else class="upload">+ 插入图片</view>
       </view>
       <block wx:else>

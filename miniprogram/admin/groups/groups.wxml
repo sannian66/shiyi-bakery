@@ -20,7 +20,16 @@
       <text class="op" data-id="{{item._id}}" bindtap="summary" hover-class="tap-dim" aria-role="button">备货/发货清单</text>
       <text class="op" data-id="{{item._id}}" bindtap="edit" hover-class="tap-dim" aria-role="button">编辑</text>
       <text class="op" data-id="{{item._id}}" bindtap="copyLink" hover-class="tap-dim" aria-role="button">复制路径</text>
-      <text class="op danger" data-id="{{item._id}}" data-closed="{{item.closed}}" bindtap="close" hover-class="tap-dim" aria-role="button">{{item.closed ? '重新开放' : '截团'}}</text>
+      <text
+        class="op danger {{closingId === item._id ? 'is-busy' : ''}}"
+        data-id="{{item._id}}"
+        data-closed="{{item.closed}}"
+        bindtap="close"
+        hover-class="tap-dim"
+        aria-role="button"
+        aria-label="{{item.closed ? '重新开放' : '截团'}}：{{item.title}}"
+        aria-disabled="{{closingId === item._id}}"
+      >{{closingId === item._id ? '处理中…' : item.closed ? '重新开放' : '截团'}}</text>
     </view>
   </view>
 </view>

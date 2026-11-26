@@ -32,7 +32,13 @@ Page({
   callBuyer() { const phoneNumber = this.data.o.address && this.data.o.address.phone; if (phoneNumber) wx.makePhoneCall({ phoneNumber }); },
   callPickup() { if (this.data.o.pickupPhone) wx.makePhoneCall({ phoneNumber: this.data.o.pickupPhone }); },
   start() { this.act('startPreparation', '已开始制作'); },
-  serve() { this.act('serveOrder', '已出餐'); }, ready() { this.act('readyOrder', '已备好'); }, complete() { this.act('completeOrder', '已完成'); },
+  // “已出餐”会完成订单并通知顾客、不能撤销：与订单列表一致先二次确认（第三轮 UI P2）
+  async serve() {
+    if (this.data.busy) return;
+    const o = this.data.o || {}, label = o.pickupNo ? o.pickupNo + ' 号' : '这一单';
+    const yes = await ask({ title: '确认已出餐？', content: label + '将完成订单并通知顾客。完成后不能撤销。', confirmText: '已出餐' }); if (!yes.confirm) return;
+    this.act('serveOrder', '已出餐');
+  }, ready() { this.act('readyOrder', '已备好'); }, complete() { this.act('completeOrder', '已完成'); },
   async act(action, message) { if (this.data.busy) return; this.setData({ busy: true }); try { await api.call(action, { id: this.id }, { loading: true }); wx.showToast({ title: message, icon: 'none' }); await this.load(); } catch (e) {} finally { this.setData({ busy: false }); } },
   viewFunds() { if (this.data.o.openid) navigate('/admin/finance/finance?openid=' + encodeURIComponent(this.data.o.openid)); },
   // 订单页 ↔ 履约页可能互相跳转：页面栈快满时 navigate 改用 redirectTo（F15）

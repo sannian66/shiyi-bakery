@@ -5,7 +5,7 @@
   <view class="skel skel-card"></view>
   <view class="skel skel-card short"></view>
 </view>
-<empty wx:elif="{{!s}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" bindtap="load" hover-class="btn-hover" aria-role="button">重新加载</view></empty>
+<empty wx:elif="{{!s}}" plain="{{true}}" text="团购汇总没拿到：{{loadError}}"><view class="btn small ghost" bindtap="load" hover-class="btn-hover" aria-role="button">重新加载</view></empty>
 <view wx:else class="page">
   <view class="stats">
     <view><text class="num big">{{s.orderCount}}</text><text class="muted small"> 单</text></view>
@@ -47,7 +47,7 @@
         <view class="field">
           <text class="field-label">最终应收（元）</text>
           <input class="field-input" type="digit" value="{{group.expectedShippingYuan}}" data-i="{{gi}}" bindinput="expectedShipping" />
-          <text class="op" data-i="{{gi}}" bindtap="refundMerged" hover-class="tap-dim" aria-role="button">确认退差额</text>
+          <text class="op {{mergingBusy ? 'is-busy' : ''}}" data-i="{{gi}}" bindtap="refundMerged" hover-class="tap-dim" aria-role="button" aria-disabled="{{mergingBusy}}">{{mergingBusy ? '退款中…' : '确认退差额'}}</text>
         </view>
       </block>
     </view>
@@ -56,7 +56,7 @@
   <view wx:if="{{shippingBatch}}" class="card">
     <view class="card-title">合并邮费退款 · {{shippingBatch.statusText}}</view>
     <view class="small">已收 ¥{{f.money(shippingBatch.totalShippingAmount)}} / 应收 ¥{{f.money(shippingBatch.expectedShippingAmount)}} / 退差额 ¥{{f.money(shippingBatch.refundAmount)}}</view>
-    <view wx:for="{{shippingBatch.results}}" wx:key="orderId" class="small">订单 {{item.orderId}} · ¥{{f.money(item.amount)}} · {{item.statusText}}<text wx:if="{{item.error}}"> {{item.error}}</text></view>
+    <view wx:for="{{shippingBatch.results}}" wx:key="orderId" class="small break-all">订单 {{item.orderId}} · ¥{{f.money(item.amount)}} · {{item.statusText}}<text wx:if="{{item.error}}"> {{item.error}}</text></view>
     <view class="op" bindtap="pollShippingBatch" hover-class="tap-dim" aria-role="button">刷新退款进度</view>
   </view>
   <view class="between bar">
@@ -75,6 +75,8 @@
     </view>
     <view wx:if="{{item.remark}}" class="small hot">备注：{{item.remark}}</view>
   </view>
+  <!-- 筛选后没有订单时说明原因，不留一片空白（第三轮 UI P3） -->
+  <view wx:if="{{onlyUnshipped ? !s.unshipped : !s.orders.length}}" class="muted small list-empty">{{onlyUnshipped && s.orders.length ? '没有待发货的订单，取消“只看待发货”可查看全部' : '这个团还没有订单'}}</view>
   <view class="space-60"></view>
 </view>
 <home-btn />

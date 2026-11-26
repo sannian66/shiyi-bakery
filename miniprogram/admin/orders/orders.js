@@ -69,10 +69,11 @@ Page({
     } catch (e) { console.error('checkNew', e); }
   },
 
-  goFulfillment() { navigate('/admin/fulfillment/fulfillment'); },
+  // 列表上的“去发货”带上这一单，发货页自动切到对应方式并预先勾选（第三轮 UI P3）
+  goFulfillment(e) { const id = e && e.currentTarget && e.currentTarget.dataset.id; navigate('/admin/fulfillment/fulfillment' + (id ? '?orderId=' + encodeURIComponent(id) : '')); },
   open(e) { navigate('/admin/order/order?id=' + e.currentTarget.dataset.id + '&includeArchived=' + (this.data.includeArchived ? '1' : '0')); },
   toggleArchived(e) { this.setData({ includeArchived: e.detail.value, tab: 'all' }); this.reload(); },
-  async restore(e) { try { await api.call('restoreOrder', { id: e.currentTarget.dataset.id }, { loading: true }); await this.reload(); } catch (e) {} },
+  async restore(e) { const id = e.currentTarget.dataset.id; if (!this.lock(id)) return; try { await api.call('restoreOrder', { id }, { loading: true }); wx.showToast({ title: '已恢复', icon: 'none' }); await this.reload(); } catch (err) {} finally { this.unlock(id); } },
   // 同一单的推进按钮防连点：请求未返回前再次点击忽略
   // 界面上也显示处理中（评审2-UI #13）：busyIds 让按钮变灰并标 aria-disabled
   lock(id) { this.acting = this.acting || {}; if (this.acting[id]) return false; this.acting[id] = true; this.setData({ ['busyIds.' + id]: true }); return true; },

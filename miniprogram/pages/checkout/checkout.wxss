@@ -53,3 +53,6 @@
 .recharge-link { padding-left: 0; }
 .recommended { color: var(--sky-ink); margin-top: var(--sp-1); }
 .bottom-bar .pay-btn { flex-shrink: 0; }
+
+/* 重新报价中：保留上一份金额并置灰，不闪成商品价（第三轮 UI P2） */
+.quoting { opacity: 0.55; transition: opacity 0.2s; }
