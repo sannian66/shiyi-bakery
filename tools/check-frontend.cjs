@@ -1248,6 +1248,16 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.ok(/aria-role="button"/.test(row) && /hover-class=/.test(row) && /admin\/order\/order\?id=\{\{item\._id\}\}/.test(row) && /bindtap="go"/.test(row), '每单可点进订单详情');
   assert.ok(/o\.logisticsExceptionAt/.test(fs.readFileSync(path.join(ROOT, 'admin/fulfillment/fulfillment.wxml'), 'utf8')));
  });
+ await test('O5-P2-3 改团时间同步失败：保存成功但提示订单时间稍后自动补做', async () => {
+  const h = harness(), p = h.page('admin/group-edit/group-edit'); const modals = [];
+  const show = h.wx.showModal; h.wx.showModal = (r) => { modals.push(r); };
+  h.api(async () => ({ _id: 'G1', timesChanged: ['pickupEndAt'], syncedOrders: 0, syncPending: true }));
+  p.setData({ g: { title: '团', description: '', cover: '', shipNote: '', freeShipping: false, allowedFulfillments: ['express'], defaultCarrier: '' },
+    items: [{ productId: 'p', skuId: 's', name: '可颂', price: '10', stock: '' }], startDate: '2026-11-26', startTime: '08:00', endDate: '2026-11-27', endTime: '08:00',
+    closed: false, blocks: [], pickupDate: '', pickupStartTime: '', pickupEndTime: '', shipDate: '', shipTime: '', loaded: true, id: 'G1' });
+  await p.save(); h.wx.showModal = show;
+  assert.ok(modals.some((m) => /没成功/.test(m.content) && /自动补做/.test(m.content)));
+ });
  /* ORDERS5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

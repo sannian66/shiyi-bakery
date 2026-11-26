@@ -827,6 +827,17 @@
       ],
       "for": "运单异常（退签/退回/返回中）告警（fulfillment.transportExceptionAlert，O5-P2-1）",
       "source": "code"
+    },
+    {
+      "collection": "groups",
+      "fields": [
+        {
+          "name": "timesSyncPendingAt",
+          "order": "asc"
+        }
+      ],
+      "for": "改团后订单时间待同步补做（catalog.syncPendingGroupTimes，O5-P2-3）",
+      "source": "code"
     }
   ]
 }

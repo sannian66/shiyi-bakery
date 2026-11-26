@@ -137,7 +137,10 @@ const runTask = {
     const auto = await catalog.autoRestock({ deadline });
     // O4-P2：手动补货没在预算内做完的（补货剩余商品、顺延剩余占用）接着做。
     const manual = await catalog.continueManualRestock({ deadline });
-    return manual ? { ...(auto || {}), manual } : auto;
+    // O5-P2-3：改团后没同步完的订单领取/发货时间补做。
+    const groupTimes = await catalog.syncPendingGroupTimes({ deadline });
+    const out = manual ? { ...(auto || {}), manual } : auto;
+    return groupTimes ? { ...(out || {}), groupTimes } : out;
   },
   changes: (deadline) => changes().maintenance({ deadline }),
   expire: (deadline) => orders.expireJob({ deadline }),

@@ -1,6 +1,6 @@
 // 商品、分类、桌台、开团 —— 顾客侧只读 + 管理侧增删改
 const crypto = require('crypto');
-const { C, _, bad, now, txn, cnDate, cnHM, getDoc, txGet, getAll, getSettings, str, int, cleanContentBlocks, logError } = require('./common');
+const { C, _, bad, now, txn, cnDate, cnHM, getDoc, txGet, getAll, getSettings, str, int, cleanContentBlocks, logError, logFail } = require('./common');
 const { PAID_STATES, lineReservedAt, isOldBatch, lineBatches, takeBatches, liveBatches } = require('./order-model');
 
 const PRODUCT_FIELDS = ['name', 'subtitle', 'description', 'images', 'categoryId', 'dinein', 'pickup', 'delivery', 'mail', 'onSale', 'sort', 'skus'];
@@ -600,7 +600,7 @@ async function saveGroup({ group, requestId }) {
     items, closed: g.closed === undefined ? !!(old && old.closed) : !!g.closed, updatedAt: now(), schemaVersion: 3, // P3-7：没传沿用原值
   };
   if (old) {
-    const before = await txn(async (tx) => {
+    await txn(async (tx) => {
       const current = await txGet(tx, 'groups', g._id);
       if (!current) bad('团购不存在或已删除，请刷新');
       if ((current.items || []).some((i) => i.sold > 0 && !chosenKeys.has(i.productId + '|' + i.skuId))) bad('已有订单的团购商品不能移除');
@@ -611,10 +611,14 @@ async function saveGroup({ group, requestId }) {
       });
       // 截团开关没传时以事务内的当前值为准（与列表上的截团/开团操作并发时不回滚对方）。
       const closed = g.closed === undefined ? !!current.closed : data.closed;
-      await tx.collection('groups').doc(g._id).update({ data: { ...data, closed, items: next } });
-      return current;
+      // P2-3：时间变了在同一事务里记“待同步”（与上次没同步完的字段合并），同步成功后才清；失败由再次保存或定时维护补做。
+      const changed = GROUP_TIME_FIELDS.filter((k) => int(current[k]) !== int(data[k]));
+      const pending = current.timesSyncPendingAt > 0 ? (current.timesSyncFields || []) : [];
+      const fields = GROUP_TIME_FIELDS.filter((k) => changed.includes(k) || pending.includes(k));
+      const mark = changed.length ? { timesSyncPendingAt: now(), timesSyncFields: fields, timesSyncToken: syncToken() } : {};
+      await tx.collection('groups').doc(g._id).update({ data: { ...data, closed, items: next, ...mark } });
     });
-    return { _id: g._id, ...await syncGroupOrderTimes(g._id, before, data) };
+    return { _id: g._id, ...await syncGroupOrderTimes(g._id) };
   }
   if (!str(requestId, 100)) { const r = await C('groups').add({ data: { ...data, joined: 0, createdAt: now() } }); return { _id: r._id }; }
   const id = requestDocId('G', requestId);
@@ -631,13 +635,43 @@ async function saveGroup({ group, requestId }) {
  * 有效截止取两者较晚者。订阅消息需要单独模板与顾客授权，这里不发，由前端提示店员通知顾客。
  */
 const GROUP_TIME_FIELDS = ['pickupStartAt', 'pickupEndAt', 'shipAt'];
-async function syncGroupOrderTimes(groupId, before, data) {
-  const changed = GROUP_TIME_FIELDS.filter((k) => int(before && before[k]) !== int(data[k]));
-  if (!changed.length) return { timesChanged: [], syncedOrders: 0 };
-  const patch = { groupTimesChangedAt: now(), groupTimesChanged: changed };
-  for (const k of changed) patch[k] = int(data[k]);
-  const r = await C('orders').where({ groupId, status: _.in(['unpaid', 'paid']) }).update({ data: patch });
-  return { timesChanged: changed, syncedOrders: int(r && r.stats && r.stats.updated) };
+const syncToken = () => now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+/**
+ * P2-3：按团上的“待同步”标记把团的当前时间写到订单（批量更新本身幂等，可重复执行）。
+ * 成功后在事务内只清掉同一个 token 的标记：同步期间又有新的修改（新 token）时保留，交给下一次。
+ * 失败不抛给店员（团已保存），记 errors 与失败次数，返回 syncPending 让前端提示稍后自动补做。
+ */
+async function syncGroupOrderTimes(groupId) {
+  const g = await getDoc('groups', groupId);
+  const fields = g && g.timesSyncPendingAt > 0 ? GROUP_TIME_FIELDS.filter((k) => (g.timesSyncFields || []).includes(k)) : [];
+  if (!fields.length) return { timesChanged: [], syncedOrders: 0 };
+  const patch = { groupTimesChangedAt: g.timesSyncPendingAt, groupTimesChanged: fields };
+  for (const k of fields) patch[k] = int(g[k]);
+  let r;
+  try {
+    r = await C('orders').where({ groupId, status: _.in(['unpaid', 'paid']) }).update({ data: patch });
+  } catch (e) {
+    await logError('group-times', groupId, e);
+    await C('groups').doc(groupId).update({ data: { timesSyncFails: int(g.timesSyncFails) + 1, timesSyncError: str(e && e.message, 200) } }).catch(logFail('group-times-mark', groupId));
+    return { timesChanged: fields, syncedOrders: 0, syncPending: true };
+  }
+  await txn(async (tx) => {
+    const cur = await txGet(tx, 'groups', groupId);
+    if (cur && cur.timesSyncToken === g.timesSyncToken) await tx.collection('groups').doc(groupId).update({ data: { timesSyncPendingAt: 0, timesSyncFields: [], timesSyncFails: 0, timesSyncError: '' } });
+  });
+  return { timesChanged: fields, syncedOrders: int(r && r.stats && r.stats.updated) };
+}
+/** 定时维护：补做改团后没同步完的订单时间（每轮最多 20 个团，受预算限制）。没有待同步时返回 null。 */
+async function syncPendingGroupTimes({ deadline } = {}) {
+  const list = await C('groups').where({ timesSyncPendingAt: _.gt(0) }).orderBy('timesSyncPendingAt', 'asc').limit(20).get();
+  if (!list.data.length) return null;
+  let groups = 0, orders = 0, failed = 0;
+  for (const g of list.data) {
+    if (deadline && deadline - now() < 3e3) break;
+    const r = await syncGroupOrderTimes(g._id);
+    if (r.syncPending) failed++; else { groups++; orders += r.syncedOrders; }
+  }
+  return { groups, orders, failed };
 }
 
 async function closeGroup({ id, closed }) {
@@ -649,5 +683,5 @@ async function closeGroup({ id, closed }) {
 module.exports = {
   menu, home, groupList, groupDetail, tableInfo, groupState, canPickup, canDeliver,
   adminProducts, saveProduct, adjustProductStock, deleteProduct, restock, autoRestock, continueManualRestock, saveCategory, deleteCategory,
-  tables, saveTable, deleteTable, adminGroups, saveGroup, closeGroup,
+  tables, saveTable, deleteTable, adminGroups, saveGroup, closeGroup, syncPendingGroupTimes,
 };
