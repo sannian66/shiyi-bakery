@@ -719,7 +719,8 @@ async function updateTransport(id, next, fields = {}, eventAt = now()) {
         if (!['refunded', 'cancelled', 'completed'].includes(o.status) && !hasFinancialLock(o)) p.status = next === 'completed' ? 'completed' : 'shipped';
         if (next === 'completed') p.finishedAt = o.finishedAt || now();
         p.logisticsExceptionAt = 0;
-        if (!o.shippedAt && s.fulfillment === 'express') notifications.push({ ...o, ...p });
+        // P2-4：快递首次交寄/签收、跑腿首次骑手取货（in_transit）各通知一次；跑腿直接跳到送达不再补发“已取货”。
+        if (!o.shippedAt && (s.fulfillment === 'express' || next === 'in_transit')) notifications.push({ ...o, ...p });
       } else if (next === 'exception') p.logisticsExceptionAt = o.logisticsExceptionAt || now(); // P2-1：退签/退回/返回中等，首页告警、不自动确认收货
 
       await tx.collection('orders').doc(oid).update({ data: p });

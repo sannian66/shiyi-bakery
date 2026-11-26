@@ -123,3 +123,21 @@ test('O5-P2-1 正常在途的已发货单 10 天后照常自动确认收货', as
   await orders.expireJob({});
   assert.equal((await read('orders', 'c2')).status, 'completed');
 });
+
+// ---------- P2-4 跑腿取货通知 ----------
+test('O5-P2-4 跑腿骑手取货（首次进入配送中）给顾客发一次“已取货”通知，之后送达不重复发', async () => {
+  await order('c3');
+  await dispatch('c3', 'r1');
+  assert.equal(sent.length, 0);
+  platform.status = 3; await poll();
+  assert.deepEqual(sent, [{ kind: 'shipped', orderNo: 'c3', fulfillment: 'courier' }]);
+  platform.status = 4; await poll();
+  assert.equal(sent.length, 1);
+  assert.equal((await read('orders', 'c3')).status, 'completed');
+});
+
+test('O5-P2-4 跑腿通知文案：同城跑腿 / 骑手已取货', () => {
+  const v = notify.valuesOf('shipped', { orderNo: 'x', total: 100, items: [{ name: '卷', qty: 1 }], source: 'menu', fulfillment: 'courier', address }, { shopName: '十一' });
+  assert.equal(v.expressCompany, '同城跑腿');
+  assert.match(v.tip, /骑手已取货/);
+});
