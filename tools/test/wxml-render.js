@@ -56,7 +56,6 @@ function loadWxs(file) {
 function evaluate(expr, scope) {
   const proxy = new Proxy(scope, { has: () => true, get: (t, k) => (k === Symbol.unscopables ? undefined : t[k]) });
   try {
-    // eslint-disable-next-line no-new-func
     return new Function('s', 'with (s) { return (' + expr + '); }')(proxy);
   } catch (e) {
     // 与 WXML 一致：路径上某一级是 undefined/null 时整个表达式取 undefined，不报错
