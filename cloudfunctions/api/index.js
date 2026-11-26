@@ -246,7 +246,10 @@ async function recordTimerDiagnostic(event, ctx) {
 
 // ---------- 内部入口（P2-1：共享密钥） ----------
 // 只接受 payNotify / logisticsNotify / printBridge / fulfillmentWorker 带 INTERNAL_KEY 的调用；带 OPENID 或密钥不对一律 403。
-const internalError = (fallback) => (e) => ({ ok: false, code: e.code || 500, msg: e.code ? e.message : fallback });
+// 评审4-code P2-1：只有 BizError（业务拒绝）把 code 与原文返回给调用方；其余意外异常一律 500 + 固定文案，原因只进 errors。
+const internalError = (fallback) => (e) => (e instanceof BizError ? { ok: false, code: e.code, msg: e.message } : { ok: false, code: 500, msg: fallback });
+/** 内部入口的意外异常写 errors（scope=internal、action；logError 自带 console.error，且不记 event，不会带出 internalKey）。 */
+const logInternal = (action, refId, e) => (e instanceof BizError ? null : logError('internal', refId, e, { action }));
 const INTERNAL = {
   // 打印桥：clientIp 只信带密钥信封里 printBridge 填的平台 IP；未核对密钥（测试环境）一律按同一个桶限流。
   __labelPrinterBridge: async (event, trusted) => {
@@ -261,7 +264,7 @@ const INTERNAL = {
     // 评审3 P2-1：回调带的微信付款时间 time_end 作为查单缺字段时的补充（以查单结果为准）。
     const timeEnd = String(event.timeEnd || '').slice(0, 40);
     try { return await finance().verifyPayment(orderNo, { timeEnd }); } catch (e) {
-      console.error('payNotify verify', e && e.message);
+      await logInternal('__payNotify', orderNo, e);
       return internalError('查单失败，等待微信重试')(e);
     }
   },
@@ -279,6 +282,7 @@ async function handleInternal(event, openid) {
   const check = await auth.checkInternalCall(event, openid);
   if (!check.ok) return { ok: false, code: 403, msg: '仅允许云端内部调用' };
   try { return await INTERNAL[event.action](event, check.trusted); } catch (e) {
+    await logInternal(event.action, event.action, e);
     return internalError(INTERNAL_FALLBACK[event.action] || '履约任务处理失败')(e);
   }
 }
