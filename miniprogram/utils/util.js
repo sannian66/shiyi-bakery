@@ -127,7 +127,13 @@ const requestId = (prefix = 'req') => prefix + '-' + Date.now().toString(36) + M
 
 /** 页面栈上限 10 层：快满时改用 redirectTo，避免 navigateTo 静默失败 */
 const MAX_STACK = 10;
+/** 防连点（评审3-UI P2-2）：同一页面地址 800ms 内重复跳转只打开一次，避免双击“去结算”开出两个结算页 */
+const NAV_GAP = 800;
+let lastNav = { url: '', at: 0 };
 function navigate(url) {
+  const now = Date.now();
+  if (url === lastNav.url && now - lastNav.at < NAV_GAP) return;
+  lastNav = { url, at: now };
   const depth = typeof getCurrentPages === 'function' ? getCurrentPages().length : 0;
   if (depth >= MAX_STACK - 1) return wx.redirectTo({ url });
   wx.navigateTo({ url, fail: () => wx.redirectTo({ url, fail: () => wx.reLaunch({ url }) }) });

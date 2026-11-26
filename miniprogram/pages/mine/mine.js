@@ -1,6 +1,7 @@
 const app = getApp();
 const api = require('../../utils/api');
 const cart = require('../../utils/cart');
+const { navigate } = require('../../utils/util');
 const privacy = require('../../utils/privacy');
 
 Page({
@@ -16,8 +17,8 @@ Page({
   },
 
   goOrders() { wx.switchTab({ url: '/pages/orders/orders' }); },
-  goGroups() { wx.navigateTo({ url: '/pages/groups/groups' }); },
-  goAdmin() { wx.navigateTo({ url: '/admin/index/index' }); },
+  goGroups() { navigate('/pages/groups/groups'); },
+  goAdmin() { navigate('/admin/index/index'); },
   /** 收货地址：选完提示已保存，失败或拒绝授权给引导（评审2-UI #9 #29） */
   address() {
     wx.chooseAddress({
@@ -25,7 +26,7 @@ Page({
       fail: (err) => privacy.explainFail(err, '选择收货地址'),
     });
   },
-  goMember() { wx.navigateTo({ url: '/pages/member/member' }); },
+  goMember() { navigate('/pages/member/member'); },
   call() { this.setData({ contactOpen: true }); },
   closeContact() { this.setData({ contactOpen: false }); },
   openMap() {

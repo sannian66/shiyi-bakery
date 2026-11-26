@@ -1,4 +1,5 @@
 const api = require('../../utils/api');
+const { navigate } = require('../../utils/util');
 const alert = require('../../utils/order-alert');
 
 /** 后台首页轮询待办的间隔（评审2-UI #14） */
@@ -57,7 +58,7 @@ Page({
       else this.setData({ loadError: msg });
     }
   },
-  go(e) { wx.navigateTo({ url: e.currentTarget.dataset.url }); },
+  go(e) { navigate(e.currentTarget.dataset.url); },
   // 暂停接单对顾客立即生效：关闭前确认一次，打开不确认（RU2）
   async toggle(e) {
     const key = e.currentTarget.dataset.key;

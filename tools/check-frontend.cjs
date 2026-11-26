@@ -1321,6 +1321,38 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/order/order.wxml'), 'utf8');
   assert.ok(wxml.includes('支付确认中，请勿重复付款') && wxml.includes('如已扣款请勿重复支付'));
  });
+ await test('UI5 P2-2 结算入口防连点：同一页面 800ms 内重复跳转只打开一次；所有跳转统一走 navigate；结算页回到前台发现托盘已下单清空时转空态、不能再下单', async () => {
+  await withClock(2e12, async (advance) => {
+   const h = harness(), util = h.load(path.join(ROOT, 'utils/util.js'));
+   const navs = () => h.events.filter((x) => x[0] === 'navigate').length;
+   const menu = h.page('pages/menu/menu'); menu.setData({ mode: 'takeout', sum: { count: 2 }, tableId: '', status: { open: true } });
+   menu.checkout(); menu.checkout(); assert.equal(navs(), 1, '双击去结算只开一个结算页');
+   advance(300); menu.checkout(); assert.equal(navs(), 1);
+   advance(900); menu.checkout(); assert.equal(navs(), 2, '过了节流时间可以再进');
+   util.navigate('/pages/order/order?id=a'); util.navigate('/pages/order/order?id=b'); assert.equal(navs(), 4, '不同页面不互相拦');
+   const g = h.page('pages/group/group'); g.id = 'G1'; g.setData({ state: 'active', sum: { count: 1 }, g: { allowedFulfillments: ['express'] } });
+   advance(1000); g.join(); g.join(); assert.equal(navs(), 5, '双击我要接龙只开一次');
+  });
+  for (const file of files(ROOT).filter((f) => f.endsWith('.js') && !f.endsWith(path.join('utils', 'util.js')))) assert.ok(!/wx\.navigateTo\(/.test(fs.readFileSync(file, 'utf8')), path.relative(ROOT, file) + ': 页面跳转请用 util.navigate（防连点、页面栈满兜底）');
+  // 结算页：另一个结算页已下单清空托盘后，回到这页不能再用内存里的旧明细下单
+  const h = harness(), cart = h.load(path.join(ROOT, 'utils/cart.js'));
+  cart.change('takeout', { productId: 'p1', skuId: 's1', name: '可颂', skuName: '默认', price: 1200, image: '', max: null }, 2);
+  h.api(async (a) => (a === 'checkoutQuote' ? { total: 2400, quoteToken: 'q', options: [{ fulfillment: 'pickup', available: true }] } : a === 'wallet' ? { availableBalance: 0 } : {}));
+  const c = h.page('pages/checkout/checkout'); await c.onLoad({ source: 'menu', mode: 'takeout' }); await flush();
+  assert.equal(c.data.lines.length, 1); assert.equal(c.data.quoteReady, true);
+  cart.clear('takeout'); const before = h.calls.length; c.onShow(); await flush();
+  assert.equal(c.data.lines.length, 0, '托盘已清空：结算页转空态'); assert.equal(c.data.quoteReady, false);
+  assert.ok(!h.calls.slice(before).some((x) => x.action === 'checkoutQuote'), '空托盘不再报价');
+  await c.submit(); assert.ok(!h.calls.some((x) => x.action === 'createOrder'), '不能用旧明细下单');
+  assert.ok(h.events.some((x) => x[0] === 'toast' && /托盘已经下单或清空/.test(x[1].title)));
+  // 托盘被改了数量：回到前台按最新托盘重新报价
+  const h3 = harness(), cart3 = h3.load(path.join(ROOT, 'utils/cart.js')); const line = { productId: 'p1', skuId: 's1', name: '可颂', skuName: '默认', price: 1200, image: '', max: null };
+  cart3.change('takeout', line, 2); h3.api(async (a) => (a === 'checkoutQuote' ? { total: 2400, quoteToken: 'q', options: [] } : { availableBalance: 0 }));
+  const c3 = h3.page('pages/checkout/checkout'); await c3.onLoad({ source: 'menu', mode: 'takeout' }); await flush();
+  cart3.change('takeout', line, 1); c3.onShow(); await flush();
+  assert.equal(c3.data.lines[0].qty, 3); assert.equal(c3.data.goods, 3600);
+  assert.equal(h3.calls.filter((x) => x.action === 'checkoutQuote').at(-1).params.items[0].qty, 3);
+ });
  /* UI5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

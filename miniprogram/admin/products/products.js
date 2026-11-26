@@ -1,4 +1,5 @@
 const api = require('../../utils/api');
+const { navigate } = require('../../utils/util');
 
 Page({
   data: { groups: [], categories: [], total: 0, loaded: false, loadError: '', autoRestockTime: '', togglingId: '' },
@@ -25,8 +26,8 @@ Page({
     }
   },
 
-  edit(e) { wx.navigateTo({ url: '/admin/product-edit/product-edit?id=' + e.currentTarget.dataset.id }); },
-  add() { wx.navigateTo({ url: '/admin/product-edit/product-edit' }); },
+  edit(e) { navigate('/admin/product-edit/product-edit?id=' + e.currentTarget.dataset.id); },
+  add() { navigate('/admin/product-edit/product-edit'); },
 
   // 上下架：同一商品处理中不重复提交，并显示处理中（第三轮 UI P3）
   async toggleSale(e) {

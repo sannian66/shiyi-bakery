@@ -9,6 +9,7 @@ const { pickupOptions } = require('../../utils/shop-status');
 const LABELS = { dinein: '堂食', pickup: '到店自取', courier: '跑腿配送', express: '快递邮寄' };
 const requestId = () => 'order-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 const QUOTE_CHANGED = 'QUOTE_CHANGED';
+const cartSig = (ls) => ls.map((l) => l.productId + '|' + l.skuId + '|' + l.qty).join(',');
 /** QUOTE_CHANGED 错误里取新报价：约定 e.data.quote，兼容直接放在 e.data */
 const changedQuoteOf = (e) => { const d = e && e.data; if (!d) return null; if (d.quote && typeof d.quote === 'object') return d.quote; return d.total != null ? d : null; };
 /**
@@ -39,7 +40,8 @@ Page({
     this.token = requestId();
     this.setData({ source, mode, fulfillment, groupId: o.groupId || '', address: postalAddress(wx.getStorageSync('last_address')), ship: normalizeShip(wx.getStorageSync('last_ship') || null), pickupPhone: wx.getStorageSync('pickup_phone') || '' });
     const sum = cart.summary(this.scope); // 本地托盘先读，空托盘立即显示空态
-    this.setData({ lines: sum.lines, goods: sum.total });
+    this.cartSig = cartSig(sum.lines); // 记下打开时的托盘（字符串快照，不受托盘对象原地修改影响）
+    this.setData({ lines: sum.lines.map((l) => ({ ...l })), goods: sum.total });
     await app.ensureLogin();
     this.setData({ settings: app.globalData.settings || {}, tableName: app.globalData.tableName || '' });
     this.updateClock();
@@ -84,7 +86,29 @@ Page({
     if (this.data.source === 'group' && this.data.groupId) return wx.redirectTo({ url: '/pages/group/group?id=' + this.data.groupId });
     wx.switchTab({ url: '/pages/menu/menu' });
   },
-  onShow() { this.updateClock(); if (this.loaded) { this.loadWallet().then(() => this.updateHint()); this.refreshQuote(); } },
+  onShow() {
+    this.updateClock();
+    if (!this.loaded || !this.syncCart()) return;
+    this.loadWallet().then(() => this.updateHint());
+    this.refreshQuote();
+  },
+  /**
+   * 回到前台时核对本地托盘（评审3-UI P2-2）：另一个结算页已下单清空托盘时转空态、不再报价下单；
+   * 托盘数量变了就按最新托盘重新报价。返回托盘是否仍有商品。
+   */
+  syncCart() {
+    const sum = cart.summary(this.scope);
+    if (cartSig(sum.lines) === this.cartSig && sum.lines.length === this.data.lines.length) return true;
+    this.cartSig = cartSig(sum.lines);
+    if (!sum.lines.length) {
+      this.loaded = false; this.quoteSeq = (this.quoteSeq || 0) + 1; clearTimeout(this.quoteTimer);
+      this.setData({ lines: [], goods: 0, quote: null, quoteReady: false, quoting: false });
+      return false;
+    }
+    this.token = requestId(); // 明细变了是新的下单内容
+    this.setData({ lines: sum.lines.map((l) => ({ ...l })), goods: sum.total });
+    return true;
+  },
   /** 余额读取失败时显示“没拿到 · 重试”，不显示 ¥0，也不当成余额不足（第三轮 UI P2）；已有余额时刷新失败保留原值 */
   async loadWallet() {
     try { this.setData({ wallet: await api.call('wallet', {}, { silent: true }), walletError: '' }); }
@@ -186,8 +210,15 @@ Page({
   goRecharge() { navigate('/pages/member/member'); },
   openMap() { const s = this.data.settings; if (s.latitude && s.longitude) wx.openLocation({ latitude: s.latitude, longitude: s.longitude, name: s.shopName, address: s.address }); },
   scanTable() { wx.scanCode({ success: async (r) => { const m = (r.path || r.result || '').match(/scene=([^&]+)/); const scene = m ? parseScene(m[1]) : parseScene(r.result); if (!scene.t) return wx.showToast({ title: '请扫本店桌码', icon: 'none' }); try { const table = await api.call('table', { id: scene.t }); app.globalData.tableId = table._id; app.globalData.tableName = table.name; this.setData({ tableName: table.name }); this.refreshQuote(); } catch (e) { console.error('table', e); } }, fail: (err) => privacy.explainFail(err, '扫码') }); },
+  /** 托盘在别处被改或已下单清空：先同步，不用旧明细下单 */
+  staleCart() {
+    const left = this.syncCart() && this.data.lines.length > 0;
+    if (left && this.loaded) this.refreshQuote();
+    wx.showToast({ title: left ? '托盘有变化，已按最新托盘重新核对费用' : '托盘已经下单或清空，请回去重新挑选', icon: 'none' });
+  },
   async submit() {
     if (this.data.submitting) return;
+    if (this.cartSig != null && (cartSig(cart.summary(this.scope).lines) !== this.cartSig || !this.data.lines.length)) return this.staleCart();
     if (!this.data.quoteReady) return this.explainNotReady();
     if (this.data.method === 'balance' && !this.data.wallet) return wx.showToast({ title: '余额还没拿到，请点“重试”或选微信', icon: 'none' });
     if (this.data.method === 'balance' && this.data.wallet.availableBalance < this.data.quote.total) return wx.showToast({ title: '余额不足，请选微信或先充值', icon: 'none' });

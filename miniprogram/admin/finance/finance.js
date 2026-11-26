@@ -1,5 +1,5 @@
 const api = require('../../utils/api');
-const { money, parseYuan, time, ledgerLabel, refundLabel, cnTs } = require('../../utils/util');
+const { money, parseYuan, time, ledgerLabel, refundLabel, cnTs, navigate } = require('../../utils/util');
 const refundResolve = require('../../utils/refund-resolve');
 const privacy = require('../../utils/privacy');
 const ANOMALY = { payment_missing_ledger: '付款没有入账流水', payment_amount_mismatch: '付款与流水金额不符', refund_missing_ledger: '退款没有流水',
@@ -78,7 +78,7 @@ Page({
     this.setData({ busy: true });
     try { const done = await refundResolve.resolve(r, resolution); if (done) { wx.showToast({ title: refundLabel(done.status), icon: 'none' }); await this.load(); } } catch (err) {} finally { this.setData({ busy: false }); }
   },
-  openOrder(e) { if (e.currentTarget.dataset.id) wx.navigateTo({ url: '/admin/order/order?id=' + e.currentTarget.dataset.id }); },
+  openOrder(e) { if (e.currentTarget.dataset.id) navigate('/admin/order/order?id=' + e.currentTarget.dataset.id); },
   // 逐笔资金核对（默认昨天，北京时间）：付款↔入账流水、退款分配↔退款流水、现金流水↔付款/退款
   async checkFunds() {
     if (this.data.busy) return; this.setData({ busy: true });

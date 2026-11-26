@@ -1,7 +1,7 @@
 const app = getApp();
 const api = require('../../utils/api');
 const cart = require('../../utils/cart');
-const { countdown, cnParts } = require('../../utils/util');
+const { countdown, cnParts, navigate } = require('../../utils/util');
 const { lowest } = require('../../utils/price-range');
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
@@ -101,8 +101,8 @@ Page({
     app.globalData.menuMode = e.currentTarget.dataset.mode;
     wx.switchTab({ url: '/pages/menu/menu' });
   },
-  goGroups() { wx.navigateTo({ url: '/pages/groups/groups' }); },
-  goGroup(e) { wx.navigateTo({ url: '/pages/group/group?id=' + e.currentTarget.dataset.id }); },
+  goGroups() { navigate('/pages/groups/groups'); },
+  goGroup(e) { navigate('/pages/group/group?id=' + e.currentTarget.dataset.id); },
   onHeroChange(e) { this.setData({ heroIndex: Number(e.detail.current) || 0 }); },
   goProduct(e) {
     const products = e.currentTarget.dataset.shelf === 'hero' ? this.data.heroProducts : this.data.featured;
@@ -125,7 +125,7 @@ Page({
     wx.makePhoneCall({ phoneNumber: String(phone), fail: () => {} });
   },
   closeContact() { this.setData({ contactOpen: false }); },
-  goStory() { wx.navigateTo({ url: '/pages/story/story' }); },
+  goStory() { navigate('/pages/story/story'); },
 
   onShareAppMessage() {
     return { title: '十一的面包 · 每天只烤一炉', path: '/pages/index/index' };
