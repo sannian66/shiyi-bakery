@@ -14,7 +14,11 @@ async function awaitingChange() {
   const o = await E.livePaid(1);
   const params = { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 2 }] };
   const preview = await E.changes.previewOrderChange('boss', params);
-  const c = await E.changes.createOrderChange('boss', { ...params, quoteToken: preview.quoteToken, requestId: 'r5-chg' });
+  const c = await E.changes.createOrderChange('boss', {
+    ...params,
+    quoteToken: preview.quoteToken,
+    requestId: 'r5-chg',
+  });
   assert.equal(c.status, 'awaiting_payment');
   return { o, c };
 }
@@ -23,7 +27,10 @@ test('P3-2 被换下的旧补款单到账：不按晚到退回，而是当成本
   const { o, c } = await awaitingChange();
   const oldId = c.paymentId;
   // 模拟顾客已换付款单（switchPayment 的结果）：旧单 cancelled+replacedBy，改单指向新单
-  await E.common.C('payments').doc(oldId).update({ data: { status: 'cancelled', replacedBy: 'PNEW' } });
+  await E.common
+    .C('payments')
+    .doc(oldId)
+    .update({ data: { status: 'cancelled', replacedBy: 'PNEW' } });
   await E.put('payments', 'PNEW', {
     ...E.store().payments[oldId],
     _id: undefined,
@@ -31,7 +38,10 @@ test('P3-2 被换下的旧补款单到账：不按晚到退回，而是当成本
     status: 'unpaid',
     replacedBy: '',
   });
-  await E.common.C('order_changes').doc(c._id).update({ data: { paymentId: 'PNEW' } });
+  await E.common
+    .C('order_changes')
+    .doc(c._id)
+    .update({ data: { paymentId: 'PNEW' } });
   // 旧单在微信侧到账
   E.mock.__state.paidOrders.add(oldId);
   await E.finance.verifyPayment(oldId);

@@ -100,11 +100,56 @@ const REFUND_HEAD =
   '交易时间,公众账号ID,商户号,特约商户号,设备号,微信订单号,商户订单号,用户标识,交易类型,交易状态,付款银行,货币种类,' +
   '应结订单金额,代金券金额,退款申请时间,退款成功时间,微信退款单号,商户退款单号,退款金额,充值券退款金额,退款类型,退款状态,商品名称,商户数据包,手续费,费率,订单金额,申请退款金额';
 const tradeRow = (no, fen) =>
-  ['`x', '`a', '`1', '`m', '`', '`TX' + no, '`' + no, '`o', '`JSAPI', '`SUCCESS', '`CFT', '`CNY', y(fen), '`0.00', '`b', '`', '`0.00', '`0.60%'].join(',');
+  [
+    '`x',
+    '`a',
+    '`1',
+    '`m',
+    '`',
+    '`TX' + no,
+    '`' + no,
+    '`o',
+    '`JSAPI',
+    '`SUCCESS',
+    '`CFT',
+    '`CNY',
+    y(fen),
+    '`0.00',
+    '`b',
+    '`',
+    '`0.00',
+    '`0.60%',
+  ].join(',');
 const refundRow = (payNo, refundNo, fen, state) =>
   [
-    '`x', '`a', '`1', '`m', '`', '`TX' + payNo, '`' + payNo, '`o', '`JSAPI', '`REFUND', '`CFT', '`CNY', y(0), '`0.00',
-    '`申请', '`', '`WX' + refundNo, '`' + refundNo, y(fen), '`0.00', '`ORIGINAL', '`' + state, '`b', '`', '`0.00', '`0.60%', y(fen), y(fen),
+    '`x',
+    '`a',
+    '`1',
+    '`m',
+    '`',
+    '`TX' + payNo,
+    '`' + payNo,
+    '`o',
+    '`JSAPI',
+    '`REFUND',
+    '`CFT',
+    '`CNY',
+    y(0),
+    '`0.00',
+    '`申请',
+    '`',
+    '`WX' + refundNo,
+    '`' + refundNo,
+    y(fen),
+    '`0.00',
+    '`ORIGINAL',
+    '`' + state,
+    '`b',
+    '`',
+    '`0.00',
+    '`0.60%',
+    y(fen),
+    y(fen),
   ].join(',');
 
 module.exports = {
