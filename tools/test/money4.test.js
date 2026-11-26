@@ -166,6 +166,7 @@ test('P2-1 查单不带 time_end 时，回调转发的 time_end 写入 wxPaidAt�
   // payNotify 把微信回调里的 time_end 一并转给 api
   const payNotify = require('../../cloudfunctions/payNotify');
   mock.__state.openid = '';
+  mock.__state.source = 'wx_paycallback'; // 评审5 P3-2：只有真实支付回调链的 time_end 才会被采用
   mock.__state.functionHandler = (p) => api.main(p.data, {}).then((result) => ({ result }));
   const r = await payNotify.main({ outTradeNo: o._id, time_end: wxTimeOf(wxPaidAt) });
   assert.equal(r.errcode, 0);
