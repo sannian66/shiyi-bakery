@@ -1019,6 +1019,16 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/order/order.wxml'), 'utf8');
   assert.ok(/wx:if="\{\{o\.timesChangedText\}\}"/.test(wxml));
  });
+ await test('O4-P2 跑腿被平台取消：后台首页告警可点、列出订单并直达跑腿页；发货页订单标出需重新发单', async () => {
+  const wxml = fs.readFileSync(path.join(ROOT, 'admin/index/index.wxml'), 'utf8');
+  const line = wxml.split('\n').find((l) => /d\.courierCancelled\}\}/.test(l)) || '';
+  assert.ok(/aria-role="button"/.test(line) && /hover-class=/.test(line) && /fulfillment\?kind=courier/.test(line), '告警可点并直达跑腿页');
+  assert.ok(/wx:for="\{\{d\.courierCancelledOrders\}\}"/.test(wxml));
+  const h = harness(); h.api(async () => ({ groups: [], shipments: [], batches: [], availability: {}, carriers: [] }));
+  const p = h.page('admin/fulfillment/fulfillment'); await p.onLoad({ kind: 'courier' });
+  assert.equal(p.data.kind, 'courier');
+  assert.ok(/o\.courierCancelledAt/.test(fs.readFileSync(path.join(ROOT, 'admin/fulfillment/fulfillment.wxml'), 'utf8')));
+ });
  /* ORDERS4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

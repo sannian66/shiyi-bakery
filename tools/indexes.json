@@ -782,6 +782,36 @@
       ],
       "for": "微信对账单按充值单找退款（wxbill，R2 P2-2）",
       "source": "money3"
+    },
+    {
+      "collection": "orders",
+      "fields": [
+        {
+          "name": "courierCancelledAt",
+          "order": "asc"
+        },
+        {
+          "name": "status",
+          "order": "asc"
+        }
+      ],
+      "for": "跑腿被配送平台取消待重新发单告警（fulfillment.courierCancelAlert，O4-P2）",
+      "source": "code"
+    },
+    {
+      "collection": "shipments",
+      "fields": [
+        {
+          "name": "platformCancelledAt",
+          "order": "asc"
+        },
+        {
+          "name": "state",
+          "order": "asc"
+        }
+      ],
+      "for": "平台已取消但订单暂不能退回待配送的运单告警（fulfillment.courierCancelAlert，O4-P2）",
+      "source": "code"
     }
   ]
 }
