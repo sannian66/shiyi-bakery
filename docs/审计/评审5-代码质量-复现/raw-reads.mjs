@@ -9,10 +9,25 @@ const eslint = new ESLint({
     rules: {
       'no-restricted-syntax': [
         'warn',
-        { selector: "CallExpression[callee.property.name='get'][callee.object.type='CallExpression'][callee.object.callee.property.name='doc']", message: 'RAW_DOC_GET' },
-        { selector: "CallExpression[callee.property.name='get'][callee.object.type='CallExpression'][callee.object.callee.property.name=/^(where|orderBy|limit|skip|field)$/]", message: 'QUERY_GET' },
-        { selector: "CallExpression[callee.property.name='catch'] > ArrowFunctionExpression[params.length=0]", message: 'CATCH_NO_PARAM' },
-        { selector: "CallExpression[callee.property.name='catch'] > ArrowFunctionExpression[params.length=1][body.type!='BlockStatement']", message: 'CATCH_EXPR' },
+        {
+          selector:
+            "CallExpression[callee.property.name='get'][callee.object.type='CallExpression'][callee.object.callee.property.name='doc']",
+          message: 'RAW_DOC_GET',
+        },
+        {
+          selector:
+            "CallExpression[callee.property.name='get'][callee.object.type='CallExpression'][callee.object.callee.property.name=/^(where|orderBy|limit|skip|field)$/]",
+          message: 'QUERY_GET',
+        },
+        {
+          selector: "CallExpression[callee.property.name='catch'] > ArrowFunctionExpression[params.length=0]",
+          message: 'CATCH_NO_PARAM',
+        },
+        {
+          selector:
+            "CallExpression[callee.property.name='catch'] > ArrowFunctionExpression[params.length=1][body.type!='BlockStatement']",
+          message: 'CATCH_EXPR',
+        },
       ],
     },
   },
@@ -22,12 +37,18 @@ const by = {};
 for (const r of res) {
   const rel = path.relative(ROOT, r.filePath);
   if (/node_modules/.test(rel)) continue;
-  for (const m of r.messages) if (m.ruleId === 'no-restricted-syntax' && /^[A-Z_]+$/.test(m.message)) (by[m.message] ||= []).push(`${rel}:${m.line}`);
+  for (const m of r.messages)
+    if (m.ruleId === 'no-restricted-syntax' && /^[A-Z_]+$/.test(m.message))
+      (by[m.message] ||= []).push(`${rel}:${m.line}`);
 }
 for (const [k, v] of Object.entries(by)) {
   console.log(`\n${k}: ${v.length}`);
   const files = {};
   v.forEach((x) => (files[x.split(':')[0]] = (files[x.split(':')[0]] || 0) + 1));
-  console.log(Object.entries(files).map(([f, n]) => `${f}(${n})`).join('，'));
+  console.log(
+    Object.entries(files)
+      .map(([f, n]) => `${f}(${n})`)
+      .join('，'),
+  );
   if (k !== 'QUERY_GET') console.log(v.join('\n'));
 }

@@ -5,15 +5,22 @@ const fs = require('fs');
 const path = require('path');
 const s = fs.readFileSync(path.join(__dirname, '../../../tools/check-frontend.cjs'), 'utf8');
 const starts = [...s.matchAll(/\n\s*(?:await\s+)?test\(\s*\n?\s*(['`])([^'`]+)\1/g)].map((m) => [m.index, m[2]]);
-let beh = 0, txt = 0, other = 0;
+let beh = 0,
+  txt = 0,
+  other = 0;
 const textOnly = [];
 starts.forEach(([at, name], i) => {
   const body = s.slice(at, i + 1 < starts.length ? starts[i + 1][0] : s.length);
-  const behavior = /harness\(|load(Page|Component|App|Module|Util)\w*\(|launchApp|\bpage\.\w+\(|instance\.|\.onLoad\(|\.onShow\(|runPage|mount\(|vm\.run/.test(body);
+  const behavior =
+    /harness\(|load(Page|Component|App|Module|Util)\w*\(|launchApp|\bpage\.\w+\(|instance\.|\.onLoad\(|\.onShow\(|runPage|mount\(|vm\.run/.test(
+      body,
+    );
   const text = /\.(test|match|includes)\(|assert\.(match|doesNotMatch)\(/.test(body);
   if (behavior) beh++;
-  else if (text) { txt++; textOnly.push(name); }
-  else other++;
+  else if (text) {
+    txt++;
+    textOnly.push(name);
+  } else other++;
 });
 console.log(`check-frontend 用例 ${starts.length}：行为型 ${beh}，纯文本断言 ${txt}，其他（JSON/包体/结构）${other}`);
 console.log(textOnly.map((n) => '  - ' + n).join('\n'));

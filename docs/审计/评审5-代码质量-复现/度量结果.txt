@@ -1,0 +1,156 @@
+# 评审5 度量结果（c285b99，2026-11-26T14:56:21Z）
+
+## cloudfunctions: 函数 2298 个；圈复杂度 中位 1 / P90 7 / 最高 25；CC>15 75 个，CC>20 26 个；函数行数 P90 21 / 最长 104；>80行 7 个，>120行 0 个
+Top 12 圈复杂度：
+  25	32行	cloudfunctions/api/lib/finance/maintenance.js:140	Async function 'maintenance
+  25	?行	cloudfunctions/api/lib/finance/refund-engine.js:67	Async arrow function
+  25	41行	cloudfunctions/api/lib/finance/refund-engine.js:326	Async function 'processAllocation
+  25	71行	cloudfunctions/api/lib/fulfillment.js:80	Function 'buildMergeGroups
+  25	41行	cloudfunctions/api/lib/fulfillment.js:156	Function 'configReady
+  25	40行	cloudfunctions/api/lib/fulfillment.js:1762	Async function 'handleKuaidiCallback
+  25	56行	cloudfunctions/api/lib/funds-notify.js:71	Async function 'maintain
+  25	29行	cloudfunctions/api/lib/orders.js:83	Function 'cleanAddress
+  25	32行	cloudfunctions/api/lib/pay.js:264	Function 'refundStatusOf
+  25	73行	cloudfunctions/api/lib/wxbill.js:181	Async function 'reconcileDay
+  25	63行	cloudfunctions/api/lib/wxbill.js:329	Async function 'wechatBillReconcile
+  24	26行	cloudfunctions/api/lib/admin.js:194	Async function 'recordJoinFail
+Top 10 函数长度：
+  104行	CC23	cloudfunctions/api/lib/finance/payments.js:407	Async function 'payRecord
+  103行	CC14	cloudfunctions/api/lib/admin.js:533	Async function 'stats
+  93行	CC5	cloudfunctions/api/lib/changes.js:276	Async function 'createOrderChange
+  93行	CC9	cloudfunctions/api/lib/finance/alerts.js:80	Async function 'fundsAlerts
+  92行	CC5	cloudfunctions/api/lib/finance/shipping-refunds.js:70	Async function 'refundMergedShipping
+  90行	CC3	cloudfunctions/api/lib/fulfillment.js:1460	Async function 'returnShipment
+  84行	CC17	cloudfunctions/api/lib/fulfillment.js:715	Async function 'fulfillmentOrders
+  80行	CC3	cloudfunctions/api/lib/admin.js:400	Async function 'dashboard
+  78行	CC?	cloudfunctions/api/lib/changes.js:286	
+  78行	CC21	cloudfunctions/api/lib/changes.js:491	Async function 'maintenance
+>300 行文件 15 个：cloudfunctions/api/lib/fulfillment.js(1949)，cloudfunctions/api/lib/catalog.js(1187)，cloudfunctions/api/lib/admin.js(981)，cloudfunctions/api/lib/orders.js(955)，cloudfunctions/api/lib/changes.js(589)，cloudfunctions/api/lib/finance/payments.js(565)，cloudfunctions/api/lib/common.js(541)，cloudfunctions/api/lib/finance/refund-engine.js(512)，cloudfunctions/api/index.js(495)，cloudfunctions/api/lib/finance/refunds.js(453)，cloudfunctions/api/lib/wxbill.js(446)，cloudfunctions/api/lib/pay.js(404)，cloudfunctions/api/lib/label-printing.js(399)，cloudfunctions/api/lib/finance/reconcile.js(355)，cloudfunctions/api/lib/payment-issues.js(333)
+最深嵌套：cloudfunctions/api/lib/catalog.js(5)，cloudfunctions/api/lib/finance/payments.js(4)，cloudfunctions/api/lib/stock.js(4)，cloudfunctions/api/index.js(3)，cloudfunctions/api/lib/changes.js(3)
+
+## miniprogram: 函数 1650 个；圈复杂度 中位 1 / P90 5 / 最高 24；CC>15 19 个，CC>20 5 个；函数行数 P90 13 / 最长 92；>80行 1 个，>120行 0 个
+Top 12 圈复杂度：
+  24	57行	miniprogram/admin/label-printer/label-printer.js:62	Async method 'load
+  24	25行	miniprogram/utils/util.js:122	Function 'statusText
+  22	36行	miniprogram/pages/order/order.js:97	Async method 'load
+  21	27行	miniprogram/pages/order/order.js:238	Async method 'poll
+  21	39行	miniprogram/utils/upload.js:54	Async function 'uploadImages
+  20	62行	miniprogram/admin/finance/finance.js:73	Async method 'load
+  20	76行	miniprogram/admin/group-edit/group-edit.js:263	Async method 'save
+  20	34行	miniprogram/utils/util.js:160	Function 'decorateOrder
+  19	92行	miniprogram/admin/group-edit/group-edit.js:71	Async method 'onLoad
+  19	22行	miniprogram/pages/checkout/checkout.js:227	Method 'updateHint
+  19	33行	miniprogram/pages/checkout/checkout.js:516	Async method 'placeOrder
+  17	38行	miniprogram/admin/order/order.js:46	Async method 'load
+Top 10 函数长度：
+  92行	CC19	miniprogram/admin/group-edit/group-edit.js:71	Async method 'onLoad
+  76行	CC20	miniprogram/admin/group-edit/group-edit.js:263	Async method 'save
+  71行	CC14	miniprogram/admin/settings/settings.js:360	Async method 'save
+  62行	CC20	miniprogram/admin/finance/finance.js:73	Async method 'load
+  57行	CC24	miniprogram/admin/label-printer/label-printer.js:62	Async method 'load
+  51行	CC15	miniprogram/admin/order/order.js:428	Async method 'submitChange
+  51行	CC5	miniprogram/pages/index/index.js:110	Method 'apply
+  45行	CC6	miniprogram/admin/group-summary/group-summary.js:71	Async method 'refundMerged
+  44行	CC15	miniprogram/admin/order/order.js:267	Async method 'submitRefund
+  43行	CC17	miniprogram/utils/pay.js:20	Async function 'perform
+>300 行文件 9 个：miniprogram/admin/order/order.js(582)，miniprogram/pages/checkout/checkout.js(575)，miniprogram/admin/fulfillment/fulfillment.js(439)，miniprogram/admin/settings/settings.js(434)，miniprogram/pages/menu/menu.js(422)，miniprogram/pages/order/order.js(414)，miniprogram/admin/finance/finance.js(409)，miniprogram/admin/group-edit/group-edit.js(365)，miniprogram/admin/orders/orders.js(334)
+最深嵌套：miniprogram/utils/upload.js(4)，miniprogram/admin/finance/finance.js(3)，miniprogram/admin/fulfillment/fulfillment.js(3)，miniprogram/admin/group-edit/group-edit.js(3)，miniprogram/admin/index/index.js(3)
+
+参数≥5 的函数：cloudfunctions/api/lib/admin.js:194 Async function 'recordJoinFail(6)；cloudfunctions/api/lib/catalog.js:696 Async function 'logSkuChanges(6)；cloudfunctions/api/lib/stock.js:49 Async function 'adjustGroupStock(6)；cloudfunctions/api/lib/wxbill.js:299 Async function 'checkLocal(6)；cloudfunctions/api/lib/admin.js:566 Arrow function(5)；cloudfunctions/api/lib/catalog.js:436 Function 'carryLines(5)；cloudfunctions/api/lib/changes.js:62 Function 'keepOriginalPricing(5)；cloudfunctions/api/lib/changes.js:137 Async function 'changeLinesIn(5)
+
+finance 门面导出 57 个
+生产代码不用、只有测试用 4 个：requireAdmin(1)，requireOwner(1)，publicRefund(1)，backoff(2)
+生产与测试都不用 11 个：money，isOwnerOperator，assertRefundAllowed，releaseStaffCharge，userIn，saveUser，publicLedgerRow，changeConsumption，hasStarted，publicPayment，processShippingRefundBatch
+
+cloudfunctions/api/lib/admin.js：inviteWeakness，OWNER_SETTINGS
+cloudfunctions/api/lib/auth.js：INTERNAL_KEY_ENV，INTERNAL_ACTIONS，INTERNAL_SOURCE，isPayCallbackChain
+cloudfunctions/api/lib/change-commit.js：CHANGE_RETRY_MAX_MS，commitBackoff
+cloudfunctions/api/lib/common.js：cleanOpeningHours，cleanMemberLevels
+cloudfunctions/api/lib/funds-notify.js：diff
+cloudfunctions/api/lib/integrations/kuaidi100.js：createPayload
+cloudfunctions/api/lib/label-printing.js：limiterIdOf
+cloudfunctions/api/lib/media.js：UPLOAD_DIRS，THUMB_DIRS，COVER_DIRS，CDN_HOST_SUFFIXES，readImage
+cloudfunctions/api/lib/notify.js：shapeOf
+cloudfunctions/api/lib/order-model.js：FULFILLMENTS，modeOf，BUSY_MESSAGE
+cloudfunctions/api/lib/orders.js：selectionOf，verifyAndMarkPaid，customerRefund，CUSTOMER_ORDER_FIELDS，unpaidSlotId
+cloudfunctions/api/lib/pay.js：currentEnv，mockEnvAllowed，wxTime，refundDesc，summarize
+cloudfunctions/api/lib/stock.js：reservationTimes，returnBatches，returnsWholeOrder
+合计 35 个导出在本文件之外没有任何引用
+
+
+CATCH_EXPR: 8
+cloudfunctions/api/index.js(2)，cloudfunctions/api/lib/finance/maintenance.js(3)，cloudfunctions/api/lib/finance/refund-engine.js(1)，cloudfunctions/api/lib/notify.js(2)
+cloudfunctions/api/index.js:347
+cloudfunctions/api/index.js:355
+cloudfunctions/api/lib/finance/maintenance.js:65
+cloudfunctions/api/lib/finance/maintenance.js:74
+cloudfunctions/api/lib/finance/maintenance.js:170
+cloudfunctions/api/lib/finance/refund-engine.js:356
+cloudfunctions/api/lib/notify.js:176
+cloudfunctions/api/lib/notify.js:181
+
+QUERY_GET: 52
+cloudfunctions/api/lib/admin.js(3)，cloudfunctions/api/lib/catalog.js(5)，cloudfunctions/api/lib/changes.js(4)，cloudfunctions/api/lib/common.js(2)，cloudfunctions/api/lib/finance/ledger.js(3)，cloudfunctions/api/lib/finance/maintenance.js(5)，cloudfunctions/api/lib/finance/payments.js(1)，cloudfunctions/api/lib/finance/reconcile.js(4)，cloudfunctions/api/lib/finance/refunds.js(2)，cloudfunctions/api/lib/finance/topups.js(2)，cloudfunctions/api/lib/finance/views.js(2)，cloudfunctions/api/lib/fulfillment.js(10)，cloudfunctions/api/lib/label-printing.js(2)，cloudfunctions/api/lib/orders.js(2)，cloudfunctions/api/lib/payment-issues.js(3)，cloudfunctions/api/lib/wxbill.js(2)
+
+RAW_DOC_GET: 2
+cloudfunctions/api/lib/common.js(2)
+cloudfunctions/api/lib/common.js:105
+cloudfunctions/api/lib/common.js:116
+
+check-frontend 用例 126：行为型 106，纯文本断言 13，其他（JSON/包体/结构）7
+  - 原手绘 hero.png 只作素材保留：页面不引用，打包时排除（只用派生的 hero-logo.png）
+  - sitemap 只收录公开页面，后台与交易页不收录
+  - RU4/RU21 读屏最小集：stepper、弹层、底栏、自绘复选、选择项都有语义
+  - RU5/RU10–12/RU25 令牌、对比度、点按反馈与 WXML 可维护性静态规则
+  - 评审2-UI #12/#19/#20/#25/#30 兼容与可达性静态规则：无 inset、顾客页关键布局不用 flex gap、热区、读屏语义、弹层拦拖动、后台无内联间距
+  - 长文本与小屏：全局可断长串，订单号/运单号在两端对齐行里可收缩换行，动态名字单行处有省略
+  - 第三轮UI P3 无障碍：所有 <image> 要么 aria-hidden（装饰/与文字重复），要么有 aria-label（二维码、封面、可点图）
+  - 第三轮UI P3 布局：订单号/对账引用等无空格长串可换行，不撑出屏幕；资金页订单号写明可点按复制
+  - O5-P2-1 运单异常：后台首页告警列出订单并可点进订单详情；发货页订单标出运单异常
+  - O5-P2-2A 改单预览显示满减口径提示（退过款的订单保留原分摊优惠）
+  - UI5 P3-4/5 对比度：“确认并付款”报价未就绪不再整体降透明度（虚线描边、文字 ≥4.5:1）；说明色 --muted 在纸底 2 色上也 ≥4.5:1
+  - UI5 P3-24 后台风格：提示不用 ⚠/☎ 等 emoji（改“注意”小印章、“拨打”文字），首页轮播排序用 .op 文字操作而非原生灰按钮
+  - UI6 P3-8 后台资金页“查看订单”用 .op 链接色和 88rpx 热区，不再是小号灰字
+
+OK    cloudfunctions/api/lib/admin.js:420	where.orderBy(paidAt).orderBy(_id)
+OK    cloudfunctions/api/lib/admin.js:525	where.orderBy(createdAt).orderBy(_id)
+OK    cloudfunctions/api/lib/admin.js:835	where.orderBy(paidAt).orderBy(_id)
+OK    cloudfunctions/api/lib/auth.js:8	where.orderBy(_id)
+OK    cloudfunctions/api/lib/catalog.js:76	orderBy(_id)
+OK    cloudfunctions/api/lib/catalog.js:77	where.orderBy(_id)
+OK    cloudfunctions/api/lib/catalog.js:247	orderBy(_id)
+OK    cloudfunctions/api/lib/catalog.js:248	orderBy(_id)
+OK    cloudfunctions/api/lib/catalog.js:371	orderBy(_id)
+OK    cloudfunctions/api/lib/catalog.js:894	where.orderBy(_id)
+OK    cloudfunctions/api/lib/catalog.js:1065	orderBy(_id)
+NONE  cloudfunctions/api/lib/common.js:130	
+OK    cloudfunctions/api/lib/wxbill.js:142	where.orderBy(paidAt).orderBy(_id)
+OK    cloudfunctions/api/lib/wxbill.js:158	where.orderBy(finishedAt).orderBy(_id)
+OK    cloudfunctions/api/lib/finance/ledger.js:22	where.orderBy(createdAt).orderBy(_id)
+OK    cloudfunctions/api/lib/finance/reconcile.js:20	where.orderBy(createdAt).orderBy(_id)
+OK    cloudfunctions/api/lib/finance/reconcile.js:148	where.orderBy(paidAt).orderBy(_id)
+OK    cloudfunctions/api/lib/finance/reconcile.js:175	where.orderBy(finishedAt).orderBy(_id)
+OK    cloudfunctions/api/lib/finance/reconcile.js:232	where.orderBy(_id)
+OK    cloudfunctions/api/lib/finance/reconcile.js:250	where.orderBy(createdAt).orderBy(_id)
+Clone found (javascript):
+ - miniprogram/pages/group/group.js [29:2 - 42:3] (13 lines, 118 tokens)
+   miniprogram/pages/groups/groups.js [19:6 - 31:5]
+
+Clone found (javascript):
+ - miniprogram/admin/finance/finance.js [285:2 - 298:53] (13 lines, 137 tokens)
+   miniprogram/admin/order/order.js [89:8 - 102:5]
+
+Clone found (javascript):
+ - cloudfunctions/api/lib/wxbill.js [84:7 - 99:6] (15 lines, 167 tokens)
+   cloudfunctions/api/lib/finance/reconcile.js [130:5 - 144:6]
+
+┌────────────┬────────────────┬─────────────┬──────────────┬──────────────┬──────────────────┬───────────────────┐
+│ Format     │ Files analyzed │ Total lines │ Total tokens │ Clones found │ Duplicated lines │ Duplicated tokens │
+├────────────┼────────────────┼─────────────┼──────────────┼──────────────┼──────────────────┼───────────────────┤
+│ javascript │ 93             │ 18405       │ 237291       │ 3            │ 41 (0.22%)       │ 422 (0.18%)       │
+├────────────┼────────────────┼─────────────┼──────────────┼──────────────┼──────────────────┼───────────────────┤
+│ Total:     │ 93             │ 18405       │ 237291       │ 3            │ 41 (0.22%)       │ 422 (0.18%)       │
+└────────────┴────────────────┴─────────────┴──────────────┴──────────────┴──────────────────┴───────────────────┘
+Found 3 clones.
+JSON report saved to /tmp/r5-jscpd/jscpd-report.json
+Detection time:: 3.530s
