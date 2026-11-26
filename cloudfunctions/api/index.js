@@ -135,6 +135,7 @@ const OWNER_ONLY = new Set([
 // 云函数最长 60 秒：总预算 50 秒，每个子任务开始前检查剩余时间；没轮到的子任务记下来，下一轮排在最前面。
 const TIMER_BUDGET_MS = 50e3;
 const TASK_MIN_MS = 5e3;     // 剩余不足 5 秒就不再开新的子任务
+const LAZY_MAINTENANCE_ACTIONS = new Set(['dashboard']); // 评审3 P3-17：兜底维护只在打开后台首页时做
 const LAZY_BUDGET_MS = 20e3; // 管理页兜底只占用很短时间，不拖慢店员操作；至少容得下一笔查单+关单（2×8 秒，R2 P3-6）
 // 先释放超时单和超时改单的库存，再按每日数量补货（与原顺序一致），资金维护与对账最后。
 const MAINTENANCE_TASKS = ['changes', 'expire', 'restock', 'finance', 'labels'];
@@ -280,8 +281,9 @@ async function resolveAction(action, openid) {
   if (!own(ADMIN, action)) throw new BizError('未知操作：' + String(action).slice(0, 40), 404);
   if (!(await auth.isAdmin(openid))) throw new BizError('没有管理权限', 403);
   if (OWNER_ONLY.has(action)) await auth.requireOwner(openid);
-  // 店员打开管理页时顺带处理（触发器没上传时的兜底）；兜底失败不影响店员本次操作
-  try { await lazyMaintenance(); } catch (e) { await logError('maintenance', 'lazy', e, { action: 'maintenance:lazy' }); }
+  // 店员打开后台首页时顺带处理（触发器没上传时的兜底）；兜底失败不影响店员本次操作。
+  // 评审3 P3-17：只挂在 dashboard 上，改单、退款、核销等操作不再被最多 20 秒的兜底拖慢。
+  if (LAZY_MAINTENANCE_ACTIONS.has(action)) try { await lazyMaintenance(); } catch (e) { await logError('maintenance', 'lazy', e, { action: 'maintenance:lazy' }); }
   return ADMIN[action];
 }
 const CLIENT_CODES = [400, 401, 403, 404];

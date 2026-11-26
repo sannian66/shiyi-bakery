@@ -97,10 +97,12 @@ test('用户请求意外 500：返回通用提示，写 errors（scope=api、act
 
 test('管理页兜底维护失败也写 errors（scope=maintenance、refId=lazy），不影响店员本次操作', async () => {
   const realGet = mock.__state.getHook;
-  mock.__state.getHook = (coll, id) => (coll === 'counters' && id === 'timer' ? new Error('timer read boom') : null);
+  // 评审3 P3-17：兜底维护只挂在后台首页 dashboard 上；让抢占维护的读失败
+  delete (store().counters || {}).timer;
+  mock.__state.getHook = (coll, id) => (coll === 'counters' && id === 'maintenance' ? new Error('timer read boom') : null);
   try {
     as('staff');
-    const r = await call('products');
+    const r = await call('dashboard');
     assert.equal(r.ok, true);
     const rows = errorsOf('maintenance').filter((e) => e.refId === 'lazy');
     assert.equal(rows.length, 1); assert.equal(rows[0].action, 'maintenance:lazy'); assert.match(rows[0].msg, /timer read boom/);

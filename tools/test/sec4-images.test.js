@@ -81,3 +81,11 @@ test('评审3 P3-12：首页今日营业额、开团汇总读到上限时返回�
   delete orders.T0;
   assert.equal((await call('dashboard')).data.todayTruncated, false);
 });
+
+test('评审3 P3-17：触发器停了时，只有打开后台首页（dashboard）才做兜底维护，其他店员操作不被拖慢', async () => {
+  delete store().counters.timer; // 触发器没在跑
+  await call('products');
+  assert.ok(!(store().counters || {}).maintenance, '普通后台操作不做兜底维护');
+  await call('dashboard');
+  assert.ok(store().counters.maintenance && store().counters.maintenance.at > 0, '后台首页做一次兜底维护');
+});
