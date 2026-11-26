@@ -257,7 +257,7 @@ function pendingWhere(kind) {
 async function dashboard() {
   const start = cnDayStart();
   const [today, pendingDinein, pendingDelivery, pendingShip, unpaid, secret, beat, testCount,
-    authAlerts, maintenanceState, keyMissing, courier] = await Promise.all([
+    authAlerts, maintenanceState, keyMissing, courier, transport] = await Promise.all([
     getAllCapped(C('orders').where({ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']), mock: _.neq(true), transactionId: _.neq('MOCK') }).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), Infinity),
     C('orders').where(pendingWhere('instore')).count(),
     C('orders').where(pendingWhere('courier')).count(),
@@ -270,6 +270,7 @@ async function dashboard() {
     getDoc('counters', 'maintenance-state'),
     auth.internalKeyMissing(),
     require('./fulfillment').courierCancelAlert(),
+    require('./fulfillment').transportExceptionAlert(),
   ]);
   const todayOrders = today.rows;
   const income = todayOrders.reduce((s, o) => s + netReceived(o), 0);
@@ -293,6 +294,7 @@ async function dashboard() {
     // 评审3 P2-9：心跳正常不等于维护成功；某个子任务连续失败达到阈值单独提醒“维护任务异常”
     maintenanceAlerts: maintenanceAlerts(maintenanceState),
     ...courier, // O4-P2：跑腿被配送平台取消、待重新发单
+    ...transport, // O5-P2-1：退签/退回/返回中等运单异常
   };
 }
 

@@ -35,6 +35,68 @@ function batchOf(line, batches, qty) {
   const { reservations, ...rest } = line;
   return { ...rest, qty, ...(batches ? { batches } : {}) };
 }
+const lineKey = (l) => l.productId + '|' + l.skuId;
+const remainingQty = (l) => l.qty - (l.refundedQty || 0);
+/** 改单后的商品与原订单剩余商品完全一样（只改备注/地址）。 */
+function goodsUnchanged(o, lines) {
+  const remaining = new Map(o.items.filter((l) => remainingQty(l) > 0).map((l) => [lineKey(l), remainingQty(l)]));
+  return lines.length === remaining.size && lines.every((l) => remaining.get(lineKey(l)) === l.qty);
+}
+/**
+ * O5-P2-2（备注/地址部分）：商品没变时沿用原行已分摊的优惠（剩余净额 = 原行净额 − 已退金额），
+ * 运费按原下单商品额判断包邮/免配送门槛；只改备注时运费不动，改地址时按新地址重算配送档位。
+ * 这样部分退款后单纯改备注/地址不会因剩余商品不够满减或免配送门槛而向顾客要补款（与退款按行保留分摊优惠的口径一致）。
+ */
+function keepOriginalPricing(o, nextBill, selection, nextAddress, sameAddress) {
+  const original = new Map(o.items.map((l) => [lineKey(l), l]));
+  nextBill.items = nextBill.items.map((l) => {
+    const prev = original.get(lineKey(l));
+    const lineNet = prev.netAmount === undefined ? prev.price * prev.qty - (prev.discountAmount || 0) : prev.netAmount;
+    const goods = l.price * l.qty, net = Math.min(goods, Math.max(0, lineNet - (prev.refundedAmount || 0)));
+    return { ...l, goodsAmount: goods, discountAmount: goods - net, netAmount: net };
+  });
+  nextBill.goodsAmount = nextBill.items.reduce((s, l) => s + l.goodsAmount, 0);
+  nextBill.discountAmount = nextBill.items.reduce((s, l) => s + l.discountAmount, 0);
+  if (nextBill.discountAmount > 0 && !nextBill.promotion && o.promotion) Object.assign(nextBill, { promotion: o.promotion, discountLabel: o.discountLabel || '' });
+  if (['courier', 'express'].includes(selection.fulfillment)) {
+    if (sameAddress) nextBill.shippingFee = o.shippingFee || 0;
+    else {
+      const basis = orders.bill(o.items, o.pricingPolicy, selection, nextAddress);
+      nextBill.shippingFee = basis.shippingFee; nextBill.delivery = basis.delivery || nextBill.delivery;
+    }
+  }
+  nextBill.total = nextBill.goodsAmount - nextBill.discountAmount + nextBill.shippingFee;
+}
+const yuan = (cents) => (cents / 100).toFixed(2).replace(/\.00$/, '');
+/**
+ * O5-P2-2 满减口径 A（店主未最终确认，单独提交便于回退）：订单退过商品后再改商品时，
+ * 仍保留的那几件沿用原行已分摊的优惠（按件数比例取剩余优惠），新增/加量部分按原活动规则：
+ * 整单优惠 = max(按规则重算的满减, 保留件的已分摊优惠)，后者不超过原订单优惠。
+ * 这样不会因为退款后剩余商品不够门槛而向顾客追补款；减掉的商品按分摊后的净额退，与退款口径一致。
+ * 没退过款的订单不受影响（仍按原活动规则重算，CLAUDE.md 约定）。返回给店员的提示，没调整时返回空串。
+ */
+function retainRefundedDiscount(o, nextBill) {
+  if (!o.items.some((l) => (l.refundedQty || 0) > 0)) return '';
+  const original = new Map(o.items.map((l) => [lineKey(l), l]));
+  const kept = nextBill.items.map((l) => {
+    const prev = original.get(lineKey(l)), left = prev ? remainingQty(prev) : 0;
+    if (!prev || left <= 0) return 0;
+    const lineNet = prev.netAmount === undefined ? prev.price * prev.qty - (prev.discountAmount || 0) : prev.netAmount;
+    const leftDiscount = Math.max(0, prev.price * left - Math.max(0, lineNet - (prev.refundedAmount || 0)));
+    return Math.floor(leftDiscount * Math.min(l.qty, left) / left);
+  });
+  const keptDiscount = Math.min(kept.reduce((s, n) => s + n, 0), o.discountAmount || 0);
+  const rule = nextBill.discountAmount;
+  if (keptDiscount <= rule) return '';
+  nextBill.items = nextBill.items.map((l, i) => {
+    const goods = l.price * l.qty, d = Math.min(goods, kept[i]);
+    return { ...l, goodsAmount: goods, discountAmount: d, netAmount: goods - d };
+  });
+  nextBill.discountAmount = nextBill.items.reduce((s, l) => s + l.discountAmount, 0);
+  if (!nextBill.promotion && o.promotion) Object.assign(nextBill, { promotion: o.promotion, discountLabel: o.discountLabel || '' });
+  nextBill.total = nextBill.goodsAmount - nextBill.discountAmount + nextBill.shippingFee;
+  return `本单退过商品：保留商品沿用原满减分摊优惠 ¥${yuan(nextBill.discountAmount)}（按剩余商品重算为 ¥${yuan(rule)}），不向顾客追补`;
+}
 async function previewIn(tx, params) {
   const o = await finance.read(tx, 'orders', params.id); assertEditable(o);
   const selection = orders.orderShape(o);
@@ -59,6 +121,8 @@ async function previewIn(tx, params) {
   if (['courier', 'express'].includes(selection.fulfillment)) nextAddress = orders.cleanAddress(params.address === undefined ? o.address : params.address, selection.fulfillment);
   const nextBill = orders.bill(lines, o.pricingPolicy, selection, nextAddress);
   if (!lines.length) { nextBill.shippingFee = 0; nextBill.total = 0; }
+  else if (goodsUnchanged(o, lines)) keepOriginalPricing(o, nextBill, selection, nextAddress, params.address === undefined);
+  const promotionNote = lines.length ? retainRefundedDiscount(o, nextBill) : '';
   const before = new Map(o.items.map((l) => [l.productId + '|' + l.skuId, { ...l, qty: l.qty - (l.refundedQty || 0) }]));
   const after = new Map(lines.map((l) => [l.productId + '|' + l.skuId, l]));
   const reservedItems = [], returnedItems = [];
@@ -77,7 +141,7 @@ async function previewIn(tx, params) {
   const untimed = ({ reservedAt, reservations, ...l }) => ({ ...l, batches: (reservations || []).map((b) => b.qty) });
   const priced = { ...nextBill, items: (nextBill.items || []).map(untimed) };
   const quoteToken = crypto.createHash('sha256').update(JSON.stringify({ version: o.version || 0, nextBill: priced, shippingWaived, nextAddress, remark: params.remark === undefined ? o.remark || '' : str(params.remark, 200) })).digest('hex');
-  return { quoteToken, o, selection, nextBill, shippingWaived, nextAddress, nextRemark: params.remark === undefined ? o.remark || '' : str(params.remark, 200),
+  return { quoteToken, promotionNote, o, selection, nextBill, shippingWaived, nextAddress, nextRemark: params.remark === undefined ? o.remark || '' : str(params.remark, 200),
     difference, reservedItems, returnedItems, oldGoodsNet: o.items.reduce((s, l) => s + (l.netAmount === undefined ? l.price * l.qty : l.netAmount) - (l.refundedAmount || 0), 0) };
 }
 async function previewOrderChange(operator, params) {
@@ -85,7 +149,8 @@ async function previewOrderChange(operator, params) {
   const p = await txn((tx) => previewIn(tx, params));
   return { orderId: params.id, nextItems: p.nextBill.items, nextAddress: p.nextAddress, nextRemark: p.nextRemark,
     total: p.nextBill.total, difference: p.difference, goodsAmount: p.nextBill.goodsAmount, discountAmount: p.nextBill.discountAmount,
-    shippingFee: p.nextBill.shippingFee, shippingWaived: p.shippingWaived, discountLabel: p.nextBill.discountLabel, version: p.o.version || 0, quoteToken: p.quoteToken };
+    shippingFee: p.nextBill.shippingFee, shippingWaived: p.shippingWaived, discountLabel: p.nextBill.discountLabel, version: p.o.version || 0, quoteToken: p.quoteToken,
+    promotionNote: p.promotionNote };
 }
 async function createOrderChange(operator, params) {
   await requireAdmin(operator); const ownerOk = await isOwner(operator);
@@ -141,7 +206,8 @@ async function commitChange(id) {
     } else if (!COMMITTABLE.includes(c.status)) return false;
     const o = await finance.read(tx, 'orders', c.orderId);
     if (!o || o.pendingChangeId !== id || (o.version || 0) !== c.oldVersion) bad('改单版本不一致，请保持暂停并核对');
-    await orders.adjustStock(tx, o, c.returnedItems, 'return');
+    // O5-P3-1：改单后还有商品（如团购 A→B 换品）订单仍有效，返还原商品不减参团人数；改成空单才算退团。
+    await orders.adjustStock(tx, o, c.returnedItems, 'return', { leave: !c.nextBill.items.length });
     const delta = c.nextBill.goodsAmount - c.nextBill.discountAmount - c.oldGoodsNet;
     await finance.changeConsumption(tx, o.openid, delta, settings.memberLevels, !!o.mock);
     await finance.ledger(tx, 'change-sales-' + id, { type: 'sale_adjustment', openid: o.openid, orderId: o._id,
@@ -199,6 +265,7 @@ async function cancelOrderChange(operator, { id }, system = false) {
   return { ok: true };
 }
 const CHANGE_RETRY_MS = 5 * 60e3;
+const WECHAT_STEP_MS = () => pay.PAY_TIMEOUT_MS || 8e3; // 与 finance 超时取消同一估算
 const REFUNDING_CHECK_MS = 10 * 60e3; // 退差价发起 10 分钟后仍是 refunding 才去核对（正常流程几秒内完成）
 const CHANGE_RETRY_MAX_MS = 2 * 3600e3;
 /** 生效失败的退避：5 分钟起翻倍，最长 2 小时；连续失败次数落库供首页告警。 */
@@ -243,6 +310,9 @@ async function maintenance({ deadline } = {}) {
     _.or([{ nextCheckAt: _.exists(false) }, { nextCheckAt: _.lte(t) }])])).orderBy('expireAt', 'asc').limit(20).get();
   for (const c of list.data) {
     if (!timeLeft()) break;
+    // O5-P3-4：已发起微信补款的单撤销前要查单+关单（最坏 2×8 秒），剩余时间不够就留给下一轮，不让维护超出 60 秒被杀。
+    const payment = c.paymentId ? await getDoc('payments', c.paymentId) : null;
+    if (payment && finance.paymentMayExist(payment) && deadline && deadline - now() < 2 * WECHAT_STEP_MS()) break;
     try { await cancelOrderChange('system', { id: c._id }, true); cancelled++; } catch (e) {
       // 已付款或平台暂不可查：保留库存与履约锁，稍后再核对。
       deferred++; await logError('change-cancel', c._id, e);
