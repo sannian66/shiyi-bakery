@@ -1140,6 +1140,13 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   h.api(async(a)=>a==='labelPrintJobs'?{devices:[],jobs:[]}:a==='adminOrder'?{_id:'O1',status:'paid',items:[]}:{});await p.load();assert.equal(p.data.loaded,true);assert.equal(p.data.loadError,'');
   p.onUnload();
  });
+ await test('第三轮UI P3 团购汇总：失败文案带上下文；订单筛选后为空有说明；退差额处理中置灰',async()=>{
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/group-summary/group-summary.wxml'),'utf8');
+  assert.ok(wxml.includes('text="团购汇总没拿到：{{loadError}}"'));
+  assert.ok(wxml.includes("wx:if=\"{{onlyUnshipped ? !s.unshipped : !s.orders.length}}\"")&&/没有待发货的订单/.test(wxml)&&/这个团还没有订单/.test(wxml));
+  assert.ok(/class="op \{\{mergingBusy \? 'is-busy' : ''\}\}"[^>]*bindtap="refundMerged"[^>]*aria-disabled="\{\{mergingBusy\}\}"/.test(wxml));
+  const h=harness(),p=h.page('admin/group-summary/group-summary');p.onLoad({id:'G1'});h.api(async()=>{throw new Error('网络断了')});await p.load();assert.match(p.data.loadError,/网络断了/);
+ });
  /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
