@@ -301,3 +301,52 @@ test('P3-9：自动确认收货单张失败不再静默吞掉，写 errors 记�
   const rows = Object.values(mock.__store().errors || {}).filter((e) => e.scope === 'auto-complete');
   assert.equal(rows.length, 1); assert.equal(rows[0].refId, 'S1'); assert.match(rows[0].msg, /network down/);
 });
+
+// ---------- 评审3 P2-2：内部密钥缺失 / 不一致都留痕，后台首页逐条提醒 ----------
+test('评审3 P2-2：api 有密钥、调用方没带或带错，写 internal-auth-alert（带来源云函数、不含密钥），首页逐条提醒', async () => {
+  process.env.INTERNAL_KEY = KEY;
+  as('');
+  assert.equal((await call('__payNotify', { orderNo: 'O1', internalKey: 'wrong-key-value-999' })).code, 403);
+  assert.equal((await call('__fulfillmentWorker', { internalKey: '' })).code, 403);
+  assert.equal((await call('__payNotify', { orderNo: 'O1', internalKey: 'wrong-key-value-999' })).code, 403);
+  const doc = mock.__store().counters['internal-auth-alert'];
+  assert.equal(doc.sources.payNotify.reason, 'mismatch'); assert.equal(doc.sources.payNotify.count, 2);
+  assert.equal(doc.sources.fulfillmentWorker.reason, 'missing'); assert.equal(doc.sources.fulfillmentWorker.count, 1);
+  const raw = JSON.stringify(doc);
+  assert.ok(!raw.includes(KEY) && !raw.includes('wrong-key-value-999'), '告警不含任何密钥内容');
+  // 后台首页：店员、店主都看到逐条提醒（按来源各一条，新的在前）
+  as('boss'); await call('login'); await call('joinAdmin', { code: shop.ADMIN_INVITE_CODE });
+  const d = (await call('dashboard')).data;
+  assert.equal(d.internalKeyMissing, false, 'api 自己配了密钥');
+  assert.deepEqual(d.internalAuthAlerts.map((a) => [a.source, a.reason]).sort(), [['fulfillmentWorker', 'missing'], ['payNotify', 'mismatch']]);
+  const pn = d.internalAuthAlerts.find((a) => a.source === 'payNotify');
+  assert.match(pn.text, /payNotify 的 INTERNAL_KEY 与 api 不一致/); assert.match(pn.text, /累计 2 次/);
+  assert.match(d.internalAuthAlerts.find((a) => a.source === 'fulfillmentWorker').text, /没带内部密钥/);
+  // 正确密钥的调用不写告警；24 小时前的告警不再提醒
+  as('');
+  assert.equal((await call('__fulfillmentWorker', { internalKey: KEY })).ok, true);
+  assert.equal(mock.__store().counters['internal-auth-alert'].sources.fulfillmentWorker.count, 1);
+  const old = mock.__store().counters['internal-auth-alert'];
+  for (const s of Object.values(old.sources)) s.at -= 25 * 3600e3;
+  as('boss');
+  assert.deepEqual((await call('dashboard')).data.internalAuthAlerts, []);
+});
+
+test('评审3 P2-2：正式环境 api 没配密钥也按来源记录（unconfigured），旧格式告警文档兼容', async () => {
+  shop.MOCK_PAY = false; shop.MCH_ID = '1900000109';
+  as('');
+  await call('__labelPrinterBridge', { request: {} });
+  const doc = mock.__store().counters['internal-auth-alert'];
+  assert.equal(doc.sources.printBridge.reason, 'unconfigured'); assert.equal(doc.reason, 'unconfigured');
+  const auth = require('../../cloudfunctions/api/lib/auth');
+  let list = await auth.internalAuthAlerts();
+  assert.equal(list.length, 1); assert.match(list[0].text, /api 没配 INTERNAL_KEY，printBridge/);
+  // 旧格式（只有顶层最近一次）
+  await db().collection('counters').doc('internal-auth-alert').set({ data: { at: Date.now(), action: '__logisticsNotify', reason: 'unconfigured' } });
+  list = await auth.internalAuthAlerts();
+  assert.deepEqual(list.map((a) => a.source), ['logisticsNotify']);
+  // 写告警失败不影响拒绝结果
+  mock.__state.getHook = (coll, id) => (coll === 'counters' && id === 'internal-auth-alert' ? new Error('network') : null);
+  assert.equal((await call('__payNotify', { orderNo: 'X' })).code, 403);
+  assert.ok(errors.some((e) => /internal auth alert write failed/.test(e)));
+});

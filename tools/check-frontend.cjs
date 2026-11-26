@@ -539,6 +539,17 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const tpl = fs.readFileSync(path.join(ROOT, 'admin/index/index.wxml'), 'utf8');
   assert.ok(tpl.includes('wx:for="{{fundsAlert.items}}"') && tpl.includes('wx:if="{{!fundsAlert.items}}"'), '逐条列出，旧后端只有 text 时兜底');
  });
+ await test('评审3 P2-2 后台首页逐条提醒内部调用被拒（来源云函数 + 原因），店员和店主都能看到', async () => {
+  for (const owner of [true, false]) {
+   const h = harness(), p = h.page('admin/index/index'); h.app.login = async () => ({ isOwner: owner });
+   const alerts = [{ source: 'payNotify', reason: 'mismatch', text: 'payNotify 的 INTERNAL_KEY 与 api 不一致' }, { source: 'fulfillmentWorker', reason: 'missing', text: 'fulfillmentWorker 没带内部密钥' }];
+   h.api((action) => action === 'dashboard' ? { internalAuthAlerts: alerts } : {});
+   await p.load();
+   eq(p.data.d.internalAuthAlerts, alerts);
+  }
+  const tpl = fs.readFileSync(path.join(ROOT, 'admin/index/index.wxml'), 'utf8');
+  assert.ok(tpl.includes('wx:if="{{d.internalAuthAlerts && d.internalAuthAlerts.length}}"') && tpl.includes('wx:for="{{d.internalAuthAlerts}}" wx:key="source"') && tpl.includes('{{item.text}}'), '逐条列出');
+ });
  await test('R2 P2-2 资金页核对微信对账单：一致、差异与下载失败分别提示', async () => {
   const h = harness(), p = h.page('admin/finance/finance');
   h.api((action) => action === 'wechatBillReconcile' ? { day: '20261125', status: 'done', anomalyCount: 1, anomalies: [{ kind: 'wx_paid_local_unpaid', ref: 'T1', expected: 100 }], totals: { tradeRows: 3, refundRows: 1 } } : {});
