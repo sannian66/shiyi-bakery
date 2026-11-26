@@ -667,7 +667,8 @@ test('P3-1 租约在提交微信退款前被接管（店主已撤销）：不再
   assert.equal(ok.status, 'success');
 });
 
-test('P3-1 微信成功回来时退款单已撤销：不在撤销单上记成功、不改付款已退额，标记并进首页告警', async () => {
+// 评审5 P2-2 起：撤销后微信仍成功改为同一事务补记（流水、付款已退额、订单累计退款），退款单保持已撤销并进首页告警待店主结案。
+test('P3-1 微信成功回来时退款单已撤销：退款单仍是已撤销，补记流水与已退额，标记并进首页告警', async () => {
   const o = await livePaid();
   mock.__state.refundStatuses = new Map(); // 提交后查询为处理中
   const realRefund = mock.cloudPay.refund;
@@ -689,9 +690,13 @@ test('P3-1 微信成功回来时退款单已撤销：不在撤销单上记成功
     .update({ data: { status: 'cancelled', allocations: r.allocations.map((a) => ({ ...a, status: 'cancelled' })) } });
   await finance.completeAllocation(r._id, 0, null, { status: 'SUCCESS', amount: 1200, successAt: Date.now() });
   const after = store().refunds[r._id];
-  assert.equal(after.allocations[0].status, 'cancelled');
+  assert.equal(after.status, 'cancelled');
+  assert.equal(after.allocations[0].status, 'success');
+  assert.equal(after.allocations[0].afterClose, true);
   assert.ok(after.wechatSuccessAfterClose > 0);
-  assert.equal(store().payments[o._id].refundedAmount, 0);
+  assert.equal(store().payments[o._id].refundedAmount, 1200);
+  assert.equal(store().orders[o._id].refundAmount, 1200);
+  assert.equal(store().ledger['refund-extra-' + r.allocations[0].refundNo].cashDelta, -1200);
   const a = await finance.fundsAlerts();
   assert.equal(a.orphanRefunds, 1);
   assert.match(a.text, /商户平台核对/);

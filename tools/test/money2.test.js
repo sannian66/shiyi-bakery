@@ -120,6 +120,10 @@ async function failedRefund(o, qty = 1, requestId = 'fail') {
   reject = null;
   return r;
 }
+/** 评审5 P2-1：线下已退/撤销与重试一样须距该退款号最近一次提交满 10 分钟；用例把最近提交时间拨回 11 分钟前。 */
+const aged = (id) => {
+  for (const a of store().refunds[id].allocations) if (a.submittedAt) a.lastSubmittedAt = Date.now() - 11 * 60e3;
+};
 const leaseFree = (id) => !(store().refunds[id].processingUntil > Date.now());
 
 // ---------- RM1：失败终态与原因 ----------
@@ -243,6 +247,7 @@ test('结案·重试：换新退款号重新提交，旧号记入 previousRefund
 test('结案·线下已退：必须填写说明；落账标 offline，现金流记退出，订单照常完成退款并返库', async () => {
   const o = await livePaid(1);
   const r = await failedRefund(o);
+  aged(r._id);
   await assert.rejects(finance.resolveRefund('boss', { id: r._id, resolution: 'offline', note: '' }), /结案说明/);
   await assert.rejects(
     finance.resolveRefund('boss', { id: r._id, resolution: 'bogus', note: '随便' }),
@@ -281,6 +286,7 @@ test('结案·撤销：释放预留额度和店员累计、解锁订单，之后
   assert.equal(store().orders[o._id].opRefundTotal, 1200);
   const dayId = store().refunds[r._id].staffCharge.dayId;
   assert.equal(store().counters[dayId].amount, 1200);
+  aged(r._id);
   await assert.rejects(finance.resolveRefund('staff', { id: r._id, resolution: 'cancel', note: '顾客不退了' }), /店主/);
   await assert.rejects(finance.resolveRefund('alice', { id: r._id, resolution: 'cancel', note: '顾客不退了' }), /店主/);
   const done = await finance.resolveRefund('boss', { id: r._id, resolution: 'cancel', note: '顾客不退了' });
@@ -315,6 +321,7 @@ test('结案前核对：微信处理中或查不清时拒绝结案；CHANGE 只�
   const o = await livePaid();
   const r = await failedRefund(o);
   const no = store().refunds[r._id].allocations[0].refundNo;
+  aged(r._id);
   statuses().set(no, 'PROCESSING');
   for (const action of ['retry', 'offline', 'cancel'])
     await assert.rejects(
@@ -360,6 +367,7 @@ test('晚到付款的自动退款不能撤销，只能线下已退；线下已�
   const late = ledgers().find((l) => l._id === 'late-payment-' + o._id);
   assert.equal(late.type, 'payment');
   assert.equal(late.cashDelta, o.total, 'RM9：晚到微信付款记现金流入');
+  aged(lateId);
   await assert.rejects(finance.resolveRefund('boss', { id: lateId, resolution: 'cancel', note: '不想退' }), /必须退回/);
   await finance.resolveRefund('boss', { id: lateId, resolution: 'offline', note: '已转账' });
   assert.equal(store().payments[o._id].automaticRefundRequired, false);
@@ -371,6 +379,7 @@ test('晚到付款的自动退款不能撤销，只能线下已退；线下已�
 test('结案与定时任务并发：退款正被处理（租约未过期）时拒绝结案；两次并发结案只生效一次', async () => {
   const o = await livePaid(2);
   const r = await failedRefund(o);
+  aged(r._id);
   store().refunds[r._id].processingUntil = Date.now() + 30e3;
   store().refunds[r._id].processingToken = 'maintenance';
   await assert.rejects(
@@ -404,6 +413,7 @@ test('维护任务不能在结案进行中重提：结案占用租约期间 proc
     requestId: 'lease',
   });
   assert.equal(r.status, 'processing');
+  aged(r._id);
   // 模拟结案中：在 resolveRefund 第一次查询微信时，定时任务并发跑 processRefund
   let raced = 0;
   const realQuery = wxPay.queryRefund;
@@ -436,6 +446,7 @@ test('充值本金退款失败后撤销：冻结余额退回原批次，充值�
   assert.equal(store().users.alice.frozenBalance, 4000);
   assert.equal(store().topups[t._id].pendingRefundAmount, 4000);
   await assert.rejects(finance.refundTopup('boss', { id: t._id, amount: 1000, requestId: 'tr2' }), /状态不支持/);
+  aged(r._id);
   await finance.resolveRefund('boss', { id: r._id, resolution: 'cancel', note: '顾客改为继续使用' });
   const u = store().users.alice;
   assert.equal(u.frozenBalance, 0);
@@ -460,6 +471,7 @@ test('充值本金退款失败后线下已退：扣回冻结余额，充值单�
   reject = { code: 'USER_ACCOUNT_ABNORMAL', msg: '账户异常' };
   const r = await finance.refundTopup('boss', { id: t._id, amount: 10000, requestId: 'tr' });
   reject = null;
+  aged(r._id);
   await finance.resolveRefund('boss', { id: r._id, resolution: 'offline', note: '银行转账已退' });
   const u = store().users.alice;
   assert.equal(u.balance, 0);
@@ -482,6 +494,7 @@ test('改单退差价失败后撤销：改单作废、暂占库存返还、订�
   assert.equal(c.status, 'refunding');
   const r = store().refunds[c.refundId];
   assert.equal(r.status, 'failed');
+  aged(c.refundId);
   await finance.resolveRefund('boss', { id: c.refundId, resolution: 'cancel', note: '改单作废' });
   assert.equal(store().order_changes[c._id].status, 'cancelled');
   const order = store().orders[o._id];
@@ -806,6 +819,7 @@ test('接口：resolveRefund / fundsReconcile / fundsAlerts 仅店主；refundIs
   const rec = await call('boss', 'fundsReconcile', { day: cnDayStart() });
   assert.equal(rec.ok, true);
   assert.equal(rec.data.anomalyCount, 0);
+  aged(r._id);
   const done = await call('boss', 'resolveRefund', { id: r._id, resolution: 'cancel', note: '顾客不退了' });
   assert.equal(done.ok, true);
   assert.equal(done.data.status, 'cancelled');
