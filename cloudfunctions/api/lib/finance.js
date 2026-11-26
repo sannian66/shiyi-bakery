@@ -573,6 +573,8 @@ async function confirmTopup(openid, { id }) {
   if (t.status === 'unpaid') await verifyPayment(t.paymentId);
   return { ...publicTopup(await getDoc('topups', id)), id }; // 顾客侧白名单（P2-4）
 }
+/** 评审4 P3-4：付款实际进商户号的金额。金额不一致按「线下已处理」结案的晚到付款记了微信实收 wxAmount，其余就是记录金额。 */
+const cashAmount = (p) => (Number.isSafeInteger(p.wxAmount) ? p.wxAmount : p.amount);
 async function reserveRefund(tx, spec) {
   const old = await read(tx, 'refunds', spec.id);
   if (old) { if (old.signature !== spec.signature) bad('同一次退款请求内容不一致'); return old; }
@@ -585,7 +587,7 @@ async function reserveRefund(tx, spec) {
   payments.sort((a, b) => (b.paidAt || 0) - (a.paidAt || 0) || b._id.localeCompare(a._id));
   let left = spec.amount; const allocations = [];
   for (const p of payments) {
-    const n = Math.min(left, p.amount - (p.refundedAmount || 0) - (p.reservedRefundAmount || 0));
+    const n = Math.min(left, cashAmount(p) - (p.refundedAmount || 0) - (p.reservedRefundAmount || 0));
     if (n <= 0) continue;
     const refundNo = 'R' + crypto.createHash('sha256').update(spec.id + p._id).digest('hex').slice(0, 27);
     allocations.push({ paymentId: p._id, amount: n, method: p.method || 'wechat', status: 'pending', refundNo, attempt: 0 });
@@ -1376,7 +1378,7 @@ async function docsByIds(coll, ids) {
   return map;
 }
 const isLiveRecord = (x) => !x.mock && x.transactionId !== 'MOCK' && x.environment !== 'mock';
-const expectedPaymentCash = (p) => ((p.method || 'wechat') === 'wechat' ? p.amount : 0);
+const expectedPaymentCash = (p) => ((p.method || 'wechat') === 'wechat' ? cashAmount(p) : 0);
 async function checkPayments(range, add) {
   const where = _.and([{ status: 'paid' }, { paidAt: _.gte(range.from) }, { paidAt: _.lt(range.to) }]);
   const { rows, truncated } = await getAllCapped(C('payments').where(where).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), FUNDS_CAP);
@@ -1447,7 +1449,7 @@ async function checkCashLedger(range, add) {
   for (const l of cash) {
     if (l.cashDelta > 0) {
       const p = payments.get(l.paymentId);
-      if (!p || p.status !== 'paid' || p.amount !== l.cashDelta) add('ledger_without_payment', l._id, l.cashDelta);
+      if (!p || p.status !== 'paid' || cashAmount(p) !== l.cashDelta) add('ledger_without_payment', l._id, l.cashDelta);
     } else {
       const r = refunds.get(l.refundId);
       const a = r && (r.allocations || []).find((x) => x.paymentId === l.paymentId && allocDone(x));

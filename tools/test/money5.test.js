@@ -178,3 +178,38 @@ test('P3-2 复用参数被微信明确拒绝且查单 ORDERNOTEXIST：清掉存�
   await put('payments', o2._id, { ...store().payments[o2._id], expireAt: exp + 60e3 });
   await assert.rejects(finance.payOrder('alice', { id: o2._id }), /付款时间不足/);
 });
+
+// ---------- P3-4：金额不符按「线下已处理」结案，ledger 按微信实收记账 ----------
+const issues = () => require(path.join(API_DIR, 'lib/payment-issues.js'));
+const cashLedger = (paymentId) => Object.values(store().ledger || {}).filter((l) => l.paymentId === paymentId && l.cashDelta);
+for (const [label, wx] of [['微信多收（1300 / 记录 1200）', 1300], ['微信少收（1100 / 记录 1200）', 1100]]) {
+  test('P3-4 金额不符线下结案，' + label + '：收入与线下退出都按微信实收记账，付款原金额不改，当天资金核对无差异', async () => {
+    live(); mock.__state.openid = 'alice';
+    const b = await create(); await finance.payOrder('alice', { id: b._id });
+    mock.__state.paidOrders.add(b._id); mock.__state.paidAmounts.set(b._id, wx);
+    await assert.rejects(finance.verifyPayment(b._id), /不一致/);
+    const off = await issues().resolvePaymentIssue('boss', { id: b._id, resolution: 'offline', note: '商户平台核对后已退回' });
+    assert.equal(off.result, 'offline');
+    const p = store().payments[b._id];
+    assert.equal(p.amount, 1200, '付款记录原金额不变');
+    assert.equal(p.wxAmount, wx);
+    const cash = cashLedger(b._id).map((l) => l.cashDelta).sort((x, y) => x - y);
+    assert.deepEqual(cash, [-wx, wx], '现金流水按微信实收进出');
+    const res = Object.values(store().ledger).find((l) => l.type === 'payment_resolution' && l.paymentId === b._id);
+    assert.match(res.note, /本地记录 12\.00 元，微信实收 \d+\.00 元/);
+    assert.equal(res.wxAmount, wx);
+    assert.ok(!mock.__state.payCalls.some((c) => c.refund), '线下已处理不向微信退款');
+    const recon = await finance.fundsReconcile('boss', { day: Date.now() });
+    assert.equal(recon.anomalyCount, 0, JSON.stringify(recon.anomalies));
+  });
+}
+test('P3-4 金额一致的线下结案不受影响：仍按记录金额记账、不写 wxAmount', async () => {
+  live(); mock.__state.openid = 'alice';
+  const o = await create(); await finance.payOrder('alice', { id: o._id });
+  mock.__state.paidOrders.add(o._id);
+  mock.__state.payerOf = () => ({ sub_openid: 'mallory' });
+  await assert.rejects(finance.verifyPayment(o._id), /不一致/);
+  await issues().resolvePaymentIssue('boss', { id: o._id, resolution: 'offline', note: '付款人不符，线下退回' });
+  assert.equal(store().payments[o._id].wxAmount, undefined);
+  assert.deepEqual(cashLedger(o._id).map((l) => l.cashDelta).sort((x, y) => x - y), [-1200, 1200]);
+});
