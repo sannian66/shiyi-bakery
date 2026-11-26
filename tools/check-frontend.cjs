@@ -857,16 +857,31 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.equal(f.thumb('cloud://env/products/1-ab_t.jpg'), 'cloud://env/products/1-ab_t_s.jpg');
   assert.equal(f.thumb('cloud://env/products/1-ab.jpg'), 'cloud://env/products/1-ab.jpg', '旧图没有小图，用原图');
   assert.equal(f.thumb(''), '/images/bread.png'); assert.equal(f.thumb(undefined, '/images/hero-logo.png'), '/images/hero-logo.png');
-  const h = harness(); const uploaded = []; let failThumb = false;
+  // 评审3 P2-4：图片经 api 云函数 uploadImage 代传，不再直传云存储；小图标记由服务端决定
+  const h = harness(); const sent = []; let failThumb = false;
   h.wx.compressImage = (r) => r.success({ tempFilePath: r.src + '@' + r.compressedWidth + '.jpg' });
-  h.wx.cloud = { uploadFile: async ({ cloudPath }) => { if (failThumb && /_t_s\./.test(cloudPath)) throw new Error('net'); uploaded.push(cloudPath); return { fileID: 'cloud://env/' + cloudPath }; } };
+  h.wx.cloud = { CDN: (o) => ({ cdn: o.type + ':' + o.filePath }), uploadFile: async () => { throw new Error('不应再直传云存储'); } };
+  h.api((action, params) => {
+   assert.equal(action, 'uploadImage'); sent.push(params);
+   const base = 'cloud://env/' + params.dir + '/x' + sent.length, marked = !!params.thumb && !failThumb;
+   return { fileID: base + (marked ? '_t' : '') + '.jpg', thumbFileID: marked ? base + '_t_s.jpg' : '' };
+  });
   const up = h.load(path.join(ROOT, 'utils/upload.js'));
   const [id] = await up.uploadImages(['a.jpg'], 'products');
-  assert.equal(uploaded.length, 2); assert.match(uploaded[0], /_t_s\.jpg$/, '小图先传'); assert.match(id, /_t\.jpg$/);
-  assert.equal(f.thumb(id), 'cloud://env/' + uploaded[0], '前端推出的小图就是上传的小图');
-  uploaded.length = 0; failThumb = true; const [plain] = await up.uploadImages(['b.jpg'], 'groups');
+  assert.equal(sent.length, 1); eq(sent[0].file, { cdn: 'filePath:a.jpg@1280.jpg' }); eq(sent[0].thumb, { cdn: 'filePath:a.jpg@360.jpg' });
+  assert.match(id, /_t\.jpg$/); assert.equal(f.thumb(id), 'cloud://env/products/x1_t_s.jpg', '前端推出的小图就是服务端传的小图');
+  failThumb = true; const [plain] = await up.uploadImages(['b.jpg'], 'groups');
   assert.ok(!/_t\./.test(plain), '小图失败时原图不带标记，列表不会去取不存在的小图');
-  uploaded.length = 0; await up.uploadImages(['c.jpg'], 'shop'); assert.equal(uploaded.length, 1, '店招/二维码不需要小图');
+  sent.length = 0; await up.uploadImages(['c.jpg'], 'shop'); assert.equal(sent.length, 1); assert.equal(sent[0].thumb, undefined, '店招/二维码不需要小图');
+  assert.ok(!/wx\.cloud\.uploadFile/.test(fs.readFileSync(path.join(ROOT, 'utils/upload.js'), 'utf8')), '小程序端不再直传云存储');
+  // 基础库不支持 CDN 时退回 base64；服务端拒绝时给出服务端原因并带上已传成功的
+  const b = harness(); const got = [];
+  b.wx.compressImage = (r) => r.success({ tempFilePath: r.src });
+  b.wx.cloud = {}; b.wx.getFileSystemManager = () => ({ readFileSync: (fp, enc) => enc + ':' + fp });
+  b.api((action, params) => { got.push(params); if (got.length > 1) throw Object.assign(new Error('只支持 JPG、PNG、WEBP、GIF 图片'), { code: 400 }); return { fileID: 'cloud://env/shop/1.jpg' }; });
+  const upB = b.load(path.join(ROOT, 'utils/upload.js'));
+  await assert.rejects(upB.uploadImages(['x.jpg', 'y.bmp'], 'shop'), (e) => /只支持/.test(e.message) && e.uploaded.length === 1);
+  assert.equal(got[0].file, 'base64:x.jpg');
   // 列表与托盘用小图，详情大图与预览仍用原图
   const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   for (const [rel, cls] of [['pages/menu/menu.wxml', 'pic'], ['pages/menu/menu.wxml', 'cart-thumb'], ['pages/orders/orders.wxml', 'thumb'], ['pages/order/order.wxml', 'thumb'], ['pages/checkout/checkout.wxml', 'thumb'], ['pages/index/index.wxml', 'loaf-img'], ['pages/index/index.wxml', 'ticket-img'], ['admin/products/products.wxml', 'thumb']]) {

@@ -43,11 +43,20 @@ test('云函数代码里用到的集合都在清单里（防止新集合漏建�
   assert.deepEqual(missing, [], '代码用到但没登记的集合');
 });
 
-test('云存储规则：公开读（商品图要给顾客看），写只允许上传者本人，绝不全员可写', () => {
+test('云存储规则（评审3 P2-4）：公开读（商品图要给顾客看），小程序端一律不可写，传图走云函数代传', () => {
+  assert.deepEqual(Object.keys(storageRules.rule).sort(), ['read', 'write']);
   assert.equal(storageRules.rule.read, true);
-  assert.equal(typeof storageRules.rule.write, 'string');
-  assert.match(storageRules.rule.write, /resource\.openid\s*==\s*auth\.openid/);
-  assert.notEqual(storageRules.rule.write, true);
+  assert.equal(storageRules.rule.write, false, '顾客与被移除的店员都不能上传或覆盖');
+  const upload = fs.readFileSync(path.join(ROOT, 'miniprogram/utils/upload.js'), 'utf8');
+  assert.doesNotMatch(upload, /wx\.cloud\.uploadFile/, '小程序端不再直传');
+  assert.match(upload, /api\.call\('uploadImage'/);
+  for (const dir of fs.readdirSync(path.join(ROOT, 'miniprogram'), { withFileTypes: true }).filter((d) => d.isDirectory())) {
+    const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p); else if (e.name.endsWith('.js')) assert.doesNotMatch(fs.readFileSync(p, 'utf8'), /cloud\.uploadFile\(/, path.relative(ROOT, p) + ' 不得直传云存储');
+    });
+    walk(path.join(ROOT, 'miniprogram', dir.name));
+  }
 });
 
 test('上线指南有逐项设置步骤与部署核对清单，规则内容与文件一致', () => {

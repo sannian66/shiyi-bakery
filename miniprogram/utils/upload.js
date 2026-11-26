@@ -1,4 +1,5 @@
 const privacy = require('./privacy');
+const api = require('./api');
 // 选图 → 压缩 → 上传到云存储，返回 fileID（cloud://...，可直接用作 <image src>）
 function chooseImages(count = 9) {
   return new Promise((resolve, reject) => {
@@ -21,35 +22,35 @@ function compress(src, width = 1280, quality = 80) {
 //   原图 products/<名>_t.jpg  ↔  小图 products/<名>_t_s.jpg
 // 前端由 fmt.wxs 的 f.thumb 按文件名推出小图，不需要新的后端字段；
 // 只有小图先上传成功，原图才带 _t 标记，所以带标记的原图一定有小图，旧图照常用原图。
+//
+// 评审3 P2-4：不再由小程序直传云存储（存储规则已改为客户端不可写）。图片交给 api 云函数 uploadImage，
+// 云函数校验店员身份、按文件头检查图片后由服务端上传，文件名与 _t/_t_s 标记也由服务端生成。
+// 大文件用 wx.cloud.CDN 标记临时文件（基础库 2.12+），云函数收到临时 https 地址自行下载；不支持时退回 base64。
 const THUMB_DIRS = ['products', 'groups'];
 const THUMB_WIDTH = 360;
 
-async function uploadOne(file, cloudPath) {
-  const r = await wx.cloud.uploadFile({ cloudPath, filePath: file });
-  return r.fileID;
+function filePayload(filePath) {
+  if (wx.cloud && typeof wx.cloud.CDN === 'function') return wx.cloud.CDN({ type: 'filePath', filePath });
+  return wx.getFileSystemManager().readFileSync(filePath, 'base64');
 }
 
 async function uploadImages(paths, dir = 'products') {
   const out = [];
   for (const p of paths) {
     const file = await compress(p);
-    const ext = (file.match(/\.(\w+)$/) || [, 'jpg'])[1];
-    const base = `${dir}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    let marked = false;
+    let thumb;
     if (THUMB_DIRS.includes(dir)) {
-      try {
-        const small = await compress(p, THUMB_WIDTH, 70);
-        await uploadOne(small, `${base}_t_s.${ext}`);
-        marked = true;
-      } catch (e) {
-        console.warn('thumb upload', e && (e.errMsg || e.message)); // 小图失败不影响上传原图，列表退回原图
+      try { thumb = filePayload(await compress(p, THUMB_WIDTH, 70)); } catch (e) {
+        console.warn('thumb prepare', e && (e.errMsg || e.message)); // 小图准备失败不影响原图，列表退回原图
       }
     }
     try {
-      out.push(await uploadOne(file, `${base}${marked ? '_t' : ''}.${ext}`));
+      const r = await api.call('uploadImage', { dir, file: filePayload(file), ...(thumb ? { thumb } : {}) }, { silent: true });
+      out.push(r.fileID);
     } catch (e) {
-      console.error('uploadFile', e);
-      throw Object.assign(new Error(out.length ? `第 ${out.length + 1} 张图片上传失败，请重试` : '图片上传失败，请检查网络后重试'), { uploaded: out });
+      console.error('uploadImage', e);
+      const reason = e && e.code && e.code !== 500 && e.message ? e.message : '';
+      throw Object.assign(new Error(reason || (out.length ? `第 ${out.length + 1} 张图片上传失败，请重试` : '图片上传失败，请检查网络后重试')), { uploaded: out });
     }
   }
   return out;

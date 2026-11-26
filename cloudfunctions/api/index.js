@@ -9,6 +9,7 @@ const finance = () => require('./lib/finance');
 const changes = () => require('./lib/changes');
 const fulfillment = () => require('./lib/fulfillment');
 const labelPrinting = () => require('./lib/label-printing');
+const media = () => require('./lib/media');
 
 // 分发表只认自有属性（评审3 P2-1）：无原型对象 + 冻结，constructor / toString / __proto__ 等原型链键一律当未知操作。
 const routeTable = (routes) => Object.freeze(Object.assign(Object.create(null), routes));
@@ -52,6 +53,7 @@ const ADMIN = routeTable({
   dashboard: () => admin.dashboard(),
   stats: (p) => admin.stats(p),
   products: () => catalog.adminProducts(),
+  uploadImage: (p, u) => media().uploadImage(u, p), // 评审3 P2-4：图片经云函数校验店员身份后代传，客户端存储不可写
   saveProduct: (p, u) => catalog.saveProduct(p, u),
   adjustProductStock: (p, u) => catalog.adjustProductStock(p, u),
   deleteProduct: (p, u) => catalog.deleteProduct(p, u),
