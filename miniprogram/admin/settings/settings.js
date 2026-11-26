@@ -37,6 +37,7 @@ Page({
   },
   data: {
     loadError: '',
+    saving: false,
     dirty: false,
     dbCheck: '',
     dbCheckWarn: false,
@@ -212,12 +213,12 @@ Page({
       ['memberLevels', 'topupTiers', 'rechargeOpen', ...OWNER_PRICING_KEYS].forEach((k) => delete settings[k]);
     }
     if (settings.temporarilyClosed && settings.pauseUntil && settings.pauseUntil <= Date.now()) return wx.showToast({ title: '恢复时间需晚于现在', icon: 'none' });
-    this.saving = true;
+    this.saving = true; this.setData({ saving: true }); // 按钮显示保存中（第三轮 UI P3）
     try {
       const r = await api.call('saveSettings', { settings }, { loading: '保存中' });
       getApp().globalData.settings = r;
       this.clearDirty();
       wx.showToast({ title: '已保存', icon: 'success' });
-    } catch (e) {} finally { this.saving = false; }
+    } catch (e) {} finally { this.saving = false; this.setData({ saving: false }); }
   },
 });

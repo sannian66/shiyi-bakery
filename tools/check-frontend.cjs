@@ -1172,6 +1172,13 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const first=p.restore(ev({id:'A'}));await p.restore(ev({id:'A'}));d.resolve({});await first;
   assert.equal(h.calls.filter(c=>c.action==='restoreOrder').length,1);assert.equal(p.data.busyIds.A,false);
  });
+ await test('第三轮UI P3 店铺设置：保存中按钮显示“保存中…”并置灰；删除档位按钮写清删什么',async()=>{
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/settings/settings.wxml'),'utf8');
+  assert.ok(wxml.includes("{{saving ? '保存中…' : '保存'}}")&&/aria-disabled="\{\{saving\}\}"/.test(wxml));
+  assert.ok(!/aria-role="button">删<\/text>/.test(wxml),'不再用单字“删”');
+  for(const fn of ['delReduce','delTier','deleteTopup','deleteLevel'])assert.ok(new RegExp('bindtap="'+fn+'"[^>]*aria-label="删除').test(wxml),fn);
+  const js=fs.readFileSync(path.join(ROOT,'admin/settings/settings.js'),'utf8');assert.ok(/this\.setData\(\{ saving: true \}\)/.test(js)&&/this\.setData\(\{ saving: false \}\)/.test(js));
+ });
  /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
