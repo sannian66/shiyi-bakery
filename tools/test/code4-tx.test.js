@@ -1,0 +1,190 @@
+// 评审4-code P2-2 / P3-8：内存 SDK 的事务默认与真实云数据库一致（乐观、快照隔离、写集冲突、冲突自动重跑 2 次、失败只丢本事务写集）。
+// 前半是 mock 自身的语义回归（评审复现 mock-fidelity 的两处失真改为断言真实语义），后半是余额并发支付、改单对退款并发的业务不变量。
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { mock, lib } = require('./helpers');
+const shop = require('../../cloudfunctions/api/shop.config');
+const common = lib('common');
+const orders = lib('orders');
+const finance = lib('finance');
+const changes = lib('changes');
+const fulfillment = lib('fulfillment');
+
+const db = mock.database();
+const store = () => mock.__store();
+const tick = () => new Promise((r) => setImmediate(r));
+const put = (c, id, data) => common.C(c).doc(id).set({ data });
+const originalError = console.error;
+const realProviderReady = fulfillment.providerReady;
+test.beforeEach(() => {
+  mock.__reset();
+  common.resetSecretCache();
+  console.error = () => {};
+  fulfillment.providerReady = async () => ({ ready: true });
+});
+test.afterEach(() => {
+  console.error = originalError;
+  fulfillment.providerReady = realProviderReady;
+  shop.MOCK_PAY = true;
+  shop.MCH_ID = '';
+});
+
+// ---------- mock 语义 ----------
+test('默认事务语义：乐观 + 交错让出 + 冲突重跑 2 次', { skip: process.env.SHIYI_TX === 'serial' ? 'SHIYI_TX=serial 对照模式' : false }, () => {
+  assert.equal(mock.__state.txMode, 'optimistic');
+  assert.equal(mock.__state.txYield, true);
+  assert.equal(mock.__state.txRetries, 2);
+});
+
+for (const mode of ['optimistic', 'serial']) {
+  test(mode + '：事务失败只回滚本事务的写集，事务进行期间别人在事务外写的无关文档保留', async () => {
+    mock.__state.txMode = mode;
+    await put('orders', 'A', { status: 'unpaid' });
+    const tx = db.runTransaction(async (t) => {
+      await t.collection('orders').doc('A').get();
+      await t.collection('orders').doc('A').update({ data: { status: 'paid' } });
+      await tick();
+      await tick();
+      throw new Error('业务失败');
+    });
+    await tick();
+    await put('users', 'B', { name: 'b' });
+    await assert.rejects(tx, /业务失败/);
+    assert.deepEqual(store().users.B, { _id: 'B', name: 'b' }, '无关写入保留');
+    assert.equal(store().orders.A.status, 'unpaid', '本事务写过的文档恢复');
+  });
+}
+
+test('事务读过并要写的文档被事务外写接口改过：提交报 -502001；不重跑时不丢失那次更新', async () => {
+  Object.assign(mock.__state, { txMode: 'optimistic', txYield: true, txRetries: 0 });
+  await put('products', 'p', { stock: 10 });
+  const tx = db.runTransaction(async (t) => {
+    const { data } = await t.collection('products').doc('p').get();
+    await tick();
+    await tick();
+    await t.collection('products').doc('p').update({ data: { stock: data.stock - 1 } });
+  });
+  await tick();
+  await db.collection('products').doc('p').update({ data: { stock: db.command.inc(-5) } });
+  await assert.rejects(tx, (e) => e.errCode === -502001);
+  assert.equal(store().products.p.stock, 5, '事务外的 -5 保留，事务的 -1 没有覆盖它');
+});
+
+test('同上，默认重跑：冲突后重跑读到新值，两次扣减都生效', async () => {
+  Object.assign(mock.__state, { txMode: 'optimistic', txYield: true, txRetries: 2 });
+  await put('products', 'p', { stock: 10 });
+  const before = mock.__txStats();
+  const tx = db.runTransaction(async (t) => {
+    const { data } = await t.collection('products').doc('p').get();
+    await tick();
+    await t.collection('products').doc('p').update({ data: { stock: data.stock - 1 } });
+  });
+  await tick();
+  await db.collection('products').doc('p').update({ data: { stock: db.command.inc(-5) } });
+  await tx;
+  assert.equal(store().products.p.stock, 4);
+  assert.ok(mock.__txStats().retries > before.retries);
+});
+
+test('事务内只允许 doc()：where / add / 集合级 update 直接抛错（两种模式）', async () => {
+  for (const mode of ['optimistic', 'serial']) {
+    mock.__state.txMode = mode;
+    for (const f of [(t) => t.collection('x').where({}), (t) => t.collection('x').add({ data: {} }), (t) => t.collection('x').update({ data: {} })])
+      await assert.rejects(db.runTransaction(async (t) => f(t)), /事务内不支持/, mode);
+  }
+});
+
+test('getHook 第三个参数区分事务内读（inTx）', async () => {
+  await put('c', 'a', { n: 1 });
+  const seen = [];
+  mock.__state.getHook = (n, id, info) => {
+    seen.push(info.inTx);
+    return null;
+  };
+  await db.collection('c').doc('a').get();
+  mock.__state.txMode = 'optimistic';
+  await db.runTransaction((t) => t.collection('c').doc('a').get());
+  mock.__state.txMode = 'serial';
+  await db.runTransaction((t) => t.collection('c').doc('a').get());
+  assert.deepEqual(seen, [false, true, false], '串行模式事务直接走普通读');
+});
+
+// ---------- 业务：余额并发支付（评审复现 probe-balance 收为正式用例） ----------
+async function shopWithProduct() {
+  shop.MOCK_PAY = true;
+  shop.MCH_ID = '';
+  shop.UNPAID_ORDER_LIMIT = 0;
+  mock.__state.openid = 'alice';
+  await put('users', 'boss', { role: 'admin', owner: true, createdAt: 1 });
+  await put('users', 'staff', { role: 'admin', createdAt: 2 });
+  await put('products', 'p', { name: '卷', onSale: true, dinein: true, pickup: true, skus: [{ id: 's', name: '单个', price: 1200, stock: 30 }] });
+  await put('settings', 'shop', { latitude: 30, longitude: 120 });
+}
+async function create(qty = 1) {
+  mock.__state.openid = 'alice';
+  const p = { source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty }] };
+  const q = await orders.checkoutQuote('alice', p);
+  return orders.createOrder('alice', { ...p, quoteToken: q.quoteToken });
+}
+
+test('P3-8 余额只够一单时两单并发余额支付：只成功一单，余额不为负，扣款流水与余额一致', async () => {
+  await shopWithProduct();
+  await put('users', 'alice', { role: 'customer', mockBalance: 1200, balance: 1200 });
+  const a = await create();
+  const b = await create();
+  const rs = await Promise.allSettled([a, b].map((o) => finance.payOrder('alice', { id: o._id, method: 'balance' })));
+  const paid = Object.values(store().orders).filter((o) => o.status === 'paid');
+  assert.equal(paid.length, 1, JSON.stringify(rs.map((r) => (r.reason ? r.reason.message : 'ok'))));
+  const u = store().users.alice;
+  for (const k of ['balance', 'mockBalance']) assert.ok((u[k] || 0) >= 0, k + ' 不为负');
+  const failed = rs.find((r) => r.status === 'rejected');
+  assert.ok(failed, '另一单被拒');
+  assert.match(failed.reason.message, /余额不足/);
+});
+
+// ---------- 业务：改单与退款并发（真实收款模式） ----------
+async function livePaid(qty) {
+  shop.MCH_ID = 'merchant';
+  shop.MOCK_PAY = false;
+  const o = await create(qty);
+  await finance.payOrder('alice', { id: o._id });
+  mock.__state.paidOrders.add(o._id);
+  await finance.verifyPayment(o._id);
+  return store().orders[o._id];
+}
+function assertMoneyConsistent(orderId) {
+  const p = store().payments[orderId];
+  const o = store().orders[orderId];
+  const ok = Object.values(store().refunds || {}).filter((r) => r.orderId === orderId && r.status === 'success');
+  assert.equal(p.reservedRefundAmount || 0, 0, '预留额度归零');
+  assert.ok((p.refundedAmount || 0) <= p.amount, '累计退款不超过实付');
+  assert.equal(p.refundedAmount || 0, ok.reduce((s, r) => s + r.amount, 0), '已退额 = 成功退款合计');
+  assert.equal(o.refundAmount || 0, p.refundedAmount || 0, '订单累计退款 = 付款已退额');
+  assert.ok(!o.pendingRefundId, '没有悬空的退款锁');
+}
+
+for (const refundFirst of [false, true]) {
+  test('P3-8 改单（减量退差价）与整单退款并发（' + (refundFirst ? '退款先发' : '改单先发') + '）：只成一个，资金不多退、记账一致', async () => {
+    await shopWithProduct();
+    await put('users', 'alice', { role: 'customer' });
+    const o = await livePaid(2);
+    const line = o.items[0].lineId;
+    const change = { id: o._id, requestId: 'chg-1', items: [{ productId: 'p', skuId: 's', qty: 1 }] };
+    const preview = await changes.previewOrderChange('boss', change);
+    const jobs = [
+      () => changes.createOrderChange('boss', { ...change, quoteToken: preview.quoteToken }),
+      () => finance.refundOrder('staff', { id: o._id, items: [{ lineId: line, qty: 2 }], requestId: 'rf-1' }),
+    ];
+    if (refundFirst) jobs.reverse();
+    const rs = await Promise.allSettled(jobs.map((f) => f()));
+    const why = JSON.stringify(rs.map((r) => (r.reason ? r.reason.message : 'ok')));
+    assert.equal(rs.filter((r) => r.status === 'fulfilled').length, 1, why);
+    assert.match(rs.find((r) => r.status === 'rejected').reason.message, /进行中的改单或退款|已退|改单/, why);
+    assertMoneyConsistent(o._id);
+    const applied = Object.values(store().order_changes || {}).filter((c) => c.orderId === o._id && c.status === 'applied');
+    const refunded = store().payments[o._id].refundedAmount;
+    if (applied.length) assert.equal(refunded, 1200, '改单生效：只退差价');
+    else assert.equal(refunded, 2400, '整单退款生效：改单未生效');
+    assert.equal(store().orders[o._id].financialLock || false, false, '资金锁已释放');
+  });
+}
