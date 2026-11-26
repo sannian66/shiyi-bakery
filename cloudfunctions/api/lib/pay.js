@@ -128,8 +128,13 @@ function refundDesc(reason) {
   return out;
 }
 // 退款错误分类：暂时性错误退避重试；确定性拒绝进入 failed 终态，由店主结案（重试 / 线下已退 / 撤销）。
-const TRANSIENT_REFUND = ['SYSTEMERROR', 'BIZERR_NEED_RETRY', 'FREQUENCY_LIMITED', 'NOTENOUGH', 'TIMEOUT', 'NETWORK', ''];
+// 评审4 P3-3：INVALID_REQ_TOO_MUCH（官方：确认业务正常后 1 分钟后再重试）按暂时性错误处理，并且至少等 1 分钟再提交（RETRY_AFTER_MS）。
+// USER_ACCOUNT_ABNORMAL、TRADE_OVERDUE 等仍是确定性失败。
+const TRANSIENT_REFUND = ['SYSTEMERROR', 'BIZERR_NEED_RETRY', 'FREQUENCY_LIMITED', 'INVALID_REQ_TOO_MUCH', 'NOTENOUGH', 'TIMEOUT', 'NETWORK', ''];
 const isTransientRefund = (code) => TRANSIENT_REFUND.includes(String(code || '').toUpperCase());
+// 限频类错误：下次提交至少间隔的毫秒数（其他暂时性错误按通用退避）。
+const RETRY_AFTER_MS = { INVALID_REQ_TOO_MUCH: 60e3, FREQUENCY_LIMITED: 60e3 };
+const retryAfterMs = (code) => RETRY_AFTER_MS[String(code || '').toUpperCase()] || 0;
 /** 申请退款。失败抛 BizError，data 带 { errCode, errMsg, transient, summary }，调用方据此记录原因并分类。 */
 async function refund({ orderNo, refundNo, total, amount, reason }) {
   let r;
@@ -234,4 +239,4 @@ async function downloadBill({ billDate, billType }) {
 }
 module.exports = { downloadBill, isMock, unavailable, currentEnv, mockEnvAllowed, mockEnvLooksTest, mockConfirmed, assertMockConfirmed,
   MIN_PAY_WINDOW_MS, PAY_TIMEOUT_MS, wxTime, unifiedOrder, unifiedPayment,
-  query, close, refund, queryRefund, refundDesc, wxTimeMs, payerOf, isTransientRefund, summarize, field };
+  query, close, refund, queryRefund, refundDesc, wxTimeMs, payerOf, isTransientRefund, retryAfterMs, summarize, field };

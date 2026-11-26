@@ -829,7 +829,9 @@ async function recordRefundProgress(refundId, results) {
     const data = { allocations, checkFails, pendingPolls: polls, lastCheckedAt: now() };
     if (failure) Object.assign(data, { status: 'failed', failedAt: now(), error: failure.msg, lastError: { ...failure, at: now() }, nextCheckAt: 0 });
     else {
-      data.nextCheckAt = now() + backoff(transient ? checkFails : Math.min(polls, 6));
+      // 评审4 P3-3：限频（INVALID_REQ_TOO_MUCH 等）至少 1 分钟后再提交，不在退避为 0 的第一轮立刻重提。
+      const wait = Math.max(backoff(transient ? checkFails : Math.min(polls, 6)), transient ? pay.retryAfterMs(transient.transient.code) : 0);
+      data.nextCheckAt = now() + wait;
       data.error = transient ? '微信退款暂未成功（' + transient.transient.code + '）：' + transient.transient.msg : '微信退款处理中';
       if (transient) data.lastError = { ...transient.transient, at: now() };
       data.needsAttention = checkFails >= ATTENTION_FAILS;
