@@ -7,15 +7,17 @@
 - 微信云开发，小程序端 `miniprogram/`，云函数 `cloudfunctions/`，业务入口 `api/index.js` 按 action 分发。
 - `PUBLIC` 为顾客入口；`ADMIN` 先检查 `users.role === 'admin'`。资金流水、充值本金退款、余额调整、会员充值规则、接口密钥、邀请码和店主转交还要 `requireOwner`。
 - 店主为首位加入的店员；旧数据无标记时 `ownerOf` 补最早店员。店里还没有店员时，只能用一次性开店码 `settings/secret.bootstrapCode`（或云函数环境变量 `ADMIN_BOOTSTRAP_CODE`）成为店主，事务内核销、用后作废；普通邀请码在首位店主出现前不生效。`ADMIN_INVITE_CODE` 默认留空，邀请码由店主在店员页设置并存 `settings/secret`。邀请码失败5次锁1小时，手机更新存 `settings/secret`，不在公共设置返回。
-- 店员退款（含改单退差价、合并退邮费）在预留退款的同一事务里检查三道限额：单笔及同一订单店员累计不超过 `shop.config.js` 的 `STAFF_REFUND_LIMIT`（分，默认20000，0为不限），该店员当日（北京时间）累计不超过 `STAFF_DAILY_REFUND_LIMIT`（默认60000）；超过返回字符串 code `NEED_OWNER`，由店主操作；前端提示“需店主操作”并换新请求号。撤销退款扣回累计。
-- 微信退款被确定性拒绝或异常（CHANGE）进入 `failed` 终态并记录原因，订单保持资金锁；店主用 `resolveRefund`（参数 `resolution`=retry/offline/cancel，线下已退和撤销须填说明）结案，结案前先查微信、期间占用退款租约。维护队列按 `nextCheckAt` 指数退避，连续5次失败标记需要关注。每天自动逐笔核对前一天资金（`fundsReconcile`），异常与失败退款由 `fundsAlerts` 在后台首页提醒店主。
+- 店员退款（含改单退差价、合并退邮费）在预留退款的同一事务里检查三道限额：单笔及同一订单店员累计不超过 `shop.config.js` 的 `STAFF_REFUND_LIMIT`（分，默认20000，0为不限），该店员当日（北京时间）累计不超过 `STAFF_DAILY_REFUND_LIMIT`（默认60000，0为不限；两项各自独立生效）；超过返回字符串 code `NEED_OWNER`，由店主操作；前端提示“需店主操作”并换新请求号。撤销退款扣回累计。
+- 微信退款被确定性拒绝或异常（CHANGE）进入 `failed` 终态并记录原因，订单保持资金锁；店主用 `resolveRefund`（参数 `resolution`=retry/offline/cancel，线下已退和撤销须填说明）结案，结案前先查微信、期间占用退款租约。维护队列按 `nextCheckAt` 指数退避，连续5次失败标记需要关注。每天自动逐笔核对前一天资金（`fundsReconcile`，含订单累计实收/退款；定时器停过会从上次完成日补跑，最多7天），异常与失败退款由 `fundsAlerts` 在后台首页逐条提醒店主。
+- 资金兜底（评审2）：付款期限过后10分钟仍 unpaid 的付款记录由维护统一查单（已付入账、未付关单，充值单标 `closed`）；已发起微信付款过期30分钟未核对、改单补款已付30分钟未生效（`commitError`）、余额已扣10分钟未落账（`reservedAt`）、超时取消连续失败≥3次都进首页告警。`lib/wxbill.js` 正式收款时每天10点后下载前一天微信交易/退款对账单逐笔比对（`wechatBillReconcile` 店主可手动），下载不可用或失败降级记录、退避重试并告警。查退款成功但 `refund_fee` 与记录不符进入 failed（`AMOUNT_MISMATCH`），只能线下已退结案；正式付款查单必须带付款人且一致。
+- 满减、邮费、包邮门槛、配送阶梯与免配送门槛只有店主能改（店员原值照传不受影响）。
 - `tableList` 只在 `ADMIN` 下（测试选桌）；顾客只能凭扫码桌码 `table` 解析单桌，新桌码用密码学随机数。
 - `lib/catalog.js`：商品、分类、桌台、开团、图文及库存补货；`lib/rules.js`：北京时间营业时段及临时暂停；`lib/pricing.js`：活动分摊与费用。
 - `lib/orders.js`：订单来源/履约兼容、下单与库存、报价、取消；`lib/finance.js`：独立付款、原路退款、储值、追加流水、邮费退款任务及对账；`lib/changes.js`：后台改单、差价及暂占库存。
 - `lib/fulfillment.js`：核销、制作、合包、运单持久任务及物流状态；`lib/integrations/`：快递100、达达及HTTP适配；`lib/admin.js`：后台订单、统计、归档和权限；`lib/notify.js`：订阅通知，文案按 `source`+`fulfillment`（团购堂食/自取、跑腿、快递）生成，兼容旧 `type`，自取提示出示核销码。
 - `payNotify` 转发到 `api.__payNotify`，服务器查单确认金额与归属后入账。`logisticsNotify` 接收原始HTTP body，快递回调验签，达达回调后认证查询。内部入口拒绝携带OPENID的顾客调用。定时事件只认平台上下文 `SOURCE`：`api` 与 `fulfillmentWorker` 同一规则，`wx_trigger` 接受大小写 Type，大写 `Timer` 另允许 `wx_devtools`；无来源或伪造来源拒绝。
 - `fulfillmentWorker` 每分钟续跑运单；`api` 每2分钟取消超时单、补货、核对退款、撤销超时改单与对账。管理入口有维护兜底但不替代触发器。后台 `timerOk` 看最近30分钟内 `counters/timer.at` 是否更新：触发器存在不等于心跳健康。每轮维护有50秒预算，超时子任务留给下一轮。超时取消统一走 `finance.expireUnpaidOrders`（按 expireAt+_id 排序、每轮30单、查单失败按 `expireCheckAt` 退避5分钟），自动确认收货逐单事务重读并检查资金锁。共5个云函数（api、payNotify、fulfillmentWorker、logisticsNotify、printBridge），各自 `config.json` 固定 `timeout: 60`；云控制台最大超时60秒，不再按无法设置的120/180秒记载部署结果。
-- `shop.config.js` 配置商户号及通知模板；无商户号、`MOCK_PAY: true` 且当前云环境在 `MOCK_ENVS` 白名单内才是模拟（`MOCK_ENVS` 默认空，部署后需填测试环境ID，否则拒单），模拟时每个页面顶部显示“测试模式”横幅（`components/mock-banner`）；有商户号会真实收款，无商户号且false拒绝新下单。测试余额与正式余额隔离，模拟交易不计正式统计，模拟订单不能发往真实物流；达达sandbox可测试。
+- `shop.config.js` 配置商户号及通知模板；无商户号、`MOCK_PAY: true` 且当前云环境在 `MOCK_ENVS` 白名单内才是模拟（`MOCK_ENVS` 默认空，部署后需填测试环境ID，否则拒单），模拟时每个页面顶部显示“测试模式”横幅（`components/mock-banner`）；另需二次确认：环境ID带 test/dev/staging/sandbox 字样，或 `settings/secret.mockPayEnv` 等于当前环境ID，否则拒绝模拟付款并告警；有商户号会真实收款，无商户号且false拒绝新下单。测试余额与正式余额隔离，模拟交易不计正式统计，模拟订单不能发往真实物流；达达sandbox可测试。
 - 物流配置及历史版本存 `settings/integrations` 和版本文档，不返回公共 `getSettings`。已创建运单使用原配置版本，不更换账号盲目重试。
 
 ## 数据和必须保持的规则
