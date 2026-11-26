@@ -1147,6 +1147,16 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.ok(/class="op \{\{mergingBusy \? 'is-busy' : ''\}\}"[^>]*bindtap="refundMerged"[^>]*aria-disabled="\{\{mergingBusy\}\}"/.test(wxml));
   const h=harness(),p=h.page('admin/group-summary/group-summary');p.onLoad({id:'G1'});h.api(async()=>{throw new Error('网络断了')});await p.load();assert.match(p.data.loadError,/网络断了/);
  });
+ await test('第三轮UI P3 商品管理：清空分类名删除分类先确认；上下架处理中防连点；加载前不显示“共 0 个商品”',async()=>{
+  const h=harness(),p=h.page('admin/products/products');h.api(async()=>({categories:[],products:[]}));
+  const modals=[];h.wx.showModal=r=>{modals.push(r);r.success(modals.length===1?{confirm:true,content:''}:{confirm:false})};
+  await p.editCat({_id:'c1',name:'吐司'});assert.equal(modals.length,2);assert.match(modals[1].title,/删除分类「吐司」/);assert.ok(!h.calls.some(c=>c.action==='deleteCategory'),'取消确认不删除');
+  h.wx.showModal=r=>r.success({confirm:true,content:''});await p.editCat({});assert.ok(!h.calls.some(c=>c.action==='saveCategory'),'新建空名不提交');
+  const d=defer();h.api(async(a)=>a==='saveProduct'?d.promise:{categories:[],products:[]});
+  const first=p.toggleSale(ev({id:'p1',on:true}));assert.equal(p.data.togglingId,'p1');await p.toggleSale(ev({id:'p1',on:true}));d.resolve({});await first;
+  assert.equal(h.calls.filter(c=>c.action==='saveProduct').length,1);assert.equal(p.data.togglingId,'');
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/products/products.wxml'),'utf8');assert.ok(wxml.includes("loaded ? '共 ' + total"));assert.ok(/aria-label="\{\{item\.onSale \? '下架' : '上架'\}\}\{\{item\.name\}\}"/.test(wxml));
+ });
  /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

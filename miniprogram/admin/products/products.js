@@ -1,7 +1,7 @@
 const api = require('../../utils/api');
 
 Page({
-  data: { groups: [], categories: [], total: 0, loaded: false, loadError: '', autoRestockTime: '' },
+  data: { groups: [], categories: [], total: 0, loaded: false, loadError: '', autoRestockTime: '', togglingId: '' },
   onShow() { this.load(); },
   onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
 
@@ -28,13 +28,16 @@ Page({
   edit(e) { wx.navigateTo({ url: '/admin/product-edit/product-edit?id=' + e.currentTarget.dataset.id }); },
   add() { wx.navigateTo({ url: '/admin/product-edit/product-edit' }); },
 
+  // 上下架：同一商品处理中不重复提交，并显示处理中（第三轮 UI P3）
   async toggleSale(e) {
     const { id, on } = e.currentTarget.dataset;
+    if (this.toggling) return;
+    this.toggling = id; this.setData({ togglingId: id });
     try {
-      await api.call('saveProduct', { product: { _id: id, onSale: !on } });
+      await api.call('saveProduct', { product: { _id: id, onSale: !on } }, { loading: on ? '下架中' : '上架中' });
       wx.showToast({ title: on ? '已下架' : '已上架', icon: 'none' });
-      this.load();
-    } catch (err) {}
+      await this.load();
+    } catch (err) {} finally { this.toggling = ''; this.setData({ togglingId: '' }); }
   },
 
   // 快速改库存（每天出炉后用）
@@ -100,9 +103,15 @@ Page({
   async editCat(c) {
     const r = await new Promise((res) => wx.showModal({ title: c._id ? '改分类名（清空=删除）' : '新建分类', editable: true, content: c.name || '', placeholderText: '分类名', success: res }));
     if (!r.confirm) return;
-    const name = r.content.trim();
+    const name = (r.content || '').trim();
+    if (!name && !c._id) return wx.showToast({ title: '分类名不能为空', icon: 'none' });
+    // 清空名称即删除分类：先二次确认（第三轮 UI P3）
+    if (!name && c._id) {
+      const yes = await new Promise((res) => wx.showModal({ title: `删除分类「${c.name}」？`, content: '分类里的商品不会删除，会显示在“未分类”里，可再改到别的分类。', confirmText: '删除', confirmColor: '#c9573d', success: res, fail: () => res({ confirm: false }) }));
+      if (!yes.confirm) return;
+    }
     try {
-      if (!name && c._id) await api.call('deleteCategory', { id: c._id });
+      if (!name && c._id) await api.call('deleteCategory', { id: c._id }, { loading: '删除中' });
       else if (name) await api.call('saveCategory', { category: { _id: c._id, name, sort: c.sort } });
       this.load();
     } catch (e) {}

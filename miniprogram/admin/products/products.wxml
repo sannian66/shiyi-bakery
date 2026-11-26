@@ -1,7 +1,7 @@
 <wxs src="/utils/fmt.wxs" module="f" />
 <mock-banner />
 <view class="between top">
-  <text class="muted small">共 {{total}} 个商品 · 点库存可以快速改</text>
+  <text class="muted small">{{loaded ? '共 ' + total + ' 个商品 · 点库存可以快速改' : '点库存可以快速改'}}</text>
   <view class="row"><text class="op" hover-class="tap-dim" bindtap="restock" aria-role="button">一键补货</text><text class="op" hover-class="tap-dim" bindtap="manageCats" aria-role="button">管理分类</text></view>
 </view>
 <view wx:if="{{autoRestockTime}}" class="auto small muted">每天 {{autoRestockTime}} 自动补货（在店铺设置里改）</view>
@@ -40,7 +40,16 @@
         >{{item.soldOut ? '已售罄' : item.stockText}} ✎</text>
       </view>
     </view>
-    <text class="op" hover-class="tap-dim" catchtap="toggleSale" data-id="{{item._id}}" data-on="{{item.onSale}}" aria-role="button">{{item.onSale ? '下架' : '上架'}}</text>
+    <text
+      class="op {{togglingId === item._id ? 'is-busy' : ''}}"
+      hover-class="tap-dim"
+      catchtap="toggleSale"
+      data-id="{{item._id}}"
+      data-on="{{item.onSale}}"
+      aria-role="button"
+      aria-label="{{item.onSale ? '下架' : '上架'}}{{item.name}}"
+      aria-disabled="{{togglingId === item._id}}"
+    >{{togglingId === item._id ? '处理中…' : item.onSale ? '下架' : '上架'}}</text>
   </view>
 </view>
 <empty wx:if="{{loaded && !total}}" text="还没有商品，先上新一个吧" />
