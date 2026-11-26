@@ -272,7 +272,8 @@ async function markPaymentPaid(paymentNo, transactionId, verified) {
     return { changed: true, payment: p };
   });
   if (result.late) await refundLatePayment(result.payment);
-  else if (result.payment.purpose === 'change') await require('./changes').commitOrDefer(result.payment.targetId); // 评审4 P3-3：钱已入账，生效失败记 commitError 退避重试，不抛给回调/顾客
+  // 评审4 P3-3：钱已入账，生效失败记 commitError 退避重试，不抛给回调/顾客
+  else if (result.payment.purpose === 'change') await require('./changes').commitOrDefer(result.payment.targetId);
   return result.changed;
 }
 /**
