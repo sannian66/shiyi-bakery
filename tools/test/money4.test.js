@@ -567,7 +567,16 @@ test('P2-2 新增资金异常推给店主一次：同一告警不重复推；同
   }
 });
 
-test('P2-2 没配模板时降级只记录不推送；发送失败记录原因、1 小时后重试，当天失败 3 次就停到次日', async () => {
+// 评审5-订单 G-1：本用例从基准时刻推进 61/122/183 分钟断言“当天第 4 次不再试”，
+// 以前用真实 Date.now() 作基准，北京时间约 21:00 后跨零点、当天失败次数被清零而必失败。
+// 现在注入固定时钟：无论实际几点运行，都把基准固定到运行当天北京时间 10:00。
+const pinCnClock = (hour) => {
+  const base = cnDayStart(Date.now()) + hour * 3600e3;
+  Date.now = () => base;
+  return base;
+};
+async function pushRetryScenario() {
+  pinCnClock(10);
   await failRefund('F1');
   const r = await fundsNotify.maintain();
   assert.deepEqual(r, { status: 'no_template', kinds: ['failedRefunds'] });
@@ -602,6 +611,23 @@ test('P2-2 没配模板时降级只记录不推送；发送失败记录原因、
     assert.equal(status.data.push.lastPush.status, 'failed');
   } finally {
     shop.NOTIFY.fundsAlert = savedNotify;
+  }
+}
+
+test('P2-2 没配模板时降级只记录不推送；发送失败记录原因、1 小时后重试，当天失败 3 次就停到次日', pushRetryScenario);
+
+test('G-1 资金告警推送重试用例不依赖运行时刻：模拟在北京时间 22:30、23:59、00:01 运行都通过', async () => {
+  const today = cnDayStart(realNow());
+  for (const [h, m] of [
+    [22, 30],
+    [23, 59],
+    [24, 1],
+  ]) {
+    await setup();
+    const wall = today + (h * 60 + m) * 60e3;
+    Date.now = () => wall; // 模拟“实际运行时刻”，用例内部再固定到当天 10:00
+    await pushRetryScenario();
+    assert.equal(cnDate(Date.now()), cnDate(wall), `${h}:${m} 运行时基准落在同一天`);
   }
 });
 
