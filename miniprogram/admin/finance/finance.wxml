@@ -28,7 +28,7 @@
     <view class="small muted">微信退款失败或长时间未完成，订单资金锁未解除。结案前会先向微信核对。</view>
     <view wx:for="{{issues}}" wx:key="_id" class="record">
       <view class="between"><text>{{item.label}}<text wx:if="{{item.needsAttention}}" class="small muted"> · 多次未成功</text></text><text>¥{{f.money(item.amount)}}</text></view>
-      <view class="small muted">{{item.timeText}}<text wx:if="{{item.orderId}}" data-id="{{item.orderId}}" hover-class="tap-dim" bindtap="openOrder" aria-role="button"> · 查看订单</text></view>
+      <view class="small muted">{{item.timeText}}<text wx:if="{{item.orderId}}" class="op" data-id="{{item.orderId}}" hover-class="tap-dim" bindtap="openOrder" aria-role="button">查看订单 ›</text></view>
       <view wx:if="{{item.error}}" class="small warn-text">{{item.error}}</view>
       <view class="resolve-row">
         <text wx:if="{{item.canRetry}}" class="op" hover-class="tap-dim" data-id="{{item._id}}" data-resolution="retry" bindtap="resolveRefund" aria-role="button">重试</text>
@@ -42,7 +42,7 @@
     <view class="small muted">微信已收款但核验不一致、超时取消多次失败或付款人待核实。结案前会先向微信查单，按微信状态只允许对应的处理方式。</view>
     <view wx:for="{{payIssues}}" wx:key="id" class="record">
       <view class="between"><text>{{item.kindText}}</text><text>¥{{f.money(item.amount)}}</text></view>
-      <view class="small muted">{{item.timeText}}<text wx:if="{{item.orderId}}" data-id="{{item.orderId}}" hover-class="tap-dim" bindtap="openOrder" aria-role="button"> · 查看订单</text></view>
+      <view class="small muted">{{item.timeText}}<text wx:if="{{item.orderId}}" class="op" data-id="{{item.orderId}}" hover-class="tap-dim" bindtap="openOrder" aria-role="button">查看订单 ›</text></view>
       <view wx:if="{{item.reason}}" class="small warn-text">{{item.reason}}</view>
       <view class="resolve-row">
         <text wx:if="{{item.canConfirm}}" class="op" hover-class="tap-dim" data-id="{{item.id}}" data-resolution="confirm" bindtap="resolvePayment" aria-role="button">确认入账</text>

@@ -20,3 +20,9 @@ test('P3-7 输入框读屏名称门禁：没有 aria-label/placeholder 的输入
   assert.deepEqual(gates.unlabeledInputs(dir), ['a/a.wxml:1']);
   assert.deepEqual(gates.unlabeledInputs(), []);
 });
+
+test('P3-8 资金页“查看订单”是 .op 链接（88rpx 热区），回首页书签保持不压卡片内容的取舍', () => {
+  const read = (rel) => fs.readFileSync(path.join(gates.ROOT, rel), 'utf8');
+  assert.equal((read('admin/finance/finance.wxml').match(/class="op" [^>]*bindtap="openOrder"[^>]*>查看订单 ›/g) || []).length, 2);
+  assert.ok(/right: calc\(54rpx - var\(--gutter, 32rpx\) - var\(--sp-4, 32rpx\)\)/.test(read('components/home-btn/home-btn.wxss')));
+});

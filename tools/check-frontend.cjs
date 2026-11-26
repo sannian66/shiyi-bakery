@@ -1663,6 +1663,13 @@ await test('资金异常提醒（评审3 P2-2）：配置了模板时店主首�
  await test('UI6 P3-7 所有输入框都有读屏名称（aria-label 或 placeholder）', () => {
   assert.deepEqual(gates.unlabeledInputs(), [], '这些输入框没有读屏名称');
  });
+ await test('UI6 P3-8 后台资金页“查看订单”用 .op 链接色和 88rpx 热区，不再是小号灰字', () => {
+  const w = fs.readFileSync(path.join(ROOT, 'admin/finance/finance.wxml'), 'utf8');
+  assert.equal((w.match(/<text wx:if="\{\{item\.orderId\}\}" class="op" [^>]*bindtap="openOrder"[^>]*>查看订单 ›<\/text>/g) || []).length, 2);
+  assert.ok(!/ · 查看订单/.test(w));
+  const css = fs.readFileSync(path.join(ROOT, 'admin/admin.wxss'), 'utf8');
+  assert.ok(/\.op \{[^}]*min-height: 72rpx/.test(css) && /\.op::after \{[^}]*top: -8rpx; bottom: -8rpx/.test(css), '.op 热区 72+16=88rpx 高');
+ });
  /* UI6_TESTS_END */
  /* UI5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
