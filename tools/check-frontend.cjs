@@ -1082,6 +1082,23 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const wxml=fs.readFileSync(path.join(ROOT,'admin/order/order.wxml'),'utf8');
   for(const a of ['start','ready','serve','fulfillment'])assert.ok(new RegExp('aria-disabled="\\{\\{busy\\}\\}"\\s+bindtap="'+a+'"').test(wxml),a+' 处理中置灰');
  });
+ await test('第三轮UI P2 团购列表封面不用原图：团购图另存 750px 中图，列表取中图，中图失败退回小图，旧图原样',async()=>{
+  const fmt={exports:{}};vm.runInNewContext(fs.readFileSync(path.join(ROOT,'utils/fmt.wxs'),'utf8'),{module:fmt,getRegExp:(p,fl)=>new RegExp(p,fl)});const f=fmt.exports;
+  assert.equal(f.cover('cloud://e/groups/1-a_tm.jpg'),'cloud://e/groups/1-a_t_m.jpg');
+  assert.equal(f.thumb('cloud://e/groups/1-a_tm.jpg'),'cloud://e/groups/1-a_t_s.jpg','带中图的图小图路径不变');
+  assert.equal(f.cover('cloud://e/products/1-a_t.jpg'),'cloud://e/products/1-a_t_s.jpg','只有小图时用小图');
+  assert.equal(f.cover('cloud://e/groups/old.jpg'),'cloud://e/groups/old.jpg');assert.equal(f.cover(''),'/images/bread.png');
+  const h=harness();const up_=[];let failMid=false;
+  h.wx.compressImage=(r)=>r.success({tempFilePath:r.src+'@'+r.compressedWidth+'.jpg'});
+  h.wx.cloud={uploadFile:async({cloudPath,filePath})=>{if(failMid&&/_t_m\./.test(cloudPath))throw new Error('net');up_.push([cloudPath,filePath]);return {fileID:'cloud://e/'+cloudPath}}};
+  const up=h.load(path.join(ROOT,'utils/upload.js'));
+  const [id]=await up.uploadImages(['a.jpg'],'groups');
+  assert.match(id,/_tm\.jpg$/);assert.ok(up_.some(([p,src])=>p==='groups/'+id.split('/').pop().replace('_tm.','_t_m.')&&/@750/.test(src)),'中图 750px');
+  assert.ok(up_.some(([p])=>'cloud://e/'+p===f.thumb(id)),'小图存在');assert.ok(up_.some(([p])=>'cloud://e/'+p===f.cover(id)),'中图存在');
+  up_.length=0;failMid=true;const [b]=await up.uploadImages(['b.jpg'],'groups');assert.match(b,/_t\.jpg$/,'中图失败只标小图');
+  up_.length=0;failMid=false;const [c]=await up.uploadImages(['c.jpg'],'products');assert.match(c,/_t\.jpg$/);assert.equal(up_.length,2,'商品图不传中图');
+  const wxml=fs.readFileSync(path.join(ROOT,'pages/groups/groups.wxml'),'utf8');assert.ok(/class="cover"[^>]*src="\{\{f\.cover\(/.test(wxml),'团购列表封面用中图');
+ });
  /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

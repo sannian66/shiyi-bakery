@@ -5,7 +5,7 @@
   <text class="muted small">截团后按单烤制，烤好就发，比平时更新鲜</text>
 </view>
 <view wx:for="{{list}}" wx:key="_id" class="g {{item.state}}" aria-role="button" aria-label="{{item.title}}" data-id="{{item._id}}" bindtap="open" hover-class="tap-dim">
-  <image class="cover" src="{{f.img(item.cover || item.items[0].image)}}" mode="aspectFill" />
+  <image class="cover" aria-hidden="true" src="{{f.cover(item.cover || item.items[0].image)}}" mode="aspectFill" lazy-load />
   <view class="g-body">
     <view class="g-title">{{item.title}}</view>
     <view class="g-meta">
