@@ -138,6 +138,9 @@ async function refundMergedShipping(operator, { orderIds, expectedShippingAmount
               shippingRefundBatchId: id,
               financialLock: true,
               ...(refundId ? { pendingRefundId: refundId } : {}),
+              // 评审5-订单 P3-5：已按合包退了多收的邮费，这几单之后必须同包发货（建运单时校验，见 fulfillment.assertMergedShipping）
+              mergedShippingWith: orderIds,
+              mergedShippingBatchId: id,
             },
           });
     }

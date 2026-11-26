@@ -862,6 +862,33 @@ function newShipment(g, { c, carrier, groupDocs, batchId, openid }) {
     updatedAt: t,
   };
 }
+/** 收件人与地址是否仍一致（改过地址的单不再受合包退邮费约束：改地址时已不再抵运费）。 */
+const sameReceiver = (a, b) =>
+  ['name', 'phone', 'province', 'city', 'district', 'detail'].every(
+    (k) => text((a.address || {})[k]) === text((b.address || {})[k]),
+  );
+/**
+ * 评审5-订单 P3-5：按合包退过多收邮费的订单（mergedShippingWith）必须同包发货。
+ * 同批里还没发货、地址仍一致的兄弟订单必须选进同一个包裹；已被别的包裹占用或已单独寄出的不能再拆开发。
+ * 已退款/取消/完成或改过地址的兄弟订单不再约束。
+ */
+async function assertMergedShipping(groups) {
+  for (const g of groups) {
+    for (const o of g.orders) {
+      const siblings = (o.mergedShippingWith || []).filter((id) => id !== (o._id || o.orderNo));
+      for (const sid of siblings) {
+        if (g.orderIds.includes(sid)) continue;
+        const sib = g.orders.find((x) => (x._id || x.orderNo) === sid) || (await getDoc('orders', sid));
+        if (!sib || !['paid', 'shipped'].includes(sib.status) || !remaining(sib).length || !sameReceiver(o, sib))
+          continue;
+        const label = o.orderNo || o._id;
+        if (sib.shipmentId || sib.shippedAt || sib.status === 'shipped')
+          bad('订单 ' + label + ' 已和 ' + sid + ' 按合包退过邮费，' + sid + ' 已另外发货，不能再单独发；请店主核对后手工处理');
+        bad('订单 ' + label + ' 已和 ' + sid + ' 按合包退过邮费，请把这几单一起选中同包发货');
+      }
+    }
+  }
+}
 async function createShipmentBatch(openid, { orderIds, carrier, requestId, kind } = {}) {
   await requireAdmin(openid);
   const token = str(requestId, 100);
@@ -880,6 +907,7 @@ async function createShipmentBatch(openid, { orderIds, carrier, requestId, kind 
   for (const o of orders) assertBatchable(o, kind, c);
   const groups = buildMergeGroups(orders),
     groupDocs = new Map();
+  await assertMergedShipping(groups);
   for (const g of groups)
     if (g.groupId && !groupDocs.has(g.groupId)) groupDocs.set(g.groupId, await getDoc('groups', g.groupId));
   const shipments = groups.map((g) => newShipment(g, { c, carrier, groupDocs, batchId, openid }));
