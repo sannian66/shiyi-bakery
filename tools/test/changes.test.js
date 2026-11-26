@@ -104,3 +104,20 @@ test('整单减到零退款终结，报价变化需要重新确认', async () =>
   const c = await changes.createOrderChange('boss', { id: o._id, items: [] });
   assert.equal(c.status, 'applied'); assert.equal(mock.__store().orders[o._id].status, 'refunded'); assert.equal(mock.__store().products.p.skus[0].stock, 30);
 });
+
+test('评审3 P2-8：退款与改单入口统一用 hasFinancialLock，历史锁字段（refundLock / activeChangeId 等）同样拦住', async () => {
+  for (const legacy of ['changeLock', 'refundLock', 'activeChangeId', 'activeRefundId']) {
+    await setup();
+    const o = await paid();
+    await C('orders').doc(o._id).update({ data: { [legacy]: 'OLD' } });
+    const line = mock.__store().orders[o._id].items[0];
+    await assert.rejects(finance.refundOrder('boss', { id: o._id, items: [{ lineId: line.lineId, qty: 1 }], requestId: 'lk-' + legacy }), /进行中的改单或退款/, legacy + ' 退款');
+    await assert.rejects(changes.previewOrderChange('boss', { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 1 }] }), /进行中的改单或退款/, legacy + ' 改单');
+    assert.equal(mock.__store().refunds, undefined, legacy + ' 不应预留退款');
+  }
+  const fs = require('fs'); const path = require('path');
+  for (const f of ['finance.js', 'changes.js']) {
+    const src = fs.readFileSync(path.join(__dirname, '../../cloudfunctions/api/lib', f), 'utf8');
+    assert.doesNotMatch(src, /o\.pendingChangeId \|\| o\.pendingRefundId \|\| o\.financialLock/, f + ' 不再另写资金锁判断');
+  }
+});
