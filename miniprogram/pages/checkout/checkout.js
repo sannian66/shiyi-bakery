@@ -212,7 +212,8 @@ Page({
       // 兜底：服务端建单金额与顾客确认的金额不一致时，先确认再付款（余额支付不会再弹微信金额）
       const confirmed = this.data.quote && this.data.quote.total;
       if (order.total != null && confirmed != null && order.total !== confirmed && !(await this.confirmAmount(confirmed, order.total))) return;
-      paid = await pay.payOrder(id, this.data.method, { onConfirming: () => { confirming = true; } });
+      const hooks = { onConfirming: () => { confirming = true; } };
+      paid = await pay.payOrder(id, this.data.method, hooks);
     } catch (e) { console.error('payAndOpen', e); wx.showToast({ title: '订单已保存，可在订单里继续付款', icon: 'none', duration: 2500 }); } finally {
       // 微信已付但还没确认到：带 paying=1，详情页显示“支付确认中”并轮询（评审3-UI P2-1）
       wx.redirectTo({ url: '/pages/order/order?id=' + id + (paid ? '&fresh=1' : confirming ? '&paying=1' : '') });

@@ -1243,7 +1243,10 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
  /* UI5_TESTS_START */
  const flush = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };
  const lastTimer = (h) => [...h.timers.values()].pop();
- const withClock = async (start, fn) => { const real = Date.now; let t = start; Date.now = () => t; try { await fn((ms) => { t += ms; }, () => t); } finally { Date.now = real; } };
+ const withClock = async (start, fn) => {
+  const real = Date.now; let t = start; Date.now = () => t;
+  try { await fn((ms) => { t += ms; }, () => t); } finally { Date.now = real; }
+ };
  await test('UI5 P1 订单倒计时到期：只立即刷新一次，之后 15–30 秒低频查单且有上限，“去付款”置灰显示已超时', async () => {
   await withClock(1e12, async (advance, now) => {
    const h = harness(), p = h.page('pages/order/order'); const expireAt = now() + 2000;

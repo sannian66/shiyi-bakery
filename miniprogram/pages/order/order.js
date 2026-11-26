@@ -7,8 +7,18 @@ const privacy = require('../../utils/privacy');
 const EXPIRED_POLL = [15000, 20000, 30000], EXPIRED_POLL_MAX = 10;
 // 评审3-UI P2-1：付款后没确认到（回调未到）时每 5 秒查一次，最多 CONFIRM_POLL_MAX 次（约 1 分钟）
 const CONFIRM_POLL_MS = 5000, CONFIRM_POLL_MAX = 12;
+const methodText = (p) => ((p.method || p.paymentMethod) === 'balance' ? '余额' : '微信');
+const purposeText = (p) => (p.purpose === 'change' || p.kind === 'change' ? '改单补款' : '订单付款');
+const records = (o) => ({
+  refunds: (o.refunds || []).map((r) => ({ ...r, label: refundLabel(r.status), timeText: time(r.createdAt) })),
+  paymentRecords: (o.paymentRecords || o.payments || []).map((p) => ({ ...p, timeText: time(p.paidAt || p.createdAt), methodText: methodText(p), purposeText: purposeText(p) })),
+});
 Page({
-  data: { o: null, expired: false, changeExpired: false, confirming: false, waitGaveUp: '', confirmTimeout: false, loadError: '', left: '', changeLeft: '', shop: {}, wallet: null, method: 'wechat', contactOpen: false, qr: '', walletError: '', busy: false, refunds: [], paymentRecords: [], canSupplement: false, insufficient: false },
+  data: {
+    // expired/changeExpired：付款/补款已超时等关单；confirming：支付确认中；waitGaveUp/confirmTimeout：低频查单用尽后的说明
+    expired: false, changeExpired: false, confirming: false, waitGaveUp: '', confirmTimeout: false,
+    o: null, loadError: '', left: '', changeLeft: '', shop: {}, wallet: null, method: 'wechat', contactOpen: false, qr: '', walletError: '', busy: false, refunds: [], paymentRecords: [], canSupplement: false, insufficient: false,
+  },
   async onLoad(q) {
     this.id = q.id;
     // 从结算页/付款后跳来且支付还在确认中：先显示“支付确认中”并轮询（P2-1）
@@ -36,14 +46,8 @@ Page({
       const raw = await api.call('order', { id: this.id }, { silent: true });
       if (seq !== this.loadSeq || this.hidden) return;
       const o = decorateOrder(raw);
-      const pending = o.pendingChange;
-      const canSupplement = !!pending && pending.difference > 0 && ['awaiting_payment', 'pending_payment', 'unpaid'].includes(pending.status);
-      const now = Date.now(), due = o.status === 'unpaid' || canSupplement;
-      const expired = o.status === 'unpaid' && o.expireAt > 0 && o.expireAt <= now;
-      const changeExpired = canSupplement && pending.expireAt > 0 && pending.expireAt <= now;
-      if (!due) { this.confirmingPay = false; if (this.data.confirmTimeout) this.setData({ confirmTimeout: false }); } // 状态已离开待付款/待补款：确认结束
-      const waitKind = due && this.confirmingPay ? 'confirm' : expired || changeExpired ? 'expired' : '';
-      this.setData({ o, loadError: '', expired, changeExpired, confirming: waitKind === 'confirm', shop: getApp().globalData.settings || {}, canSupplement, qr: this.cachedQr(o), refunds: (o.refunds || []).map((r) => ({ ...r, label: refundLabel(r.status), timeText: time(r.createdAt) })), paymentRecords: (o.paymentRecords || o.payments || []).map((p) => ({ ...p, timeText: time(p.paidAt || p.createdAt), methodText: (p.method || p.paymentMethod) === 'balance' ? '余额' : '微信', purposeText: p.purpose === 'change' || p.kind === 'change' ? '改单补款' : '订单付款' })) });
+      const now = Date.now(), { canSupplement, due, expired, changeExpired, waitKind } = this.payState(o, now);
+      this.setData({ o, loadError: '', expired, changeExpired, confirming: waitKind === 'confirm', shop: getApp().globalData.settings || {}, canSupplement, qr: this.cachedQr(o), ...records(o) });
       // 钱包只在需要付款/补款时读取（C27）；已超时或确认中不能付款，不读
       if (due && !waitKind) await this.loadWallet(seq);
       if (seq !== this.loadSeq || this.hidden) return;
@@ -56,6 +60,18 @@ Page({
       if (this.data.o) wx.showToast({ title: e.message || '网络不太好', icon: 'none' });
       else this.setData({ loadError: e.message || '网络不太好' });
     }
+  },
+  /** 付款相关状态：能否补款、是否已超时、当前要低频查单的种类（confirm 支付确认中 / expired 已超时） */
+  payState(o, now) {
+    const pending = o.pendingChange;
+    const canSupplement = !!pending && pending.difference > 0 && ['awaiting_payment', 'pending_payment', 'unpaid'].includes(pending.status);
+    const due = o.status === 'unpaid' || canSupplement;
+    const expired = o.status === 'unpaid' && o.expireAt > 0 && o.expireAt <= now;
+    const changeExpired = canSupplement && pending.expireAt > 0 && pending.expireAt <= now;
+    // 状态已离开待付款/待补款：确认结束
+    if (!due) { this.confirmingPay = false; if (this.data.confirmTimeout) this.setData({ confirmTimeout: false }); }
+    const waitKind = due && this.confirmingPay ? 'confirm' : expired || changeExpired ? 'expired' : '';
+    return { canSupplement, due, expired, changeExpired, waitKind };
   },
   /** 余额读取失败显示“没拿到 · 重试”，不显示 ¥0（第三轮 UI P2）；刷新失败保留已有余额 */
   async loadWallet(seq = this.loadSeq) {
@@ -85,12 +101,18 @@ Page({
     }
     this.waitCount++; this.nextPollAt = now + this.waitInterval(); this.poll();
   },
+  /** 更新倒计时文字；归零时标记已超时、停表并刷新一次，返回 true */
+  countDown(left, textKey, expiredKey) {
+    const text = countdown(left); if (text !== this.data[textKey]) this.setData({ [textKey]: text });
+    if (left > 0) return false;
+    this.setData({ [expiredKey]: true }); this.stopTimer(); this.load(); return true;
+  },
   tick() {
     const o = this.data.o; if (!o) return;
     const pending = o.pendingChange, now = Date.now();
     // 倒计时归零：标记已超时并只刷新这一次（P1-1），之后由 waitTick 低频查单，不再 load→tick→load 循环
-    if (o.status === 'unpaid' && !this.data.expired) { const left = o.expireAt - now, text = countdown(left); if (text !== this.data.left) this.setData({ left: text }); if (left <= 0) { this.setData({ expired: true }); this.stopTimer(); this.load(); return; } }
-    if (pending && this.data.canSupplement && !this.data.changeExpired) { const left = pending.expireAt - now, text = countdown(left); if (text !== this.data.changeLeft) this.setData({ changeLeft: text }); if (left <= 0) { this.setData({ changeExpired: true }); this.stopTimer(); this.load(); return; } }
+    if (o.status === 'unpaid' && !this.data.expired && this.countDown(o.expireAt - now, 'left', 'expired')) return;
+    if (pending && this.data.canSupplement && !this.data.changeExpired && this.countDown(pending.expireAt - now, 'changeLeft', 'changeExpired')) return;
     if (this.waitKind) return this.waitTick(now);
     if ((now - (this.lastPoll || 0)) > 15000 && o.status !== 'unpaid') { this.lastPoll = now; this.poll(); }
   },
@@ -124,11 +146,23 @@ Page({
     return true;
   },
   /** 已超时或支付确认中时不能再付（防重复支付，P1-1 / P2-1） */
-  payBlocked() { const d = this.data; if (d.confirming) { wx.showToast({ title: '支付确认中，请稍候', icon: 'none' }); return true; } if (d.expired || d.changeExpired) { wx.showToast({ title: '已超时，等待关单', icon: 'none' }); return true; } return false; },
+  payBlocked() {
+    const d = this.data, title = d.confirming ? '支付确认中，请稍候' : d.expired || d.changeExpired ? '已超时，等待关单' : '';
+    if (title) wx.showToast({ title, icon: 'none' });
+    return !!title;
+  },
   /** 微信已付但没确认到：进入“支付确认中”，重新计数轮询 */
   hooks() { return { onConfirming: () => { this.confirmingPay = true; this.waitKey = ''; this.setData({ confirmTimeout: false }); } }; },
-  async pay() { if (this.data.busy || this.payBlocked() || !this.balanceOk()) return; this.setData({ busy: true }); try { await pay.payOrder(this.id, this.data.method, this.hooks()); await this.load(); } finally { this.setData({ busy: false }); } },
-  async paySupplement() { if (this.data.busy || !this.data.canSupplement || this.payBlocked() || !this.balanceOk()) return; this.setData({ busy: true }); try { const c = this.data.o.pendingChange; await pay.payChange(c._id || c.id, this.data.method, this.hooks()); await this.load(); } finally { this.setData({ busy: false }); } },
+  async pay() {
+    if (this.data.busy || this.payBlocked() || !this.balanceOk()) return;
+    this.setData({ busy: true });
+    try { await pay.payOrder(this.id, this.data.method, this.hooks()); await this.load(); } finally { this.setData({ busy: false }); }
+  },
+  async paySupplement() {
+    if (this.data.busy || !this.data.canSupplement || this.payBlocked() || !this.balanceOk()) return;
+    this.setData({ busy: true });
+    try { const c = this.data.o.pendingChange; await pay.payChange(c._id || c.id, this.data.method, this.hooks()); await this.load(); } finally { this.setData({ busy: false }); }
+  },
   cancel() { if (this.data.busy) return; wx.showModal({ title: '取消这个订单？', confirmText: '取消订单', cancelText: '再想想', success: (r) => r.confirm && this.guarded('cancelOrder') }); },
   receive() { if (this.data.busy) return; wx.showModal({ title: '确认已经收到商品？', success: (r) => r.confirm && this.guarded('confirmReceive') }); },
   async guarded(action) { if (this.data.busy) return; this.setData({ busy: true }); try { await api.call(action, { id: this.id }, { loading: true }); await this.load(); } catch (e) {} finally { this.setData({ busy: false }); } },
