@@ -277,3 +277,156 @@ for (const refundFirst of [false, true]) {
     },
   );
 }
+
+// ---------- 业务：核销与退款并发（模拟收款环境） ----------
+for (const refundFirst of [false, true]) {
+  test(
+    'P3-8 核销与整单退款并发（' +
+      (refundFirst ? '退款先发' : '核销先发') +
+      '）：核销记录不会落在退款锁期间，库存只按实际顺序处理',
+    async () => {
+      await shopWithProduct();
+      await put('users', 'alice', { role: 'customer' });
+      const o = await create(2);
+      await finance.payOrder('alice', { id: o._id });
+      await fulfillment.readyOrder('boss', { id: o._id });
+      const code = store().orders[o._id].verificationCode;
+      const line = store().orders[o._id].items[0].lineId;
+      const jobs = [
+        () => fulfillment.verifyOrder('staff', { code }),
+        () => finance.refundOrder('boss', { id: o._id, items: [{ lineId: line, qty: 2 }], requestId: 'rf-v' }),
+      ];
+      if (refundFirst) jobs.reverse();
+      const rs = await Promise.allSettled(jobs.map((f) => f()));
+      const why = JSON.stringify(rs.map((r) => (r.reason ? r.reason.message : 'ok')));
+      const verifications = Object.values(store().verifications || {});
+      const after = store().orders[o._id];
+      assert.equal(after.status, 'refunded', why);
+      assert.ok(!after.pendingRefundId && !after.financialLock, '没有悬空的锁');
+      const stock = store().products.p.skus[0].stock;
+      if (verifications.length) {
+        // 先核销（交付）后退款：核销记录按交付时的全部数量，已交付的商品不自动返库
+        assert.equal(verifications.length, 1);
+        assert.equal(verifications[0].items[0].qty, 2, why);
+        assert.equal(stock, 28, why);
+      } else {
+        // 退款先落账：核销被拒，未交付的商品返库
+        assert.ok(
+          rs.some((r) => r.status === 'rejected'),
+          why,
+        );
+        assert.equal(stock, 30, why);
+      }
+    },
+  );
+}
+
+// ---------- 业务：批量安排配送与退款并发（真实收款模式） ----------
+for (const refundFirst of [false, true]) {
+  test(
+    'P3-8 批量安排配送与整单退款并发（' + (refundFirst ? '退款先发' : '发货先发') + '）：只成一个，不会既有运单又退款',
+    async () => {
+      shop.MCH_ID = 'merchant';
+      shop.MOCK_PAY = false;
+      await put('users', 'boss', { role: 'admin', owner: true, createdAt: 1 });
+      const c = {
+        version: 'iv_test',
+        kuaidi100: {
+          enabled: true,
+          key: 'k',
+          secret: 's',
+          printerId: 'pr',
+          callbackUrl: 'https://example.test/l',
+          defaultWeightKg: 1,
+          trackingEnabled: true,
+          sender: { name: '面包店', phone: '13800000000', address: '地址' },
+          carriers: [{ code: 'shunfeng', name: '顺丰速运', partnerId: 'x', partnerKey: 'y', tempId: 'z' }],
+        },
+        dada: {},
+      };
+      await put('settings', 'integrations', c);
+      await put('settings', c.version, c);
+      await put('groups', 'g', { defaultCarrier: 'shunfeng' });
+      await put('products', 'p', {
+        name: '卷',
+        onSale: true,
+        skus: [{ id: 's', name: '单个', price: 1000, stock: 30 }],
+      });
+      await put('orders', 'o1', {
+        orderNo: 'o1',
+        openid: 'alice',
+        source: 'group',
+        groupId: 'g',
+        fulfillment: 'express',
+        status: 'paid',
+        total: 2500,
+        paidAmount: 2500,
+        shippingFee: 500,
+        refundAmount: 0,
+        shippingRefundedAmount: 0,
+        mock: false,
+        transactionId: 'WX1',
+        paymentMethod: 'wechat',
+        currentPaymentId: 'o1',
+        paymentIds: ['o1'],
+        paidAt: 1,
+        preparationStatus: 'queued',
+        items: [
+          {
+            lineId: 'L',
+            productId: 'p',
+            skuId: 's',
+            name: '卷',
+            qty: 2,
+            price: 1000,
+            refundedQty: 0,
+            netAmount: 2000,
+            goodsAmount: 2000,
+            inventorySource: 'product',
+          },
+        ],
+        address: { name: '顾客', phone: '13900000000', province: '省', city: '市', district: '区', detail: '1号' },
+      });
+      await put('payments', 'o1', {
+        paymentNo: 'o1',
+        amount: 2500,
+        openid: 'alice',
+        purpose: 'order',
+        targetId: 'o1',
+        orderId: 'o1',
+        method: 'wechat',
+        status: 'paid',
+        environment: 'live',
+        refundedAmount: 0,
+        reservedRefundAmount: 0,
+        paidAt: 1,
+        transactionId: 'WX1',
+      });
+      const jobs = [
+        () => fulfillment.createShipmentBatch('boss', { orderIds: ['o1'], requestId: 'ship-1', carrier: 'shunfeng' }),
+        () =>
+          finance.refundOrder('boss', {
+            id: 'o1',
+            items: [{ lineId: 'L', qty: 2 }],
+            shippingAmount: 500,
+            requestId: 'rf-s',
+          }),
+      ];
+      if (refundFirst) jobs.reverse();
+      const rs = await Promise.allSettled(jobs.map((f) => f()));
+      const why = JSON.stringify(rs.map((r) => (r.reason ? r.reason.message : 'ok')));
+      assert.equal(rs.filter((r) => r.status === 'fulfilled').length, 1, why);
+      const o = store().orders.o1;
+      const shipments = Object.values(store().shipments || {});
+      if (shipments.length) {
+        assert.equal(o.shipmentId, shipments[0]._id);
+        assert.equal(o.refundAmount || 0, 0, why);
+        assert.equal(store().payments.o1.reservedRefundAmount || 0, 0, '没有悬空的退款预留');
+      } else {
+        assert.ok(!o.shipmentId && !o.fulfillmentLocked, why);
+        assert.equal(o.refundAmount, 2500, why);
+      }
+      assert.ok(!o.pendingRefundId, '没有悬空的退款锁');
+    },
+  );
+}

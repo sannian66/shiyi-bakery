@@ -108,8 +108,11 @@ async function withTxRetry(run, { tries = 5, message = BUSY_MESSAGE, waitMs = 60
   }
 }
 
+/** 订单行 ID：新订单有 lineId；旧订单没有时按 productId:skuId 兜底（评审4-code P3-2，统一这一处写法）。 */
+const lineIdOf = (l) => l.lineId || l.productId + ':' + l.skuId;
+
 module.exports = {
-  PAID_STATES, FULFILLMENTS, LABELS, LOCK_FIELDS, LEGACY_LOCK_FIELDS, hasFinancialLock, normalizeFulfillment, sourceOf, fulfillmentOf, modeOf,
+  lineIdOf, PAID_STATES, FULFILLMENTS, LABELS, LOCK_FIELDS, LEGACY_LOCK_FIELDS, hasFinancialLock, normalizeFulfillment, sourceOf, fulfillmentOf, modeOf,
   orderShape, isInStore, isDelivery, isMockOrder, remaining, statusAfterUnlock, lineReservedAt, isOldBatch, lineBatches, takeBatches, liveBatches,
   isTxConflict, withTxRetry, BUSY_MESSAGE,
 };
