@@ -143,36 +143,42 @@ async function groupIn(tx, groupId, active = true) {
   if (active && groupState(g) !== 'active') bad(groupState(g) === 'upcoming' ? '还没开团，再等等哦' : '已经截团啦');
   return g;
 }
+// 结算报价（评审2 P2-9：拆成“每种方式可用性”“推荐方式”“履约说明”三个小函数，逻辑不变）。
+async function quoteOption(fulfillment, { selection, settings, lines, policy, params }) {
+  const optionSelection = { ...selection, mode: fulfillment === 'dinein' ? 'dinein' : 'takeout', fulfillment };
+  const opening = rules.orderingStatus(settings, optionSelection);
+  const row = { fulfillment, label: LABELS[fulfillment], available: opening.open, reason: opening.reason, fee: 0 };
+  if (selection.source === 'menu' && lines.some((l) => !(l.supportedFulfillments || []).includes(fulfillment))) { row.available = false; row.reason = '有商品不支持' + LABELS[fulfillment]; }
+  if (!row.available || !(fulfillment === 'courier' || fulfillment === 'express')) return row;
+  const service = await providerReady(fulfillment);
+  if (!service.ready) return { ...row, available: false, reason: service.reason };
+  try { const addr = cleanAddress(params.address, fulfillment); row.fee = bill(lines, policy, optionSelection, addr).shippingFee; }
+  catch (e) { row.available = false; row.reason = e.message; row.requiresAddress = !params.address || /地址|电话|收件人|地图/.test(e.message); }
+  return row;
+}
+function recommendFulfillment(selection, options) {
+  const isAvailable = (f) => options.some((o) => o.fulfillment === f && o.available);
+  if (selection.mode === 'dinein' && isAvailable('dinein')) return 'dinein';
+  if (selection.mode === 'takeout' && isAvailable('courier')) return 'courier';
+  if (selection.mode === 'takeout' && selection.source === 'group' && isAvailable('express')) return 'express';
+  if (isAvailable('pickup')) return 'pickup';
+  return (options.find((o) => o.available) || {}).fulfillment || '';
+}
+function fulfillmentNote(selection, settings, g) {
+  if (selection.fulfillment === 'pickup' || selection.fulfillment === 'dinein') return g ? '请按团约定时间到店，过期请联系店铺' : '到店地址：' + settings.address;
+  return selection.fulfillment === 'courier' ? '商品备好后同城配送，按后台距离阶梯收费' : settings.mailNote;
+}
 async function checkoutQuote(openid, params) {
   const selection = selectionOf(params), settings = await getSettings();
-  const requested = normalizeItems(params.items); let g;
+  const requested = normalizeItems(params.items);
   // 只读报价不开事务（RO17）：下单事务会重新读取并校验库存与价格。
-  g = selection.source === 'group' ? await groupIn(null, params.groupId) : null;
+  const g = selection.source === 'group' ? await groupIn(null, params.groupId) : null;
   const lines = await snapshotLines(null, selection, requested, g, { ignoreChannel: true });
   const allowed = g ? g.allowedFulfillments || ['express'] : ['dinein', 'pickup', 'courier'];
   const policy = pricingPolicy(settings, g);
   const options = [];
-  for (const fulfillment of allowed) {
-    const optionSelection = { ...selection, mode: fulfillment === 'dinein' ? 'dinein' : 'takeout', fulfillment };
-    const opening = rules.orderingStatus(settings, optionSelection);
-    const row = { fulfillment, label: LABELS[fulfillment], available: opening.open, reason: opening.reason, fee: 0 };
-    if (selection.source === 'menu' && lines.some((l) => !(l.supportedFulfillments || []).includes(fulfillment))) { row.available = false; row.reason = '有商品不支持' + LABELS[fulfillment]; }
-    if (row.available && (fulfillment === 'courier' || fulfillment === 'express')) {
-      const service = await providerReady(fulfillment);
-      if (!service.ready) { row.available = false; row.reason = service.reason; }
-      else {
-        try { const addr = cleanAddress(params.address, fulfillment); row.fee = bill(lines, policy, optionSelection, addr).shippingFee; }
-        catch (e) { row.available = false; row.reason = e.message; row.requiresAddress = !params.address || /地址|电话|收件人|地图/.test(e.message); }
-      }
-    }
-    options.push(row);
-  }
+  for (const fulfillment of allowed) options.push(await quoteOption(fulfillment, { selection, settings, lines, policy, params }));
   const chosen = options.find((o) => o.fulfillment === selection.fulfillment);
-  const isAvailable = (f) => options.some((o) => o.fulfillment === f && o.available);
-  const recommendedFulfillment = selection.mode === 'dinein' && isAvailable('dinein') ? 'dinein'
-    : selection.mode === 'takeout' && isAvailable('courier') ? 'courier'
-    : selection.mode === 'takeout' && selection.source === 'group' && isAvailable('express') ? 'express'
-    : isAvailable('pickup') ? 'pickup' : (options.find((o) => o.available) || {}).fulfillment || '';
   let address = null, amounts;
   if (selection.fulfillment === 'courier' || selection.fulfillment === 'express') {
     try { address = cleanAddress(params.address, selection.fulfillment); } catch (e) { /* 先返回可选方式，让顾客填地址。 */ }
@@ -182,12 +188,10 @@ async function checkoutQuote(openid, params) {
     amounts = bill(lines, policy, selection, address);
     const issuedAt = now(); quoteToken = await signQuote(selection, g ? g._id : '', amounts, issuedAt, openid); quoteExpireAt = issuedAt + QUOTE_TTL_MS;
   } else amounts = bill(lines, policy, { ...selection, fulfillment: 'pickup' }, null);
-  return { ...selection, ...amounts, quoteToken, quoteExpireAt, options, recommendedFulfillment, available: !!(chosen && chosen.available), reason: chosen && chosen.reason || '该团未开放此方式',
+  return { ...selection, ...amounts, quoteToken, quoteExpireAt, options, recommendedFulfillment: recommendFulfillment(selection, options),
+    available: !!(chosen && chosen.available), reason: chosen && chosen.reason || '该团未开放此方式',
     pricingPolicy: policy, pickupStartAt: g && g.pickupStartAt || 0, pickupEndAt: g && g.pickupEndAt || 0,
-    fulfillmentNote: selection.fulfillment === 'pickup' || selection.fulfillment === 'dinein'
-      ? g ? '请按团约定时间到店，过期请联系店铺' : '到店地址：' + settings.address
-      : selection.fulfillment === 'courier' ? '商品备好后同城配送，按后台距离阶梯收费' : settings.mailNote,
-    shipAt: g && g.shipAt || 0 };
+    fulfillmentNote: fulfillmentNote(selection, settings, g), shipAt: g && g.shipAt || 0 };
 }
 /**
  * RO7：返还时按行判断这批数量何时从库存占用：行自带 reservedAt（新单、改单新增行、补货顺延）优先；
