@@ -57,6 +57,21 @@ test('http：响应超过 1MB 中断请求并按不确定拒绝', async () => {
   await assert.rejects(http.postJSON('https://x.test', {}), (e) => e.uncertain === true && /未确认/.test(e.message));
 });
 
+test('评审3 P3-14：响应过大时即便 req.destroy 不再触发 error 也立即拒绝，并销毁响应流（不挂到云函数超时）', async () => {
+  const big = 'x'.repeat(600 * 1024);
+  let resDestroyed = false;
+  stubHttps((res, req) => {
+    req.destroy = () => { req.destroyed = true; }; // 响应阶段销毁：真实 Node 不一定再发 'error'
+    res.destroy = () => { resDestroyed = true; };
+    return respond(200, [big, big, big])(res, req);
+  });
+  const hang = new Promise((resolve) => setTimeout(() => resolve('hang'), 500));
+  const r = await Promise.race([http.postJSON('https://x.test', {}).then(() => 'resolved', (e) => e), hang]);
+  assert.ok(r instanceof Error, '应当拒绝，实际：' + r);
+  assert.equal(r.uncertain, true); assert.match(r.message, /过大/);
+  assert.equal(resDestroyed, true);
+});
+
 test('http：超时（TIMEOUT_MS）中断请求并按不确定拒绝；网络错误同样不确定', async () => {
   stubHttps(() => 'timeout');
   await assert.rejects(http.postJSON('https://x.test', {}), (e) => e.uncertain === true);

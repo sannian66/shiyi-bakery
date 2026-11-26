@@ -11,8 +11,11 @@ function request(url, body, contentType) {
       const chunks = []; let length = 0;
       res.on('data', (part) => {
         length += part.length;
-        if (length > 1024 * 1024) req.destroy(new Error('平台响应过大'));
-        else chunks.push(part);
+        if (length <= 1024 * 1024) return void chunks.push(part);
+        // 评审3 P3-14：响应阶段 req.destroy 不一定再触发 'error'，这里直接按不确定拒绝并销毁响应流，不挂到云函数超时。
+        reject(Object.assign(new Error('配送平台响应过大，请求未确认，请查单确认'), { uncertain: true }));
+        if (typeof res.destroy === 'function') res.destroy();
+        req.destroy();
       });
       res.on('end', () => {
         if (res.statusCode < 200 || res.statusCode >= 300) return reject(Object.assign(new Error('配送平台暂时不可用'), { uncertain: true }));
