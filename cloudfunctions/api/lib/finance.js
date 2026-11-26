@@ -55,17 +55,18 @@ function assertRefundAllowed(amount, ownerOk) {
  */
 async function chargeStaffRefund(tx, { operator, ownerOk, parts }) {
   const limit = staffLimit();
-  if (ownerOk || limit <= 0) return null;
+  const daily = staffDailyLimit();
+  // R2 P3-3：单笔/单订单（STAFF_REFUND_LIMIT）与当日累计（STAFF_DAILY_REFUND_LIMIT）各自独立生效，任一为 0 只关掉它自己。
+  if (ownerOk || limit <= 0 && daily <= 0) return null;
   const total = parts.reduce((s, x) => s + x.amount, 0);
   assertRefundAllowed(total, false);
   for (const { order, amount } of parts) {
-    if (order && (order.opRefundTotal || 0) + amount > limit) bad('本单店员累计退款将超过 ' + yuan(limit) + '，需要店主操作', 'NEED_OWNER');
+    if (limit > 0 && order && (order.opRefundTotal || 0) + amount > limit) bad('本单店员累计退款将超过 ' + yuan(limit) + '，需要店主操作', 'NEED_OWNER');
   }
   const day = cnDate();
   const dayId = 'staff-refund-' + day + '-' + crypto.createHash('sha256').update(String(operator)).digest('hex').slice(0, 16);
   const c = await read(tx, 'counters', dayId);
   const dayTotal = (c && c.amount || 0) + total;
-  const daily = staffDailyLimit();
   if (daily > 0 && dayTotal > daily) bad('今日店员累计退款将超过 ' + yuan(daily) + '，需要店主操作', 'NEED_OWNER');
   await tx.collection('counters').doc(dayId).set({ data: { amount: dayTotal, day, at: now() } });
   for (const { order, amount } of parts) {
@@ -528,7 +529,11 @@ async function reserveRefund(tx, spec) {
   const old = await read(tx, 'refunds', spec.id);
   if (old) { if (old.signature !== spec.signature) bad('同一次退款请求内容不一致'); return old; }
   const payments = [];
-  for (const id of spec.paymentIds) { const p = await read(tx, 'payments', id); if (p && p.status === 'paid') payments.push(p); }
+  for (const id of spec.paymentIds) {
+    const p = await read(tx, 'payments', id);
+    // R2 P3-2：晚到待退的付款只能由它自己的自动退款（purpose late）使用，普通退款不能占用它的额度。
+    if (p && p.status === 'paid' && (spec.purpose === 'late' || !p.automaticRefundRequired)) payments.push(p);
+  }
   payments.sort((a, b) => (b.paidAt || 0) - (a.paidAt || 0) || b._id.localeCompare(a._id));
   let left = spec.amount; const allocations = [];
   for (const p of payments) {

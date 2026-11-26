@@ -46,7 +46,6 @@ async function createOrder(openid, p) {
   return orders.createOrder(openid, { ...p, quoteToken: q.quoteToken });
 }
 const create = (qty = 1) => createOrder('alice', { source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty }] });
-// eslint-disable-next-line no-unused-vars -- 供后续用例使用
 async function livePaid(qty = 1) {
   live(); mock.__state.openid = 'alice';
   const o = await create(qty); await finance.payOrder('alice', { id: o._id });
@@ -71,4 +70,41 @@ test('P3-5 满减接近全额时，每行分摊不超过行金额，行实付不
     assert.equal(shares.reduce((s, x) => s + x, 0), d);
     shares.forEach((x, i) => assert.ok(x >= 0 && x <= ls[i].price * ls[i].qty));
   }
+});
+
+// ---------- P3-2：退款预留不占用晚到待退付款（复现：docs/审计/repro/refund-uses-late-payment.js） ----------
+test('P3-2 订单 paymentIds 里有晚到待退付款时，普通退款只用当前付款，晚到付款随后照常自动全额退回', async () => {
+  const o = await livePaid();
+  const late = 'Plate0001';
+  await put('payments', late, { paymentNo: late, amount: 1200, openid: 'alice', purpose: 'order', targetId: o._id, orderId: o._id,
+    method: 'wechat', status: 'paid', environment: 'live', mock: false, paidAt: Date.now() + 1000, transactionId: 'TXlate',
+    automaticRefundRequired: true, refundedAmount: 0, reservedRefundAmount: 0, createdAt: Date.now() });
+  const ord = store().orders[o._id];
+  const { _id, ...rest } = ord;
+  await put('orders', _id, { ...rest, paymentIds: [...ord.paymentIds, late] });
+  const r = await finance.refundOrder('staff', { id: o._id, items: [{ lineId: ord.items[0].lineId, qty: 1 }], requestId: 'x' });
+  assert.equal(r.status, 'success');
+  assert.deepEqual(r.allocations.map((a) => a.paymentId), [o._id]);
+  await finance.maintenance({ deadline: Date.now() + 50e3 });
+  assert.equal(store().payments[late].refundedAmount, 1200, '晚到付款全额退回');
+  assert.equal(store().payments[o._id].refundedAmount, 1200);
+  const L = Object.values(store().refunds).find((x) => x.purpose === 'late');
+  assert.equal(L && L.status, 'success');
+});
+
+// ---------- P3-3：单笔上限为 0 时当日累计仍生效 ----------
+test('P3-3 STAFF_REFUND_LIMIT=0（单笔不限）时 STAFF_DAILY_REFUND_LIMIT 仍封顶店员当日累计；两者都为 0 才完全不限', async () => {
+  shop.STAFF_REFUND_LIMIT = 0; shop.STAFF_DAILY_REFUND_LIMIT = 2000;
+  const a = await livePaid(1);
+  const r1 = await finance.refundOrder('staff', { id: a._id, items: [{ lineId: a.items[0].lineId, qty: 1 }], requestId: 'd1' });
+  assert.equal(r1.status, 'success', '单笔 1200 不受单笔上限限制');
+  const b = await livePaid(1);
+  await assert.rejects(finance.refundOrder('staff', { id: b._id, items: [{ lineId: b.items[0].lineId, qty: 1 }], requestId: 'd2' }), (e) => e.code === 'NEED_OWNER');
+  assert.equal(store().orders[b._id].pendingRefundId || '', '', '被拦下的退款不留锁');
+  const ok = await finance.refundOrder('boss', { id: b._id, items: [{ lineId: b.items[0].lineId, qty: 1 }], requestId: 'd3' });
+  assert.equal(ok.status, 'success', '店主不受限');
+  shop.STAFF_DAILY_REFUND_LIMIT = 0;
+  const c = await livePaid(2);
+  const r3 = await finance.refundOrder('staff', { id: c._id, items: [{ lineId: c.items[0].lineId, qty: 2 }], requestId: 'd4' });
+  assert.equal(r3.status, 'success', '两项都为 0 时不限');
 });
