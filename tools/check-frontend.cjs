@@ -393,7 +393,7 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const a = harness(), admin = a.page('admin/orders/orders'); a.api(() => { throw new Error('断网'); });
   await admin.reload(); assert.equal(admin.data.loadError, '断网');
   assert.ok(fs.readFileSync(path.join(ROOT, 'admin/orders/orders.wxml'), 'utf8').includes('catchtap="goFulfillment"'), 'RU17 去发货直达发货页');
-  admin.goFulfillment(); eq(a.events.at(-1), ['navigate', '/admin/fulfillment/fulfillment']);
+  admin.goFulfillment(); eq(a.events.at(-1), ['navigate', '/admin/fulfillment/fulfillment']); admin.goFulfillment(ev({ id: 'o9' })); eq(a.events.at(-1), ['navigate', '/admin/fulfillment/fulfillment?orderId=o9']);
  });
  await test('RU2 后台首页：数据未到不显示 ¥0/全关开关，失败给重试，设置失败不显示开关；暂停接单需确认', async () => {
   const h = harness(), p = h.page('admin/index/index');
@@ -752,7 +752,7 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.equal(p.data.busyIds.o2, true, '请求中按钮显示处理中'); g.resolve(); await run; assert.equal(p.data.busyIds.o2, false);
   assert.equal(typeof p.deliver, 'undefined', '#28 无入口的 deliver 已删除');
   const wxml = fs.readFileSync(path.join(ROOT, 'admin/orders/orders.wxml'), 'utf8');
-  assert.equal((wxml.match(/busyIds\[item\._id\] \? 'disabled'/g) || []).length, 3, '三个推进按钮都有处理中样式');
+  assert.equal((wxml.match(/busyIds\[item\._id\] \? 'disabled'/g) || []).length, 4, '三个推进按钮与恢复按钮都有处理中样式（恢复为第三轮 UI P3 新增）');
   // #14 后台首页
   const a = harness(); let pending = 1, rang = 0, played = 0;
   a.wx.vibrateLong = () => { rang++; }; a.wx.createInnerAudioContext = () => ({ stop() {}, play() { played++; } });
@@ -1164,6 +1164,13 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   p.close(ev({id:'G1',closed:true}));d.resolve({});await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
   assert.equal(h.calls.filter(c=>c.action==='closeGroup').length,1);
   const wxml=fs.readFileSync(path.join(ROOT,'admin/groups/groups.wxml'),'utf8');assert.ok(/aria-disabled="\{\{closingId === item\._id\}\}"/.test(wxml));
+ });
+ await test('第三轮UI P3 后台订单列表：“去发货”带上这一单进发货页预选；恢复归档单防连点',async()=>{
+  const h=harness(),p=h.page('admin/orders/orders');p.goFulfillment(ev({id:'O 1'}));
+  assert.ok(h.events.some(x=>(x[0]==='navigate'||x[0]==='redirect')&&x[1]==='/admin/fulfillment/fulfillment?orderId=O%201'));
+  const d=defer();h.api(async(a)=>a==='restoreOrder'?d.promise:[]);p.reload=async()=>{};
+  const first=p.restore(ev({id:'A'}));await p.restore(ev({id:'A'}));d.resolve({});await first;
+  assert.equal(h.calls.filter(c=>c.action==='restoreOrder').length,1);assert.equal(p.data.busyIds.A,false);
  });
  /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
