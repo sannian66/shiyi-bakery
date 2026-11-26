@@ -973,13 +973,22 @@ function legacyAmount(u) {
 async function reconcileUsers(users) {
   if (!users.length) return { pending: [], differences: [], legacy: [] };
   const ids = users.map((u) => u._id);
-  const { rows } = await getAllCapped(C('ledger').where({ openid: _.in(ids) }).orderBy('createdAt', 'asc').orderBy('_id', 'asc'), 5000);
+  const { rows, truncated } = await getAllCapped(C('ledger').where({ openid: _.in(ids) }).orderBy('createdAt', 'asc').orderBy('_id', 'asc'), 5000);
+  const sums = new Map(); const unchecked = new Set();
+  if (!truncated) rows.forEach((r) => sums.set(r.openid, (sums.get(r.openid) || 0) + (r.walletDelta || r.balanceDelta || 0)));
+  else {
+    // R2 P3-8：整批流水被截断时逐位会员汇总（优先聚合）；单人仍被截断就记为「未能核对」，不报误判的差异。
+    for (const id of ids) {
+      const one = await sumLedger({ openid: id });
+      if (one.truncated) unchecked.add(id); else sums.set(id, one.wallet);
+    }
+  }
   const after = new Map((await C('users').where({ _id: _.in(ids) }).limit(ids.length).get()).data.map((u) => [u._id, u]));
-  const sums = new Map(); rows.forEach((r) => sums.set(r.openid, (sums.get(r.openid) || 0) + (r.walletDelta || r.balanceDelta || 0)));
   const pending = [], differences = [], legacy = [];
   for (const u of users) {
     const last = after.get(u._id);
     if (!last || (last.walletVersion || 0) !== (u.walletVersion || 0) || last.balance !== u.balance) { pending.push(u._id); continue; }
+    if (unchecked.has(u._id)) { differences.push({ openid: u._id, balance: u.balance || 0, ledgerBalance: null, unchecked: true }); continue; }
     if ((u.balance || 0) !== (sums.get(u._id) || 0)) differences.push({ openid: u._id, balance: u.balance || 0, ledgerBalance: sums.get(u._id) || 0 });
     if (legacyAmount(u)) legacy.push({ openid: u._id, amount: legacyAmount(u) });
   }
@@ -1318,7 +1327,7 @@ async function checkPayments(range, add) {
     if (!l) add('payment_missing_ledger', p._id, p.amount);
     else if ((l.cashDelta || 0) !== expectedPaymentCash(p)) add('payment_amount_mismatch', p._id, p.amount, l.cashDelta || 0);
   }
-  return { checked: list.length, truncated };
+  return { checked: list.length, truncated, orderIds: list.map((p) => p.orderId).filter(Boolean) };
 }
 async function checkRefunds(range, add) {
   const where = _.and([{ status: 'success' }, { finishedAt: _.gte(range.from) }, { finishedAt: _.lt(range.to) }, { mock: _.neq(true) }]);
@@ -1336,7 +1345,28 @@ async function checkRefunds(range, add) {
       else if ((l.cashDelta || 0) !== expect) add('refund_amount_mismatch', r._id, expect, l.cashDelta || 0);
     });
   }
-  return { checked: rows.length, truncated };
+  return { checked: rows.length, truncated, orderIds: rows.map((r) => r.orderId).filter(Boolean) };
+}
+const ORDER_CHECK_CAP = 200;
+/**
+ * R2 P3-8：当天有付款或退款的订单，核对订单累计 paidAmount / refundAmount 与付款、退款记录的合计一致。
+ * 付款只算 order/change 的已付记录（晚到付款 automaticRefundRequired 有值的不计入订单）；退款只算成功的非晚到退款。
+ */
+async function checkOrderTotals(orderIds, add) {
+  const ids = [...new Set(orderIds)].slice(0, ORDER_CHECK_CAP);
+  const orders = await docsByIds('orders', ids);
+  let checked = 0;
+  for (const o of orders.values()) {
+    if (o.schemaVersion !== 3 || o.mock || o.transactionId === 'MOCK') continue;
+    const [payments, refunds] = await Promise.all([C('payments').where({ orderId: o._id }).limit(100).get(), C('refunds').where({ orderId: o._id }).limit(100).get()]);
+    const paid = payments.data.filter((p) => p.status === 'paid' && ['order', 'change'].includes(p.purpose) && p.automaticRefundRequired === undefined)
+      .reduce((sum, p) => sum + p.amount, 0);
+    const refunded = refunds.data.filter((r) => r.status === 'success' && r.purpose !== 'late').reduce((sum, r) => sum + r.amount, 0);
+    if ((o.paidAmount || 0) !== paid) add('order_paid_mismatch', o._id, paid, o.paidAmount || 0);
+    if ((o.refundAmount || 0) !== refunded) add('order_refund_mismatch', o._id, refunded, o.refundAmount || 0);
+    checked++;
+  }
+  return { checked, truncated: new Set(orderIds).size > ORDER_CHECK_CAP };
 }
 async function checkCashLedger(range, add) {
   const where = _.and([{ createdAt: _.gte(range.from) }, { createdAt: _.lt(range.to) }, { mock: _.neq(true) }, { cashDelta: _.neq(0) }]);
@@ -1370,14 +1400,30 @@ async function fundsReconcile(operator, { day } = {}) {
   const payments = await checkPayments(range, add);
   const refunds = await checkRefunds(range, add);
   const cash = await checkCashLedger(range, add);
+  const orderTotals = await checkOrderTotals([...payments.orderIds, ...refunds.orderIds], add);
   const out = { day: cnDate(start), from: range.from, done: true, at: now(), anomalyCount, anomalies,
-    checked: { payments: payments.checked, refunds: refunds.checked, cashLedger: cash.checked },
-    truncated: payments.truncated || refunds.truncated || cash.truncated };
-  await C('counters').doc('funds-reconcile').set({ data: out });
+    checked: { payments: payments.checked, refunds: refunds.checked, cashLedger: cash.checked, orders: orderTotals.checked },
+    truncated: payments.truncated || refunds.truncated || cash.truncated || orderTotals.truncated };
+  // R2 P3-8：各天异常数保留近 7 天（补跑多天时前面的异常不被后一天覆盖）；定时补跑进度 lastDoneFrom。
+  const prev = await getDoc('counters', 'funds-reconcile');
+  const recent = { ...(prev && prev.recent || {}) };
+  if (anomalyCount) recent[out.day] = anomalyCount; else delete recent[out.day];
+  const keep = cnDate(cnDayStart() - 7 * DAY_MS);
+  Object.keys(recent).forEach((d) => { if (d < keep) delete recent[d]; });
+  const lastDoneFrom = Math.max(prev && prev.lastDoneFrom || 0, operator ? 0 : range.from);
+  await C('counters').doc('funds-reconcile').set({ data: { ...out, recent, lastDoneFrom } });
   if (anomalyCount) await logError('funds-reconcile', out.day, { code: 'ANOMALY', message: anomalyCount + ' 项资金核对异常' }, { kinds: anomalies.map((a) => a.kind).slice(0, 10) });
   return out;
 }
 /** 首页资金告警（后端字段，前端只显示一条告警条）：需要处理的退款、长时间未完成、晚到待退、查单不一致、对账异常。 */
+/** 逐笔核对告警：近 7 天各天异常数合计（旧计数器没有 recent 时用最近一次结果）。 */
+function reconcileAlert(recon) {
+  if (!recon) return { reconcileDay: '', reconcileAnomalies: 0 };
+  const recent = recon.recent || (recon.anomalyCount ? { [recon.day]: recon.anomalyCount } : {});
+  const days = Object.keys(recent).sort();
+  const total = days.reduce((sum, d) => sum + recent[d], 0);
+  return { reconcileDay: days.length > 1 ? days[0] + ' 至 ' + days[days.length - 1] : days[0] || recon.day || '', reconcileAnomalies: total };
+}
 async function fundsAlerts() {
   const t = now();
   const [failed, attention, stuck, late, verify, recon, wallet, unsettled, paidChanges, held, expireStuck] = await Promise.all([
@@ -1396,7 +1442,7 @@ async function fundsAlerts() {
       _.and([{ reservedAt: _.exists(false) }, { createdAt: _.lt(t - 10 * 60e3) }])])])).count(),
     C('orders').where({ status: 'unpaid', expireCheckFails: _.gte(3) }).count()]);
   const alerts = { failedRefunds: failed.total, attentionRefunds: attention.total, stuckRefunds: stuck.total, lateRefunds: late.total,
-    verifyErrors: verify.total, reconcileDay: recon && recon.day || '', reconcileAnomalies: recon && recon.anomalyCount || 0,
+    verifyErrors: verify.total, ...reconcileAlert(recon),
     walletDifferences: wallet && (wallet.differences || []).length || 0, legacyBalances: wallet && (wallet.legacy || []).length || 0,
     unsettledPayments: unsettled.total, stuckChanges: paidChanges.total, balanceHeld: held.total, expireStuck: expireStuck.total };
   const parts = [];
@@ -1509,10 +1555,16 @@ async function maintenance({ deadline } = {}) {
     out.reconcile = { checked: r.checked, done: r.done, differences: r.differences.length, pending: r.pending.length };
     if (!r.done) return { ...out, partial: true };
   }
+  // R2 P3-8：从上次定时核对完成的下一天补跑到昨天（最多补 7 天），定时器停过的日子也会核对。
   const f = await getDoc('counters', 'funds-reconcile');
-  if ((!f || f.day !== cnDate(cnDayStart() - DAY_MS)) && hasTime(deadline, 10e3)) {
-    const r = await fundsReconcile('');
+  const yesterday = cnDayStart() - DAY_MS;
+  let next = f && f.lastDoneFrom ? f.lastDoneFrom + DAY_MS : f && f.day === cnDate(yesterday) ? yesterday + DAY_MS : yesterday;
+  if (f && !f.lastDoneFrom && f.from && f.day !== cnDate(yesterday)) next = f.from + DAY_MS;
+  next = Math.max(next, yesterday - 6 * DAY_MS);
+  while (next <= yesterday && hasTime(deadline, 10e3)) {
+    const r = await fundsReconcile('', { day: next + 3600e3 });
     out.funds = { day: r.day, anomalies: r.anomalyCount };
+    next += DAY_MS;
   }
   return out;
 }

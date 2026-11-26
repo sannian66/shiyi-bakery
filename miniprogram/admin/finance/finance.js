@@ -1,7 +1,7 @@
 const api = require('../../utils/api');
 const { money, time, ledgerLabel, refundLabel, cnTs } = require('../../utils/util');
 const refundResolve = require('../../utils/refund-resolve');
-const ANOMALY = { payment_missing_ledger: '付款没有入账流水', payment_amount_mismatch: '付款与流水金额不符', refund_missing_ledger: '退款没有流水', refund_amount_mismatch: '退款与流水金额不符', refund_allocation_mismatch: '退款分配合计不符', ledger_without_payment: '现金流水找不到付款', ledger_without_refund: '退款流水找不到退款' };
+const ANOMALY = { payment_missing_ledger: '付款没有入账流水', payment_amount_mismatch: '付款与流水金额不符', refund_missing_ledger: '退款没有流水', refund_amount_mismatch: '退款与流水金额不符', refund_allocation_mismatch: '退款分配合计不符', ledger_without_payment: '现金流水找不到付款', ledger_without_refund: '退款流水找不到退款', order_paid_mismatch: '订单累计实收与付款记录不符', order_refund_mismatch: '订单累计退款与退款记录不符' };
 const requestId = () => 'finance-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 const ask = (options) => new Promise((resolve) => wx.showModal({ ...options, success: resolve, fail: () => resolve({ confirm: false }) }));
 Page({

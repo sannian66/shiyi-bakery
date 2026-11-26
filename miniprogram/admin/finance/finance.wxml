@@ -42,7 +42,10 @@
   <view class="card">
     <view class="between"><text class="card-title">余额对账</text><text class="op" bindtap="check" hover-class="tap-dim">{{reconcile && !reconcile.done ? '继续核对' : '立即核对'}}</text></view>
     <view wx:if="{{reconcile}}" class="small {{reconcile.done ? '' : 'muted'}}">{{reconcile.statusText}}</view>
-    <view wx:for="{{reconcile.differences}}" wx:key="openid" class="small">账户余额 ¥{{f.money(item.balance)}} / 流水余额 ¥{{f.money(item.ledgerBalance)}}</view>
+    <view wx:for="{{reconcile.differences}}" wx:key="openid" class="small">
+      <text wx:if="{{item.unchecked}}">账户余额 ¥{{f.money(item.balance)}} · 流水过多未能自动核对，请缩小范围到流水里核对</text>
+      <text wx:else>账户余额 ¥{{f.money(item.balance)}} / 流水余额 ¥{{f.money(item.ledgerBalance)}}</text>
+    </view>
     <view wx:if="{{reconcile.legacyText}}" class="small warn-text">{{reconcile.legacyText}}</view>
     <view class="op" bindtap="adjust" hover-class="tap-dim">调整所选顾客余额并记流水</view>
   </view>

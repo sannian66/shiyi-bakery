@@ -15,7 +15,7 @@ Module._load = function (req, parent, ...rest) {
 const API_DIR = path.resolve(__dirname, '../../cloudfunctions/api');
 const shop = require(path.join(API_DIR, 'shop.config.js'));
 const common = require(path.join(API_DIR, 'lib/common.js'));
-const { C } = common;
+const { C, cnDayStart, cnDate } = common;
 const orders = require(path.join(API_DIR, 'lib/orders.js'));
 const finance = require(path.join(API_DIR, 'lib/finance.js'));
 const changes = require(path.join(API_DIR, 'lib/changes.js'));
@@ -327,4 +327,52 @@ test('P2-3 余额已扣 10 分钟未落账、超时订单取消连续失败 3 �
   assert.equal(a.expireStuck, 1);
   assert.match(a.text, /余额已扣但订单未落账/);
   assert.match(a.text, /多次取消失败/);
+});
+
+// ---------- P3-8：对账补跑、余额对账截断、订单累计核对 ----------
+test('P3-8 定时器停了几天：维护从上次完成的下一天补跑到昨天，每天的异常都保留在告警里', async () => {
+  const DAY = 86400e3;
+  const y = cnDayStart() - DAY;
+  await put('counters', 'funds-reconcile', { day: cnDate(y - 3 * DAY), from: y - 3 * DAY, lastDoneFrom: y - 3 * DAY, anomalyCount: 0, recent: {} });
+  await put('ledger', 'orphan-a', { createdAt: y - 2 * DAY + 3600e3, cashDelta: 300, paymentId: 'nope', mock: false });
+  await put('ledger', 'orphan-b', { createdAt: y - DAY + 3600e3, cashDelta: 200, paymentId: 'nope2', mock: false });
+  await finance.maintenance({ deadline: Date.now() + 50e3 });
+  const f = store().counters['funds-reconcile'];
+  assert.equal(f.day, cnDate(y));
+  assert.equal(f.lastDoneFrom, y);
+  assert.deepEqual(f.recent, { [cnDate(y - 2 * DAY)]: 1, [cnDate(y - DAY)]: 1 });
+  const a = await finance.fundsAlerts();
+  assert.equal(a.reconcileAnomalies, 2, '补跑的前几天异常不被最后一天的 0 覆盖');
+  assert.match(a.reconcileDay, /至/);
+  const again = await finance.maintenance({ deadline: Date.now() + 50e3 });
+  assert.equal(again.funds, undefined, '已补齐不再重复');
+});
+
+test('P3-8 逐笔核对订单累计：paidAmount / refundAmount 与付款、退款记录合计不符时报出', async () => {
+  const o = await livePaid(2);
+  await finance.refundOrder('boss', { id: o._id, items: [{ lineId: o.items[0].lineId, qty: 1 }], requestId: 'p38' });
+  const day = cnDayStart();
+  const clean = await finance.fundsReconcile('boss', { day });
+  assert.equal(clean.anomalyCount, 0, JSON.stringify(clean.anomalies));
+  assert.equal(clean.checked.orders, 1);
+  await C('orders').doc(o._id).update({ data: { paidAmount: 9999, refundAmount: 1 } });
+  const bad = await finance.fundsReconcile('boss', { day });
+  const kinds = bad.anomalies.map((x) => x.kind);
+  assert.ok(kinds.includes('order_paid_mismatch') && kinds.includes('order_refund_mismatch'), kinds.join());
+});
+
+test('P3-8 余额对账一批流水超过读取上限（截断）时逐人汇总，不报误判差异；单人仍截断则标为未能核对', async () => {
+  const store_ = store(); store_.ledger = store_.ledger || {};
+  for (const [who, n] of [['bob', 2600], ['carol', 2600]]) {
+    await put('users', who, { role: 'customer', balance: n, walletLots: [{ topupId: '', available: n, mock: true }] });
+    for (let i = 0; i < n; i++) store_.ledger[who + i] = { _id: who + i, openid: who, createdAt: i + 1, walletDelta: 1 };
+  }
+  const r = await finance.walletReconcile('boss', {});
+  assert.equal(r.done, true);
+  assert.equal(r.differences.length, 0, JSON.stringify(r.differences));
+  for (let i = 2600; i < 5100; i++) store_.ledger['bob' + i] = { _id: 'bob' + i, openid: 'bob', createdAt: i + 1, walletDelta: 1 };
+  await C('users').doc('bob').update({ data: { balance: 5100 } });
+  delete store_.counters['wallet-reconcile'];
+  const r2 = await finance.walletReconcile('boss', {});
+  assert.deepEqual(r2.differences.map((d) => [d.openid, !!d.unchecked]), [['bob', true]]);
 });
