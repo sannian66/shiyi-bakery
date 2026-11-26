@@ -274,3 +274,21 @@ test('O4-P2 改团不传截团开关时以事务内当前值为准，不回滚�
   mock.__state.getHook = null;
   assert.equal(store().groups[g._id].closed, true);
 });
+
+// ---------- O4-P3 补货顺延覆盖所有未生效改单 ----------
+test('O4-P3 退差价已到账但尚未生效（refunded）的改单暂占，补货时同样顺延到今天这一批', async () => {
+  await C('products').doc('p').update({ data: { skus: [{ id: 's', name: '单个', price: 1200, stock: 30, dailyStock: 10 }] } });
+  const reserved = [{ productId: 'p', skuId: 's', name: '卷', qty: 2, price: 1200, batches: [{ qty: 2, at: clock - 5000 }] }];
+  for (const [id, status] of [['Cr', 'refunded'], ['Cz', 'ready'], ['Cx', 'applied']]) {
+    await put('order_changes', id, { orderId: 'o-' + id, status, createdAt: clock - 5000, reservedItems: reserved, nextBill: { items: [{ productId: 'p', skuId: 's', qty: 2 }] } });
+  }
+  tick(60e3);
+  const r = await catalog.restock();
+  assert.equal(r.carried, 4, 'refunded 与 ready 各顺延 2 份，已生效的不再处理');
+  assert.equal(stockNow(), 6);
+  const at = store().products.p.skus[0].restockedAt;
+  assert.equal(store().order_changes.Cr.reservedItems[0].batches.at(-1).at, at);
+  assert.equal(store().order_changes.Cx.reservedItems[0].batches[0].at, clock - 60e3 - 5000);
+  tick(60e3); await catalog.restock(); // 再补一次：重新顺延同一占用，不叠加
+  assert.equal(stockNow(), 6);
+});

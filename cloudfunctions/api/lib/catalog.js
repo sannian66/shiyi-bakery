@@ -272,12 +272,17 @@ function carryLines(lines, order, product, restockedAt, isChange) {
   }
   return out;
 }
+/**
+ * O4-P3：还没生效、仍暂占库存的改单状态（待补款、已补款待生效、无差价待生效、退差价处理中/已到账待生效）。
+ * 原来只顺延 awaiting_payment/paid：退差价或无差价改单若在补货后才生效，暂占会按旧批次处理，今天的库存多算。
+ */
+const PENDING_CHANGE_STATES = ['awaiting_payment', 'paid', 'ready', 'refunding', 'refunded'];
 /** 顺延一张订单（未付款或补货后才付款）或一笔待补款改单的暂占。每单一个事务，重读后判断，重复执行不重复扣。 */
 async function carryOne(kind, id, times) {
   return txn(async (tx) => {
     const doc = await txGet(tx, kind === 'order' ? 'orders' : 'order_changes', id); if (!doc) return 0;
     if (kind === 'order' && !(doc.status === 'unpaid' || PAID_STATES.includes(doc.status))) return 0;
-    if (kind === 'change' && !['awaiting_payment', 'paid'].includes(doc.status)) return 0;
+    if (kind === 'change' && !PENDING_CHANGE_STATES.includes(doc.status)) return 0;
     const order = kind === 'order' ? doc : { createdAt: doc.reservedAt || doc.createdAt, items: [] };
     const lines = (kind === 'order' ? doc.items : doc.reservedItems).map((l) => ({ ...l }));
     let moved = 0; const movedKeys = new Map();
@@ -323,7 +328,7 @@ function carryQuery(stage, minT, maxT, cursor) {
   const after = cursor && cursor.stage === stage ? [_.or([{ [field]: _.gt(cursor.at) }, { [field]: cursor.at, _id: _.gt(cursor.id) }])] : [];
   const base = stage === 'unpaid' ? { status: 'unpaid', createdAt: _.lt(maxT) }
     : stage === 'paidLate' ? { status: _.in(PAID_STATES), paidAt: _.gt(minT), createdAt: _.lt(maxT) }
-    : { status: _.in(['awaiting_payment', 'paid']), createdAt: _.lt(maxT) };
+    : { status: _.in(PENDING_CHANGE_STATES), createdAt: _.lt(maxT) };
   return C(stage === 'changes' ? 'order_changes' : 'orders').where(after.length ? _.and([base, ...after]) : base)
     .orderBy(field, 'asc').orderBy('_id', 'asc').limit(CARRY_PAGE);
 }
