@@ -22,7 +22,7 @@
 .title { font-size: var(--fs-h3, 36rpx); font-family: "ShiyiHand", "Kaiti SC", serif; }
 /* 动态标题（桌名等）不用手写子集字体，避免缺字混入楷体（U19） */
 .title.plain { font-family: inherit; font-weight: 600; font-size: var(--fs-h3, 36rpx); }
-.x { width: 88rpx; height: 88rpx; margin-right: -24rpx; display: flex; align-items: center; justify-content: center; font-size: var(--fs-h1, 48rpx); color: var(--muted, #776a5b); line-height: 1; }
+.x { width: 88rpx; height: 88rpx; margin-right: -24rpx; display: flex; align-items: center; justify-content: center; font-size: var(--fs-h1, 48rpx); color: var(--muted, #726555); line-height: 1; }
 /* 拖拽把手（非抽屉弹层都有，RU21）与无标题时的浮动关闭（U39） */
 .grip { width: 72rpx; height: 8rpx; border-radius: var(--r-xs, 8rpx); background: var(--line-strong, #cfc3b0); margin: var(--sp-2, 16rpx) auto 0; flex-shrink: 0; }
 .x-hv { opacity: 0.6; }
