@@ -503,3 +503,57 @@ test('P3-2 前端调用资金类接口都带 requestId', () => {
   }
   assert.ok(found >= 6, '找到资金类接口调用 ' + found + ' 处');
 });
+
+// ---------- P3-3：手动核对微信对账单不覆盖定时进度 ----------
+const emptyBill = () => { wxPay.downloadBill = async () => ({ returnCode: 'SUCCESS', data: HEAD + '\n' }); };
+test('P3-3 手动核对更早的日期后，定时核对次日仍复查前一天「本地有、账单没见」的付款', async () => {
+  const ghost = await livePaid(); // 本地已收，微信账单里没有
+  emptyBill();
+  const today = Date.now();
+  const s1 = await wxbill.wechatBillReconcile({ day: today, scheduled: true });
+  assert.ok(s1.carry.some((c) => c.no === ghost._id));
+  const m = await finance.wechatBillReconcile('boss', { day: today - 3 * DAY });
+  assert.equal(m.status, 'done'); assert.equal(m.manual, true);
+  const c = store().counters[wxbill.COUNTER];
+  assert.equal(c.carryDay, cnDate(today), '定时进度的 carryDay 不被手动核对改写');
+  assert.ok(c.carry.some((x) => x.no === ghost._id));
+  assert.equal(store().counters[wxbill.MANUAL_COUNTER].day, cnDate(today - 3 * DAY), '手动结果另存');
+  Date.now = () => today + DAY;
+  const s2 = await wxbill.wechatBillReconcile({ day: today + DAY, scheduled: true });
+  assert.deepEqual(s2.anomalies.map((a) => [a.kind, a.ref]), [['local_payment_missing_in_wx', ghost._id]]);
+});
+
+test('P3-3 定时核对失败时，手动核对成功不盖住失败状态与告警，手动失败也不推迟定时重试', async () => {
+  live();
+  wxPay.downloadBill = async () => { throw new Error('downloadBill 超时'); };
+  const s = await wxbill.wechatBillReconcile({ day: Date.now() - DAY, scheduled: true });
+  assert.equal(s.status, 'error');
+  const before = { ...store().counters[wxbill.COUNTER] };
+  // 手动失败：只记手动结果
+  const mf = await finance.wechatBillReconcile('boss', { day: Date.now() - 2 * DAY });
+  assert.equal(mf.status, 'error');
+  let c = store().counters[wxbill.COUNTER];
+  assert.equal(c.fails, before.fails); assert.equal(c.nextCheckAt, before.nextCheckAt); assert.equal(c.status, 'error');
+  // 手动成功：定时失败状态与告警保留
+  emptyBill();
+  const ms = await finance.wechatBillReconcile('boss', { day: Date.now() - 3 * DAY });
+  assert.equal(ms.status, 'done');
+  c = store().counters[wxbill.COUNTER];
+  assert.equal(c.status, 'error'); assert.equal(c.fails, before.fails); assert.equal(c.nextCheckAt, before.nextCheckAt); assert.equal(c.day, before.day);
+  const a = await finance.fundsAlerts();
+  assert.match(a.wechatBillError, /超时/);
+  assert.equal(store().counters[wxbill.MANUAL_COUNTER].status, 'done');
+});
+
+test('P3-3 手动核对发现的差异仍计入首页近 7 天告警；手动复核为一致后该天告警清除', async () => {
+  const o = await livePaid();
+  wxPay.downloadBill = async (q) => ({ returnCode: 'SUCCESS', data: q.billType === 'SUCCESS' ? bill([{ no: o._id, amount: 999 }]) : HEAD + '\n' });
+  const day = Date.now();
+  const m = await finance.wechatBillReconcile('boss', { day });
+  assert.equal(m.anomalyCount, 1);
+  assert.equal((await finance.fundsAlerts()).wechatBillAnomalies, 1);
+  wxPay.downloadBill = async (q) => ({ returnCode: 'SUCCESS', data: q.billType === 'SUCCESS' ? bill([{ no: o._id, amount: 1200 }]) : HEAD + '\n' });
+  const m2 = await finance.wechatBillReconcile('boss', { day });
+  assert.equal(m2.anomalyCount, 0);
+  assert.equal((await finance.fundsAlerts()).wechatBillAnomalies, 0);
+});
