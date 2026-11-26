@@ -9,7 +9,17 @@ const POLL_MS = 30e3;
 const SWITCH_NAMES = { dineinOpen: '堂食接单', pickupOpen: '自取接单', deliveryOpen: '外卖接单', mailOpen: '团购邮寄' };
 
 Page({
-  data: { d: null, settings: null, isOwner: false, loadError: '', settingsError: false, switching: false, fundsAlert: null, sound: true, alertSubscribable: false },
+  data: {
+    d: null,
+    settings: null,
+    isOwner: false,
+    loadError: '',
+    settingsError: false,
+    switching: false,
+    fundsAlert: null,
+    sound: true,
+    alertSubscribable: false,
+  },
   onShow() {
     this.visible = true;
     this.setData({ sound: alert.soundOn() });
@@ -17,8 +27,14 @@ Page({
     clearInterval(this.timer);
     this.timer = setInterval(() => this.poll(), POLL_MS);
   },
-  onHide() { this.visible = false; clearInterval(this.timer); this.timer = null; },
-  onUnload() { this.onHide(); },
+  onHide() {
+    this.visible = false;
+    clearInterval(this.timer);
+    this.timer = null;
+  },
+  onUnload() {
+    this.onHide();
+  },
   /** 停留在后台首页时也提醒新单：待办数变多就震动 + 提示音（评审2-UI #14） */
   async poll() {
     if (!this.visible || !this.data.d) return;
@@ -32,8 +48,13 @@ Page({
       console.error('dashboard poll', e); // 轮询失败等下一轮，不打扰店员
     }
   },
-  toggleSound(e) { alert.setSound(e.detail.value); this.setData({ sound: !!e.detail.value }); },
-  onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
+  toggleSound(e) {
+    alert.setSound(e.detail.value);
+    this.setData({ sound: !!e.detail.value });
+  },
+  onPullDownRefresh() {
+    this.load().then(() => wx.stopPullDownRefresh());
+  },
   // 不再静默吞掉非 403 错误（RU2）：失败时显示错误态和“重新加载”，开关在设置到达前禁用
   async load() {
     try {
@@ -44,12 +65,23 @@ Page({
         settingsError = true;
         return null;
       });
-      const [d, settings, login] = await Promise.all([api.call('dashboard', {}, { silent: true }), settingsP, getApp().login()]);
+      const [d, settings, login] = await Promise.all([
+        api.call('dashboard', {}, { silent: true }),
+        settingsP,
+        getApp().login(),
+      ]);
       const isOwner = !!login && login.isOwner;
       this.setData({ d, settings, settingsError, isOwner, loadError: '' });
       // 资金告警只给店主看（失败待结案、长时间未完成、晚到待退、查单不一致、对账差异）；读取失败不影响首页
       if (isOwner) {
-        try { this.setData({ fundsAlert: await api.call('fundsAlerts', {}, { silent: true }), alertSubscribable: notify.available('fundsAlert') }); } catch (err) { this.setData({ fundsAlert: null }); }
+        try {
+          this.setData({
+            fundsAlert: await api.call('fundsAlerts', {}, { silent: true }),
+            alertSubscribable: notify.available('fundsAlert'),
+          });
+        } catch (err) {
+          this.setData({ fundsAlert: null });
+        }
       } else this.setData({ fundsAlert: null });
     } catch (e) {
       if (e.code === 403) return back('/pages/mine/mine');
@@ -59,7 +91,9 @@ Page({
       else this.setData({ loadError: msg });
     }
   },
-  go(e) { navigate(e.currentTarget.dataset.url); },
+  go(e) {
+    navigate(e.currentTarget.dataset.url);
+  },
   // 评审3 P2-2：资金异常推送用订阅消息，每点一次「允许」可收一条提醒；必须在点击事件里直接调用
   async subscribeFundsAlert() {
     const ok = await notify.ask('fundsAlert');
@@ -72,7 +106,18 @@ Page({
     if (!this.data.settings || this.data.switching) return;
     if (!v) {
       const name = SWITCH_NAMES[key] || '接单';
-      const ok = await new Promise((resolve) => wx.showModal({ title: '暂停' + name + '？', content: key === 'mailOpen' ? '顾客马上就不能选团购快递邮寄了（团购到店领取不受影响），已付款的订单照常发货。' : '顾客马上就不能下这类单了，已付款的订单照常处理。', confirmText: '暂停', success: (r) => resolve(!!r.confirm), fail: () => resolve(false) }));
+      const ok = await new Promise((resolve) =>
+        wx.showModal({
+          title: '暂停' + name + '？',
+          content:
+            key === 'mailOpen'
+              ? '顾客马上就不能选团购快递邮寄了（团购到店领取不受影响），已付款的订单照常发货。'
+              : '顾客马上就不能下这类单了，已付款的订单照常处理。',
+          confirmText: '暂停',
+          success: (r) => resolve(!!r.confirm),
+          fail: () => resolve(false),
+        }),
+      );
       // 取消：把开关拨回原状态（switch 已在界面上变了）
       if (!ok) return this.setData({ ['settings.' + key]: true });
     }

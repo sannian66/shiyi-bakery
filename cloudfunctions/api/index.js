@@ -1,6 +1,17 @@
 // 十一的面包 · 业务云函数入口
 // 小程序端统一调用：wx.cloud.callFunction({ name: 'api', data: { action, ...params } })
-const { cloud, C, now, txn, getDoc, txGet, ensureCollections, BizError, getSettings, logError } = require('./lib/common');
+const {
+  cloud,
+  C,
+  now,
+  txn,
+  getDoc,
+  txGet,
+  ensureCollections,
+  BizError,
+  getSettings,
+  logError,
+} = require('./lib/common');
 const catalog = require('./lib/catalog');
 const orders = require('./lib/orders');
 const admin = require('./lib/admin');
@@ -88,7 +99,10 @@ const ADMIN = routeTable({
   refundMergedShipping: (p, u) => finance().refundMergedShipping(u, p),
   shippingRefundBatch: (p, u) => finance().shippingRefundBatch(u, p),
   financeLedger: (p, u) => finance().financeLedger(u, p),
-  memberAccounts: (p, u) => finance().financeLedger(u, p).then(({ users, topups }) => ({ users, topups })),
+  memberAccounts: (p, u) =>
+    finance()
+      .financeLedger(u, p)
+      .then(({ users, topups }) => ({ users, topups })),
   refundTopup: (p, u) => finance().refundTopup(u, p),
   adjustBalance: (p, u) => finance().adjustBalance(u, p),
   walletReconcile: (p, u) => finance().walletReconcile(u, p),
@@ -97,7 +111,10 @@ const ADMIN = routeTable({
   refundIssues: (p, u) => finance().refundIssues(u, p),
   fundsReconcile: (p, u) => finance().fundsReconcile(u, p),
   wechatBillReconcile: (p, u) => finance().wechatBillReconcile(u, p), // 微信对账单逐笔核对（店主，函数内 requireOwner）
-  fundsAlerts: async (p, u) => { await auth.requireOwner(u); return { ...await finance().fundsAlerts(), push: await fundsNotify().pushStatus() }; },
+  fundsAlerts: async (p, u) => {
+    await auth.requireOwner(u);
+    return { ...(await finance().fundsAlerts()), push: await fundsNotify().pushStatus() };
+  },
   // 评审3 P2-3：卡住的付款（核验不一致、超时取消多次失败、付款人待核实）列表与店主结案（确认入账/原路退回/线下已处理）。
   paymentIssues: (p, u) => paymentIssues().paymentIssues(u, p),
   resolvePaymentIssue: (p, u) => paymentIssues().resolvePaymentIssue(u, p),
@@ -118,7 +135,10 @@ const ADMIN = routeTable({
   returnShipment: (p, u) => fulfillment().returnShipment(u, p), // 评审4 P2-2：包裹退回后作废旧运单、订单回到待发货
   integrationSettings: (p, u) => fulfillment().integrationSettings(u),
   saveIntegrationSettings: (p, u) => fulfillment().saveIntegrationSettings(u, p),
-  checkIntegration: async (p, u) => { await auth.requireOwner(u); return fulfillment().availability(); },
+  checkIntegration: async (p, u) => {
+    await auth.requireOwner(u);
+    return fulfillment().availability();
+  },
   staff: (p, u) => admin.staff(u),
   removeStaff: (p, u) => admin.removeStaff(u, p),
   renameStaff: (p, u) => admin.renameStaff(u, p),
@@ -131,16 +151,32 @@ const ADMIN = routeTable({
 // 店主专属（评审2 P2-7）：入口先查店主，函数里面还会再查一次（双保险）。完整的每个 action 角色见 docs/权限矩阵.md，
 // tools/test/permission-matrix.test.js 逐条断言；新增或改动 action 时三处同步。
 const OWNER_ONLY = new Set([
-  'createLabelPrinterPair', 'revokeLabelPrinter',
-  'financeLedger', 'memberAccounts', 'refundTopup', 'adjustBalance', 'walletReconcile', 'resolveRefund', 'fundsReconcile', 'wechatBillReconcile', 'fundsAlerts', 'paymentIssues', 'resolvePaymentIssue',
-  'confirmShipmentCancellation', 'integrationSettings', 'saveIntegrationSettings', 'checkIntegration',
-  'transferOwner', 'inviteInfo', 'setInviteCode',
+  'createLabelPrinterPair',
+  'revokeLabelPrinter',
+  'financeLedger',
+  'memberAccounts',
+  'refundTopup',
+  'adjustBalance',
+  'walletReconcile',
+  'resolveRefund',
+  'fundsReconcile',
+  'wechatBillReconcile',
+  'fundsAlerts',
+  'paymentIssues',
+  'resolvePaymentIssue',
+  'confirmShipmentCancellation',
+  'integrationSettings',
+  'saveIntegrationSettings',
+  'checkIntegration',
+  'transferOwner',
+  'inviteInfo',
+  'setInviteCode',
 ]);
 
 // ---------- 后台维护（定时任务 / 管理页兜底） ----------
 // 云函数最长 60 秒：总预算 50 秒，每个子任务开始前检查剩余时间；没轮到的子任务记下来，下一轮排在最前面。
 const TIMER_BUDGET_MS = 50e3;
-const TASK_MIN_MS = 5e3;     // 剩余不足 5 秒就不再开新的子任务
+const TASK_MIN_MS = 5e3; // 剩余不足 5 秒就不再开新的子任务
 const LAZY_MAINTENANCE_ACTIONS = new Set(['dashboard']); // 评审3 P3-17：兜底维护只在打开后台首页时做
 const LAZY_BUDGET_MS = 20e3; // 管理页兜底只占用很短时间，不拖慢店员操作；至少容得下一笔查单+关单（2×8 秒，R2 P3-6）
 // 先释放超时单和超时改单的库存，再按每日数量补货（与原顺序一致），资金维护与对账最后。
@@ -163,20 +199,32 @@ const runTask = {
   labels: () => labelPrinting().expireLeases(), // 打印租约超时改待核对（P3-15：不在读接口里写）
 };
 async function runMaintenance(budgetMs) {
-  const start = now(); const deadline = start + budgetMs;
+  const start = now();
+  const deadline = start + budgetMs;
   const out = { cancelled: 0, autoCompleted: 0, restocked: null, tasks: {} };
   let state = null;
-  try { state = await getDoc('counters', 'maintenance-state'); } catch (e) { console.error('maintenance state', e.message); }
-  const first = (state && Array.isArray(state.skipped) ? state.skipped : []).filter((t) => MAINTENANCE_TASKS.includes(t));
+  try {
+    state = await getDoc('counters', 'maintenance-state');
+  } catch (e) {
+    console.error('maintenance state', e.message);
+  }
+  const first = (state && Array.isArray(state.skipped) ? state.skipped : []).filter((t) =>
+    MAINTENANCE_TASKS.includes(t),
+  );
   const order = [...first, ...MAINTENANCE_TASKS.filter((t) => !first.includes(t))];
   // 轮转时补货仍排在超时取消之后，避免先补货再返库叠加超过当天数量。
-  if (order.indexOf('restock') < order.indexOf('expire')) order.splice(order.indexOf('expire'), 0, ...order.splice(order.indexOf('restock'), 1));
+  if (order.indexOf('restock') < order.indexOf('expire'))
+    order.splice(order.indexOf('expire'), 0, ...order.splice(order.indexOf('restock'), 1));
   const skipped = [];
   // 评审3 P2-9：每个子任务连续失败次数跨轮累计（成功清零、没轮到保持不变），后台首页连续失败达到阈值就提醒“维护任务异常”。
   const fails = { ...(state && state.fails && typeof state.fails === 'object' ? state.fails : {}) };
   const lastError = { ...(state && state.lastError && typeof state.lastError === 'object' ? state.lastError : {}) };
   for (const name of order) {
-    if (deadline - now() < TASK_MIN_MS) { skipped.push(name); out.tasks[name] = { skipped: true }; continue; }
+    if (deadline - now() < TASK_MIN_MS) {
+      skipped.push(name);
+      out.tasks[name] = { skipped: true };
+      continue;
+    }
     const t0 = now();
     try {
       const r = await runTask[name](deadline);
@@ -186,14 +234,20 @@ async function runMaintenance(budgetMs) {
       out.tasks[name] = { ok: true, ms: now() - t0 };
       fails[name] = 0;
     } catch (e) {
-      const error = String(e && e.message || e).slice(0, 120);
+      const error = String((e && e.message) || e).slice(0, 120);
       out.tasks[name] = { ok: false, ms: now() - t0, error };
       fails[name] = (Number(fails[name]) || 0) + 1;
       lastError[name] = { at: now(), msg: error };
       await logError('maintenance', name, e, { action: 'maintenance:' + name, consecutive: fails[name] }); // 线上日志没开：失败落库
     }
   }
-  try { await C('counters').doc('maintenance-state').set({ data: { at: now(), skipped, tasks: out.tasks, fails, lastError } }); } catch (e) { await logError('maintenance', 'state-write', e, { action: 'maintenance:state' }); }
+  try {
+    await C('counters')
+      .doc('maintenance-state')
+      .set({ data: { at: now(), skipped, tasks: out.tasks, fails, lastError } });
+  } catch (e) {
+    await logError('maintenance', 'state-write', e, { action: 'maintenance:state' });
+  }
   return out;
 }
 
@@ -203,11 +257,14 @@ async function runMaintenance(budgetMs) {
  */
 async function lazyMaintenance() {
   const beat = await getDoc('counters', 'timer');
-  if (beat && beat.at > now() - 10 * 60e3) return;      // 定时触发器在跑，交给它
+  if (beat && beat.at > now() - 10 * 60e3) return; // 定时触发器在跑，交给它
   const claimed = await txn(async (tx) => {
     const last = await txGet(tx, 'counters', 'maintenance');
     if (last && last.at > now() - 2 * 60e3) return false; // 刚做过
-    await tx.collection('counters').doc('maintenance').set({ data: { at: now() } });
+    await tx
+      .collection('counters')
+      .doc('maintenance')
+      .set({ data: { at: now() } });
     return true;
   });
   if (claimed) await runMaintenance(LAZY_BUDGET_MS);
@@ -216,20 +273,35 @@ async function lazyMaintenance() {
 /** 定时任务（每 2 分钟一次）：取消超时未付款的订单、补货、退款核对、撤销超时改单与对账。各做各的，一个出错不连累另一个 */
 async function timerJob({ source = '', eventType = '' } = {}) {
   // 心跳最先写（就一次写）：店铺管理首页靠它判断定时任务有没有在运行。
-  try { await C('counters').doc('timer').set({ data: { at: now(), source: typeof source === 'string' ? source.slice(0, 128) : '', eventType: typeof eventType === 'string' ? eventType.slice(0, 64) : '' } }); } catch (e) { console.error('timer heartbeat', e); }
+  try {
+    await C('counters')
+      .doc('timer')
+      .set({
+        data: {
+          at: now(),
+          source: typeof source === 'string' ? source.slice(0, 128) : '',
+          eventType: typeof eventType === 'string' ? eventType.slice(0, 64) : '',
+        },
+      });
+  } catch (e) {
+    console.error('timer heartbeat', e);
+  }
   return runMaintenance(TIMER_BUDGET_MS);
 }
 
 // 定时诊断与 fulfillmentWorker 同一份实现（shared/runtime.js，由 tools/cloud-shared 生成，评审4-code P3-2）。
 // 只给“像定时事件”的调用写诊断；支付回调、物流回调、打印桥等普通无 OPENID 调用不多写数据库（评审2 P3-6）。
 const recordTimerDiagnostic = require('./shared/runtime').timerDiagnosticRecorder({
-  label: 'api', docId: 'timer-diagnostic-api', write: (id, data) => C('counters').doc(id).set({ data }),
+  label: 'api',
+  docId: 'timer-diagnostic-api',
+  write: (id, data) => C('counters').doc(id).set({ data }),
 });
 
 // ---------- 内部入口（P2-1：共享密钥） ----------
 // 只接受 payNotify / logisticsNotify / printBridge / fulfillmentWorker 带 INTERNAL_KEY 的调用；带 OPENID 或密钥不对一律 403。
 // 评审4-code P2-1：只有 BizError（业务拒绝）把 code 与原文返回给调用方；其余意外异常一律 500 + 固定文案，原因只进 errors。
-const internalError = (fallback) => (e) => (e instanceof BizError ? { ok: false, code: e.code, msg: e.message } : { ok: false, code: 500, msg: fallback });
+const internalError = (fallback) => (e) =>
+  e instanceof BizError ? { ok: false, code: e.code, msg: e.message } : { ok: false, code: 500, msg: fallback };
 /** 内部入口的意外异常写 errors（scope=internal、action；logError 自带 console.error，且不记 event，不会带出 internalKey）。 */
 const logInternal = (action, refId, e) => (e instanceof BizError ? null : logError('internal', refId, e, { action }));
 const INTERNAL = {
@@ -246,7 +318,9 @@ const INTERNAL = {
     // 评审3 P2-1：回调带的微信付款时间 time_end 作为查单缺字段时的补充（以查单结果为准）。
     const timeEnd = String(event.timeEnd || '').slice(0, 40);
     await markNotified(orderNo, event.callbackVia, source);
-    try { return await finance().verifyPayment(orderNo, { timeEnd }); } catch (e) {
+    try {
+      return await finance().verifyPayment(orderNo, { timeEnd });
+    } catch (e) {
       await logInternal('__payNotify', orderNo, e);
       return internalError('查单失败，等待微信重试')(e);
     }
@@ -267,16 +341,27 @@ const INTERNAL = {
 async function markNotified(orderNo, via, source) {
   const v = via === 'source' || via === 'legacy' ? via : 'unknown';
   // 早期订单没有独立付款记录（文档不存在）不算失败；其他错误落库，不影响入账。
-  await C('payments').doc(orderNo).update({ data: { notifiedAt: now(), notifyVia: v } })
-    .catch((e) => (/not exist|不存在|-502005/i.test(String(e && (e.errMsg || e.message))) ? null : logError('pay-notify', orderNo, e)));
-  await C('counters').doc('pay-notify').set({ data: { at: now(), orderNo, via: v, source } }).catch((e) => logError('pay-notify', orderNo, e));
+  await C('payments')
+    .doc(orderNo)
+    .update({ data: { notifiedAt: now(), notifyVia: v } })
+    .catch((e) =>
+      /not exist|不存在|-502005/i.test(String(e && (e.errMsg || e.message)))
+        ? null
+        : logError('pay-notify', orderNo, e),
+    );
+  await C('counters')
+    .doc('pay-notify')
+    .set({ data: { at: now(), orderNo, via: v, source } })
+    .catch((e) => logError('pay-notify', orderNo, e));
 }
 const INTERNAL_FALLBACK = { __labelPrinterBridge: '打印服务暂时不可用', __payNotify: '查单失败，等待微信重试' };
 async function handleInternal(event, ctx) {
   const source = typeof ctx.SOURCE === 'string' ? ctx.SOURCE.slice(0, 128) : '';
   const check = await auth.checkInternalCall(event, ctx.OPENID, source);
   if (!check.ok) return { ok: false, code: 403, msg: '仅允许云端内部调用' };
-  try { return await INTERNAL[event.action](event, check.trusted, source); } catch (e) {
+  try {
+    return await INTERNAL[event.action](event, check.trusted, source);
+  } catch (e) {
     await logInternal(event.action, event.action, e);
     return internalError(INTERNAL_FALLBACK[event.action] || '履约任务处理失败')(e);
   }
@@ -299,25 +384,74 @@ async function resolveAction(action, openid) {
   if (OWNER_ONLY.has(action)) await auth.requireOwner(openid);
   // 店员打开后台首页时顺带处理（触发器没上传时的兜底）；兜底失败不影响店员本次操作。
   // 评审3 P3-17：只挂在 dashboard 上，改单、退款、核销等操作不再被最多 20 秒的兜底拖慢。
-  if (LAZY_MAINTENANCE_ACTIONS.has(action)) try { await lazyMaintenance(); } catch (e) { await logError('maintenance', 'lazy', e, { action: 'maintenance:lazy' }); }
+  if (LAZY_MAINTENANCE_ACTIONS.has(action))
+    try {
+      await lazyMaintenance();
+    } catch (e) {
+      await logError('maintenance', 'lazy', e, { action: 'maintenance:lazy' });
+    }
   return ADMIN[action];
 }
 // 评审3 P3-2：资金类接口必须带请求号（幂等键）。后端缺失时直接拒绝，不再每次生成新号——网络重试不会重复退款或重复调余额。
-const REQUEST_ID_REQUIRED = new Set(['createTopup', 'refundOrder', 'refundTopup', 'adjustBalance', 'refundMergedShipping', 'createOrderChange']);
+const REQUEST_ID_REQUIRED = new Set([
+  'createTopup',
+  'refundOrder',
+  'refundTopup',
+  'adjustBalance',
+  'refundMergedShipping',
+  'createOrderChange',
+]);
 function assertRequestId(action, params) {
   if (!REQUEST_ID_REQUIRED.has(action)) return;
   const id = params && params.requestId;
-  if (!['string', 'number'].includes(typeof id) || !String(id).trim()) throw new BizError('缺少请求号，请刷新页面后重试', 400);
+  if (!['string', 'number'].includes(typeof id) || !String(id).trim())
+    throw new BizError('缺少请求号，请刷新页面后重试', 400);
 }
 // 评审4 P3-7：标识类参数（订单/商品/团/运单 ID、核销码、标签页、游标、请求号等）只接受字符串或数字。
 // 传对象/数组会被云数据库当成嵌套字段匹配或操作符，入口统一拒绝，各函数里仍按需 str()/int() 截断。
-const SCALAR_PARAMS = ['id', 'orderId', 'groupId', 'productId', 'skuId', 'categoryId', 'tableId', 'openid', 'shipmentId', 'batchId',
-  'refundId', 'changeId', 'paymentId', 'topupId', 'printerId', 'jobId', 'code', 'tab', 'status', 'scope', 'stage', 'awaiting',
-  'cursor', 'groupCursor', 'requestId', 'quoteToken', 'resolution', 'dir', 'since', 'page', 'pageSize', 'limit', 'groupLimit', 'days', 'from', 'to'];
+const SCALAR_PARAMS = [
+  'id',
+  'orderId',
+  'groupId',
+  'productId',
+  'skuId',
+  'categoryId',
+  'tableId',
+  'openid',
+  'shipmentId',
+  'batchId',
+  'refundId',
+  'changeId',
+  'paymentId',
+  'topupId',
+  'printerId',
+  'jobId',
+  'code',
+  'tab',
+  'status',
+  'scope',
+  'stage',
+  'awaiting',
+  'cursor',
+  'groupCursor',
+  'requestId',
+  'quoteToken',
+  'resolution',
+  'dir',
+  'since',
+  'page',
+  'pageSize',
+  'limit',
+  'groupLimit',
+  'days',
+  'from',
+  'to',
+];
 function assertScalarParams(params) {
   for (const k of SCALAR_PARAMS) {
     const v = params[k];
-    if (v !== undefined && v !== null && !['string', 'number', 'boolean'].includes(typeof v)) throw new BizError('参数格式不正确：' + k, 400);
+    if (v !== undefined && v !== null && !['string', 'number', 'boolean'].includes(typeof v))
+      throw new BizError('参数格式不正确：' + k, 400);
   }
 }
 const CLIENT_CODES = [400, 401, 403, 404];
@@ -335,7 +469,9 @@ async function handleUser(event, ctx) {
       return { ok: false, code: e.code || 400, msg: e.message, ...(e.data ? { data: e.data } : {}) }; // QUOTE_CHANGED 附新报价
     }
     // 评审3 P2-9：意外 500 写 errors（scope=api、action、截断后的消息与时间；不含请求参数原文）
-    await logError('api', typeof action === 'string' ? action : '', e, { action: typeof action === 'string' ? action : '' });
+    await logError('api', typeof action === 'string' ? action : '', e, {
+      action: typeof action === 'string' ? action : '',
+    });
     return { ok: false, code: 500, msg: '服务开小差了，请稍后再试' };
   }
 }
@@ -350,6 +486,9 @@ exports.main = async (event, context) => {
 
 // 只读的路由清单，供权限矩阵测试核对（不改变任何行为）。
 exports.__routes = Object.freeze({
-  PUBLIC: Object.keys(PUBLIC), ADMIN: Object.keys(ADMIN), OWNER_ONLY: [...OWNER_ONLY], INTERNAL: Object.keys(INTERNAL),
+  PUBLIC: Object.keys(PUBLIC),
+  ADMIN: Object.keys(ADMIN),
+  OWNER_ONLY: [...OWNER_ONLY],
+  INTERNAL: Object.keys(INTERNAL),
   REQUEST_ID_REQUIRED: [...REQUEST_ID_REQUIRED],
 });

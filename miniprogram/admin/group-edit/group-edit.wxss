@@ -1,24 +1,110 @@
-@import "../admin.wxss";
+@import '../admin.wxss';
 /* 日期时间用全局 .picker-box（72rpx 热区，RU13） */
-.dt { margin-right: var(--sp-2); }
-.pick-foot { padding: var(--sp-2h) var(--sp-4); }
-.gi { display: flex; padding: var(--sp-2h) 0; border-bottom: 2rpx dashed var(--line); }
-.gi .thumb { width: 110rpx; height: 110rpx; }
-.gi-body { margin-left: var(--sp-2h); }
-.gi-row { display: flex; margin-top: var(--sp-1); }
-.gi-row > view + view { margin-left: var(--sp-2h); } /* flex gap 在 iOS 14.5 以下不生效，改用相邻兄弟 margin（评审2-UI #12） */
-.gi-col { flex: 1; }
-.sku-in { margin-top: var(--sp-1); padding: var(--sp-1) var(--sp-2); background: var(--paper); border-radius: var(--r-xs); font-size: var(--fs-lead); }
-.cover { width: 100%; height: 300rpx; border-radius: var(--r-sm); display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
-.cover.add { border-style: dashed; border-color: var(--muted); }
-.desc { width: 100%; min-height: 160rpx; margin-top: var(--sp-2h); padding: var(--sp-2); box-sizing: border-box; background: var(--paper); border-radius: var(--r-xs); font-size: var(--fs-body); }
-.cand { display: flex; align-items: center; padding: var(--sp-2) var(--sp-4); }
-.cand > image, .cand > text { margin-left: var(--sp-2h); } /* flex gap 在 iOS 14.5 以下不生效，改用相邻兄弟 margin（评审2-UI #12） */
-.cand .thumb { width: 80rpx; height: 80rpx; }
-.cand.on { background: var(--sky-a35); }
-.check { width: 40rpx; height: 40rpx; line-height: 36rpx; text-align: center; border: 3rpx solid var(--ink); border-radius: 46% 54% 50% 50%; font-size: var(--fs-body); }
+.dt {
+  margin-right: var(--sp-2);
+}
+.pick-foot {
+  padding: var(--sp-2h) var(--sp-4);
+}
+.gi {
+  display: flex;
+  padding: var(--sp-2h) 0;
+  border-bottom: 2rpx dashed var(--line);
+}
+.gi .thumb {
+  width: 110rpx;
+  height: 110rpx;
+}
+.gi-body {
+  margin-left: var(--sp-2h);
+}
+.gi-row {
+  display: flex;
+  margin-top: var(--sp-1);
+}
+.gi-row > view + view {
+  margin-left: var(--sp-2h);
+} /* flex gap 在 iOS 14.5 以下不生效，改用相邻兄弟 margin（评审2-UI #12） */
+.gi-col {
+  flex: 1;
+}
+.sku-in {
+  margin-top: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  background: var(--paper);
+  border-radius: var(--r-xs);
+  font-size: var(--fs-lead);
+}
+.cover {
+  width: 100%;
+  height: 300rpx;
+  border-radius: var(--r-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+.cover.add {
+  border-style: dashed;
+  border-color: var(--muted);
+}
+.desc {
+  width: 100%;
+  min-height: 160rpx;
+  margin-top: var(--sp-2h);
+  padding: var(--sp-2);
+  box-sizing: border-box;
+  background: var(--paper);
+  border-radius: var(--r-xs);
+  font-size: var(--fs-body);
+}
+.cand {
+  display: flex;
+  align-items: center;
+  padding: var(--sp-2) var(--sp-4);
+}
+.cand > image,
+.cand > text {
+  margin-left: var(--sp-2h);
+} /* flex gap 在 iOS 14.5 以下不生效，改用相邻兄弟 margin（评审2-UI #12） */
+.cand .thumb {
+  width: 80rpx;
+  height: 80rpx;
+}
+.cand.on {
+  background: var(--sky-a35);
+}
+.check {
+  width: 40rpx;
+  height: 40rpx;
+  line-height: 36rpx;
+  text-align: center;
+  border: 3rpx solid var(--ink);
+  border-radius: 46% 54% 50% 50%;
+  font-size: var(--fs-body);
+}
 
-.delivery-choice { display: inline-flex; align-items: center; width: 50%; box-sizing: border-box; padding: var(--sp-2) 0; font-size: var(--fs-body); }
-.pick-cats { white-space: nowrap; padding: var(--sp-2) var(--sp-3); box-sizing: border-box; }
-.pick-cat { display: inline-block; padding: var(--sp-1h) var(--sp-2h); border-radius: 30rpx; background: var(--paper); margin-right: var(--sp-1h); font-size: var(--fs-body); }
-.pick-cat.active { background: var(--sky); }
+.delivery-choice {
+  display: inline-flex;
+  align-items: center;
+  width: 50%;
+  box-sizing: border-box;
+  padding: var(--sp-2) 0;
+  font-size: var(--fs-body);
+}
+.pick-cats {
+  white-space: nowrap;
+  padding: var(--sp-2) var(--sp-3);
+  box-sizing: border-box;
+}
+.pick-cat {
+  display: inline-block;
+  padding: var(--sp-1h) var(--sp-2h);
+  border-radius: 30rpx;
+  background: var(--paper);
+  margin-right: var(--sp-1h);
+  font-size: var(--fs-body);
+}
+.pick-cat.active {
+  background: var(--sky);
+}

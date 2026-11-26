@@ -13,7 +13,10 @@ function ownerIn(list) {
 /** 旧数据补店主标记：只在店员管理等写操作里调用一次，读接口不写库（评审2 P3-4）。 */
 async function ensureOwnerMark(list) {
   const owner = ownerIn(list);
-  if (owner && !owner.owner) await C('users').doc(owner._id).update({ data: { owner: true } });
+  if (owner && !owner.owner)
+    await C('users')
+      .doc(owner._id)
+      .update({ data: { owner: true } });
   return owner;
 }
 /** 已读到的用户文档是不是店员：店员判断只在这里写（评审4-code P3-3）。 */
@@ -47,10 +50,15 @@ const sameSecret = (a, b) => crypto.timingSafeEqual(digest(a), digest(b));
 const INTERNAL_KEY_MIN_LEN = 32;
 const INTERNAL_KEY_MIN_DISTINCT = 10;
 const weakKey = (k) => k.length < INTERNAL_KEY_MIN_LEN || new Set(k).size < INTERNAL_KEY_MIN_DISTINCT;
-const mockOk = async () => pay.isMock() && await pay.mockConfirmed();
+const mockOk = async () => pay.isMock() && (await pay.mockConfirmed());
 
 // 内部 action → 发起调用的云函数（评审3 P2-2：告警写明是哪个云函数被拒，店主知道该去改哪个的环境变量）。
-const INTERNAL_SOURCE = { __payNotify: 'payNotify', __logisticsNotify: 'logisticsNotify', __fulfillmentWorker: 'fulfillmentWorker', __labelPrinterBridge: 'printBridge' };
+const INTERNAL_SOURCE = {
+  __payNotify: 'payNotify',
+  __logisticsNotify: 'logisticsNotify',
+  __fulfillmentWorker: 'fulfillmentWorker',
+  __labelPrinterBridge: 'printBridge',
+};
 // 原因：unconfigured = api 自己没配 INTERNAL_KEY；weak = api 配的密钥太弱（评审4 P3-2）；missing = 调用方没带密钥（多半是那个云函数没配）；mismatch = 两边的值不一致。
 const INTERNAL_ALERT_REASONS = ['unconfigured', 'weak', 'missing', 'mismatch'];
 /**
@@ -66,7 +74,10 @@ async function recordInternalAlert(action, reason) {
       const sources = old && old.sources && typeof old.sources === 'object' ? { ...old.sources } : {};
       const prev = sources[source] || {};
       sources[source] = { ...entry, count: (Number(prev.count) || 0) + 1, firstAt: prev.firstAt || entry.at };
-      await tx.collection('counters').doc('internal-auth-alert').set({ data: { ...entry, sources } });
+      await tx
+        .collection('counters')
+        .doc('internal-auth-alert')
+        .set({ data: { ...entry, sources } });
     });
   } catch (e) {
     await logError('internal-auth', action, e, { reason, source }); // 评审3 P3-13：告警写失败也落库，不只打日志
@@ -87,21 +98,40 @@ async function checkInternalCall(event, openid, source = '') {
   if (!key) {
     // 评审3 P3-1：与付款一致，模拟环境还要过第二道确认（环境 ID 像测试环境，或 settings/secret.mockPayEnv 等于当前环境），否则按正式环境拒绝。
     if (await mockOk()) return { ok: true, trusted: false };
-    console.error('[内部入口] 云函数环境变量 INTERNAL_KEY 未配置，已拒绝 ' + action +
-      '。请按 docs/上线指南.md 给 api、payNotify、logisticsNotify、printBridge、fulfillmentWorker 配置同一个 INTERNAL_KEY。');
+    console.error(
+      '[内部入口] 云函数环境变量 INTERNAL_KEY 未配置，已拒绝 ' +
+        action +
+        '。请按 docs/上线指南.md 给 api、payNotify、logisticsNotify、printBridge、fulfillmentWorker 配置同一个 INTERNAL_KEY。',
+    );
     await recordInternalAlert(action, 'unconfigured');
     return { ok: false, reason: 'unconfigured' };
   }
   // 弱密钥只在通过二次确认的模拟测试环境照常比对（方便本地/测试环境），正式环境拒绝。
   if (weakKey(key) && !(await mockOk())) {
-    console.error('[内部入口] 云函数环境变量 INTERNAL_KEY 太弱（要求至少 ' + INTERNAL_KEY_MIN_LEN + ' 位、不同字符不少于 ' + INTERNAL_KEY_MIN_DISTINCT + ' 个），已拒绝 ' + action + '。请按 docs/上线指南.md 重新生成并给5个云函数配置同一个值。');
+    console.error(
+      '[内部入口] 云函数环境变量 INTERNAL_KEY 太弱（要求至少 ' +
+        INTERNAL_KEY_MIN_LEN +
+        ' 位、不同字符不少于 ' +
+        INTERNAL_KEY_MIN_DISTINCT +
+        ' 个），已拒绝 ' +
+        action +
+        '。请按 docs/上线指南.md 重新生成并给5个云函数配置同一个值。',
+    );
     await recordInternalAlert(action, 'weak');
     return { ok: false, reason: 'weak-key' };
   }
   const given = event && event.internalKey;
   if (typeof given !== 'string' || !given || !sameSecret(given, key)) {
     const reason = typeof given === 'string' && given ? 'mismatch' : 'missing';
-    console.error('[内部入口] 共享密钥' + (reason === 'missing' ? '缺失' : '不匹配') + '，已拒绝 ' + action + '（来源 ' + (INTERNAL_SOURCE[action] || 'unknown') + '）');
+    console.error(
+      '[内部入口] 共享密钥' +
+        (reason === 'missing' ? '缺失' : '不匹配') +
+        '，已拒绝 ' +
+        action +
+        '（来源 ' +
+        (INTERNAL_SOURCE[action] || 'unknown') +
+        '）',
+    );
     await recordInternalAlert(action, reason);
     return { ok: false, reason: 'bad-key' };
   }
@@ -123,15 +153,51 @@ const ALERT_TEXT = {
 async function internalAuthAlerts(at = now()) {
   const doc = await getDoc('counters', 'internal-auth-alert');
   if (!doc) return [];
-  const sources = doc.sources && typeof doc.sources === 'object' ? Object.values(doc.sources)
-    : [{ at: doc.at, action: doc.action, reason: doc.reason, source: INTERNAL_SOURCE[doc.action] || 'unknown', count: 1 }]; // 旧格式只有最近一次
-  return sources.filter((x) => x && Number(x.at) > at - ALERT_WINDOW_MS && INTERNAL_ALERT_REASONS.includes(x.reason))
+  const sources =
+    doc.sources && typeof doc.sources === 'object'
+      ? Object.values(doc.sources)
+      : [
+          {
+            at: doc.at,
+            action: doc.action,
+            reason: doc.reason,
+            source: INTERNAL_SOURCE[doc.action] || 'unknown',
+            count: 1,
+          },
+        ]; // 旧格式只有最近一次
+  return sources
+    .filter((x) => x && Number(x.at) > at - ALERT_WINDOW_MS && INTERNAL_ALERT_REASONS.includes(x.reason))
     .sort((a, b) => b.at - a.at)
-    .map((x) => ({ source: String(x.source || 'unknown'), reason: x.reason, at: Number(x.at), count: Number(x.count) || 1,
-      text: ALERT_TEXT[x.reason](String(x.source || 'unknown')) + '（最近一次 ' + cnHM(Number(x.at)) + '，累计 ' + (Number(x.count) || 1) + ' 次）' }));
+    .map((x) => ({
+      source: String(x.source || 'unknown'),
+      reason: x.reason,
+      at: Number(x.at),
+      count: Number(x.count) || 1,
+      text:
+        ALERT_TEXT[x.reason](String(x.source || 'unknown')) +
+        '（最近一次 ' +
+        cnHM(Number(x.at)) +
+        '，累计 ' +
+        (Number(x.count) || 1) +
+        ' 次）',
+    }));
 }
 
 module.exports = {
-  admins, ownerIn, ensureOwnerMark, isAdminUser, isAdmin, requireAdmin, isOwner, requireOwner,
-  INTERNAL_KEY_ENV, INTERNAL_ACTIONS, INTERNAL_SOURCE, checkInternalCall, isPayCallbackChain, internalKeyMissing, internalKeyWeak, internalAuthAlerts,
+  admins,
+  ownerIn,
+  ensureOwnerMark,
+  isAdminUser,
+  isAdmin,
+  requireAdmin,
+  isOwner,
+  requireOwner,
+  INTERNAL_KEY_ENV,
+  INTERNAL_ACTIONS,
+  INTERNAL_SOURCE,
+  checkInternalCall,
+  isPayCallbackChain,
+  internalKeyMissing,
+  internalKeyWeak,
+  internalAuthAlerts,
 };

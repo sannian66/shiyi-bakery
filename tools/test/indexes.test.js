@@ -13,22 +13,53 @@ test('索引清单格式正确且不重复', () => {
   assert.equal(keys.size, indexes.length, '有重复索引');
   for (const i of indexes) {
     assert.ok(i.collection && i.fields.length && i.for, JSON.stringify(i));
-    for (const f of i.fields) assert.ok(['asc', 'desc'].includes(f.order) && /^[A-Za-z_]+$/.test(f.name), JSON.stringify(f));
+    for (const f of i.fields)
+      assert.ok(['asc', 'desc'].includes(f.order) && /^[A-Za-z_]+$/.test(f.name), JSON.stringify(f));
   }
 });
 
 test('包含 fix/orders 汇报的全部索引', () => {
-  const required = ['orders:status+expireAt', 'orders:status+shippedAt', 'orders:openid+archived+createdAt(-1)', 'orders:openid+status+createdAt(-1)',
-    'orders:status+archived+paidAt', 'orders:groupId+status+paidAt', 'orders:status+archived+fulfillment', 'orders:status+archived+type', 'orders:paidAt+status',
-    'shipments:state+nextCheckAt+updatedAt', 'shipments:fulfillment+state+nextCheckAt', 'shipments:createdAt(-1)', 'shipments:groupId+createdAt(-1)', 'shipments:state+createdAt(-1)',
-    'shipment_batches:createdAt(-1)', 'groups:createdAt(-1)', 'ledger:createdAt+mock', 'tables:deleted', 'products:onSale', 'users:role'];
+  const required = [
+    'orders:status+expireAt',
+    'orders:status+shippedAt',
+    'orders:openid+archived+createdAt(-1)',
+    'orders:openid+status+createdAt(-1)',
+    'orders:status+archived+paidAt',
+    'orders:groupId+status+paidAt',
+    'orders:status+archived+fulfillment',
+    'orders:status+archived+type',
+    'orders:paidAt+status',
+    'shipments:state+nextCheckAt+updatedAt',
+    'shipments:fulfillment+state+nextCheckAt',
+    'shipments:createdAt(-1)',
+    'shipments:groupId+createdAt(-1)',
+    'shipments:state+createdAt(-1)',
+    'shipment_batches:createdAt(-1)',
+    'groups:createdAt(-1)',
+    'ledger:createdAt+mock',
+    'tables:deleted',
+    'products:onSale',
+    'users:role',
+  ];
   for (const k of required) assert.ok(keys.has(k), '缺少 ' + k);
 });
 
 test('覆盖资金与履约关键查询（code.md 建议）', () => {
-  for (const k of ['payments:orderId', 'payments:status', 'payments:automaticRefundRequired', 'refunds:orderId', 'ledger:openid+createdAt(-1)',
-    'topups:openid+createdAt(-1)', 'order_changes:status+expireAt', 'orders:verificationCode', 'shipments:taskId', 'shipments:waybill',
-    'shipping_refund_batches:status', 'label_print_jobs:status+leaseUntil']) assert.ok(keys.has(k), '缺少 ' + k);
+  for (const k of [
+    'payments:orderId',
+    'payments:status',
+    'payments:automaticRefundRequired',
+    'refunds:orderId',
+    'ledger:openid+createdAt(-1)',
+    'topups:openid+createdAt(-1)',
+    'order_changes:status+expireAt',
+    'orders:verificationCode',
+    'shipments:taskId',
+    'shipments:waybill',
+    'shipping_refund_batches:status',
+    'label_print_jobs:status+leaseUntil',
+  ])
+    assert.ok(keys.has(k), '缺少 ' + k);
 });
 
 test('上线指南第8节逐条列出清单中的索引', () => {

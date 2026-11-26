@@ -4,7 +4,10 @@ const { cnParts } = require('./util');
 
 const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 const pad = (n) => String(n).padStart(2, '0');
-const hmOf = (ts) => { const p = cnParts(ts); return pad(p.h) + ':' + pad(p.mi); };
+const hmOf = (ts) => {
+  const p = cnParts(ts);
+  return pad(p.h) + ':' + pad(p.mi);
+};
 
 /** 单个履约方式是否开放：{ open, reason } */
 function fulfillStatus(s, fulfillment, ts) {
@@ -14,13 +17,20 @@ function fulfillStatus(s, fulfillment, ts) {
     return { open: false, reason: (s.pauseReason || '店铺临时暂停接单') + back, paused: true };
   }
   const key = { dinein: 'dineinOpen', pickup: 'pickupOpen', courier: 'deliveryOpen' }[fulfillment];
-  if (key && s[key] === false) return { open: false, reason: { dinein: '堂食', pickup: '自取', courier: '跑腿配送' }[fulfillment] + '暂停接单', switchedOff: true };
+  if (key && s[key] === false)
+    return {
+      open: false,
+      reason: { dinein: '堂食', pickup: '自取', courier: '跑腿配送' }[fulfillment] + '暂停接单',
+      switchedOff: true,
+    };
   if (!s.scheduleEnabled) return { open: true, reason: '' };
-  const p = cnParts(ts), hm = pad(p.h) + ':' + pad(p.mi);
+  const p = cnParts(ts),
+    hm = pad(p.h) + ':' + pad(p.mi);
   const days = Array.isArray(s.openingHours) ? s.openingHours : [];
-  const slotsOf = (d) => ((days.find((x) => x.day === d) || {}).slots || []);
-  const open = slotsOf(p.wd).some((x) => (x.start < x.end ? hm >= x.start && hm < x.end : hm >= x.start))
-    || slotsOf((p.wd + 6) % 7).some((x) => x.start > x.end && hm < x.end);
+  const slotsOf = (d) => (days.find((x) => x.day === d) || {}).slots || [];
+  const open =
+    slotsOf(p.wd).some((x) => (x.start < x.end ? hm >= x.start && hm < x.end : hm >= x.start)) ||
+    slotsOf((p.wd + 6) % 7).some((x) => x.start > x.end && hm < x.end);
   return open ? { open: true, reason: '' } : { open: false, reason: '休息中', next: nextOpening(days, p.wd, hm) };
 }
 
@@ -28,7 +38,10 @@ function fulfillStatus(s, fulfillment, ts) {
 function nextOpening(days, wd, hm) {
   for (let i = 0; i < 7; i++) {
     const d = (wd + i) % 7;
-    const starts = ((days.find((x) => x.day === d) || {}).slots || []).map((x) => x.start).filter((x) => i > 0 || x > hm).sort();
+    const starts = ((days.find((x) => x.day === d) || {}).slots || [])
+      .map((x) => x.start)
+      .filter((x) => i > 0 || x > hm)
+      .sort();
     if (starts.length) return (i === 0 ? '今天 ' : i === 1 ? '明天 ' : WEEK[d] + ' ') + starts[0];
   }
   return '';
@@ -40,15 +53,20 @@ function menuStatus(settings, mode, ts = Date.now()) {
   const all = list.map((f) => fulfillStatus(settings, f, ts));
   if (all.some((x) => x.open)) return { open: true, text: '' };
   const first = all[0];
-  const text = first.next ? '休息中 · ' + first.next + ' 开始接单' : first.reason === '休息中' ? '休息中，暂不接单' : first.reason;
+  const text = first.next
+    ? '休息中 · ' + first.next + ' 开始接单'
+    : first.reason === '休息中'
+      ? '休息中，暂不接单'
+      : first.reason;
   return { open: false, text: mode === 'takeout' && first.switchedOff ? '外卖暂停接单' : text };
 }
 
 /** 某时刻是否在每周营业时段内（含结束时刻）；与云函数 rules.inSchedule 同一口径。跨午夜时段的凌晨部分算前一天的时段 */
 function inSchedule(s, ts, { overnightOnly = false } = {}) {
-  const p = cnParts(ts), hm = pad(p.h) + ':' + pad(p.mi);
+  const p = cnParts(ts),
+    hm = pad(p.h) + ':' + pad(p.mi);
   const days = Array.isArray(s.openingHours) ? s.openingHours : [];
-  const slotsOf = (d) => ((days.find((x) => x.day === d) || {}).slots || []);
+  const slotsOf = (d) => (days.find((x) => x.day === d) || {}).slots || [];
   const fromYesterday = slotsOf((p.wd + 6) % 7).some((x) => x.start > x.end && hm <= x.end);
   if (overnightOnly) return fromYesterday;
   return fromYesterday || slotsOf(p.wd).some((x) => (x.start < x.end ? hm >= x.start && hm <= x.end : hm >= x.start));
@@ -70,14 +88,23 @@ function pickupOptions(s, ts = Date.now(), step = 15) {
   const nowM = p.h * 60 + p.mi;
   for (let m = Math.ceil(nowM / step) * step; m < 24 * 60; m += step) {
     const at = dayStart + m * 60e3;
-    if (!scheduled || inSchedule(settings, at)) out.push({ hm: pad(Math.floor(m / 60)) + ':' + pad(m % 60), at, label: '今天 ' + pad(Math.floor(m / 60)) + ':' + pad(m % 60) });
+    if (!scheduled || inSchedule(settings, at))
+      out.push({
+        hm: pad(Math.floor(m / 60)) + ':' + pad(m % 60),
+        at,
+        label: '今天 ' + pad(Math.floor(m / 60)) + ':' + pad(m % 60),
+      });
   }
   if (scheduled && inSchedule(settings, ts)) {
     // 次日凌晨的时刻必须早于“现在 − 10 分钟”，否则后端会按今天理解
     for (let m = 0; m * 60e3 < (nowM - 10) * 60e3; m += step) {
       const at = dayStart + 86400e3 + m * 60e3;
       if (!inSchedule(settings, at, { overnightOnly: true })) break;
-      out.push({ hm: pad(Math.floor(m / 60)) + ':' + pad(m % 60), at, label: '次日 ' + pad(Math.floor(m / 60)) + ':' + pad(m % 60) });
+      out.push({
+        hm: pad(Math.floor(m / 60)) + ':' + pad(m % 60),
+        at,
+        label: '次日 ' + pad(Math.floor(m / 60)) + ':' + pad(m % 60),
+      });
     }
   }
   return out;

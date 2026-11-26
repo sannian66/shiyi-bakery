@@ -8,8 +8,23 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 test('CLAUDE.md 记载审计修复后的关键约定', () => {
   const doc = read('CLAUDE.md');
-  for (const word of ['bootstrapCode', 'MOCK_ENVS', 'quoteToken', 'QUOTE_CHANGED', 'tableList', 'hero-logo.png', 'STAFF_REFUND_LIMIT', 'NEED_OWNER',
-    'adjustProductStock', 'common.txGet', 'statusAfterUnlock', 'mock-banner', 'tools/indexes.json', 'timeout: 60']) assert.ok(doc.includes(word), 'CLAUDE.md 缺少 ' + word);
+  for (const word of [
+    'bootstrapCode',
+    'MOCK_ENVS',
+    'quoteToken',
+    'QUOTE_CHANGED',
+    'tableList',
+    'hero-logo.png',
+    'STAFF_REFUND_LIMIT',
+    'NEED_OWNER',
+    'adjustProductStock',
+    'common.txGet',
+    'statusAfterUnlock',
+    'mock-banner',
+    'tools/indexes.json',
+    'timeout: 60',
+  ])
+    assert.ok(doc.includes(word), 'CLAUDE.md 缺少 ' + word);
   assert.ok(!doc.includes('使用原 `/images/hero.png` 手绘图作小logo'), '小 logo 已改用派生图');
   assert.ok(!doc.includes('四个云函数均已保存为60秒'));
   // 读源码而不是 require：其他测试会在运行时改 shop.config 的值

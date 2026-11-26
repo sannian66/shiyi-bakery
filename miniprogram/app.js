@@ -10,9 +10,9 @@ App({
     isOwner: false,
     settings: null,
     mockPay: false,
-    tmplIds: {},        // 微信通知的模板 ID（云端配置了才有）：ready 出餐/可取货、shipped 已发货
+    tmplIds: {}, // 微信通知的模板 ID（云端配置了才有）：ready 出餐/可取货、shipped 已发货
     menuMode: 'dinein', // 一级点单模式：dinein 堂食 / takeout 外卖
-    tableId: '',        // 扫桌码带来的桌号
+    tableId: '', // 扫桌码带来的桌号
     tableName: '',
   },
 
@@ -25,7 +25,9 @@ App({
 
   startLogin() {
     if (!this.loginInFlight) {
-      this.loginInFlight = this.login().finally(() => { this.loginInFlight = null; });
+      this.loginInFlight = this.login().finally(() => {
+        this.loginInFlight = null;
+      });
       this.ready = this.loginInFlight;
     }
     return this.ready;
@@ -54,8 +56,16 @@ App({
   async login() {
     try {
       const r = await api.call('login', {}, { silent: true });
-      Object.assign(this.globalData, { isAdmin: r.isAdmin, isOwner: !!r.isOwner, settings: r.settings, mockPay: r.mockPay, tmplIds: r.tmplIds || {} });
-      this.loggedIn = true; this.loginRetry = 0; clearTimeout(this.loginTimer);
+      Object.assign(this.globalData, {
+        isAdmin: r.isAdmin,
+        isOwner: !!r.isOwner,
+        settings: r.settings,
+        mockPay: r.mockPay,
+        tmplIds: r.tmplIds || {},
+      });
+      this.loggedIn = true;
+      this.loginRetry = 0;
+      clearTimeout(this.loginTimer);
       return r;
     } catch (e) {
       this.scheduleLoginRetry();
@@ -67,7 +77,8 @@ App({
     const delays = [1000, 3000, 10000];
     if (this.loggedIn || this.loginTimer || this.loginRetry >= delays.length) return;
     this.loginTimer = setTimeout(() => {
-      this.loginTimer = null; this.loginRetry += 1;
+      this.loginTimer = null;
+      this.loginRetry += 1;
       this.startLogin();
     }, delays[this.loginRetry]);
   },

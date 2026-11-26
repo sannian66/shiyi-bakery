@@ -1,32 +1,128 @@
-.mask { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: var(--mask, rgba(47, 42, 38, 0.35)); z-index: 900; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
-.mask.on { opacity: 1; pointer-events: auto; }
+.mask {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: var(--mask, rgba(47, 42, 38, 0.35));
+  z-index: 900;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+.mask.on {
+  opacity: 1;
+  pointer-events: auto;
+}
 .sheet {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 901; max-height: 86vh; display: flex; flex-direction: column;
-  background: var(--paper, #f6f1e8); border-radius: 36rpx 36rpx 0 0; transform: translateY(105%); transition: transform 0.25s ease-out;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 901;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper, #f6f1e8);
+  border-radius: 36rpx 36rpx 0 0;
+  transform: translateY(105%);
+  transition: transform 0.25s ease-out;
   padding-bottom: env(safe-area-inset-bottom);
 }
-.sheet.on { transform: translateY(0); }
+.sheet.on {
+  transform: translateY(0);
+}
 /* 抽屉：不贴屏幕底部，而是从托盘条（--tray-bottom + --tray-h）上方展开，底栏和托盘条都露在外面（RU10） */
 .sheet.drawer {
-  left: var(--sp-3, 24rpx); right: var(--sp-3, 24rpx); bottom: calc(var(--tray-bottom, calc(130rpx + env(safe-area-inset-bottom))) + var(--tray-h, 104rpx) + var(--sp-2, 16rpx));
-  max-height: 58vh; padding-bottom: 0;
-  border: 3rpx solid var(--ink, #2f2a26); border-radius: 28rpx 22rpx 24rpx 20rpx;
+  left: var(--sp-3, 24rpx);
+  right: var(--sp-3, 24rpx);
+  bottom: calc(
+    var(--tray-bottom, calc(130rpx + env(safe-area-inset-bottom))) + var(--tray-h, 104rpx) + var(--sp-2, 16rpx)
+  );
+  max-height: 58vh;
+  padding-bottom: 0;
+  border: 3rpx solid var(--ink, #2f2a26);
+  border-radius: 28rpx 22rpx 24rpx 20rpx;
   box-shadow: var(--shadow-hand, 6rpx 8rpx 0 rgba(47, 42, 38, 0.12));
   /* 收起时要整块滑到屏幕下面（只滑 105% 自己身高的话，会卡在底栏上方露出一截） */
-  transform: translateY(calc(100% + 300rpx)); pointer-events: none;
+  transform: translateY(calc(100% + 300rpx));
+  pointer-events: none;
   transition: transform 0.25s ease-out;
 }
-.sheet.drawer.on { transform: translateY(0); pointer-events: auto; }
-.sheet.drawer .body { max-height: 46vh; }
-.head { display: flex; align-items: center; justify-content: space-between; padding: var(--sp-4, 32rpx) var(--sp-4, 32rpx) var(--sp-1, 8rpx); }
-.title { font-size: var(--fs-h3, 36rpx); font-family: "ShiyiHand", "Kaiti SC", "STKaiti", "Noto Serif CJK SC", "Source Han Serif SC", serif; }
+.sheet.drawer.on {
+  transform: translateY(0);
+  pointer-events: auto;
+}
+.sheet.drawer .body {
+  max-height: 46vh;
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-4, 32rpx) var(--sp-4, 32rpx) var(--sp-1, 8rpx);
+}
+.title {
+  font-size: var(--fs-h3, 36rpx);
+  font-family: 'ShiyiHand', 'Kaiti SC', 'STKaiti', 'Noto Serif CJK SC', 'Source Han Serif SC', serif;
+}
 /* 动态标题（桌名等）不用手写子集字体，避免缺字混入楷体（U19） */
-.title.plain { font-family: inherit; font-weight: 600; font-size: var(--fs-h3, 36rpx); }
-.x { width: 88rpx; height: 88rpx; margin-right: -24rpx; display: flex; align-items: center; justify-content: center; font-size: var(--fs-h1, 48rpx); color: var(--muted, #726555); line-height: 1; }
+.title.plain {
+  font-family: inherit;
+  font-weight: 600;
+  font-size: var(--fs-h3, 36rpx);
+}
+.x {
+  width: 88rpx;
+  height: 88rpx;
+  margin-right: -24rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--fs-h1, 48rpx);
+  color: var(--muted, #726555);
+  line-height: 1;
+}
 /* 拖拽把手（非抽屉弹层都有，RU21）与无标题时的浮动关闭（U39） */
-.grip { width: 72rpx; height: 8rpx; border-radius: var(--r-xs, 8rpx); background: var(--line-strong, #cfc3b0); margin: var(--sp-2, 16rpx) auto 0; flex-shrink: 0; }
-.x-hv { opacity: 0.6; }
-.float-x { position: absolute; right: 24rpx; top: 24rpx; z-index: 2; width: 64rpx; height: 64rpx; border-radius: 50%; background: rgba(246, 241, 232, 0.9); display: flex; align-items: center; justify-content: center; font-size: var(--fs-h2, 40rpx); color: var(--ink, #2f2a26); }
-.float-x::after { content: ''; position: absolute; left: -12rpx; right: -12rpx; top: -12rpx; bottom: -12rpx; }
-.body { flex: 1; min-height: 0; max-height: 70vh; }
-.foot-wrap { flex-shrink: 0; }
+.grip {
+  width: 72rpx;
+  height: 8rpx;
+  border-radius: var(--r-xs, 8rpx);
+  background: var(--line-strong, #cfc3b0);
+  margin: var(--sp-2, 16rpx) auto 0;
+  flex-shrink: 0;
+}
+.x-hv {
+  opacity: 0.6;
+}
+.float-x {
+  position: absolute;
+  right: 24rpx;
+  top: 24rpx;
+  z-index: 2;
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 50%;
+  background: rgba(246, 241, 232, 0.9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--fs-h2, 40rpx);
+  color: var(--ink, #2f2a26);
+}
+.float-x::after {
+  content: '';
+  position: absolute;
+  left: -12rpx;
+  right: -12rpx;
+  top: -12rpx;
+  bottom: -12rpx;
+}
+.body {
+  flex: 1;
+  min-height: 0;
+  max-height: 70vh;
+}
+.foot-wrap {
+  flex-shrink: 0;
+}

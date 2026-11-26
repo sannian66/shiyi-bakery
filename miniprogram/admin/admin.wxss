@@ -1,27 +1,101 @@
 /* 管理端公共样式（各页 @import） */
-.adm-section { margin: var(--sp-4) var(--sp-4) var(--sp-1h); font-size: var(--fs-body); color: var(--muted); }
-.adm-list .item { display: flex; align-items: center; margin: 0 var(--sp-4) var(--sp-2); padding: var(--sp-3) var(--sp-3); background: var(--card); border-radius: var(--r-sm); }
-.adm-list .item.off .thumb { opacity: 0.45; filter: grayscale(0.6); } /* 只淡化图片，文字保持可读（U31） */
-.adm-list .item.off { color: var(--ink-2); }
+.adm-section {
+  margin: var(--sp-4) var(--sp-4) var(--sp-1h);
+  font-size: var(--fs-body);
+  color: var(--muted);
+}
+.adm-list .item {
+  display: flex;
+  align-items: center;
+  margin: 0 var(--sp-4) var(--sp-2);
+  padding: var(--sp-3) var(--sp-3);
+  background: var(--card);
+  border-radius: var(--r-sm);
+}
+.adm-list .item.off .thumb {
+  opacity: 0.45;
+  filter: grayscale(0.6);
+} /* 只淡化图片，文字保持可读（U31） */
+.adm-list .item.off {
+  color: var(--ink-2);
+}
 .fab {
-  position: fixed; right: 40rpx; bottom: calc(env(safe-area-inset-bottom) + 50rpx); z-index: 30;
-  width: 116rpx; height: 116rpx; line-height: 106rpx; text-align: center; font-size: var(--fs-display);
-  background: var(--ink); color: var(--paper); box-shadow: 4rpx 8rpx 0 rgba(47, 42, 38, 0.18);
+  position: fixed;
+  right: 40rpx;
+  bottom: calc(env(safe-area-inset-bottom) + 50rpx);
+  z-index: 30;
+  width: 116rpx;
+  height: 116rpx;
+  line-height: 106rpx;
+  text-align: center;
+  font-size: var(--fs-display);
+  background: var(--ink);
+  color: var(--paper);
+  box-shadow: 4rpx 8rpx 0 rgba(47, 42, 38, 0.18);
   border-radius: 52% 48% 46% 54% / 48% 54% 46% 52%;
 }
-.switch-row { display: flex; align-items: center; justify-content: space-between; padding: var(--sp-3) 0; border-bottom: 2rpx dashed var(--line); }
-.switch-row:last-child { border-bottom: none; }
-.op { position: relative; display: inline-flex; align-items: center; min-height: 72rpx; color: var(--sky-ink); font-size: var(--fs-body); padding: 0 0 0 var(--sp-3); }
-.op::after { content: ''; position: absolute; left: 0; right: 0; top: -8rpx; bottom: -8rpx; }
-.op.danger { color: var(--stamp-ink); }
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-3) 0;
+  border-bottom: 2rpx dashed var(--line);
+}
+.switch-row:last-child {
+  border-bottom: none;
+}
+.op {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 72rpx;
+  color: var(--sky-ink);
+  font-size: var(--fs-body);
+  padding: 0 0 0 var(--sp-3);
+}
+.op::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -8rpx;
+  bottom: -8rpx;
+}
+.op.danger {
+  color: var(--stamp-ink);
+}
 /* 处理中（评审2-UI #27）：变灰虚化，不再响应 */
-.op.is-busy { color: var(--muted); pointer-events: none; }
+.op.is-busy {
+  color: var(--muted);
+  pointer-events: none;
+}
 /* 提示行开头的“注意”小印章，替代 ⚠ emoji（评审3-UI P3-24），颜色随所在提示行 */
-.warn-mark { display: inline-block; margin-right: var(--sp-1); padding: 0 var(--sp-1); border: 2rpx solid currentColor; border-radius: var(--r-xs); font-size: var(--fs-cap); line-height: 1.5; transform: rotate(-3deg); }
+.warn-mark {
+  display: inline-block;
+  margin-right: var(--sp-1);
+  padding: 0 var(--sp-1);
+  border: 2rpx solid currentColor;
+  border-radius: var(--r-xs);
+  font-size: var(--fs-cap);
+  line-height: 1.5;
+  transform: rotate(-3deg);
+}
 /* 后台「整页流式」页面统一外边距，避开左侧首页书签（U1） */
-.adm-page { padding: var(--sp-3) var(--sp-4) calc(var(--sp-5) + env(safe-area-inset-bottom)); }
-.adm-page .card { margin-left: 0; margin-right: 0; margin-top: var(--sp-3); margin-bottom: var(--sp-3); }
-.adm-page .adm-section { margin-left: 0; margin-right: 0; }
+.adm-page {
+  padding: var(--sp-3) var(--sp-4) calc(var(--sp-5) + env(safe-area-inset-bottom));
+}
+.adm-page .card {
+  margin-left: 0;
+  margin-right: 0;
+  margin-top: var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+.adm-page .adm-section {
+  margin-left: 0;
+  margin-right: 0;
+}
 
 /* 悬浮“+”按钮下方留白 */
-.fab-space { height: calc(200rpx + env(safe-area-inset-bottom)); }
+.fab-space {
+  height: calc(200rpx + env(safe-area-inset-bottom));
+}

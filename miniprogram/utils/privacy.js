@@ -25,20 +25,29 @@ function settle(result) {
   pending = null;
   if (p) p.resolve(result);
 }
-function agree(buttonId) { settle({ buttonId, event: 'agree' }); }
-function disagree() { settle({ event: 'disagree' }); }
+function agree(buttonId) {
+  settle({ buttonId, event: 'agree' });
+}
+function disagree() {
+  settle({ event: 'disagree' });
+}
 
 function handleNeed(resolve, eventInfo) {
   if (pending) disagree(); // 上一个请求还没回复：按不同意结束，避免卡住
   pending = { resolve, eventInfo };
-  const sheet = sheets.slice().reverse().find((s) => s.active);
+  const sheet = sheets
+    .slice()
+    .reverse()
+    .find((s) => s.active);
   if (sheet) return sheet.open(purposeOf(eventInfo));
   // 兜底：当前页没有弹窗组件（不应出现），说明原因并引导查看指引
   wx.showModal({
     title: '需要你同意隐私保护指引',
     content: '为了' + purposeOf(eventInfo) + '，需要先同意《隐私保护指引》。请回到结算或“我的”页再试一次。',
     confirmText: '查看指引',
-    success: (r) => { if (r.confirm && wx.openPrivacyContract) wx.openPrivacyContract({}); },
+    success: (r) => {
+      if (r.confirm && wx.openPrivacyContract) wx.openPrivacyContract({});
+    },
   });
   disagree();
 }
@@ -47,8 +56,14 @@ function init() {
   if (typeof wx.onNeedPrivacyAuthorization === 'function') wx.onNeedPrivacyAuthorization(handleNeed);
 }
 
-function register(sheet) { sheets.push(sheet); }
-function unregister(sheet) { const i = sheets.indexOf(sheet); if (i >= 0) sheets.splice(i, 1); if (sheet.showing) disagree(); }
+function register(sheet) {
+  sheets.push(sheet);
+}
+function unregister(sheet) {
+  const i = sheets.indexOf(sheet);
+  if (i >= 0) sheets.splice(i, 1);
+  if (sheet.showing) disagree();
+}
 
 /**
  * 隐私接口失败时给出可理解的提示。what：动作说明，如“选择收货地址”。
@@ -59,7 +74,12 @@ function explainFail(err, what) {
   const errno = err && err.errno;
   if (/cancel/i.test(msg)) return true; // 顾客自己取消
   if (errno === 104 || errno === 112 || /privacy/i.test(msg)) {
-    wx.showModal({ title: '还没同意隐私保护指引', content: '同意《隐私保护指引》后才能' + what + '，再点一次即可重新选择。', showCancel: false, confirmText: '知道了' });
+    wx.showModal({
+      title: '还没同意隐私保护指引',
+      content: '同意《隐私保护指引》后才能' + what + '，再点一次即可重新选择。',
+      showCancel: false,
+      confirmText: '知道了',
+    });
     return true;
   }
   if (/auth deny|auth denied|authorize|permission|scope/i.test(msg)) {
@@ -67,7 +87,9 @@ function explainFail(err, what) {
       title: '需要授权才能' + what,
       content: '之前拒绝了授权，可以在设置里重新打开。',
       confirmText: '去设置',
-      success: (r) => { if (r.confirm) wx.openSetting(); },
+      success: (r) => {
+        if (r.confirm) wx.openSetting();
+      },
     });
     return true;
   }
@@ -75,4 +97,14 @@ function explainFail(err, what) {
   return true;
 }
 
-module.exports = { init, register, unregister, agree, disagree, explainFail, purposeOf, PURPOSE, _handleNeed: handleNeed };
+module.exports = {
+  init,
+  register,
+  unregister,
+  agree,
+  disagree,
+  explainFail,
+  purposeOf,
+  PURPOSE,
+  _handleNeed: handleNeed,
+};

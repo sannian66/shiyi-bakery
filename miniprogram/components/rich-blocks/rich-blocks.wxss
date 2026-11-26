@@ -1,4 +1,22 @@
-.rich-text { display: block; margin: var(--sp-2, 16rpx) 0; white-space: pre-wrap; line-height: 1.8; font-size: var(--fs-body, 28rpx); color: var(--ink-2); }
-.rich-heading { font-size: var(--fs-h3, 36rpx); color: var(--ink); font-weight: 600; }
-.rich-bold { font-weight: 600; }
-.rich-image { display: block; width: 100%; margin: var(--sp-2h, 20rpx) 0; border-radius: var(--r-sm, 12rpx); }
+.rich-text {
+  display: block;
+  margin: var(--sp-2, 16rpx) 0;
+  white-space: pre-wrap;
+  line-height: 1.8;
+  font-size: var(--fs-body, 28rpx);
+  color: var(--ink-2);
+}
+.rich-heading {
+  font-size: var(--fs-h3, 36rpx);
+  color: var(--ink);
+  font-weight: 600;
+}
+.rich-bold {
+  font-weight: 600;
+}
+.rich-image {
+  display: block;
+  width: 100%;
+  margin: var(--sp-2h, 20rpx) 0;
+  border-radius: var(--r-sm, 12rpx);
+}

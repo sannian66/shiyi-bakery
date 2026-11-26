@@ -16,7 +16,7 @@ function orderingStatus(settings, { source = 'menu', mode = 'dinein', fulfillmen
   const switches = { dinein: 'dineinOpen', pickup: 'pickupOpen', courier: 'deliveryOpen' };
   if (fulfillment === 'express') return { open: false, reason: '普通点单不支持快递邮寄，请通过团购下单' };
   if (switches[fulfillment] && settings[switches[fulfillment]] === false) {
-    return { open: false, reason: ({ dinein: '堂食', pickup: '自取', courier: '跑腿配送' })[fulfillment] + '暂停接单啦' };
+    return { open: false, reason: { dinein: '堂食', pickup: '自取', courier: '跑腿配送' }[fulfillment] + '暂停接单啦' };
   }
   if (!settings.scheduleEnabled) return { open: true, reason: '' };
   const day = new Date(ts + 8 * 3600e3).getUTCDay();
@@ -24,8 +24,9 @@ function orderingStatus(settings, { source = 'menu', mode = 'dinein', fulfillmen
   const schedule = Array.isArray(settings.openingHours) ? settings.openingHours : [];
   const today = schedule.find((d) => d.day === day);
   const yesterday = schedule.find((d) => d.day === (day + 6) % 7);
-  const open = (today && today.slots || []).some((s) => s.start < s.end ? hm >= s.start && hm < s.end : hm >= s.start)
-    || (yesterday && yesterday.slots || []).some((s) => s.start > s.end && hm < s.end);
+  const open =
+    ((today && today.slots) || []).some((s) => (s.start < s.end ? hm >= s.start && hm < s.end : hm >= s.start)) ||
+    ((yesterday && yesterday.slots) || []).some((s) => s.start > s.end && hm < s.end);
   return { open: !!open, reason: open ? '' : '现在不在营业接单时间，请在营业时间再来' };
 }
 
@@ -36,12 +37,17 @@ function assertOrderingOpen(settings, selection, ts) {
 
 /** 某个时刻是否落在每周营业时段内（含结束时刻，用于预约取货）；跨午夜的时段由前一天的条目覆盖凌晨部分。 */
 function inSchedule(settings, ts, { overnightOnly = false } = {}) {
-  const day = new Date(ts + 8 * 3600e3).getUTCDay(), hm = cnHM(ts);
+  const day = new Date(ts + 8 * 3600e3).getUTCDay(),
+    hm = cnHM(ts);
   const schedule = Array.isArray(settings.openingHours) ? settings.openingHours : [];
-  const today = schedule.find((d) => d.day === day), yesterday = schedule.find((d) => d.day === (day + 6) % 7);
-  const fromYesterday = (yesterday && yesterday.slots || []).some((s) => s.start > s.end && hm <= s.end);
+  const today = schedule.find((d) => d.day === day),
+    yesterday = schedule.find((d) => d.day === (day + 6) % 7);
+  const fromYesterday = ((yesterday && yesterday.slots) || []).some((s) => s.start > s.end && hm <= s.end);
   if (overnightOnly) return fromYesterday;
-  return fromYesterday || (today && today.slots || []).some((s) => (s.start < s.end ? hm >= s.start && hm <= s.end : hm >= s.start));
+  return (
+    fromYesterday ||
+    ((today && today.slots) || []).some((s) => (s.start < s.end ? hm >= s.start && hm <= s.end : hm >= s.start))
+  );
 }
 
 /**
@@ -58,12 +64,21 @@ function pickupPlan(settings, hm, ts = now()) {
   const scheduled = !!(settings && settings.scheduleEnabled);
   const sameDay = cnDayStart(ts) + toM(hm) * 60e3;
   if (sameDay >= ts - 10 * 60e3) {
-    return !scheduled || inSchedule(settings, sameDay) ? { problem: '', at: sameDay } : { problem: '所选取货时间不在今天的营业时间内，请换一个时间', at: 0 };
+    return !scheduled || inSchedule(settings, sameDay)
+      ? { problem: '', at: sameDay }
+      : { problem: '所选取货时间不在今天的营业时间内，请换一个时间', at: 0 };
   }
   const nextDay = sameDay + 86400e3;
-  if (scheduled && inSchedule(settings, nextDay, { overnightOnly: true }) && inSchedule(settings, ts)) return { problem: '', at: nextDay };
+  if (scheduled && inSchedule(settings, nextDay, { overnightOnly: true }) && inSchedule(settings, ts))
+    return { problem: '', at: nextDay };
   const nowM = toM(cnHM(ts));
-  return { problem: nowM >= 23 * 60 && toM(hm) < 60 ? '自取只能预约今天的时间，过了零点请明天再下单' : '这个时间已经过了，换个晚一点的时间吧', at: 0 };
+  return {
+    problem:
+      nowM >= 23 * 60 && toM(hm) < 60
+        ? '自取只能预约今天的时间，过了零点请明天再下单'
+        : '这个时间已经过了，换个晚一点的时间吧',
+    at: 0,
+  };
 }
 const pickupTimeProblem = (settings, hm, ts = now()) => pickupPlan(settings, hm, ts).problem;
 

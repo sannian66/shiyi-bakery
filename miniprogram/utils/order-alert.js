@@ -6,14 +6,19 @@ function soundOn() {
   const v = wx.getStorageSync(KEY);
   return v === '' || v === undefined || v === null ? true : !!v;
 }
-function setSound(on) { wx.setStorageSync(KEY, !!on); }
+function setSound(on) {
+  wx.setStorageSync(KEY, !!on);
+}
 
 /** 提醒一次：震动、提示音（开启时）和 toast */
 function ring(text = '有新订单') {
   if (wx.vibrateLong) wx.vibrateLong();
   if (soundOn() && wx.createInnerAudioContext) {
     try {
-      if (!audio) { audio = wx.createInnerAudioContext({ useWebAudioImplement: false }); audio.src = '/admin/sounds/new-order.wav'; }
+      if (!audio) {
+        audio = wx.createInnerAudioContext({ useWebAudioImplement: false });
+        audio.src = '/admin/sounds/new-order.wav';
+      }
       audio.stop();
       audio.play();
     } catch (e) {

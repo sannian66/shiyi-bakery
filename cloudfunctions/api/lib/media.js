@@ -8,10 +8,10 @@ const dns = require('dns');
 const net = require('net');
 const { cloud, bad, now, logError } = require('./common');
 
-const UPLOAD_DIRS = ['products', 'groups', 'shop'];   // 商品图、团购图文、店铺（店招/二维码/品牌故事）
-const THUMB_DIRS = ['products', 'groups'];            // 列表小图：原图 <名>_t.<ext> ↔ 小图 <名>_t_s.<ext>（前端 fmt.thumb 按文件名推出）
-const COVER_DIRS = ['groups'];                         // 团购整行封面中图（第三轮 UI P2）：原图 <名>_tm.<ext> ↔ 中图 <名>_t_m.<ext>（fmt.cover）
-const MAX_BYTES = 3 * 1024 * 1024;                     // 前端已压到 1280px，正常远小于此
+const UPLOAD_DIRS = ['products', 'groups', 'shop']; // 商品图、团购图文、店铺（店招/二维码/品牌故事）
+const THUMB_DIRS = ['products', 'groups']; // 列表小图：原图 <名>_t.<ext> ↔ 小图 <名>_t_s.<ext>（前端 fmt.thumb 按文件名推出）
+const COVER_DIRS = ['groups']; // 团购整行封面中图（第三轮 UI P2）：原图 <名>_tm.<ext> ↔ 中图 <名>_t_m.<ext>（fmt.cover）
+const MAX_BYTES = 3 * 1024 * 1024; // 前端已压到 1280px，正常远小于此
 const FETCH_TIMEOUT_MS = 8000;
 
 /** 按文件头判断图片类型，不信客户端给的扩展名。 */
@@ -31,7 +31,11 @@ const CDN_HOST_SUFFIXES = ['.qq.com', '.qcloud.la', '.myqcloud.com', '.tencentco
 /** 返回规范化后的地址；不合规返回空串。 */
 function allowedRemote(value) {
   let u;
-  try { u = new URL(String(value)); } catch (_) { return ''; }
+  try {
+    u = new URL(String(value));
+  } catch (_) {
+    return '';
+  }
   if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443')) return '';
   const host = u.hostname.toLowerCase();
   if (!host || net.isIP(host) || host.startsWith('[')) return '';
@@ -39,18 +43,32 @@ function allowedRemote(value) {
 }
 /** 内网、回环、链路本地、运营商 NAT、组播等不可作为下载目标的地址。 */
 function privateAddress(ip) {
-  const v = String(ip || '').toLowerCase().replace(/^::ffff:/, '');
+  const v = String(ip || '')
+    .toLowerCase()
+    .replace(/^::ffff:/, '');
   if (net.isIPv4(v)) {
     const [a, b] = v.split('.').map(Number);
-    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 198 && (b === 18 || b === 19));
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      a >= 224 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 198 && (b === 18 || b === 19))
+    );
   }
   if (net.isIPv6(v)) return v === '::' || v === '::1' || /^f[cd]/.test(v) || /^fe[89ab]/.test(v) || /^ff/.test(v);
   return true;
 }
 /** https.get 的 lookup：解析到内网地址时报错，不发起连接（兼容 Node16 单地址与 Node20+ all:true 两种回调形态）。 */
 function safeLookup(hostname, options, callback) {
-  if (typeof options === 'function') { callback = options; options = {}; }
+  if (typeof options === 'function') {
+    callback = options;
+    options = {};
+  }
   dns.lookup(hostname, options, (err, address, family) => {
     if (err) return callback(err);
     const list = Array.isArray(address) ? address : [{ address, family }];
@@ -66,18 +84,34 @@ function safeLookup(hostname, options, callback) {
 function fetchRemote(url) {
   return new Promise((resolve, reject) => {
     let done = false;
-    const finish = (fn, v) => { if (!done) { done = true; fn(v); } };
+    const finish = (fn, v) => {
+      if (!done) {
+        done = true;
+        fn(v);
+      }
+    };
     const req = https.get(url, { lookup: safeLookup }, (res) => {
-      if (res.statusCode !== 200) { res.resume(); return finish(reject, new Error('图片读取失败（' + res.statusCode + '）')); }
-      const chunks = []; let length = 0;
+      if (res.statusCode !== 200) {
+        res.resume();
+        return finish(reject, new Error('图片读取失败（' + res.statusCode + '）'));
+      }
+      const chunks = [];
+      let length = 0;
       res.on('data', (part) => {
         length += part.length;
-        if (length > MAX_BYTES) { res.destroy(); req.destroy(); finish(reject, new Error('图片太大')); } else chunks.push(part);
+        if (length > MAX_BYTES) {
+          res.destroy();
+          req.destroy();
+          finish(reject, new Error('图片太大'));
+        } else chunks.push(part);
       });
       res.on('end', () => finish(resolve, Buffer.concat(chunks)));
       res.on('error', (e) => finish(reject, e));
     });
-    req.setTimeout(FETCH_TIMEOUT_MS, () => { req.destroy(); finish(reject, new Error('图片读取超时')); });
+    req.setTimeout(FETCH_TIMEOUT_MS, () => {
+      req.destroy();
+      finish(reject, new Error('图片读取超时'));
+    });
     req.on('error', (e) => finish(reject, e));
   });
 }
@@ -90,7 +124,11 @@ async function readImage(value) {
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
     const url = allowedRemote(value);
     if (!url) bad('图片地址不对：只接受小程序上传的临时文件');
-    try { buf = await module.exports.fetchRemote(url); } catch (e) { bad(/太大/.test(e.message) ? '图片太大，请换一张' : '图片读取失败，请重试'); }
+    try {
+      buf = await module.exports.fetchRemote(url);
+    } catch (e) {
+      bad(/太大/.test(e.message) ? '图片太大，请换一张' : '图片读取失败，请重试');
+    }
   } else {
     const raw = value.replace(/^data:image\/\w+;base64,/, '');
     if (raw.length > Math.ceil(MAX_BYTES / 3) * 4 || !BASE64.test(raw)) bad('图片太大或格式不对，请换一张');
@@ -111,12 +149,15 @@ async function uploadImage(operator, { dir, file, thumb, medium } = {}) {
   if (!UPLOAD_DIRS.includes(dir)) bad('图片目录不对');
   const main = await readImage(file);
   const base = dir + '/' + now() + '-' + crypto.randomBytes(4).toString('hex');
-  let marked = false, thumbFileID = '', mediumFileID = '';
+  let marked = false,
+    thumbFileID = '',
+    mediumFileID = '';
   if (THUMB_DIRS.includes(dir) && thumb) {
     try {
       const small = await readImage(thumb);
       if (small.type === main.type) {
-        thumbFileID = (await cloud.uploadFile({ cloudPath: base + '_t_s.' + main.type, fileContent: small.buf })).fileID;
+        thumbFileID = (await cloud.uploadFile({ cloudPath: base + '_t_s.' + main.type, fileContent: small.buf }))
+          .fileID;
         marked = !!thumbFileID;
       }
     } catch (e) {
@@ -126,14 +167,18 @@ async function uploadImage(operator, { dir, file, thumb, medium } = {}) {
   if (marked && COVER_DIRS.includes(dir) && medium) {
     try {
       const mid = await readImage(medium);
-      if (mid.type === main.type) mediumFileID = (await cloud.uploadFile({ cloudPath: base + '_t_m.' + main.type, fileContent: mid.buf })).fileID || '';
+      if (mid.type === main.type)
+        mediumFileID =
+          (await cloud.uploadFile({ cloudPath: base + '_t_m.' + main.type, fileContent: mid.buf })).fileID || '';
     } catch (e) {
       await logError('upload', base, e, { action: 'uploadImage:medium', dir, operator: String(operator || '') }); // 中图失败：列表封面退回小图
     }
   }
-  const mark = mediumFileID ? '_tm' : (marked ? '_t' : '');
+  const mark = mediumFileID ? '_tm' : marked ? '_t' : '';
   let up;
-  try { up = await cloud.uploadFile({ cloudPath: base + mark + '.' + main.type, fileContent: main.buf }); } catch (e) {
+  try {
+    up = await cloud.uploadFile({ cloudPath: base + mark + '.' + main.type, fileContent: main.buf });
+  } catch (e) {
     await logError('upload', base, e, { action: 'uploadImage', dir, operator: String(operator || '') });
     bad('图片上传失败，请重试');
   }
@@ -141,5 +186,17 @@ async function uploadImage(operator, { dir, file, thumb, medium } = {}) {
   return { fileID: up.fileID, thumbFileID, mediumFileID };
 }
 
-module.exports = { UPLOAD_DIRS, THUMB_DIRS, COVER_DIRS, MAX_BYTES, CDN_HOST_SUFFIXES, sniff, allowedRemote, privateAddress, safeLookup,
-  fetchRemote, readImage, uploadImage };
+module.exports = {
+  UPLOAD_DIRS,
+  THUMB_DIRS,
+  COVER_DIRS,
+  MAX_BYTES,
+  CDN_HOST_SUFFIXES,
+  sniff,
+  allowedRemote,
+  privateAddress,
+  safeLookup,
+  fetchRemote,
+  readImage,
+  uploadImage,
+};

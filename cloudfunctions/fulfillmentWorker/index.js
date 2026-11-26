@@ -8,7 +8,8 @@ const logError = shared.errorLogger(cloud, NAME);
 
 // 定时诊断与 api 同一份实现（shared/runtime.js），各写各的诊断文档。
 const recordTimerDiagnostic = shared.timerDiagnosticRecorder({
-  label: 'worker', docId: 'timer-diagnostic-worker',
+  label: 'worker',
+  docId: 'timer-diagnostic-worker',
   write: (id, data) => cloud.database().collection('counters').doc(id).set({ data }),
 });
 
@@ -23,18 +24,33 @@ exports.main = async (event) => {
   const trusted = firstSource === 'wx_trigger' || (event && event.Type === 'Timer' && firstSource === 'wx_devtools');
   if (ctx.OPENID || !timerEvent || !trusted) return { ok: false, msg: 'forbidden' };
   let result;
-  try { result = await cloud.callFunction({ name: 'api', data: { action: '__fulfillmentWorker', internalKey: internalKey() } }); } catch (e) {
+  try {
+    result = await cloud.callFunction({
+      name: 'api',
+      data: { action: '__fulfillmentWorker', internalKey: internalKey() },
+    });
+  } catch (e) {
     await logError('', e, { action: 'fulfillmentWorker:forward' });
     throw e; // 仍让平台把这次定时调用记为失败
   }
   if (result.result && result.result.ok === true) {
     try {
       const processed = result.result.data && result.result.data.processed;
-      await cloud.database().collection('counters').doc('fulfillment-worker').set({ data: {
-        at: Date.now(), source: typeof ctx.SOURCE === 'string' ? ctx.SOURCE.slice(0, 128) : '', eventType: event.Type.slice(0, 64),
-        processed: typeof processed === 'number' && Number.isFinite(processed) && processed >= 0 ? processed : 0,
-      } });
-    } catch (_) { console.error('fulfillment worker heartbeat write failed'); }
+      await cloud
+        .database()
+        .collection('counters')
+        .doc('fulfillment-worker')
+        .set({
+          data: {
+            at: Date.now(),
+            source: typeof ctx.SOURCE === 'string' ? ctx.SOURCE.slice(0, 128) : '',
+            eventType: event.Type.slice(0, 64),
+            processed: typeof processed === 'number' && Number.isFinite(processed) && processed >= 0 ? processed : 0,
+          },
+        });
+    } catch (_) {
+      console.error('fulfillment worker heartbeat write failed');
+    }
   }
   return result.result;
 };

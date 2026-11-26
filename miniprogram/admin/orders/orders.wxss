@@ -1,13 +1,49 @@
-@import "../admin.wxss";
-.o { margin: var(--sp-2h) var(--sp-4); padding: var(--sp-3) var(--sp-4); background: var(--card); border-radius: var(--r-sm); }
-.pk { font-size: var(--fs-h1); line-height: 1; margin-right: var(--sp-2); }
-.tbl { font-size: var(--fs-body); }
-.items { margin: var(--sp-2) 0 var(--sp-1); padding: var(--sp-1h) 0; border-top: 2rpx dashed var(--line); border-bottom: 2rpx dashed var(--line); }
-.it { display: flex; padding: var(--sp-1) 0; font-size: var(--fs-lead); }
-.qty { font-size: var(--fs-h3); }
-.remark { margin-top: var(--sp-1); padding: var(--sp-1) var(--sp-2); background: var(--stamp-a10); color: var(--stamp-ink); border-radius: var(--r-xs); }
-.foot { margin-top: var(--sp-2); }
-.auto-tip { padding-top: var(--sp-1); }
-.pk-time { margin-left: var(--sp-2); }
+@import '../admin.wxss';
+.o {
+  margin: var(--sp-2h) var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--card);
+  border-radius: var(--r-sm);
+}
+.pk {
+  font-size: var(--fs-h1);
+  line-height: 1;
+  margin-right: var(--sp-2);
+}
+.tbl {
+  font-size: var(--fs-body);
+}
+.items {
+  margin: var(--sp-2) 0 var(--sp-1);
+  padding: var(--sp-1h) 0;
+  border-top: 2rpx dashed var(--line);
+  border-bottom: 2rpx dashed var(--line);
+}
+.it {
+  display: flex;
+  padding: var(--sp-1) 0;
+  font-size: var(--fs-lead);
+}
+.qty {
+  font-size: var(--fs-h3);
+}
+.remark {
+  margin-top: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  background: var(--stamp-a10);
+  color: var(--stamp-ink);
+  border-radius: var(--r-xs);
+}
+.foot {
+  margin-top: var(--sp-2);
+}
+.auto-tip {
+  padding-top: var(--sp-1);
+}
+.pk-time {
+  margin-left: var(--sp-2);
+}
 /* 状态推进按钮用标准高度，厨房里一下点中（U8/U21） */
-.act-btn { padding: 0 var(--sp-4h); }
+.act-btn {
+  padding: 0 var(--sp-4h);
+}

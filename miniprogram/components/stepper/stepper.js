@@ -9,10 +9,15 @@ Component({
     label: { type: String, value: '' },
   },
   methods: {
-    minus() { if (this.data.value > this.data.min) this.triggerEvent('change', { value: this.data.value - 1, delta: -1 }); },
+    minus() {
+      if (this.data.value > this.data.min) this.triggerEvent('change', { value: this.data.value - 1, delta: -1 });
+    },
     plus() {
       if (this.data.disabled) return;
-      if (this.data.value >= this.data.max) { wx.showToast({ title: '没有更多啦', icon: 'none' }); return; }
+      if (this.data.value >= this.data.max) {
+        wx.showToast({ title: '没有更多啦', icon: 'none' });
+        return;
+      }
       this.triggerEvent('change', { value: this.data.value + 1, delta: 1 });
     },
   },

@@ -1,21 +1,70 @@
 .bar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; display: flex;
-  height: var(--tabbar-h, 110rpx); padding-bottom: env(safe-area-inset-bottom);
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  display: flex;
+  height: var(--tabbar-h, 110rpx);
+  padding-bottom: env(safe-area-inset-bottom);
   /* 底栏不在页面节点树内，未必继承 page 变量，在根上重新声明（U35） */
-  --paper: #f6f1e8; --line: #e3d9c8; --ink: #2f2a26; --muted: #726555; --stamp-ink: #a9442e;
-  background: var(--paper); border-top: 2rpx solid var(--line);
+  --paper: #f6f1e8;
+  --line: #e3d9c8;
+  --ink: #2f2a26;
+  --muted: #726555;
+  --stamp-ink: #a9442e;
+  background: var(--paper);
+  border-top: 2rpx solid var(--line);
 }
-.item { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; }
-.t { position: relative; font-size: var(--fs-h3, 36rpx); color: var(--muted); font-family: "ShiyiHand", "Kaiti SC", "STKaiti", "Noto Serif CJK SC", "Source Han Serif SC", serif; letter-spacing: 6rpx; transition: color 0.2s; }
-.on .t { color: var(--ink); }
+.item {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.t {
+  position: relative;
+  font-size: var(--fs-h3, 36rpx);
+  color: var(--muted);
+  font-family: 'ShiyiHand', 'Kaiti SC', 'STKaiti', 'Noto Serif CJK SC', 'Source Han Serif SC', serif;
+  letter-spacing: 6rpx;
+  transition: color 0.2s;
+}
+.on .t {
+  color: var(--ink);
+}
 .wash {
-  position: absolute; left: 50%; top: 50%; width: 92rpx; height: 34rpx; margin: var(--sp-xs, 4rpx) 0 0 -46rpx;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 92rpx;
+  height: 34rpx;
+  margin: var(--sp-xs, 4rpx) 0 0 -46rpx;
   background: radial-gradient(ellipse, rgba(188, 214, 238, 0.95) 30%, rgba(188, 214, 238, 0) 72%);
-  transform: scale(0.2) rotate(-6deg); opacity: 0; transition: opacity 0.25s ease-out, transform 0.25s ease-out;
+  transform: scale(0.2) rotate(-6deg);
+  opacity: 0;
+  transition:
+    opacity 0.25s ease-out,
+    transform 0.25s ease-out;
 }
-.on .wash { opacity: 1; transform: scale(1) rotate(-6deg); }
+.on .wash {
+  opacity: 1;
+  transform: scale(1) rotate(-6deg);
+}
 .badge {
-  position: absolute; top: 14rpx; left: 50%; margin-left: var(--sp-4, 32rpx); min-width: 34rpx; height: 34rpx; line-height: 34rpx;
-  padding: 0 var(--sp-1, 8rpx); box-sizing: border-box; border-radius: 32rpx; text-align: center;
-  background: var(--stamp-ink); color: #fff; font-size: var(--fs-cap, 22rpx);
+  position: absolute;
+  top: 14rpx;
+  left: 50%;
+  margin-left: var(--sp-4, 32rpx);
+  min-width: 34rpx;
+  height: 34rpx;
+  line-height: 34rpx;
+  padding: 0 var(--sp-1, 8rpx);
+  box-sizing: border-box;
+  border-radius: 32rpx;
+  text-align: center;
+  background: var(--stamp-ink);
+  color: #fff;
+  font-size: var(--fs-cap, 22rpx);
 }

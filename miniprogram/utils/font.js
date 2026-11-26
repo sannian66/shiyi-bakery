@@ -7,7 +7,10 @@ const FAMILY = 'ShiyiHand';
 const DATA_URL_MIN = '3.7.9';
 
 function versionAtLeast(v, min) {
-  const a = String(v || '0').split('.').map(Number), b = min.split('.').map(Number);
+  const a = String(v || '0')
+      .split('.')
+      .map(Number),
+    b = min.split('.').map(Number);
   for (let i = 0; i < 3; i++) {
     if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i];
   }

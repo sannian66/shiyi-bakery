@@ -45,7 +45,13 @@ function quoteDelivery({ goods, lat, lng, settings }) {
   const origin = { lat: Number(settings.latitude) || 0, lng: Number(settings.longitude) || 0 };
   if (!origin.lat || !origin.lng) return { available: false, reason: 'no-origin' };
   const dest = { lat: Number(lat), lng: Number(lng) };
-  if (!Number.isFinite(dest.lat) || !Number.isFinite(dest.lng) || Math.abs(dest.lat) > 90 || Math.abs(dest.lng) > 180 || (!dest.lat && !dest.lng)) {
+  if (
+    !Number.isFinite(dest.lat) ||
+    !Number.isFinite(dest.lng) ||
+    Math.abs(dest.lat) > 90 ||
+    Math.abs(dest.lng) > 180 ||
+    (!dest.lat && !dest.lng)
+  ) {
     bad('请在地图上选择收货位置');
   }
   const tiers = Array.isArray(settings.deliveryTiers) ? settings.deliveryTiers : [];
@@ -59,7 +65,15 @@ function quoteDelivery({ goods, lat, lng, settings }) {
 
   const originalFee = int(tier.fee);
   const free = int(settings.deliveryFreeOver) > 0 && goods >= int(settings.deliveryFreeOver);
-  return { available: true, inRange: true, distanceM: distance, maxM: int(tier.maxM), originalFee, fee: free ? 0 : originalFee, waived: free };
+  return {
+    available: true,
+    inRange: true,
+    distanceM: distance,
+    maxM: int(tier.maxM),
+    originalFee,
+    fee: free ? 0 : originalFee,
+    waived: free,
+  };
 }
 
 /**

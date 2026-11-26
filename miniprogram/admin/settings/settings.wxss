@@ -1,16 +1,64 @@
-@import "../admin.wxss";
-.ta { width: 100%; min-height: 120rpx; font-size: var(--fs-body); }
+@import '../admin.wxss';
+.ta {
+  width: 100%;
+  min-height: 120rpx;
+  font-size: var(--fs-body);
+}
 
-.story-thumb { width: 120rpx; height: 120rpx; }
-.opening-day { border-bottom: 2rpx dashed var(--line); padding: var(--sp-2) 0; }
-.opening-day .field > picker + text, .opening-day .field > text + picker, .opening-day .field > picker + picker { margin-left: var(--sp-2); } /* flex gap 在 iOS 14.5 以下不生效，改用相邻兄弟 margin（评审2-UI #12） */
-.opening-day .field > text.op { margin-left: var(--sp-2); }
-.hero-tip { margin: var(--sp-2) 0; line-height: 1.6; }
-.hero-row { padding: var(--sp-2) 0; border-bottom: 2rpx dashed var(--line); }
-.hero-name { display: flex; align-items: baseline; min-width: 0; }
-.hero-name > text + text { margin-left: var(--sp-1h); }
-.hero-order { width: 40rpx; flex-shrink: 0; color: var(--muted); }
-.hero-product-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hero-actions { display: flex; justify-content: flex-end; margin-top: var(--sp-1h); }
-.hero-actions > view + view { margin-left: var(--sp-2); }
-.hero-add { padding: var(--sp-2) 0; color: var(--sky-ink); font-size: var(--fs-body); }
+.story-thumb {
+  width: 120rpx;
+  height: 120rpx;
+}
+.opening-day {
+  border-bottom: 2rpx dashed var(--line);
+  padding: var(--sp-2) 0;
+}
+.opening-day .field > picker + text,
+.opening-day .field > text + picker,
+.opening-day .field > picker + picker {
+  margin-left: var(--sp-2);
+} /* flex gap 在 iOS 14.5 以下不生效，改用相邻兄弟 margin（评审2-UI #12） */
+.opening-day .field > text.op {
+  margin-left: var(--sp-2);
+}
+.hero-tip {
+  margin: var(--sp-2) 0;
+  line-height: 1.6;
+}
+.hero-row {
+  padding: var(--sp-2) 0;
+  border-bottom: 2rpx dashed var(--line);
+}
+.hero-name {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+}
+.hero-name > text + text {
+  margin-left: var(--sp-1h);
+}
+.hero-order {
+  width: 40rpx;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.hero-product-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hero-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--sp-1h);
+}
+.hero-actions > view + view {
+  margin-left: var(--sp-2);
+}
+.hero-add {
+  padding: var(--sp-2) 0;
+  color: var(--sky-ink);
+  font-size: var(--fs-body);
+}

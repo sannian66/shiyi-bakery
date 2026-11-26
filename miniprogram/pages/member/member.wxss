@@ -1,10 +1,37 @@
-.card > .link { padding-left: 0; }
-.member-card { padding: var(--sp-4); }
-.member-level { font-size: var(--fs-h2); margin-bottom: var(--sp-4); }
-.balance { font-size: var(--fs-display); margin: var(--sp-1h) 0 var(--sp-3); }
+.card > .link {
+  padding-left: 0;
+}
+.member-card {
+  padding: var(--sp-4);
+}
+.member-level {
+  font-size: var(--fs-h2);
+  margin-bottom: var(--sp-4);
+}
+.balance {
+  font-size: var(--fs-display);
+  margin: var(--sp-1h) 0 var(--sp-3);
+}
 /* 评审2-UI #12：iOS 14.5 以下不支持 flex gap，关键布局改用 margin */
-.amounts { display: flex; flex-wrap: wrap; margin: var(--sp-3) 0 var(--sp-1); }
-.amounts .amount { margin: 0 var(--sp-2) var(--sp-2) 0; }
-.amount { padding: var(--sp-2h) var(--sp-4); border: 3rpx solid var(--line-ui); border-radius: var(--r-chip-hand); }
-.amount.on { background: var(--sky-a45); border-color: var(--ink); }
-.record { border-top: 2rpx dashed var(--line); padding: var(--sp-2h) 0; font-size: var(--fs-body); }
+.amounts {
+  display: flex;
+  flex-wrap: wrap;
+  margin: var(--sp-3) 0 var(--sp-1);
+}
+.amounts .amount {
+  margin: 0 var(--sp-2) var(--sp-2) 0;
+}
+.amount {
+  padding: var(--sp-2h) var(--sp-4);
+  border: 3rpx solid var(--line-ui);
+  border-radius: var(--r-chip-hand);
+}
+.amount.on {
+  background: var(--sky-a45);
+  border-color: var(--ink);
+}
+.record {
+  border-top: 2rpx dashed var(--line);
+  padding: var(--sp-2h) 0;
+  font-size: var(--fs-body);
+}

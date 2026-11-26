@@ -1,3 +1,13 @@
-.page { padding: var(--sp-4); }
-.story-title { font-size: var(--fs-h3); text-align: center; margin: var(--sp-2h) 0 var(--sp-4); }
-.story-image { width: 100%; display: block; border-radius: var(--r-sm); }
+.page {
+  padding: var(--sp-4);
+}
+.story-title {
+  font-size: var(--fs-h3);
+  text-align: center;
+  margin: var(--sp-2h) 0 var(--sp-4);
+}
+.story-image {
+  width: 100%;
+  display: block;
+  border-radius: var(--r-sm);
+}

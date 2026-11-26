@@ -21,7 +21,9 @@ function sumPatch(prev, next, withLines) {
   if (prev.total !== next.total) patch['sum.total'] = next.total;
   const ids = Object.keys(Object.assign({}, prev.byProduct, next.byProduct));
   if (!ids.every((id) => SAFE_KEY.test(id))) return { sum: withLines ? next : { ...next, lines: prev.lines || [] } };
-  ids.forEach((id) => { if ((prev.byProduct[id] || 0) !== (next.byProduct[id] || 0)) patch['sum.byProduct.' + id] = next.byProduct[id] || 0; });
+  ids.forEach((id) => {
+    if ((prev.byProduct[id] || 0) !== (next.byProduct[id] || 0)) patch['sum.byProduct.' + id] = next.byProduct[id] || 0;
+  });
   if (withLines && JSON.stringify(prev.lines || []) !== JSON.stringify(next.lines)) patch['sum.lines'] = next.lines;
   return patch;
 }
@@ -32,18 +34,18 @@ Page({
     tableName: '',
     settings: null,
     loading: true,
-    loadError: '',     // 菜单加载失败的原因（与「没上架」区分，U4）
-    refreshError: '',  // 已有菜单时刷新失败：保留菜单并显示失败条（评审2-UI #2）
+    loadError: '', // 菜单加载失败的原因（与「没上架」区分，U4）
+    refreshError: '', // 已有菜单时刷新失败：保留菜单并显示失败条（评审2-UI #2）
     refreshing: false, // 商品栏下拉刷新
     status: { open: true, text: '' }, // 当前模式的营业状态（评审2-UI #3）
     categories: [],
-    sections: [],      // [{ cat, products }]
+    sections: [], // [{ cat, products }]
     activeCat: 0,
     scrollInto: '',
     sum: { count: 0, total: 0, lines: [], byProduct: {}, bySku: {} },
     cartOpen: false,
-    trayLift: false,   // 托盘条临时浮在抽屉上面（展开 / 收起动画期间）
-    detail: null,      // 当前打开的商品
+    trayLift: false, // 托盘条临时浮在抽屉上面（展开 / 收起动画期间）
+    detail: null, // 当前打开的商品
     detailSku: 0,
     detailQty: 1,
   },
@@ -61,17 +63,26 @@ Page({
     const modeChanged = g.menuMode !== this.data.mode || !this.loaded;
     const stale = !this.loadedAt || Date.now() - this.loadedAt > STALE_MS;
     if (modeChanged && this.loaded) this.resetMenu(); // 首页门进来换了模式：先清掉旧模式的菜单
-    this.setData({ mode: g.menuMode, tableId: g.tableId, settings: g.settings, status: menuStatus(g.settings, g.menuMode) });
+    this.setData({
+      mode: g.menuMode,
+      tableId: g.tableId,
+      settings: g.settings,
+      status: menuStatus(g.settings, g.menuMode),
+    });
     if (g.tableId && !g.tableName) this.loadTable(g.tableId);
     else this.setData({ tableName: g.tableName });
     if (modeChanged || stale) {
       this.loadMenu();
       if (!modeChanged && app.refreshSettings) {
-        app.refreshSettings()
+        app
+          .refreshSettings()
           .then((s) => s && this.setData({ settings: s, status: menuStatus(s, this.data.mode) }))
           .catch((e) => console.error('refreshSettings', e)); // 设置刷新失败不影响点单，沿用旧设置
       }
-    } else { this.refreshCart(); this.openPendingProduct(); }
+    } else {
+      this.refreshCart();
+      this.openPendingProduct();
+    }
   },
 
   /** 首页“特色商品 / 今日出炉”点进来：菜单就绪后打开该商品详情；当前模式下没有这款时说明原因 */
@@ -80,7 +91,10 @@ Page({
     if (!id) return;
     app.globalData.openProductId = '';
     const p = this.findProduct(id);
-    if (!p) { wx.showToast({ title: '这款现在不在当前菜单里，可能已售完', icon: 'none' }); return; }
+    if (!p) {
+      wx.showToast({ title: '这款现在不在当前菜单里，可能已售完', icon: 'none' });
+      return;
+    }
     this.openDetail({ currentTarget: { dataset: { id } } });
   },
 
@@ -88,7 +102,11 @@ Page({
     clearTimeout(this.liftTimer);
     if (this.data.cartOpen || this.data.trayLift) this.setData({ cartOpen: false, trayLift: false });
   },
-  onUnload() { clearTimeout(this.liftTimer); clearTimeout(this.bumpTimer); clearTimeout(this.lockTimer); },
+  onUnload() {
+    clearTimeout(this.liftTimer);
+    clearTimeout(this.bumpTimer);
+    clearTimeout(this.lockTimer);
+  },
   /** 商品栏下拉刷新（页面 disableScroll，用 scroll-view 的 refresher） */
   async onRefresh() {
     this.setData({ refreshing: true });
@@ -111,7 +129,8 @@ Page({
   },
 
   async loadMenu() {
-    const mode = this.data.mode, seq = this.menuSeq = (this.menuSeq || 0) + 1;
+    const mode = this.data.mode,
+      seq = (this.menuSeq = (this.menuSeq || 0) + 1);
     this.loaded = true;
     this.setData({ loading: true, loadError: '', refreshError: '' });
     try {
@@ -120,12 +139,16 @@ Page({
       // “起”价取可售规格最低价（评审2-UI #5）
       // 所有规格都售罄（库存 0）才算整件售罄，多规格同样显示售罄印章（评审4-UI P3-15）
       const products = raw.map((p) => {
-        const r = lowest(p.skus), soldOut = (p.skus || []).length > 0 && p.skus.every((s) => s.stock === 0);
+        const r = lowest(p.skus),
+          soldOut = (p.skus || []).length > 0 && p.skus.every((s) => s.stock === 0);
         return { ...p, fromPrice: r.price, priceVaries: r.varies, soldOut };
       });
-      const inCat = (c) => (p) => (p.categoryId || '') === c._id || (!c._id && !categories.find((x) => x._id && x._id === p.categoryId));
+      const inCat = (c) => (p) =>
+        (p.categoryId || '') === c._id || (!c._id && !categories.find((x) => x._id && x._id === p.categoryId));
       // key 供 wx:key 使用（评审3-UI P3-9）：分类 ID，未分类为 'none'
-      const sections = categories.map((c) => ({ key: c._id || 'none', cat: c, products: products.filter(inCat(c)) })).filter((s) => s.products.length);
+      const sections = categories
+        .map((c) => ({ key: c._id || 'none', cat: c, products: products.filter(inCat(c)) }))
+        .filter((s) => s.products.length);
       this.products = products;
       this.loadedAt = Date.now();
       const notice = cart.syncNotice(cart.sync(mode, products));
@@ -138,7 +161,9 @@ Page({
       if (seq !== this.menuSeq) return;
       const msg = e.message || '网络不太好';
       // 已有本模式菜单：保留并显示失败条；没有（首次或刚切换模式）：显示错误态和重试（评审2-UI #2）
-      this.setData(this.data.sections.length ? { loading: false, refreshError: msg } : { loading: false, loadError: msg });
+      this.setData(
+        this.data.sections.length ? { loading: false, refreshError: msg } : { loading: false, loadError: msg },
+      );
     }
   },
 
@@ -148,23 +173,40 @@ Page({
     this.products = [];
     this.tops = null;
     this.loadedAt = 0;
-    this.setData({ sections: [], categories: [], activeCat: 0, detail: null, cartOpen: false, trayLift: false, loadError: '', refreshError: '' });
+    this.setData({
+      sections: [],
+      categories: [],
+      activeCat: 0,
+      detail: null,
+      cartOpen: false,
+      trayLift: false,
+      loadError: '',
+      refreshError: '',
+    });
   },
 
   // 记录每个分类区块的位置，用于右侧滚动时联动左侧
   measure() {
-    wx.createSelectorQuery().in(this).selectAll('.section').boundingClientRect().select('.goods').boundingClientRect().exec((r) => {
-      if (!r || !r[0] || !r[1]) return;
-      const base = r[1].top;
-      this.tops = r[0].map((x) => x.top - base);
-    });
+    wx.createSelectorQuery()
+      .in(this)
+      .selectAll('.section')
+      .boundingClientRect()
+      .select('.goods')
+      .boundingClientRect()
+      .exec((r) => {
+        if (!r || !r[0] || !r[1]) return;
+        const base = r[1].top;
+        this.tops = r[0].map((x) => x.top - base);
+      });
   },
 
   onGoodsScroll(e) {
     if (!this.tops || this.lockScroll) return;
     const y = e.detail.scrollTop + 10;
     let i = 0;
-    this.tops.forEach((t, k) => { if (y >= t) i = k; });
+    this.tops.forEach((t, k) => {
+      if (y >= t) i = k;
+    });
     if (i !== this.data.activeCat) this.setData({ activeCat: i });
   },
 
@@ -191,17 +233,20 @@ Page({
     // 开发版 / 体验版：桌码要发布后才能生成，店员可直接选桌号来测试（tableList 仅店员可调用，F7）；顾客照常扫码
     const env = wx.getAccountInfoSync().miniProgram.envVersion;
     if (env !== 'release' && app.globalData.isAdmin) {
-      api.call('tableList').then((list) => {
-        if (!list.length) return wx.showToast({ title: '先在店铺管理里添加桌台', icon: 'none' });
-        wx.showActionSheet({
-          itemList: list.map((t) => '[测试] ' + t.name).slice(0, 6),
-          success: ({ tapIndex }) => {
-            const t = list[tapIndex];
-            Object.assign(app.globalData, { tableId: t._id, tableName: t.name });
-            this.setData({ tableId: t._id, tableName: t.name });
-          },
-        });
-      }).catch((e) => console.error('tableList', e)); // api.call 已弹出失败提示
+      api
+        .call('tableList')
+        .then((list) => {
+          if (!list.length) return wx.showToast({ title: '先在店铺管理里添加桌台', icon: 'none' });
+          wx.showActionSheet({
+            itemList: list.map((t) => '[测试] ' + t.name).slice(0, 6),
+            success: ({ tapIndex }) => {
+              const t = list[tapIndex];
+              Object.assign(app.globalData, { tableId: t._id, tableName: t.name });
+              this.setData({ tableId: t._id, tableName: t.name });
+            },
+          });
+        })
+        .catch((e) => console.error('tableList', e)); // api.call 已弹出失败提示
       return;
     }
     wx.scanCode({
@@ -210,7 +255,10 @@ Page({
         const path = res.path || '';
         const m = path.match(/scene=([^&]+)/);
         const s = m ? parseScene(m[1]) : {};
-        if (!s.t) { wx.showToast({ title: '这不是本店的桌码哦', icon: 'none' }); return; }
+        if (!s.t) {
+          wx.showToast({ title: '这不是本店的桌码哦', icon: 'none' });
+          return;
+        }
         app.globalData.tableId = s.t;
         app.globalData.tableName = '';
         this.setData({ tableId: s.t });
@@ -238,11 +286,21 @@ Page({
   },
 
   lineOf(p, sku) {
-    return { productId: p._id, skuId: sku.id, name: p.name, skuName: sku.name, price: sku.price, image: p.images[0] || '', max: sku.stock };
+    return {
+      productId: p._id,
+      skuId: sku.id,
+      name: p.name,
+      skuName: sku.name,
+      price: sku.price,
+      image: p.images[0] || '',
+      max: sku.stock,
+    };
   },
 
   /** 菜单加载中（含切换模式）或找不到商品时返回 undefined，调用方不再操作托盘 */
-  findProduct(id) { return (this.products || []).find((p) => p._id === id); },
+  findProduct(id) {
+    return (this.products || []).find((p) => p._id === id);
+  },
 
   // 列表上的 +/-：单规格直接加，多规格打开详情选规格
   quickChange(e) {
@@ -259,7 +317,11 @@ Page({
     if (delta > 0) this.bump();
   },
   // 加购反馈：托盘图标轻轻跳一下（U30）
-  bump() { clearTimeout(this.bumpTimer); this.setData({ bump: true }); this.bumpTimer = setTimeout(() => this.setData({ bump: false }), 320); },
+  bump() {
+    clearTimeout(this.bumpTimer);
+    this.setData({ bump: true });
+    this.bumpTimer = setTimeout(() => this.setData({ bump: false }), 320);
+  },
 
   cartChange(e) {
     const { pid, sid } = e.currentTarget.dataset;
@@ -276,7 +338,10 @@ Page({
   openCart() {
     clearTimeout(this.liftTimer);
     const patch = { cartOpen: true, trayLift: true };
-    if (this.linesDirty && this.cartSum) { patch['sum.lines'] = this.cartSum.lines; this.linesDirty = false; }
+    if (this.linesDirty && this.cartSum) {
+      patch['sum.lines'] = this.cartSum.lines;
+      this.linesDirty = false;
+    }
     this.setData(patch);
   },
   // 收起时托盘条继续压在上面，等滑下去了再放回去，动画就不会从托盘条上面滑过
@@ -287,8 +352,15 @@ Page({
   },
   clearCart() {
     wx.showModal({
-      title: '清空托盘？', confirmText: '清空', confirmColor: '#c9573d',
-      success: (r) => { if (r.confirm) { cart.clear(this.data.mode); this.refreshCart(); } },
+      title: '清空托盘？',
+      confirmText: '清空',
+      confirmColor: '#c9573d',
+      success: (r) => {
+        if (r.confirm) {
+          cart.clear(this.data.mode);
+          this.refreshCart();
+        }
+      },
     });
   },
 
@@ -296,12 +368,21 @@ Page({
   openDetail(e) {
     const p = this.findProduct(e.currentTarget.dataset.id);
     if (!p) return;
-    const i = Math.max(0, p.skus.findIndex((s) => s.stock == null || s.stock > 0));
+    const i = Math.max(
+      0,
+      p.skus.findIndex((s) => s.stock == null || s.stock > 0),
+    );
     this.setData({ detail: p, detailSku: i, detailQty: 1 });
   },
-  closeDetail() { this.setData({ detail: null }); },
-  pickSku(e) { this.setData({ detailSku: e.currentTarget.dataset.i, detailQty: 1 }); },
-  detailQtyChange(e) { this.setData({ detailQty: e.detail.value }); },
+  closeDetail() {
+    this.setData({ detail: null });
+  },
+  pickSku(e) {
+    this.setData({ detailSku: e.currentTarget.dataset.i, detailQty: 1 });
+  },
+  detailQtyChange(e) {
+    this.setData({ detailQty: e.detail.value });
+  },
   previewImg(e) {
     if (!e.currentTarget.dataset.src) return; // 没有图片时不打开空预览（评审3-UI P3-11）
     wx.previewImage({ current: e.currentTarget.dataset.src, urls: this.data.detail.images });
@@ -322,7 +403,12 @@ Page({
     if (!sum.count) return;
     if (status && !status.open) return wx.showToast({ title: status.text || '现在不接单', icon: 'none' });
     if (mode === 'dinein' && !tableId) {
-      wx.showModal({ title: '先扫一下桌码', content: '扫码后我们才知道把餐点送到哪张桌子', confirmText: '去扫码', success: (r) => r.confirm && this.scanTable() });
+      wx.showModal({
+        title: '先扫一下桌码',
+        content: '扫码后我们才知道把餐点送到哪张桌子',
+        confirmText: '去扫码',
+        success: (r) => r.confirm && this.scanTable(),
+      });
       return;
     }
     this.setData({ cartOpen: false });
