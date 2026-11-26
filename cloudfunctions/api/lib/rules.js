@@ -1,4 +1,4 @@
-const { bad, cnHM, isHM, now } = require('./common');
+const { bad, cnHM, cnDayStart, isHM, now } = require('./common');
 
 function orderingStatus(settings, { source = 'menu', mode = 'dinein', fulfillment = 'dinein' } = {}, ts = now()) {
   // 团购按开团时间售卖；开团窗口、预约时间由订单模块单独校验。
@@ -27,21 +27,37 @@ function assertOrderingOpen(settings, selection, ts) {
   if (!status.open) bad(status.reason);
 }
 
-/**
- * RO20：普通自取只约当天（北京时间）的时间点，不跨午夜。返回不通过的原因，通过返回空串。
- * - 时间早于现在 10 分钟以上：已过（23:55 选 00:10 视为“已过”，提示只能约今天）；
- * - 开了每周营业时段时，所选时间须在今天的营业时段内（跨午夜的时段按当天 start 之后计）。
- */
-function pickupTimeProblem(settings, hm, ts = now()) {
-  if (!isHM(hm)) return '请选择有效的取货时间';
-  const toM = (v) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
-  const nowM = toM(cnHM(ts));
-  if (toM(hm) < nowM - 10) return nowM >= 23 * 60 && toM(hm) < 60 ? '自取只能预约今天的时间，过了零点请明天再下单' : '这个时间已经过了，换个晚一点的时间吧';
-  if (!settings || !settings.scheduleEnabled) return '';
-  const day = new Date(ts + 8 * 3600e3).getUTCDay();
-  const today = (Array.isArray(settings.openingHours) ? settings.openingHours : []).find((d) => d.day === day);
-  const inSlot = (today && today.slots || []).some((s) => (s.start < s.end ? hm >= s.start && hm <= s.end : hm >= s.start));
-  return inSlot ? '' : '所选取货时间不在今天的营业时间内，请换一个时间';
+/** 某个时刻是否落在每周营业时段内（含结束时刻，用于预约取货）；跨午夜的时段由前一天的条目覆盖凌晨部分。 */
+function inSchedule(settings, ts, { overnightOnly = false } = {}) {
+  const day = new Date(ts + 8 * 3600e3).getUTCDay(), hm = cnHM(ts);
+  const schedule = Array.isArray(settings.openingHours) ? settings.openingHours : [];
+  const today = schedule.find((d) => d.day === day), yesterday = schedule.find((d) => d.day === (day + 6) % 7);
+  const fromYesterday = (yesterday && yesterday.slots || []).some((s) => s.start > s.end && hm <= s.end);
+  if (overnightOnly) return fromYesterday;
+  return fromYesterday || (today && today.slots || []).some((s) => (s.start < s.end ? hm >= s.start && hm <= s.end : hm >= s.start));
 }
 
-module.exports = { orderingStatus, assertOrderingOpen, pickupTimeProblem };
+/**
+ * 普通自取的预约时间（O16 / RO20）：顾客选 HH:MM，换算成完整的北京时间时间戳 at 一并存单。
+ * - 先按今天（北京时间）理解；不早于现在 10 分钟（宽限）即可；
+ * - 早于现在时，只有今天开始、跨过午夜的营业时段才允许约到次日凌晨（如 18:00–02:00，23:30 选 01:00）；
+ *   其他情况仍提示“已经过了 / 只能约今天”，不擅自接受次日预约（次日预订是否开放待店主决定）；
+ * - 开了每周营业时段时，预约时刻须在营业时段内（跨午夜时段的凌晨部分算前一天的时段）。
+ * 返回 { problem, at }：problem 为空表示通过。
+ */
+function pickupPlan(settings, hm, ts = now()) {
+  if (!isHM(hm)) return { problem: '请选择有效的取货时间', at: 0 };
+  const toM = (v) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
+  const scheduled = !!(settings && settings.scheduleEnabled);
+  const sameDay = cnDayStart(ts) + toM(hm) * 60e3;
+  if (sameDay >= ts - 10 * 60e3) {
+    return !scheduled || inSchedule(settings, sameDay) ? { problem: '', at: sameDay } : { problem: '所选取货时间不在今天的营业时间内，请换一个时间', at: 0 };
+  }
+  const nextDay = sameDay + 86400e3;
+  if (scheduled && inSchedule(settings, nextDay, { overnightOnly: true }) && inSchedule(settings, ts)) return { problem: '', at: nextDay };
+  const nowM = toM(cnHM(ts));
+  return { problem: nowM >= 23 * 60 && toM(hm) < 60 ? '自取只能预约今天的时间，过了零点请明天再下单' : '这个时间已经过了，换个晚一点的时间吧', at: 0 };
+}
+const pickupTimeProblem = (settings, hm, ts = now()) => pickupPlan(settings, hm, ts).problem;
+
+module.exports = { orderingStatus, assertOrderingOpen, pickupPlan, pickupTimeProblem };

@@ -4,13 +4,21 @@ const http = require('./http');
 // 官方文档：/document/dianzimiandanV2、/document/dianzimiandanquxiao。
 const LABEL_URL = 'https://api.kuaidi100.com/label/order';
 const POLL_URL = 'https://poll.kuaidi100.com/poll';
+/**
+ * P2-4：只有官方返回码表里明确是“请求被拒、没有出单”的码才算确定失败（白名单，可改正后用原业务号重试）：
+ * 400 参数错误、502 敏感词拦截、503 验签失败、600/601 授权或面单账号错误、602 面单余额不足、603 无法获取行政信息、
+ * 604/605 不支持子单/回单、606 业务类型错误、607 收件人电话为空、610 菜鸟授权过期（api.kuaidi100.com/document/5f0ff6adbc8da837cbd8aef8 §1.6）。
+ * 500（快递100间歇异常）、501（重复提交）、697/699、-1、网络错误及未知码都可能已经出单：标为不确定，转人工核对，不自动重新取号。
+ */
+const REJECTED_CODES = [400, 502, 503, 600, 601, 602, 603, 604, 605, 606, 607, 610];
 const md5 = (s) => crypto.createHash('md5').update(s).digest('hex').toUpperCase();
 
 async function call(config, method, data) {
   const param = JSON.stringify(data), t = String(Date.now());
   const r = await http.postForm(LABEL_URL, { method, key: config.key, t, param, sign: md5(param + t + config.key + config.secret) });
   if (!r.success || ![200, 30011].includes(Number(r.code))) {
-    throw Object.assign(new Error('快递100：' + String(r.message || '请求未成功').slice(0, 150)), { providerCode: r.code, uncertain: Number(r.code) === -1 });
+    const uncertain = !REJECTED_CODES.includes(Number(r.code));
+    throw Object.assign(new Error('快递100：' + String(r.message || '请求未成功').slice(0, 150)), { providerCode: r.code, uncertain });
   }
   return r.data || {};
 }
@@ -62,4 +70,4 @@ function verifyCallback(param, sign, salt) {
   return actual.length === expected.length && crypto.timingSafeEqual(Buffer.from(actual), Buffer.from(expected));
 }
 
-module.exports = { create, print, cancel, subscribe, createPayload, verifyCallback, md5 };
+module.exports = { REJECTED_CODES, create, print, cancel, subscribe, createPayload, verifyCallback, md5 };

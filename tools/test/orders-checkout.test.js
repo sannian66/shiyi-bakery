@@ -93,6 +93,7 @@ async function placed(openid = 'alice', qty = 1) {
 const patchOrder = async (id, patch) => C('orders').doc(id).update({ data: patch });
 
 test('C22 我的订单把归档条件放进查询，翻页不会因归档单提前停止', async () => {
+  shop.UNPAID_ORDER_LIMIT = 0; shop.MAX_QTY_PER_SKU = 0; // 批量造数据，不测下单上限（P1-1 另有用例）
   const ids = [];
   for (let i = 0; i < 25; i++) { clock += 1000; ids.push((await placed())._id); }
   for (const id of ids.slice(15, 25)) await patchOrder(id, { archived: true });
@@ -103,6 +104,7 @@ test('C22 我的订单把归档条件放进查询，翻页不会因归档单提�
 });
 
 test('O7 自动确认收货在事务内重读：已退款、资金锁、改单中的单不被覆盖', async () => {
+  shop.UNPAID_ORDER_LIMIT = 0; shop.MAX_QTY_PER_SKU = 0; // 批量造数据，不测下单上限（P1-1 另有用例）
   const ids = [];
   for (let i = 0; i < 5; i++) ids.push((await placed())._id);
   const shippedAt = clock - 11 * 24 * 3600e3;
