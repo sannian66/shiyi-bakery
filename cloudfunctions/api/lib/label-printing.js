@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const { C, _, now, txn, txGet, getSettings, bad, str } = require('./common');
-const admin = require('./admin');
+const { requireAdmin, requireOwner } = require('./auth'); // 店员/店主判断统一在 lib/auth.js（评审2 P2-8）
 
 const hash = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
 const random = (bytes = 24) => crypto.randomBytes(bytes).toString('hex');
@@ -10,7 +10,6 @@ const queueId = (deviceId) => 'label-queue-' + deviceId;
 const orderLockId = (orderId) => 'label-order-' + hash(orderId).slice(0, 40);
 const { hasFinancialLock: locks } = require('./order-model'); // 资金锁判断统一在 order-model（RC5）
 const statusAllowed = (o) => o && !o.archived && ['paid', 'shipped', 'completed'].includes(o.status) && !locks(o);
-async function requireAdmin(openid) { if (!openid || !await admin.isAdmin(openid)) bad('没有管理权限', 403); }
 const read = txGet; // 只有「不存在」当 null，其余异常让事务失败（C12）
 async function readQueue(tx, deviceId) {
   const q = await read(tx, 'counters', queueId(deviceId));
@@ -35,7 +34,7 @@ function snapshot(o, shopName) {
 const fingerprint = (payload) => hash(JSON.stringify(payload));
 
 async function createLabelPrinterPair(openid, { name }) {
-  await admin.requireOwner(openid);
+  await requireOwner(openid);
   name = str(name, 40); if (!name) bad('请填写店内电脑名称');
   const code = crypto.randomBytes(5).toString('hex').slice(0, 8).toUpperCase();
   const t = now();
@@ -136,7 +135,7 @@ async function cancelLabelPrintJob(openid, { id }) {
 }
 
 async function revokeLabelPrinter(openid, { deviceId }) {
-  await admin.requireOwner(openid);
+  await requireOwner(openid);
   return txn(async (tx) => {
     const d = await read(tx, 'label_printers', str(deviceId, 60)); if (!d) bad('打印电脑不存在');
     const t = now();

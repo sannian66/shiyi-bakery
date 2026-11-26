@@ -208,14 +208,14 @@ async function renameStaff(openid, { nickname }) {
 
 // 在店里交付的订单（有取餐号、不用快递）：堂食、到店自取
 const IN_STORE = ['dinein', 'pickup'];
-const fulfillmentOf = (o) => ({ delivery: 'courier', mail: 'express', group: 'express' })[o.fulfillment || o.type] || o.fulfillment || o.type;
-const sourceOf = (o) => o.source || (o.groupId || o.type === 'group' ? 'group' : 'menu');
+// 来源/履约方式、资金锁判断统一在 order-model（评审2 P2-8）：此前这里的副本不认 local 别名、没有 mode 回退。
+const { fulfillmentOf, sourceOf, hasFinancialLock, isMockOrder } = require('./order-model');
 const netReceived = (o) => Math.max(0, (o.paidAmount == null ? o.total || 0 : o.paidAmount) - (o.refundAmount || 0));
 const netQty = (o, i) => o.status === 'refunded' ? 0 : Math.max(0, i.qty - (i.refundedQty || 0));
 const netItemAmount = (o, i) => o.status === 'refunded' ? 0 : Math.max(0, (i.netAmount == null ? i.price * i.qty : i.netAmount) - (i.refundedAmount || 0));
 function assertNoFinancialLock(o) {
-  if (o.activeChangeId || o.changeLock || o.pendingChangeId || o.pendingRefundId || o.financialLock || o.activeRefundId || o.refundLock) bad('这单有改单或退款正在处理，请先完成');
-  if ((o.mock || o.transactionId === 'MOCK') && !pay.isMock()) bad('测试订单不能在正式营业中交付，请使用真实付款订单');
+  if (hasFinancialLock(o)) bad('这单有改单或退款正在处理，请先完成');
+  if (isMockOrder(o) && !pay.isMock()) bad('测试订单不能在正式营业中交付，请使用真实付款订单');
   if (o.paidAfterCancel) bad('这单是取消后晚到的付款，请先退款或人工核对库存后再处理');
 }
 
@@ -403,10 +403,6 @@ async function serveOrder({ id }, operator) {
   return { ok: true, notified: fulfillmentOf(original) === 'dinein' ? await notify.send('ready', original) : false };
 }
 
-async function readyOrder(params, operator) {
-  return require('./fulfillment').readyOrder(operator, params);
-}
-
 /** 历史订单手工发货兜底，自动运单须在履约管理操作。 */
 async function shipOrder({ id, expressCompany, expressNo }) {
   const no = str(expressNo, 40);
@@ -441,10 +437,6 @@ async function completeOrder({ id }, operator) {
     await tx.collection('orders').doc(id).update({ data: { status: 'completed', finishedAt: now(), completedBy: operator || '' } });
   });
   return { ok: true };
-}
-
-async function refundOrder(openid, params) {
-  return require('./finance').refundOrder(openid, params);
 }
 
 /** 开团汇总：备货清单 + 发货名单 */
@@ -524,6 +516,6 @@ async function saveSettings({ settings }, openid) {
 
 module.exports = {
   login, joinAdmin, isAdmin, staff, removeStaff, renameStaff, transferOwner, inviteInfo, setInviteCode, dashboard, stats,
-  adminOrders, adminOrder, serveOrder, readyOrder, shipOrder, completeOrder, refundOrder, deleteOrder, groupSummary, tableQrcode, saveSettings,
+  adminOrders, adminOrder, serveOrder, shipOrder, completeOrder, deleteOrder, groupSummary, tableQrcode, saveSettings,
   requireOwner, restoreOrder, inviteWeakness, OWNER_SETTINGS,
 };

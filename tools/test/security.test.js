@@ -231,3 +231,30 @@ test('P2-4：充值单只返回白名单字段（不含 openid）', async () => 
   const c = (await call('confirmTopup', { id: t.id })).data;
   assert.ok(!('openid' in c)); assert.ok(!('paymentId' in c));
 });
+
+test('P2-8/P3-1：店员/店主判断只在 lib/auth.js 实现一份；admin 不再自带订单形状副本；死代码已删', () => {
+  const fs = require('fs'); const path = require('path');
+  const lib = path.join(__dirname, '../../cloudfunctions/api/lib');
+  for (const f of fs.readdirSync(lib).filter((n) => n.endsWith('.js') && n !== 'auth.js')) {
+    const src = fs.readFileSync(path.join(lib, f), 'utf8');
+    assert.doesNotMatch(src, /(async\s+)?function\s+(requireAdmin|requireOwner|isOwnerOperator)\s*\(/, f + ' 不再自写权限判断');
+    if (f !== 'order-model.js') assert.doesNotMatch(src, /(const|function)\s+(fulfillmentOf|sourceOf)\s*[=(]/, f + ' 订单形状只在 order-model');
+  }
+  const admin = require('../../cloudfunctions/api/lib/admin');
+  assert.equal(admin.readyOrder, undefined); assert.equal(admin.refundOrder, undefined);
+  const finance = require('../../cloudfunctions/api/lib/finance');
+  const auth = require('../../cloudfunctions/api/lib/auth');
+  assert.equal(finance.requireAdmin, auth.requireAdmin); assert.equal(finance.requireOwner, auth.requireOwner);
+});
+
+test('P2-8：admin 对旧单 local 别名与 mode 回退的判断与 order-model 一致', async () => {
+  as('boss'); await call('login'); await call('joinAdmin', { code: shop.ADMIN_INVITE_CODE });
+  // 只有 mode=takeout、没有 fulfillment/type 的旧单按 order-model 回退为到店自取：可以出餐交付；此前 admin 自带的副本判成未知方式而拒绝。
+  await db().collection('orders').doc('L1').set({ data: { orderNo: 'L1', openid: 'c', mode: 'takeout', status: 'paid', total: 100, paidAmount: 100,
+    items: [], createdAt: Date.now() } });
+  const r = await call('serveOrder', { id: 'L1' });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  // type=local（跑腿别名）不是到店单，仍然拒绝。
+  await db().collection('orders').doc('L2').set({ data: { orderNo: 'L2', openid: 'c', type: 'local', status: 'paid', total: 100, items: [], createdAt: Date.now() } });
+  assert.equal((await call('serveOrder', { id: 'L2' })).ok, false);
+});
