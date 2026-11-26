@@ -315,5 +315,6 @@ exports.main = async (event, context) => {
 
 // 只读的路由清单，供权限矩阵测试核对（不改变任何行为）。
 exports.__routes = Object.freeze({
-  PUBLIC: Object.keys(PUBLIC), ADMIN: Object.keys(ADMIN), OWNER_ONLY: [...OWNER_ONLY], INTERNAL: Object.keys(INTERNAL), REQUEST_ID_REQUIRED: [...REQUEST_ID_REQUIRED],
+  PUBLIC: Object.keys(PUBLIC), ADMIN: Object.keys(ADMIN), OWNER_ONLY: [...OWNER_ONLY], INTERNAL: Object.keys(INTERNAL),
+  REQUEST_ID_REQUIRED: [...REQUEST_ID_REQUIRED],
 });
