@@ -82,7 +82,10 @@ Page({
   onCarrier(e) { const carrier = this.data.carriers[Number(e.detail.value)]; if (carrier) this.setData({ 'g.defaultCarrier': carrier.code }); },
   confirmPick() {
     const old = new Map(this.data.items.map((i) => [i.key, i]));
-    const items = this.data.candidates.filter((c) => c.on).map((c) => old.get(c.key) || { ...c, price: String(c.originPrice / 100), stock: '', sold: 0 });
+    // O19：团里已被归档的商品不在候选列表里，挑选商品时原样保留（要移除用条目上的删除），不会被悄悄丢掉。
+    const known = new Set(this.data.candidates.map((c) => c.key));
+    const archived = this.data.items.filter((i) => !known.has(i.key));
+    const items = archived.concat(this.data.candidates.filter((c) => c.on).map((c) => old.get(c.key) || { ...c, price: String(c.originPrice / 100), stock: '', sold: 0 }));
     this.setData({ items, pickOpen: false });
   },
   onItem(e) {
@@ -107,9 +110,11 @@ Page({
     for (const it of items) if (!(parseFloat(it.price) > 0)) return wx.showToast({ title: `「${it.name}」请填团购价`, icon: 'none' });
     const group = {
       _id: id || undefined, title: g.title, description: g.description, cover: g.cover, shipNote: g.shipNote, freeShipping: g.freeShipping,
-      startAt, endAt, closed, descriptionBlocks: blocks, allowedFulfillments: g.allowedFulfillments, defaultCarrier: g.defaultCarrier || '', pickupStartAt: toTs(pickupDate, pickupStartTime), pickupEndAt: toTs(pickupDate, pickupEndTime), shipAt: toTs(shipDate, shipTime),
+      startAt, endAt, descriptionBlocks: blocks, allowedFulfillments: g.allowedFulfillments, defaultCarrier: g.defaultCarrier || '', pickupStartAt: toTs(pickupDate, pickupStartTime), pickupEndAt: toTs(pickupDate, pickupEndTime), shipAt: toTs(shipDate, shipTime),
       items: items.map((it) => ({ productId: it.productId, skuId: it.skuId, price: Math.round(parseFloat(it.price) * 100), stock: it.stock === '' ? null : parseInt(it.stock, 10) || 0 })),
     };
+    // 截团/重开只走列表上的开关（closeGroup）；编辑已有团不带 closed，后端沿用当前值，不会把已截团的团重新打开（P3-7）。
+    if (!id) group.closed = !!closed;
     // 新开团带 requestId：超时重试不会开出两个团（F8）
     if (!id) this.createRequestId = this.createRequestId || requestId('group');
     this.saving = true;

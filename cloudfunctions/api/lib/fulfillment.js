@@ -208,7 +208,7 @@ async function verifyOrder(openid, { code }) {
     if (!check.canVerify) bad(check.reason);
     const groupDinein = sourceOf(o) === 'group' && fulfillmentOf(o) === 'dinein';
     if (!groupDinein && !o.readyAt && o.preparationStatus !== 'ready') bad('商品还没备好');
-    const t = now(), v = { orderId: o._id || o.orderNo, code, verifiedAt: t, verifiedBy: openid, items: remaining(o).map((i) => ({ lineId: i.lineId || '', productId: i.productId, skuId: i.skuId, qty: i.qty })) };
+    const t = now(), v = { orderId: o._id || o.orderNo, code, verifiedAt: t, verifiedBy: openid, via: 'scan', items: remaining(o).map((i) => ({ lineId: i.lineId || '', productId: i.productId, skuId: i.skuId, qty: i.qty })) };
     const data = { verificationAt: t, verificationBy: openid, ...(groupDinein ? { preparationStatus: 'preparing', preparingAt: o.preparingAt || t, preparingBy: openid } : { status: 'completed', finishedAt: t }) };
     await tx.collection('verifications').doc(o._id || o.orderNo).set({ data: v });
     await tx.collection('orders').doc(o._id || o.orderNo).update({ data });
@@ -227,10 +227,18 @@ async function verificationQrcode(openid, { id }) {
     });
   }
   if (String(code).length > 28) bad('核销码过长，请联系店铺');
+  // P3-6：同一核销码只生成、上传一次小程序码，之后复用文件，不能被反复调用刷配额和存储。
+  if (old.verificationQrFileId && old.verificationQrCode === code) return { fileID: old.verificationQrFileId, code, orderId: id };
   const r = await cloud.openapi.wxacode.getUnlimited({ scene: 'v=' + code, page: 'pages/order/order', checkPath: false, envVersion: shop.QRCODE_ENV, width: 600, lineColor: { r: 47, g: 42, b: 38 } });
   if (!r.buffer) bad('生成核销码失败，请确认小程序已发布');
   const up = await cloud.uploadFile({ cloudPath: 'qrcodes/verify-' + id + '-' + crypto.randomBytes(3).toString('hex') + '.png', fileContent: r.buffer });
-  return { fileID: up.fileID, code, orderId: id };
+  const fileID = await txn(async (tx) => {
+    const o = await txDoc(tx, 'orders', id);
+    if (o.verificationQrFileId && o.verificationQrCode === code) return o.verificationQrFileId; // 并发时先写入的为准
+    if (o.verificationCode === code) await tx.collection('orders').doc(id).update({ data: { verificationQrFileId: up.fileID, verificationQrCode: code } });
+    return up.fileID;
+  });
+  return { fileID, code, orderId: id };
 }
 async function extendPickup(openid, { id, until }) {
   await requireAdmin(openid); const end = int(until); if (end <= now()) bad('延长时间必须晚于现在');
@@ -255,7 +263,7 @@ const ORDER_REF_FIELDS = ['_id', 'orderNo', 'status', 'source', 'type', 'fulfill
 const pick = (o, fields) => Object.fromEntries(fields.filter((k) => o[k] !== undefined && o[k] !== '').map((k) => [k, o[k]]));
 const orderRef = (o) => pick(o, ORDER_REF_FIELDS);
 // RO1：列表行只带发货/核销页需要的字段（不含 openid、价格快照、配送报价、付款流水等），详情走 adminOrder。
-const LIST_FIELDS = [...ORDER_REF_FIELDS, 'mode', 'groupTitle', 'tableName', 'pickupNo', 'pickupTime', 'pickupPhone', 'pickupStartAt', 'pickupEndAt',
+const LIST_FIELDS = [...ORDER_REF_FIELDS, 'mode', 'groupTitle', 'tableName', 'pickupNo', 'pickupTime', 'pickupAt', 'pickupPhone', 'pickupStartAt', 'pickupEndAt',
   'pickupExtendedUntil', 'preparingAt', 'verificationAt', 'verificationCode', 'shipmentId', 'shippedAt', 'createdAt', 'remark', 'transactionId'];
 const LIST_ITEM_FIELDS = ['lineId', 'productId', 'skuId', 'name', 'skuName', 'qty', 'refundedQty'];
 const LIST_ADDRESS_FIELDS = ['name', 'phone', 'province', 'city', 'district', 'detail'];
@@ -301,6 +309,21 @@ function afterCursor(list, cursor) {
   const t = Number(m[1]), id = m[2];
   return list.filter((o) => int(o.paidAt) > t || int(o.paidAt) === t && String(o._id || o.orderNo) > id);
 }
+/**
+ * P3-10：订单翻页（带 cursor、不翻合包分组）时只从数据库按游标往后读，读够一页即停，不再每页重读全部待处理单。
+ * 合包分组需要全部待处理单才能算，只在首页（不带 cursor）或翻分组（groupCursor）时计算。
+ */
+async function pendingPage(where, cursor, want, keep) {
+  const m = /^(\d+):(.+)$/.exec(str(cursor, 120)), t = m ? Number(m[1]) : 0;
+  const base = t > 0 ? { ...where, paidAt: _.gte(t) } : where, rows = [];
+  let scanned = 0;
+  for (let skip = 0; skip <= PENDING_MAX; skip += READ_PAGE) {
+    const r = await C('orders').where(base).orderBy('paidAt', 'asc').orderBy('_id', 'asc').skip(skip).limit(READ_PAGE).get();
+    scanned += r.data.length; rows.push(...afterCursor(r.data, cursor).filter(keep));
+    if (rows.length > want || r.data.length < READ_PAGE) return { rows, truncated: false };
+  }
+  return { rows, truncated: scanned > PENDING_MAX };
+}
 /** 回包超过预算时减半页数（游标保证翻页不丢不重）。 */
 function fitPayload(build, sizes) {
   let out = build(sizes);
@@ -328,8 +351,11 @@ async function fulfillmentOrders(openid, { status, groupId, scope, awaiting, cur
   await requireAdmin(openid);
   const query = { status: 'paid', archived: _.neq(true) };
   if (groupId) query.groupId = String(groupId);
-  const pending = await pendingOrders(query);
-  const truncated = pending.length > PENDING_MAX; if (truncated) pending.length = PENDING_MAX;
+  const wanted = (o) => (scope === 'delivery' ? isDelivery(o) : scope === 'instore' ? isInStore(o) : true) && (awaiting !== 'verification' || isInStore(o) && !o.verificationAt);
+  const ordersOnly = !!str(cursor, 120) && groupCursor === undefined; // P3-10：订单翻页只读游标之后的一页
+  const paged = ordersOnly ? await pendingPage(query, cursor, pageSize(limit, PAGE.orders), wanted) : null;
+  const pending = ordersOnly ? [] : await pendingOrders(query);
+  const truncated = ordersOnly ? paged.truncated : pending.length > PENDING_MAX; if (!ordersOnly && truncated) pending.length = PENDING_MAX;
   const shipmentWhere = { ...(groupId ? { groupId: String(groupId) } : {}), ...(status ? { state: String(status) } : {}) };
   const [shipments, batchRows, c, worker] = await Promise.all([
     C('shipments').where(shipmentWhere).orderBy('createdAt', 'desc').orderBy('_id', 'desc').limit(100).get().then((r) => r.data),
@@ -342,8 +368,7 @@ async function fulfillmentOrders(openid, { status, groupId, scope, awaiting, cur
   const allGroups = scope === 'instore' ? [] : buildMergeGroups(pending.filter((o) => isDelivery(o) && !o.shipmentId && !hasFinancialLock(o))).map(({ key, orders: list, receiver, ...g }) => ({ ...g,
     receiver: pick(receiver || {}, LIST_ADDRESS_FIELDS), orders: list.map(orderRef),
     blockedReason: list.some(isMockOrder) && !a[g.fulfillment]?.mockOrderReady ? a[g.fulfillment]?.mockReason || '模拟订单不能用于正式配送' : '' }));
-  const visible = afterCursor(pending.filter((o) => (scope === 'delivery' ? isDelivery(o) : scope === 'instore' ? isInStore(o) : true)
-    && (awaiting !== 'verification' || isInStore(o) && !o.verificationAt)), cursor);
+  const visible = ordersOnly ? paged.rows : afterCursor(pending.filter(wanted), cursor);
   const groupStart = Math.max(0, int(groupCursor));
   const carriers = (c.kuaidi100 && c.kuaidi100.carriers || []).filter((x) => x.code && x.partnerId && x.tempId)
     .map((x) => ({ code: x.code, name: x.name || x.code }));
@@ -352,7 +377,7 @@ async function fulfillmentOrders(openid, { status, groupId, scope, awaiting, cur
     const rows = visible.slice(0, sizes.orders), groups = allGroups.slice(groupStart, groupStart + sizes.groups);
     return { orders: rows.map(listOrder), nextCursor: visible.length > rows.length ? cursorOf(rows[rows.length - 1]) : '',
       groups, groupTotal: allGroups.length, nextGroupCursor: groupStart + groups.length < allGroups.length ? String(groupStart + groups.length) : '',
-      shipments: listedShipments, batches, availability: a, truncated, worker, carriers };
+      shipments: listedShipments, batches, availability: a, truncated, worker, carriers, ...(ordersOnly ? { groupsOmitted: true } : {}) };
   }, { orders: pageSize(limit, PAGE.orders), groups: pageSize(groupLimit, PAGE.groups) });
 }
 function revision(o) {
@@ -422,6 +447,9 @@ async function patchShipment(id, patch, lease) {
     // RO9：持租约的每次写入顺带续租（外部调用前都会先写一次），慢响应期间不被他人接手。
     if (lease && !('leaseUntil' in patch)) data.leaseUntil = now() + LEASE_MS;
     if (['in_transit', 'completed', 'cancelled'].includes(s.state) && data.state && !['in_transit', 'completed', 'cancelled', 'exception'].includes(data.state)) delete data.state;
+    // P3-1：取消核对中/异常的运单，迟到的打印等回调只记 printedAt、error，不把状态改回待揽收（避免对可能已取消的面单点交寄）。
+    const HELD = ['cancellation_check', 'exception'], FINAL = ['in_transit', 'completed', 'cancelled', 'exception', 'cancellation_check'];
+    if (HELD.includes(s.state) && data.state && !FINAL.includes(data.state)) { delete data.state; if (data.error === '') delete data.error; }
     if (s.printedAt && data.state === 'printing') data.state = 'awaiting_pickup';
     await tx.collection('shipments').doc(id).update({ data }); return { ...s, ...data };
   });
