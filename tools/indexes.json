@@ -250,7 +250,7 @@
           "order": "asc"
         }
       ],
-      "for": "每日逐笔资金核对的已付款记录（finance.fundsReconcile）",
+      "for": "每日逐笔资金核对的已付款记录（finance.fundsReconcile）；近24小时没收到支付回调告警（finance.fundsAlerts，评审4 P2-1）",
       "source": "money2"
     },
     {
@@ -878,6 +878,21 @@
         }
       ],
       "for": "改团后订单时间待同步补做（catalog.syncPendingGroupTimes，O5-P2-3）",
+      "source": "code"
+    },
+    {
+      "collection": "payment_callbacks",
+      "fields": [
+        {
+          "name": "orderNo",
+          "order": "asc"
+        },
+        {
+          "name": "at",
+          "order": "desc"
+        }
+      ],
+      "for": "按单号查支付回调记录（控制台排查、0.01 元演练核对“只靠回调入账”，评审4 P2-1）",
       "source": "code"
     }
   ]

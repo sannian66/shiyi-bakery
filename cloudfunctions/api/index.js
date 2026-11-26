@@ -255,11 +255,12 @@ const INTERNAL = {
     return { ok: true, data: await labelPrinting().bridge(event.request || {}, clientIp) };
   },
   // 支付回调转发：服务端查单确认金额与归属后入账。
-  __payNotify: async (event) => {
+  __payNotify: async (event, trusted, source) => {
     const orderNo = String(event.orderNo || '').slice(0, 64);
     if (!orderNo) return { ok: false, msg: 'missing orderNo' };
     // 评审3 P2-1：回调带的微信付款时间 time_end 作为查单缺字段时的补充（以查单结果为准）。
     const timeEnd = String(event.timeEnd || '').slice(0, 40);
+    await markNotified(orderNo, event.callbackVia, source);
     try { return await finance().verifyPayment(orderNo, { timeEnd }); } catch (e) {
       console.error('payNotify verify', e && e.message);
       return internalError('查单失败，等待微信重试')(e);
@@ -274,11 +275,21 @@ const INTERNAL = {
     return { ok: true, data: await fulfillment().maintenance() };
   },
 };
+/**
+ * 评审4 P2-1：支付回调送达可观测。付款记录写 notifiedAt / notifyVia（首页「付款已入账但没收到回调」靠它），
+ * counters/pay-notify 记最近一次（时间、单号、识别方式、来源链）。写失败不影响核实入账。
+ */
+async function markNotified(orderNo, via, source) {
+  const v = via === 'source' || via === 'legacy' ? via : 'unknown';
+  await C('payments').doc(orderNo).update({ data: { notifiedAt: now(), notifyVia: v } }).catch(() => {}); // 早期订单没有独立付款记录
+  await C('counters').doc('pay-notify').set({ data: { at: now(), orderNo, via: v, source } }).catch((e) => logError('pay-notify', orderNo, e));
+}
 const INTERNAL_FALLBACK = { __labelPrinterBridge: '打印服务暂时不可用', __payNotify: '查单失败，等待微信重试' };
-async function handleInternal(event, openid) {
-  const check = await auth.checkInternalCall(event, openid);
+async function handleInternal(event, ctx) {
+  const source = typeof ctx.SOURCE === 'string' ? ctx.SOURCE.slice(0, 128) : '';
+  const check = await auth.checkInternalCall(event, ctx.OPENID, source);
   if (!check.ok) return { ok: false, code: 403, msg: '仅允许云端内部调用' };
-  try { return await INTERNAL[event.action](event, check.trusted); } catch (e) {
+  try { return await INTERNAL[event.action](event, check.trusted, source); } catch (e) {
     return internalError(INTERNAL_FALLBACK[event.action] || '履约任务处理失败')(e);
   }
 }
@@ -331,7 +342,7 @@ async function handleUser(event, ctx) {
 
 exports.main = async (event, context) => {
   const ctx = cloud.getWXContext();
-  if (event && own(INTERNAL, event.action)) return handleInternal(event, ctx.OPENID); // 内部转发不写诊断
+  if (event && own(INTERNAL, event.action)) return handleInternal(event, ctx); // 内部转发不写诊断
   await recordTimerDiagnostic(event, ctx);
   if (isTimerEvent(event)) return handleTimer(event, ctx);
   return handleUser(event, ctx);

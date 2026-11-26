@@ -92,6 +92,10 @@
     "product_logs": {
       "read": false,
       "write": false
+    },
+    "payment_callbacks": {
+      "read": false,
+      "write": false
     }
   }
 }

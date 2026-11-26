@@ -1496,9 +1496,10 @@ function reconcileAlert(recon) {
   const total = days.reduce((sum, d) => sum + recent[d], 0);
   return { reconcileDay: days.length > 1 ? days[0] + ' 至 ' + days[days.length - 1] : days[0] || recon.day || '', reconcileAnomalies: total };
 }
+const CALLBACK_GRACE_MS = 10 * 60e3;
 async function fundsAlerts() {
   const t = now();
-  const [failed, attention, stuck, late, verify, recon, wallet, unsettled, paidChanges, held, expireStuck, bill, review, orphan] = await Promise.all([
+  const [failed, attention, stuck, late, verify, recon, wallet, unsettled, paidChanges, held, expireStuck, bill, review, orphan, noCallback] = await Promise.all([
     C('refunds').where({ status: 'failed' }).count(),
     C('refunds').where({ status: 'processing', needsAttention: true }).count(),
     C('refunds').where({ status: 'processing', createdAt: _.lt(t - 6 * 3600e3) }).count(),
@@ -1514,12 +1515,15 @@ async function fundsAlerts() {
       _.and([{ reservedAt: _.exists(false) }, { createdAt: _.lt(t - 10 * 60e3) }])])])).count(),
     C('orders').where({ status: 'unpaid', expireCheckFails: _.gte(3) }).count(), wxbill.alert(),
     C('payments').where({ status: 'paid', reviewRequired: true }).count(),
-    C('refunds').where({ wechatSuccessAfterClose: _.gt(0) }).count()]);
+    C('refunds').where({ wechatSuccessAfterClose: _.gt(0) }).count(),
+    // 评审4 P2-1：近 24 小时已入账（付款 10 分钟以上）的正式微信付款里，没收到过支付回调的笔数（只算新版发起、带 wxOrderParams 的付款）。
+    C('payments').where(_.and([{ status: 'paid' }, { paidAt: _.gte(t - 24 * 3600e3) }, { paidAt: _.lt(t - CALLBACK_GRACE_MS) },
+      { environment: 'live' }, { wxOrderParams: _.exists(true) }, { notifiedAt: _.exists(false) }])).count()]);
   const alerts = { failedRefunds: failed.total, attentionRefunds: attention.total, stuckRefunds: stuck.total, lateRefunds: late.total,
     verifyErrors: verify.total, ...reconcileAlert(recon),
     walletDifferences: wallet && (wallet.differences || []).length || 0, legacyBalances: wallet && (wallet.legacy || []).length || 0,
     unsettledPayments: unsettled.total, stuckChanges: paidChanges.total, balanceHeld: held.total, expireStuck: expireStuck.total, ...bill,
-    payerReview: review.total, orphanRefunds: orphan.total };
+    payerReview: review.total, orphanRefunds: orphan.total, callbackMissing: noCallback.total };
   // R2 P3-9：正在模拟收款、且环境 ID 不像测试环境（只靠 settings/secret 确认）时作为资金告警，提醒店主确认不是正式环境。
   alerts.mockPay = pay.isMock(); alerts.mockSuspicious = alerts.mockPay && !pay.mockEnvLooksTest();
   const parts = [];
@@ -1529,6 +1533,7 @@ async function fundsAlerts() {
   if (alerts.expireStuck) parts.push(alerts.expireStuck + ' 笔超时订单多次取消失败（库存仍占用，可能已付款），请到资金页「需要核实的付款」结案');
   if (alerts.unsettledPayments) parts.push(alerts.unsettledPayments + ' 笔已发起微信付款超时未核对（可能已收款未入账）');
   if (alerts.orphanRefunds) parts.push(alerts.orphanRefunds + ' 笔已撤销或已结束的退款微信仍显示成功（钱可能已退出），请到商户平台核对');
+  if (alerts.callbackMissing) parts.push('近 24 小时 ' + alerts.callbackMissing + ' 笔微信付款已入账但没收到支付回调（顾客付完直接关小程序时会晚入账），请按上线指南检查 payNotify 云函数与 INTERNAL_KEY');
   if (alerts.failedRefunds) parts.push(alerts.failedRefunds + ' 笔退款失败待结案');
   if (alerts.attentionRefunds + alerts.stuckRefunds) parts.push(Math.max(alerts.attentionRefunds, alerts.stuckRefunds) + ' 笔退款长时间未完成');
   if (alerts.lateRefunds) parts.push(alerts.lateRefunds + ' 笔晚到付款待退回');
