@@ -141,3 +141,34 @@ test('O5-P2-4 跑腿通知文案：同城跑腿 / 骑手已取货', () => {
   assert.equal(v.expressCompany, '同城跑腿');
   assert.match(v.tip, /骑手已取货/);
 });
+
+// ---------- P3-3 取号成功后写订单物流字段要在事务内校验关联 ----------
+test('O5-P3-3 取号期间订单已改关联新运单：旧运单取号成功后不把旧单号写回订单', async () => {
+  await put('groups', 'g', { defaultCarrier: 'shunfeng', pickupStartAt: clock - 3600e3, pickupEndAt: clock + 3600e3 });
+  await order('e1', { source: 'group', groupId: 'g', fulfillment: 'express' });
+  Object.assign(kuaidi, {
+    create: async (c, s) => {
+      // 平台响应很慢：期间旧运单已被确认取消、订单重新发单关联到新运单 S-new
+      await C('orders').doc('e1').update({ data: { shipmentId: 'S-new', expressNo: 'SF-NEW', logisticsStatus: 'waybill_created' } });
+      return { waybill: 'SF-OLD-' + s._id, taskId: 'T-' + s._id };
+    },
+    print: async () => ({ accepted: true }),
+    subscribe: async () => ({ accepted: true }),
+  });
+  await fulfillment.createShipmentBatch('boss', { orderIds: ['e1'], requestId: 'x1', carrier: 'shunfeng' });
+  await fulfillment.maintenance({ budgetMs: 45e3 });
+  const o = await read('orders', 'e1');
+  assert.equal(o.shipmentId, 'S-new');
+  assert.equal(o.expressNo, 'SF-NEW', '旧运单的单号不能覆盖新运单');
+});
+
+test('O5-P3-3 正常取号：仍关联本运单的订单写入快递单号', async () => {
+  await put('groups', 'g', { defaultCarrier: 'shunfeng', pickupStartAt: clock - 3600e3, pickupEndAt: clock + 3600e3 });
+  await order('e2', { source: 'group', groupId: 'g', fulfillment: 'express' });
+  Object.assign(kuaidi, { create: async (c, s) => ({ waybill: 'SF-' + s._id, taskId: 'T-' + s._id }), print: async () => ({ accepted: true }), subscribe: async () => ({ accepted: true }) });
+  await fulfillment.createShipmentBatch('boss', { orderIds: ['e2'], requestId: 'x2', carrier: 'shunfeng' });
+  await fulfillment.maintenance({ budgetMs: 45e3 });
+  const o = await read('orders', 'e2');
+  assert.equal(o.expressNo, 'SF-' + o.shipmentId);
+  assert.equal(o.expressCompany, '顺丰速运');
+});

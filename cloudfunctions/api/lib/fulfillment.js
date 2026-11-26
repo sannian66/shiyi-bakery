@@ -476,8 +476,7 @@ async function expressStep(id, s, c, lease) {
     s = await patchShipment(id, { submittedAt: s.submittedAt || now(), attempts: s.attempts + 1, phase: 'taking_number' }, lease);
     if (!s) return; // 租约已被接手
     s = await saveWaybill(id, await kuaidi.create(c, s), lease);
-    const express = { expressNo: s.waybill, expressCompany: s.carrierName || s.carrier, expressCarrier: s.carrier, logisticsStatus: 'waybill_created' };
-    for (const orderId of s.orderIds) await C('orders').doc(orderId).update({ data: express });
+    await markOrdersWaybill(id, s);
   }
   if (!s.printRequestedAt) {
     s = await patchShipment(id, { state: 'printing', printRequestedAt: now(), printAttempts: s.printAttempts + 1, phase: 'printing' }, lease);
@@ -517,6 +516,21 @@ async function courierStep(id, s, c, lease) {
  * O4-P3：发单成功后把订单标为“等待骑手”。事务内重读：只更新仍关联本运单、还没被回调/查单推进到配送中或已完成的订单，
  * 不把先到的“已取货”回调覆盖回等待骑手。
  */
+/**
+ * O5-P3-3：取号成功后把单号写到订单——事务内重读，只写仍关联本运单的订单；已在途/完成/取消/异常的不改回“已取号”。
+ * （取号期间运单可能被确认取消、订单重新发单关联到新运单，事务外无条件写会把旧单号写回。）
+ */
+async function markOrdersWaybill(id, s) {
+  await txn(async (tx) => {
+    for (const oid of s.orderIds) {
+      const o = await txDoc(tx, 'orders', oid);
+      if (!o || o.shipmentId !== id) continue;
+      const data = { expressNo: s.waybill, expressCompany: s.carrierName || s.carrier, expressCarrier: s.carrier };
+      if (!['in_transit', 'completed', 'cancelled', 'exception'].includes(o.logisticsStatus)) data.logisticsStatus = 'waybill_created';
+      await tx.collection('orders').doc(oid).update({ data });
+    }
+  });
+}
 async function markOrdersSubmitted(id, orderIds) {
   await txn(async (tx) => {
     for (const oid of orderIds) {
