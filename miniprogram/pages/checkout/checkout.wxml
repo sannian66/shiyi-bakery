@@ -10,7 +10,11 @@
 <view wx:elif="{{source === 'group' && !group}}" class="state-loading" aria-label="加载中"><view class="skel skel-card"></view><view class="skel skel-card short"></view></view>
 <view wx:else class="page">
   <view class="card" id="need-fulfill">
-    <view class="mode-row" aria-role="tablist">
+    <!-- 普通点单的堂食/外卖在菜单页定好，这里只显示当前方式，不放假可点的切换签（评审5-UI P3-4）；团购才可切换 -->
+    <view wx:if="{{source === 'menu'}}" class="mode-row">
+      <text class="mode-chip on" aria-label="点单方式：{{mode === 'dinein' ? '堂食' : '外卖'}}，回菜单可切换">{{mode === 'dinein' ? '堂食' : '外卖'}}</text>
+    </view>
+    <view wx:else class="mode-row" aria-role="tablist">
       <view wx:if="{{canDinein}}" class="mode-chip {{mode === 'dinein' ? 'on' : ''}}" aria-role="tab" aria-selected="{{mode === 'dinein'}}" hover-class="tap-dim" data-mode="dinein" bindtap="switchMode">堂食</view>
       <view wx:if="{{canTakeout}}" class="mode-chip {{mode === 'takeout' ? 'on' : ''}}" aria-role="tab" aria-selected="{{mode === 'takeout'}}" hover-class="tap-dim" data-mode="takeout" bindtap="switchMode">外卖</view>
     </view>
@@ -51,11 +55,12 @@
     </view>
   </view>
   <view wx:elif="{{fulfillment === 'pickup'}}" class="card">
-    <view class="where" hover-class="tap-dim" aria-role="button" bindtap="openMap">
+    <!-- 没填营业时间不写“营业”，没设定位不写“点击导航”、也不当按钮（评审5-UI P3-5） -->
+    <view class="where" hover-class="{{settings.latitude ? 'tap-dim' : 'none'}}" aria-role="{{settings.latitude ? 'button' : 'text'}}" bindtap="openMap">
       <view class="flex1">
         <view class="where-t">到店自取</view>
         <view class="small">{{settings.address || '门店地址暂未填写'}}</view>
-        <view class="muted small">营业 {{settings.hours}} · 点击导航</view>
+        <view wx:if="{{settings.hours || settings.latitude}}" class="muted small">{{settings.hours ? '营业 ' + settings.hours : ''}}{{settings.hours && settings.latitude ? ' · ' : ''}}{{settings.latitude ? '点击导航' : ''}}</view>
         <view wx:if="{{source === 'group'}}" class="small">{{pickupWindow}}</view>
       </view>
       <image class="where-ico" aria-hidden="true" src="/images/pickup.png" mode="aspectFit" />

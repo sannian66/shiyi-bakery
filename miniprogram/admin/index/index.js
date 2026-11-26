@@ -6,6 +6,36 @@ const notify = require('../../utils/notify');
 /** 后台首页轮询待办的间隔（评审2-UI #14） */
 const POLL_MS = 30e3;
 
+/**
+ * 部署级告警（评审5-UI P3-13）：内部密钥、内部调用被拒、定时任务心跳、维护子任务失败。
+ * 只给店主看；正文用大白话说影响和“请联系开发者（截图本条）”，技术细节收进可展开的小字。云函数对店员也不返回这些字段。
+ */
+function deployAlertOf(d, isOwner) {
+  if (!isOwner || !d) return null;
+  const lines = [],
+    details = [];
+  const auth = d.internalAuthAlerts || [],
+    maint = d.maintenanceAlerts || [];
+  if (d.internalKeyMissing || d.internalKeyWeak || auth.length) {
+    lines.push('支付、物流回调或打印电脑的云端配置有问题，顾客付款可能不会自动到账、运单可能不推进。');
+    if (d.internalKeyMissing)
+      details.push('云函数环境变量 INTERNAL_KEY 没有配置，请按上线指南给5个云函数配置同一个值。');
+    if (d.internalKeyWeak)
+      details.push('INTERNAL_KEY 太弱（不足32位或字符太单调），请按上线指南重新生成并给5个云函数配置同一个值。');
+    auth.forEach((a) => details.push('近24小时内部调用被拒：' + a.text));
+  }
+  if (d.timerOk === false) {
+    lines.push('后台定时任务近30分钟没有运行，超时取消和自动补货可能停了（打开后台首页时会临时补做）。');
+    details.push('近30分钟未收到定时任务心跳（counters/timer），请检查 api 触发器和云函数日志。');
+  }
+  if (maint.length) {
+    lines.push('后台自动维护有项目一直失败。');
+    maint.forEach((m) => details.push(m.text));
+    details.push('详细错误已记入数据库 errors 集合（scope=maintenance）。');
+  }
+  return lines.length ? { head: lines[0], rest: lines.slice(1), details } : null;
+}
+
 const SWITCH_NAMES = { dineinOpen: '堂食接单', pickupOpen: '自取接单', deliveryOpen: '外卖接单', mailOpen: '团购邮寄' };
 
 Page({
@@ -19,6 +49,8 @@ Page({
     fundsAlert: null,
     sound: true,
     alertSubscribable: false,
+    deployAlert: null, // 只给店主的部署级告警（P3-13）
+    deployDetailOpen: false,
   },
   onShow() {
     this.visible = true;
@@ -42,7 +74,7 @@ Page({
     try {
       const d = await api.call('dashboard', {}, { silent: true });
       if (!this.visible) return;
-      this.setData({ d });
+      this.setData({ d, deployAlert: deployAlertOf(d, this.data.isOwner) });
       if (alert.pendingTotal(d) > before) alert.ring('有新的待办订单');
     } catch (e) {
       console.error('dashboard poll', e); // 轮询失败等下一轮，不打扰店员
@@ -71,7 +103,7 @@ Page({
         getApp().login(),
       ]);
       const isOwner = !!login && login.isOwner;
-      this.setData({ d, settings, settingsError, isOwner, loadError: '' });
+      this.setData({ d, settings, settingsError, isOwner, loadError: '', deployAlert: deployAlertOf(d, isOwner) });
       // 资金告警只给店主看（失败待结案、长时间未完成、晚到待退、查单不一致、对账差异）；读取失败不影响首页
       if (isOwner) {
         try {
@@ -93,6 +125,9 @@ Page({
   },
   go(e) {
     navigate(e.currentTarget.dataset.url);
+  },
+  toggleDeployDetail() {
+    this.setData({ deployDetailOpen: !this.data.deployDetailOpen });
   },
   // 评审3 P2-2：资金异常推送用订阅消息，每点一次「允许」可收一条提醒；必须在点击事件里直接调用
   async subscribeFundsAlert() {

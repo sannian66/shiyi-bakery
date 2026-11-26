@@ -209,6 +209,28 @@ function missingHandGlyphs(root = ROOT) {
  * 预算按 2026-11 实测留出余量，只许收紧：主包 1.2MB、分包 0.5MB；包内单张图片 100KB（大图放云存储或先压缩）。
  */
 const BUDGET = { main: 1200 * 1024, sub: 500 * 1024, image: 100 * 1024 };
+
+/**
+ * 评审5-UI P3-10：包内 PNG 图标像素上限（最大显示尺寸 ×3 屏）。图标显示 ≤110rpx → 180px（留 20px 余量到 200）；
+ * 例外按名登记：logo 130rpx、bread 兼作商品详情大图占位、empty 空态 240rpx、hero-logo 按高度 144 派生。只许收紧。
+ */
+const ICON_MAX_PX = { default: 200, logo: 240, bread: 320, empty: 320, 'hero-logo': 480 };
+function pngSize(buf) {
+  if (buf.readUInt32BE(0) !== 0x89504e47) return null;
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
+/** 超过像素上限的包内 PNG：['images/x.png 320px > 200px'] */
+function oversizedIcons(root = ROOT, limits = ICON_MAX_PX) {
+  const out = [];
+  for (const [rel] of packageSizes(root).images.filter(([r]) => /\.png$/i.test(r))) {
+    const size = pngSize(fs.readFileSync(path.join(root, rel)));
+    if (!size) continue;
+    const name = path.basename(rel, '.png');
+    const max = limits[name] || limits.default;
+    if (Math.max(size.width, size.height) > max) out.push(`${rel} ${Math.max(size.width, size.height)}px > ${max}px`);
+  }
+  return out;
+}
 function packageSizes(root = ROOT) {
   const app = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8'));
   const subs = (app.subPackages || app.subpackages || []).map((p) => p.root.replace(/\/$/, ''));
@@ -254,4 +276,6 @@ module.exports = {
   BUDGET,
   packageSizes,
   packageIssues,
+  ICON_MAX_PX,
+  oversizedIcons,
 };

@@ -26,11 +26,12 @@
   </view>
 
   <view class="card shop" wx:if="{{settings.address || settings.hours}}">
-    <view class="row" bindtap="openMap" hover-class="tap-dim" aria-role="button">
+    <!-- 没设定位不当按钮、不写“导航”；没填营业时间不写“营业”（评审5-UI P3-5） -->
+    <view class="row" bindtap="openMap" hover-class="{{settings.latitude ? 'tap-dim' : 'none'}}" aria-role="{{settings.latitude ? 'button' : 'text'}}">
       <image class="shop-ico" src="/images/shop.png" mode="aspectFit" aria-hidden="true" />
       <view class="flex1">
         <view>{{settings.address || '十一的面包'}}</view>
-        <view class="small muted">营业 {{settings.hours}}</view>
+        <view wx:if="{{settings.hours}}" class="small muted">营业 {{settings.hours}}</view>
       </view>
       <text wx:if="{{settings.latitude}}" class="muted small">导航 ›</text>
     </view>

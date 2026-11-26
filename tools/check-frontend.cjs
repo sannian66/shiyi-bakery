@@ -5265,6 +5265,9 @@ const defer = () => {
         fs.existsSync(path.join(ROOT, 'admin/images/upload.png')),
     );
   });
+  await test('评审5-UI P3-10 包内 PNG 图标像素不超过最大显示尺寸的 3 倍屏（ICON_MAX_PX）', () => {
+    assert.deepEqual(gates.oversizedIcons(), [], '图标过大，按显示尺寸 ×3 导出');
+  });
   /* UI6_TESTS_END */
   /* UI5_TESTS_END */
   for (const file of files(ROOT).filter((f) => f.endsWith('.js'))) {
