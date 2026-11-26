@@ -27,6 +27,19 @@ const {
 } = require('./wallet');
 const { ensureLegacyPayment, ensurePayment } = require('./payment-docs');
 const { refundLatePayment } = require('./refund-engine');
+/**
+ * 取餐号。普通点单按付款日编号（001 起）。评审5-订单 P3-4：团购到店单按“领取日”统一编号并加“T”前缀（T001 起），
+ * 跨日付款、同一天来取的团购单不再撞号，也不与当天普通点单的号重复；没有领取窗口的旧团按付款日。
+ */
+async function nextPickupNo(tx, o) {
+  const group = model.orderShape(o).source === 'group';
+  const day = cnDate(group && Number(o.pickupStartAt) > 0 ? Number(o.pickupStartAt) : now());
+  const key = (group ? 'pickup-group-' : 'pickup-') + day;
+  const c = await read(tx, 'counters', key);
+  const seq = ((c && c.seq) || 0) + 1;
+  await tx.collection('counters').doc(key).set({ data: { seq } });
+  return (group ? 'T' : '') + String(seq).padStart(3, '0');
+}
 async function paidOrderIn(tx, order, payment, levels) {
   const o = await read(tx, 'orders', order._id);
   if (!o || !['unpaid', 'cancelled'].includes(o.status)) return false;
@@ -44,13 +57,7 @@ async function paidOrderIn(tx, order, payment, levels) {
   };
   if (o.status === 'cancelled') data.paidAfterCancel = true;
   const f = model.orderShape(o).fulfillment;
-  if (f === 'dinein' || f === 'pickup') {
-    const key = 'pickup-' + cnDate();
-    const c = await read(tx, 'counters', key);
-    const seq = ((c && c.seq) || 0) + 1;
-    await tx.collection('counters').doc(key).set({ data: { seq } });
-    data.pickupNo = String(seq).padStart(3, '0');
-  }
+  if (f === 'dinein' || f === 'pickup') data.pickupNo = await nextPickupNo(tx, o);
   await tx.collection('orders').doc(o._id).update({ data });
   const goodsNet = o.goodsAmount - (o.discountAmount || 0);
   await changeConsumption(tx, o.openid, goodsNet, levels, !!payment.mock);

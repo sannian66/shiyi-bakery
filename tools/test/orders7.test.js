@@ -385,3 +385,25 @@ test('P3-3 先付款、领取窗口在后天的 100 多张团购单不会挤掉�
   assert.equal(d2.overdueInStoreOrders.length, 10);
   assert.equal(d2.overdueInStoreOrders[0].orderNo, 'M1', '按截止时间最早的排前');
 });
+
+// ---------- P3-4 取餐号按领取日/团维度编号 ----------
+test('P3-4 同团自取单分两天付款、同一天来取：取餐号按领取日连续编号（T001/T002），不与当天普通点单撞号', async () => {
+  await seed({ fulfillments: ['pickup'], pickupStartAt: E.env.clock + 50 * H, pickupEndAt: E.env.clock + 54 * H });
+  const a = await groupOrder('pickup', 1, 'n1', 'alice');
+  E.env.clock += 24 * H; // 第二天
+  const b = await groupOrder('pickup', 1, 'n2', 'bob');
+  assert.equal(a.pickupStartAt, b.pickupStartAt, '同一领取窗口');
+  assert.equal(a.pickupNo, 'T001');
+  assert.equal(b.pickupNo, 'T002');
+  // 当天普通点单照旧从 001 起
+  const payload = {
+    source: 'menu',
+    mode: 'takeout',
+    fulfillment: 'pickup',
+    items: [{ productId: 'p', skuId: 's', qty: 1 }],
+  };
+  const q = await orders.checkoutQuote('alice', payload);
+  const m = await orders.createOrder('alice', { ...payload, quoteToken: q.quoteToken, requestId: 'm1' });
+  await finance.payOrder('alice', { id: m._id });
+  assert.equal((await E.read('orders', m._id)).pickupNo, '001');
+});
