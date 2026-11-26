@@ -37,6 +37,17 @@
       </view>
     </view>
   </view>
+  <view wx:if="{{orphans.length}}" class="card">
+    <view class="card-title">结案后微信仍退款成功</view>
+    <view class="small muted">退款已撤销或已线下退，微信事后又退款成功（顾客可能收到两次）。已自动补记流水和订单退款，请到商户平台核对、联系顾客后结案。</view>
+    <view wx:for="{{orphans}}" wx:key="_id" class="record">
+      <view class="between"><text>{{item.kindText}}</text><text>¥{{f.money(item.extraAmount)}}</text></view>
+      <view class="small muted">{{item.timeText}}<text wx:if="{{item.orderId}}" class="op" data-id="{{item.orderId}}" hover-class="tap-dim" bindtap="openOrder" aria-role="button">查看订单 ›</text></view>
+      <view class="resolve-row">
+        <text class="op" hover-class="tap-dim" data-id="{{item._id}}" bindtap="resolveOrphan" aria-role="button">核对后结案</text>
+      </view>
+    </view>
+  </view>
   <view wx:if="{{payIssues.length}}" class="card">
     <view class="card-title">需要核实的付款</view>
     <view class="small muted">微信已收款但核验不一致、超时取消多次失败或付款人待核实。结案前会先向微信查单，按微信状态只允许对应的处理方式。</view>

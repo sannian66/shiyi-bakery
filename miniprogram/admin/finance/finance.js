@@ -54,6 +54,7 @@ Page({
     loadingMore: false,
     issues: [],
     payIssues: [],
+    orphans: [],
     funds: null,
     wxBill: null,
   },
@@ -94,6 +95,12 @@ Page({
             ...refundResolve.decorate(x),
             label: refundLabel(x.status),
             timeText: time(x.createdAt, true),
+          })),
+          orphans: (issues.orphans || []).map((x) => ({
+            ...x,
+            kindText: refundResolve.orphanText(x),
+            extraAmount: (x.extraRefunds || []).reduce((s, e) => s + (e.amount || 0), 0),
+            timeText: time(x.wechatSuccessAfterClose, true),
           })),
         });
       if (!this.target) await this.loadPayIssues();
@@ -288,6 +295,22 @@ Page({
       const done = await refundResolve.resolve(r, resolution);
       if (done) {
         wx.showToast({ title: refundLabel(done.status), icon: 'none' });
+        await this.load();
+      }
+    } catch (err) {
+    } finally {
+      this.setData({ busy: false });
+    }
+  },
+  // 评审5 P2-2：结案后微信仍成功（已自动补记），店主到商户平台核对后填写说明结案
+  async resolveOrphan(e) {
+    if (this.data.busy) return;
+    const r = (this.data.orphans || []).find((x) => x._id === e.currentTarget.dataset.id);
+    if (!r) return;
+    this.setData({ busy: true });
+    try {
+      if (await refundResolve.resolveOrphan(r)) {
+        wx.showToast({ title: '已结案', icon: 'none' });
         await this.load();
       }
     } catch (err) {
