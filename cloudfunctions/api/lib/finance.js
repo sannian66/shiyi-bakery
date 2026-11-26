@@ -61,7 +61,9 @@ async function chargeStaffRefund(tx, { operator, ownerOk, parts }) {
   const total = parts.reduce((s, x) => s + x.amount, 0);
   assertRefundAllowed(total, false);
   for (const { order, amount } of parts) {
-    if (limit > 0 && order && (order.opRefundTotal || 0) + amount > limit) bad('本单店员累计退款将超过 ' + yuan(limit) + '，需要店主操作', 'NEED_OWNER');
+    if (limit > 0 && order && (order.opRefundTotal || 0) + amount > limit) {
+      bad('本单店员累计退款将超过 ' + yuan(limit) + '，需要店主操作', 'NEED_OWNER');
+    }
   }
   const day = cnDate();
   const dayId = 'staff-refund-' + day + '-' + crypto.createHash('sha256').update(String(operator)).digest('hex').slice(0, 16);

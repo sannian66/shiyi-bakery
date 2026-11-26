@@ -129,7 +129,11 @@ test('P3-7 微信查单缺少付款人或付款人不一致时不入账，落库
 test('P3-4 微信查退款 SUCCESS 但 refund_fee 与分配金额不同：不落账、进入 failed（AMOUNT_MISMATCH）并告警，只能线下已退结案', async () => {
   const o = await livePaid();
   const realRefund = mock.cloudPay.refund;
-  mock.cloudPay.refund = async (p) => { const r = await realRefund.call(mock.cloudPay, p); mock.__state.refundFees.set(p.outRefundNo, p.refundFee - 100); return r; };
+  mock.cloudPay.refund = async (p) => {
+    const r = await realRefund.call(mock.cloudPay, p);
+    mock.__state.refundFees.set(p.outRefundNo, p.refundFee - 100); // 微信实际少退 1 元
+    return r;
+  };
   const r = await finance.refundOrder('boss', { id: o._id, items: [{ lineId: o.items[0].lineId, qty: 1 }], requestId: 'm1' });
   assert.equal(r.status, 'failed');
   assert.equal(r.lastError.code, 'AMOUNT_MISMATCH');
