@@ -401,17 +401,19 @@ async function stats({ days }) {
 // ---------- 订单 ----------
 async function adminOrders({ tab = 'dinein', page = 0, groupId, since, includeArchived = false }) {
   const base = includeArchived ? {} : { archived: _.neq(true) };
-  if (groupId) base.groupId = groupId;
+  if (groupId) base.groupId = str(groupId, 64); // 评审4 P3-7：与其他店员查询一致先转字符串，对象不会变成嵌套字段匹配
   if (since) base.paidAt = _.gt(int(since));
   const meanings = { dinein: ['dinein', 'pickup'], delivery: ['courier', 'delivery'], ship: ['express', 'mail'] };
+  const others = { shipped: { status: 'shipped' }, done: { status: _.in(['completed', 'refunded']) }, all: { status: _.neq('unpaid') } };
+  const has = (m, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(m, k); // tab='constructor' 等原型键不当成筛选
   let where;
-  if (meanings[tab]) {
+  if (has(meanings, tab)) {
     base.status = 'paid';
     where = _.and([base, _.or([
       { fulfillment: _.in(meanings[tab]) },
       { fulfillment: _.exists(false), type: _.in(tab === 'ship' ? ['mail', 'group'] : tab === 'delivery' ? ['delivery'] : IN_STORE) },
     ])]);
-  } else where = { ...base, ...({ shipped: { status: 'shipped' }, done: { status: _.in(['completed', 'refunded']) }, all: { status: _.neq('unpaid') } }[tab] || { status: _.neq('unpaid') }) };
+  } else where = { ...base, ...(has(others, tab) ? others[tab] : { status: _.neq('unpaid') }) };
   const asc = tab === 'dinein' || tab === 'delivery' || tab === 'ship'; // 待处理按先来后到
   const r = await C('orders').where(where).orderBy(asc ? 'paidAt' : 'createdAt', asc ? 'asc' : 'desc').orderBy('_id', asc ? 'asc' : 'desc').skip(Math.max(0, int(page)) * 20).limit(20).get();
   return r.data.map(stripOrder);

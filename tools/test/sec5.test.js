@@ -89,3 +89,25 @@ test('评审4 P3-1：店里没有可用邀请码时顾客乱输不计入全店�
   const { code } = (await call('setInviteCode', { random: true })).data;
   as('fresh'); assert.equal((await call('joinAdmin', { code })).ok, true);
 });
+
+test('评审4 P3-7：adminOrders 的 groupId 转成字符串；标识类参数传对象/数组入口直接 400', async () => {
+  await put('users', 'boss', { role: 'admin', owner: true, createdAt: 1 });
+  await put('orders', 'o1', { status: 'paid', groupId: 'G1', paidAt: 1, createdAt: 1, fulfillment: 'express', items: [] });
+  await put('orders', 'o2', { status: 'unpaid', groupId: 'G1', createdAt: 2, items: [] });
+  // 函数层：groupId 是数字也按字符串匹配
+  assert.deepEqual((await admin.adminOrders({ tab: 'all', groupId: 'G1' })).map((o) => o._id), ['o1']);
+  assert.deepEqual(await admin.adminOrders({ tab: 'all', groupId: 12345 }), []);
+  // 原型键 tab 不会去掉状态筛选（未付款单不出现在后台列表）
+  assert.deepEqual((await admin.adminOrders({ tab: 'constructor' })).map((o) => o._id), ['o1']);
+  as('boss');
+  for (const [action, p] of [['adminOrders', { tab: 'all', groupId: { $ne: 'x' } }], ['adminOrder', { id: { _id: 'o1' } }],
+    ['groupSummary', { id: ['G1'] }], ['fulfillmentOrders', { status: { a: 1 } }], ['adminOrders', { tab: ['all'] }]]) {
+    const r = await call(action, p);
+    assert.equal(r.ok, false, action); assert.equal(r.code, 400); assert.match(r.msg, /参数格式不正确/);
+  }
+  // 顾客入口同样拦
+  as('cust'); const r = await call('order', { id: { $exists: true } });
+  assert.equal(r.code, 400);
+  // 正常字符串照常
+  as('boss'); assert.equal((await call('adminOrders', { tab: 'all', groupId: 'G1' })).ok, true);
+});
