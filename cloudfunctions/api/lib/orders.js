@@ -14,25 +14,18 @@ const finance = () => require('./finance');
 const newOrderNo = () => new Date(now() + 8 * 3600e3).toISOString().replace(/\D/g, '').slice(2, 14) + crypto.randomInt(100000, 999999);
 /** 事务内用 txGet，事务外（只读报价）用 getDoc；两者都只把“不存在”当 null。 */
 const readDoc = (tx, coll, id) => (tx ? txGet(tx, coll, id) : getDoc(coll, id));
-// 报价凭证：base64(issuedAt).签名(规范化明细+总额+顾客+issuedAt)，下单时服务端重算比对。
-// common.quoteSign/quoteVerify（HMAC，密钥只在服务端）存在时使用；否则沿用 sha256 摘要以保持兼容。
+// 报价凭证（评审2 P3-2）：base64(issuedAt).HMAC-SHA256(服务端密钥, 规范化明细+总额+顾客openid+issuedAt)，下单时服务端重算比对。
+// 密钥为 settings/secret.quoteSecret（顾客读不到，首次使用自动生成）或云函数环境变量 QUOTE_SECRET；签发时间在 HMAC 内，改了即失效。
+// 它防的是“报价后价格或商品变化”及换人、改时间重放，不替代下单时的服务端重算（金额仍以重算为准）。
 const QUOTE_TTL_MS = 10 * 60e3;
 function quoteCanonical(selection, groupId, amounts, issuedAt, openid) {
   return JSON.stringify({ source: selection.source, mode: selection.mode, fulfillment: selection.fulfillment, groupId: groupId || '',
     items: amounts.items.map((l) => [l.productId, l.skuId, l.qty, l.price, l.discountAmount, l.netAmount]),
     goodsAmount: amounts.goodsAmount, discountAmount: amounts.discountAmount, shippingFee: amounts.shippingFee, total: amounts.total, issuedAt,
-    ...(typeof common.quoteSign === 'function' ? { openid: openid || '' } : {}) });
-}
-const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
-async function quoteDigest(canonical) {
-  return typeof common.quoteSign === 'function' ? String(await common.quoteSign(canonical)) : sha256(canonical);
-}
-function sameText(a, b) {
-  const x = Buffer.from(String(a)), y = Buffer.from(String(b));
-  return x.length === y.length && crypto.timingSafeEqual(x, y);
+    openid: openid || '' });
 }
 async function signQuote(selection, groupId, amounts, issuedAt, openid) {
-  return Buffer.from(String(issuedAt)).toString('base64') + '.' + await quoteDigest(quoteCanonical(selection, groupId, amounts, issuedAt, openid));
+  return Buffer.from(String(issuedAt)).toString('base64') + '.' + await common.quoteSign(quoteCanonical(selection, groupId, amounts, issuedAt, openid));
 }
 /** 返回不通过的原因：missing / expired / changed；通过返回空串。 */
 async function quoteTokenProblem(token, selection, groupId, amounts, openid) {
@@ -41,9 +34,7 @@ async function quoteTokenProblem(token, selection, groupId, amounts, openid) {
   if (!head || !digest) return 'missing';
   const issuedAt = Number(Buffer.from(head, 'base64').toString('utf8'));
   if (!Number.isSafeInteger(issuedAt) || issuedAt > now() + 60e3 || now() - issuedAt > QUOTE_TTL_MS) return 'expired';
-  const canonical = quoteCanonical(selection, groupId, amounts, issuedAt, openid);
-  if (typeof common.quoteSign === 'function' && typeof common.quoteVerify === 'function') return (await common.quoteVerify(canonical, digest)) ? '' : 'changed';
-  return sameText(await quoteDigest(canonical), digest) ? '' : 'changed';
+  return (await common.quoteVerify(quoteCanonical(selection, groupId, amounts, issuedAt, openid), digest)) ? '' : 'changed';
 }
 const QUOTE_MESSAGES = { missing: '请先确认结算金额后再提交', expired: '报价已过期，请确认最新金额后再提交', changed: '价格或商品有变化，请确认最新金额后再提交' };
 function selectionOf(p) {

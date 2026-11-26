@@ -258,3 +258,21 @@ test('P2-8：admin 对旧单 local 别名与 mode 回退的判断与 order-model
   await db().collection('orders').doc('L2').set({ data: { orderNo: 'L2', openid: 'c', type: 'local', status: 'paid', total: 100, items: [], createdAt: Date.now() } });
   assert.equal((await call('serveOrder', { id: 'L2' })).ok, false);
 });
+
+test('P3-2：quoteToken 是服务端密钥 HMAC：改签发时间、换顾客、换密钥都失效', async () => {
+  const orders = require('../../cloudfunctions/api/lib/orders');
+  const common = require('../../cloudfunctions/api/lib/common');
+  common.resetSecretCache();
+  await db().collection('products').doc('p').set({ data: { name: '卷', onSale: true, pickup: true, skus: [{ id: 's', name: '单个', price: 1200, stock: 9 }] } });
+  const sel = { source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty: 1 }] };
+  const { quoteToken } = await orders.checkoutQuote('alice', sel);
+  const [head, sig] = quoteToken.split('.');
+  assert.match(sig, /^[0-9a-f]{64}$/);
+  assert.ok(mock.__store().settings.secret.quoteSecret, '密钥存 settings/secret');
+  const forged = Buffer.from(String(Number(Buffer.from(head, 'base64').toString()) + 1)).toString('base64') + '.' + sig;
+  await assert.rejects(orders.createOrder('alice', { ...sel, quoteToken: forged }), (e) => e.code === 'QUOTE_CHANGED', '改签发时间');
+  await assert.rejects(orders.createOrder('bob', { ...sel, quoteToken }), (e) => e.code === 'QUOTE_CHANGED', '换顾客');
+  process.env.QUOTE_SECRET = 'another-secret';
+  try { await assert.rejects(orders.createOrder('alice', { ...sel, quoteToken }), (e) => e.code === 'QUOTE_CHANGED', '换密钥'); } finally { delete process.env.QUOTE_SECRET; }
+  assert.ok((await orders.createOrder('alice', { ...sel, quoteToken, requestId: 'ok1' }))._id, '原样提交可以下单');
+});

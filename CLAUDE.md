@@ -25,7 +25,7 @@
 
 - 订单 `source=menu|group`，一级 `mode=dinein|takeout`，`fulfillment=dinein|pickup|courier|express`。保留旧 `type=dinein|pickup|delivery|mail|group` 读兼容；普通点单不能新建邮寄，历史订单继续处理。
 - 外卖菜单联合自取和跑腿可售商品，结算后端校验当前方式及各SKU可售性。跑腿默认5公里边界含5公里，费用由店主配置；普通超范围提示自取，团购可选已开放邮寄。
-- `checkoutQuote` 返回各方式可用性、原因、完整金额及 `quoteToken`（服务端重算核对的报价指纹，非签名：sha256 摘要、没有密钥，防的是价格变化而非伪造；有效期10分钟，签发时间在凭证内、客户端可改，只作提示不作安全边界）。`createOrder` 必须带 `quoteToken`，提交重算；不一致或过期返回 `QUOTE_CHANGED` 并附新报价，前端弹窗确认新金额后换新 requestId 重提，取消则不下单；过期或失败不得付款。
+- `checkoutQuote` 返回各方式可用性、原因、完整金额及 `quoteToken`（报价指纹：`HMAC-SHA256`，密钥为 `settings/secret.quoteSecret`（首次自动生成，顾客读不到）或环境变量 `QUOTE_SECRET`，绑定明细、总额、顾客 openid 与签发时间；有效期10分钟，签发时间在 HMAC 内、改了即失效。只防报价后价格变化与换人重放，金额仍以下单时服务端重算为准）。`createOrder` 必须带 `quoteToken`，提交重算；不一致或过期返回 `QUOTE_CHANGED` 并附新报价，前端弹窗确认新金额后换新 requestId 重提，取消则不下单；过期或失败不得付款。
 - 普通点单按每周北京时间时段及临时暂停开放；团购按每团窗口。团购堂食/自取有领取窗口，过期由店员延长或退款；堂食团购到店先核销再制作。
 - 商品保存SKU库存和每日数量。下单事务扣库存，取消事务返库；团购限量/sold独立于普通SKU。产品和旧SKU归档保留返库依据；改团不能抹掉sold或移除已售品。
 - 订单保存行ID、分类、原单价、优惠分摊、费用规则和库存来源快照。原单价不变，新增品用当前价/团价；改单按原活动规则重算差价。

@@ -63,13 +63,15 @@ test('文档：测试命令写法统一，不写死测试数量', () => {
   }
 });
 
-test('CLAUDE.md 只保留规则：部署流水账在 docs/部署记录.md；quoteToken 不称为签名', () => {
+test('CLAUDE.md 只保留规则：部署流水账在 docs/部署记录.md；quoteToken 如实写为 HMAC 报价指纹', () => {
   const doc = read('CLAUDE.md');
   assert.ok(!doc.includes('部署与验证状态'), '部署记录应放在 docs/部署记录.md');
   assert.ok(!doc.includes('success=true'), '部署结果应放在 docs/部署记录.md');
   assert.ok(doc.includes('docs/部署记录.md'));
   assert.ok(fs.existsSync(path.join(ROOT, 'docs/部署记录.md')));
-  assert.ok(!doc.includes('服务端签名'), 'quoteToken 是无密钥摘要，不是签名');
-  assert.ok(doc.includes('报价指纹'));
+  assert.ok(doc.includes('报价指纹') && doc.includes('HMAC-SHA256') && doc.includes('QUOTE_SECRET'), 'quoteToken 用服务端密钥 HMAC（评审2 P3-2）');
+  assert.ok(!doc.includes('没有密钥'), '不再写“没有密钥”的旧说法');
+  const ordersSrc = read('cloudfunctions/api/lib/orders.js');
+  assert.ok(!/typeof common\.quoteSign/.test(ordersSrc), 'orders.js 不再保留 sha256 回退死分支');
   assert.ok(doc.includes('Nodejs16.13') && doc.includes('建议 Node 22'));
 });
