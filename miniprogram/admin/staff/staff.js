@@ -2,43 +2,56 @@ const api = require('../../utils/api');
 const { time } = require('../../utils/util');
 const privacy = require('../../utils/privacy');
 
-const ask = (opts) => new Promise((res) => wx.showModal({ ...opts, success: res }));
+const ask = (opts) => new Promise((res) => wx.showModal({ ...opts, success: res, fail: () => res({ confirm: false }) }));
 
 Page({
   // isOwner：我是不是店主。只有店主能移除别的店员、看和换邀请码、把店主交给别人
-  data: { list: [], isOwner: false, code: '', codeState: '', loaded: false },
+  data: { list: [], isOwner: false, code: '', codeState: '', loaded: false, loadError: '', busy: false },
   onShow() { this.load(); },
 
+  // 加载中 / 失败 / 列表三态（第三轮 UI P3）：失败给原因和重试，刷新失败保留原列表
   async load() {
     try {
-      const list = (await api.call('staff')).map((u) => ({ ...u, since: time(u.createdAt, true) }));
+      const list = (await api.call('staff', {}, { silent: true })).map((u) => ({ ...u, since: time(u.createdAt, true) }));
       const me = list.find((u) => u.me);
       const isOwner = !!me && me.owner;
-      this.setData({ list, isOwner, loaded: true });
-      if (isOwner) this.showInvite(await api.call('inviteInfo', {}, { silent: true }));
-    } catch (e) {}
+      this.setData({ list, isOwner, loaded: true, loadError: '' });
+      if (isOwner) { try { this.showInvite(await api.call('inviteInfo', {}, { silent: true })); } catch (_) { this.setData({ codeState: '邀请码没读到，请稍后重新打开本页' }); } }
+    } catch (e) { this.setData({ loadError: (e && e.message) || '网络不太好' }); }
+  },
+  /** 同一时间只做一件店员操作，防止连点重复提交 */
+  async guard(fn) {
+    if (this.data.busy) return;
+    this.setData({ busy: true });
+    try { await fn(); } catch (_) {} finally { this.setData({ busy: false }); }
   },
 
   async rename() {
-    const r = await ask({ title: '我的称呼', editable: true });
+    if (this.data.busy) return;
+    const me = this.data.list.find((u) => u.me) || {};
+    const r = await ask({ title: '我的称呼', editable: true, content: me.nickname || '', placeholderText: '店里同事怎么称呼你' });
     if (!r.confirm) return;
-    try { await api.call('renameStaff', { nickname: r.content }); this.load(); } catch (e) {}
+    const nickname = (r.content || '').trim();
+    if (!nickname) return wx.showToast({ title: '称呼不能为空', icon: 'none' });
+    await this.guard(async () => { await api.call('renameStaff', { nickname }, { loading: true }); await this.load(); });
   },
 
   // 店主移除别人；普通店员只能自己退出
   async remove(e) {
+    if (this.data.busy) return;
     const u = this.data.list[e.currentTarget.dataset.i];
     const r = await ask(u.me
       ? { title: '退出店员？', content: '退出后你将不能再管理店铺，想回来要重新输入邀请码', confirmText: '退出', confirmColor: '#c9573d' }
       : { title: `移除「${u.nickname}」？`, content: '对方将不能再管理店铺。如果不想让对方再加回来，记得顺手换一个邀请码', confirmText: '移除', confirmColor: '#c9573d' });
     if (!r.confirm) return;
-    try {
+    await this.guard(async () => {
       await api.call('removeStaff', { id: u._id }, { loading: true });
-      if (u.me) { getApp().globalData.isAdmin = false; wx.reLaunch({ url: '/pages/mine/mine' }); } else this.load();
-    } catch (err) {}
+      if (u.me) { getApp().globalData.isAdmin = false; wx.reLaunch({ url: '/pages/mine/mine' }); } else await this.load();
+    });
   },
 
   async transfer(e) {
+    if (this.data.busy) return;
     const u = this.data.list[e.currentTarget.dataset.i];
     const r = await ask({
       title: `把店主交给「${u.nickname}」？`,
@@ -46,15 +59,15 @@ Page({
       confirmText: '交出去', confirmColor: '#c9573d',
     });
     if (!r.confirm) return;
-    try {
+    await this.guard(async () => {
       await api.call('transferOwner', { id: u._id }, { loading: true });
       wx.showToast({ title: `「${u.nickname}」现在是店主`, icon: 'none' });
       this.setData({ code: '', codeState: '' });
       // 店主已转交：刷新本机身份缓存，订单页等不再显示店主专属按钮（F15）
       getApp().globalData.isOwner = false;
       getApp().login();
-      this.load();
-    } catch (err) {}
+      await this.load();
+    });
   },
 
   // ---- 邀请码（只有店主能看到这一块）：一次性、24 小时内有效（评审2 P2-2） ----
@@ -85,11 +98,11 @@ Page({
   },
 
   async setCode(params) {
-    try {
+    await this.guard(async () => {
       const { code, expiresAt } = await api.call('setInviteCode', params, { loading: true });
       this.showInvite({ code, expiresAt, oneTime: true, active: true });
       wx.showToast({ title: '邀请码已更换', icon: 'success' });
-    } catch (e) {}
+    });
   },
   // 店员入口卡片：打开即弹出「店员入口」，邀请码不放进卡片（RU26）
   onShareAppMessage() {

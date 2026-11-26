@@ -921,7 +921,7 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
    const emptyTag = wxml.match(/<empty wx:if="([^"]*)"[^>]*>/g).find((x) => empty.test(x)); assert.match(emptyTag, /loaded &&/, rel + ' 空态只在加载成功后显示');
    fail = false; await p.load(); assert.equal(p.data.loaded, true); assert.equal(p.data.loadError, '');
   }
-  assert.match(fs.readFileSync(path.join(ROOT, 'admin/staff/staff.wxml'), 'utf8'), /wx:if="\{\{!loaded\}\}"[\s\S]*bindtap="load"/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'admin/staff/staff.wxml'), 'utf8'), /wx:if="\{\{!loaded && !loadError\}\}"[\s\S]*bindtap="load"/); // 第三轮 UI P3 起改为加载中/失败/列表三态
   assert.match(fs.readFileSync(path.join(ROOT, 'admin/label-printer/label-printer.wxml'), 'utf8'), /loadError[^>]*bindtap="refresh"|bindtap="refresh"[^>]*>\{\{loadError\}\}/);
   // 静态：后台页面凡有 load() 且调接口的，WXML 都要有失败或未加载分支
   const app = JSON.parse(fs.readFileSync(path.join(ROOT, 'app.json'), 'utf8'));
@@ -1108,6 +1108,17 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   await menu.loadMenu();assert.equal(menu.data.detail&&menu.data.detail._id,'p1','打开了详情');assert.equal(h.app.globalData.openProductId,'','只打开一次');
   menu.setData({detail:null});home.goProduct(ev({i:0}));h.app.globalData.menuMode='takeout';menu.openPendingProduct();
   assert.equal(menu.data.detail,null);assert.ok(h.events.some(x=>x[0]==='toast'&&/不在当前菜单/.test(x[1].title)));
+ });
+ await test('第三轮UI P3 店员页：加载失败给原因和重试；改称呼不能为空；移除/转交/换码处理中不能连点',async()=>{
+  const h=harness(),p=h.page('admin/staff/staff');
+  h.api(async()=>{throw new Error('网络断了')});await p.load();assert.equal(p.data.loaded,false);assert.match(p.data.loadError,/网络断了/);
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/staff/staff.wxml'),'utf8');assert.ok(/<empty wx:elif="\{\{!loaded\}\}" plain="\{\{true\}\}" text="店员列表没拿到/.test(wxml));
+  h.api(async(a)=>a==='staff'?[{_id:'u1',me:true,owner:true,nickname:'十一',createdAt:1},{_id:'u2',nickname:'小王',createdAt:1}]:a==='inviteInfo'?{code:'abc12345',oneTime:true,active:true,expiresAt:2}:{});
+  await p.load();assert.equal(p.data.loaded,true);assert.equal(p.data.list.length,2);
+  h.wx.showModal=r=>r.success({confirm:true,content:'   '});await p.rename();assert.ok(!h.calls.some(c=>c.action==='renameStaff'),'空称呼不提交');
+  const d=defer();h.api(async(a)=>a==='removeStaff'?d.promise:[]);h.wx.showModal=r=>r.success({confirm:true});
+  const first=p.remove(ev({i:1}));await new Promise(r=>setImmediate(r));assert.equal(p.data.busy,true);await p.remove(ev({i:1}));await p.transfer(ev({i:1}));
+  d.resolve({});await first;assert.equal(h.calls.filter(c=>c.action==='removeStaff').length,1);assert.ok(!h.calls.some(c=>c.action==='transferOwner'));assert.equal(p.data.busy,false);
  });
  /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
