@@ -242,3 +242,85 @@ test('P3-1 已制作团购单分两次退完：第二次退款（退完剩余）
   assert.equal((await E.read('orders', o._id)).status, 'refunded');
   assert.equal((await E.read('groups', 'g')).joined, 0);
 });
+
+// ---------- P3-2 手工出餐/取走检查领取开始时间 ----------
+test('P3-2 团购自取：领取开始前扫码与手工“取走”都拒绝；到了领取时间手工取走照常', async () => {
+  await seed({ fulfillments: ['pickup'], pickupStartAt: E.env.clock + 5 * H, pickupEndAt: E.env.clock + 8 * H });
+  const o = await groupOrder('pickup', 1, 'w1');
+  await fulfillment.readyOrder('boss', { id: o._id });
+  const cur = await E.read('orders', o._id);
+  const pv = await fulfillment.verificationPreview('boss', { code: cur.verificationCode });
+  assert.equal(pv.canVerify, false);
+  assert.match(pv.reason, /还没到约定的到店时间/);
+  await assert.rejects(admin.serveOrder({ id: o._id }, 'boss'), /还没到约定的领取时间（\d+月\d+日 \d{2}:\d{2} 起）/);
+  const still = await E.read('orders', o._id);
+  assert.equal(still.status, 'paid');
+  assert.equal(E.all('verifications').length, 0, '没有写手工核销记录');
+  E.env.clock += 5 * H + 1;
+  await admin.serveOrder({ id: o._id }, 'boss');
+  assert.equal((await E.read('orders', o._id)).status, 'completed');
+});
+
+test('P3-2 旧单没有领取时间快照时按团上的领取开始时间判断', async () => {
+  await seed({ fulfillments: ['pickup'], pickupStartAt: E.env.clock + 5 * H, pickupEndAt: E.env.clock + 8 * H });
+  const o = await groupOrder('pickup', 1, 'w2');
+  await fulfillment.readyOrder('boss', { id: o._id });
+  await E.C('orders')
+    .doc(o._id)
+    .update({ data: { pickupStartAt: 0 } });
+  await assert.rejects(admin.serveOrder({ id: o._id }, 'boss'), /还没到约定的领取时间/);
+});
+
+// ---------- P3-6 归档检查资金锁/待返库 ----------
+async function endedOrder(id, extra = {}) {
+  await E.put('orders', id, {
+    orderNo: id,
+    openid: 'c',
+    source: 'menu',
+    fulfillment: 'pickup',
+    mode: 'takeout',
+    status: 'completed',
+    paidAt: E.env.clock - H,
+    items: [{ productId: 'p', skuId: 's', qty: 1, price: 100 }],
+    ...extra,
+  });
+}
+test('P3-6 带资金锁、取消后到账、已退款待返库的订单不能归档；处理完后可以归档', async () => {
+  await endedOrder('L1', { pendingRefundId: 'Fx', financialLock: true });
+  await assert.rejects(admin.deleteOrder({ id: 'L1' }, 'boss'), /退款或改单在处理/);
+  assert.notEqual((await E.read('orders', 'L1')).archived, true);
+  await endedOrder('L2', { status: 'cancelled', paidAfterCancel: true });
+  await assert.rejects(admin.deleteOrder({ id: 'L2' }, 'boss'), /取消后又收到付款/);
+  await endedOrder('L3', { status: 'refunded' });
+  await E.put('refunds', 'R3', { orderId: 'L3', status: 'success', requiresReturn: true, items: [{ qty: 1 }] });
+  await assert.rejects(admin.deleteOrder({ id: 'L3' }, 'boss'), /还没返库存/);
+  await E.C('refunds')
+    .doc('R3')
+    .update({ data: { stockReturned: true } });
+  await admin.deleteOrder({ id: 'L3' }, 'boss');
+  assert.equal((await E.read('orders', 'L3')).archived, true);
+  await endedOrder('L4');
+  await admin.deleteOrder({ id: 'L4' }, 'boss');
+  assert.equal((await E.read('orders', 'L4')).archived, true, '普通已完成单照常归档');
+});
+
+// ---------- P3-7 团购到店单领取开始前备好：通知文案带领取时间 ----------
+test('P3-7 领取开始前标记备好：通知文案写明领取开始时间（不超过模板 20 字）；领取开始后照旧', async () => {
+  const start = Date.parse('2027-01-28T10:00:00+08:00');
+  E.env.clock = start - 20 * H;
+  await seed({ fulfillments: ['pickup'], pickupStartAt: start, pickupEndAt: start + 4 * H });
+  const o = await groupOrder('pickup', 1, 'r1');
+  const r = await fulfillment.readyOrder('boss', { id: o._id });
+  assert.equal(r.ok, true);
+  const order = await E.read('orders', o._id);
+  const v = notify.valuesOf('ready', order, { shopName: '十一', address: '店' });
+  assert.equal(v.tip, '请于1月28日10:00后到店领取');
+  assert.ok(v.tip.length <= 20);
+  E.env.clock = start + 60e3;
+  assert.match(notify.valuesOf('ready', order, { shopName: '十一' }).tip, /团购面包备好啦/);
+  // 普通自取不受影响
+  assert.match(
+    notify.valuesOf('ready', { ...order, source: 'menu', groupId: '' }, { shopName: '十一' }).tip,
+    /面包备好啦/,
+  );
+});

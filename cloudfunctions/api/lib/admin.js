@@ -683,6 +683,11 @@ async function adminOrder({ id, includeArchived = false }) {
 // 未付款的单也不能删：它还占着库存，要等超时自动取消（库存那时才还回去）之后再删。
 const DELETABLE = ['cancelled', 'completed', 'refunded'];
 async function deleteOrder({ id }, operator = '') {
+  // 评审5-订单 P3-6：已制作退款待返库存的单不归档（退款单只追加，事务外按订单号查一次即可）
+  const refunds = await C('refunds')
+    .where({ orderId: str(id, 64) || '-' })
+    .get();
+  const unreturned = refunds.data.some((r) => r.status === 'success' && r.requiresReturn && !r.stockReturned);
   // 评审3 P2-3 / P3-11：事务内重读再归档，记录操作者与时间。
   await txn(async (tx) => {
     const o = await txGet(tx, 'orders', str(id, 64) || '-');
@@ -690,6 +695,10 @@ async function deleteOrder({ id }, operator = '') {
     if (o.status === 'unpaid') bad('这单还没付款，超时会自动取消，取消后再删');
     if (!DELETABLE.includes(o.status)) bad('这单还没处理完，先出餐或发货，再删除');
     if (o.archived) bad('订单不存在');
+    // 评审5-订单 P3-6：退款/改单进行中、取消后到账待处理、已制作退款待返库的单先处理完再归档
+    if (hasFinancialLock(o) || o.shippingRefundBatchId) bad('这单还有退款或改单在处理，处理完再删除');
+    if (o.paidAfterCancel) bad('这单取消后又收到付款，请先在资金页核实处理再删除');
+    if (unreturned) bad('这单有已退款但还没返库存的商品，请先在订单详情处理返库再删除');
     await tx
       .collection('orders')
       .doc(o._id)
@@ -715,6 +724,21 @@ async function restoreOrder({ id }, operator = '') {
  * 店员手工“出餐/取走”。O15：没有出示核销码的手工确认，核销记录标明 via=serve、manual=true 并带原因（前端可传 reason，未传记默认原因），
  * 与扫码核销同用订单 id 作键；领取窗口与扫码一致。是否强制要求核销码由店主决定（见交接文档），目前保持店员可手工确认。
  */
+/** 北京时间“11月28日 10:00”。 */
+function cnDayTime(ts) {
+  const d = new Date(ts + 8 * 3600e3);
+  return d.getUTCMonth() + 1 + '月' + d.getUTCDate() + '日 ' + cnHM(ts);
+}
+/** 手工出餐/取走的领取窗口，与扫码核销一致。 */
+async function assertServeWindow(tx, o) {
+  // 评审5-订单 P3-2：领取开始前与扫码核销一样拒绝（旧单没有快照时看团上的时间）。
+  const g = !int(o.pickupStartAt) && o.groupId ? await txGet(tx, 'groups', o.groupId) : null;
+  const startAt = int(o.pickupStartAt || (g && g.pickupStartAt));
+  if (startAt && now() < startAt) bad('还没到约定的领取时间（' + cnDayTime(startAt) + ' 起），不能提前出餐或取走');
+  // P3-5：领取窗口与扫码核销一致，过期须先延长领取时间或退款，店员“取走”不能绕过。
+  const endAt = Math.max(Number(o.pickupExtendedUntil) || 0, Number(o.pickupEndAt) || 0); // O4-P2：改团同步后取较晚者
+  if (endAt && now() > endAt) bad('已经超过约定的领取时间，请先延长领取时间或退款');
+}
 async function serveOrder({ id, reason }, operator) {
   const why = str(reason, 60) || '店员手工确认出餐/取走';
   let original;
@@ -724,9 +748,7 @@ async function serveOrder({ id, reason }, operator) {
     assertNoFinancialLock(o);
     if (sourceOf(o) === 'group' && fulfillmentOf(o) === 'dinein' && !o.verificationAt) bad('预约堂食请先到店核销');
     if (o.schemaVersion === 3 && fulfillmentOf(o) === 'pickup' && !o.readyAt) bad('请先备好商品再核销取走');
-    // P3-5：领取窗口与扫码核销一致，过期须先延长领取时间或退款，店员“取走”不能绕过。
-    const endAt = Math.max(Number(o.pickupExtendedUntil) || 0, Number(o.pickupEndAt) || 0); // O4-P2：改团同步后取较晚者
-    if (endAt && now() > endAt) bad('已经超过约定的领取时间，请先延长领取时间或退款');
+    await assertServeWindow(tx, o);
     original = o;
     await tx
       .collection('orders')

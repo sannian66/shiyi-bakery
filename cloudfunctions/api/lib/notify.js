@@ -31,12 +31,23 @@ function typeName({ source, fulfillment }) {
   const name = FULFILL_NAME[fulfillment] || '';
   return source === 'group' ? '团购' + name : name;
 }
+/** 北京时间“11月28日10:00”（订阅消息 thing 字段限 20 字，评审5-订单 P3-7）。 */
+function cnShortTime(ts) {
+  const t = cnTime(ts);
+  return t.slice(t.indexOf('年') + 1).replace(' ', '');
+}
 function readyText({ source, fulfillment }, order) {
-  if (fulfillment === 'pickup')
-    return {
-      table: '到店自取',
-      tip: source === 'group' ? '团购面包备好啦，请到店出示核销码领取' : '面包备好啦，请到店出示订单核销码领取',
-    };
+  if (fulfillment === 'pickup') {
+    // 评审5-订单 P3-7：团购领取开始前就备好的，文案带上领取开始时间，免得顾客提前到店被核销拒绝
+    const startAt = int(order.pickupStartAt);
+    const tip =
+      source !== 'group'
+        ? '面包备好啦，请到店出示订单核销码领取'
+        : startAt > now()
+          ? '请于' + cnShortTime(startAt) + '后到店领取'
+          : '团购面包备好啦，请到店出示核销码领取';
+    return { table: '到店自取', tip };
+  }
   if (fulfillment === 'courier') return { table: '跑腿配送', tip: '面包备好啦，骑手取货后尽快送达' };
   if (fulfillment === 'express') return { table: '快递邮寄', tip: '面包备好啦，打包后尽快寄出' };
   return {
