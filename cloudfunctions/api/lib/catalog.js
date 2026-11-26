@@ -359,7 +359,25 @@ async function autoRestock({ deadline } = {}) {
   return { ...result, ...(carry.moved ? { carried: carry.moved } : {}) };
 }
 
-async function saveProduct({ product, requestId }) {
+// ---------- 商品操作留痕（评审3 P2-3） ----------
+// 改价、改库存、下架归档写 product_logs：谁（operator）、什么时候（at）、哪个规格、改前改后。
+// 事务内只用 doc 接口：用随机 id set，不用 add / where。
+const productLogId = () => 'PL' + now().toString(36) + crypto.randomBytes(5).toString('hex');
+async function productLog(tx, row) {
+  await tx.collection('product_logs').doc(productLogId()).set({ data: { ...row, operator: String(row.operator || ''), at: now() } });
+}
+/** 编辑保存前后逐个规格比对：价格变了记 price，库存变了记 stock（含被顾客同时买走后合并的结果）。 */
+async function logSkuChanges(tx, productId, oldSkus, nextSkus, operator, requestId) {
+  const before = new Map((oldSkus || []).map((x) => [x.id, x]));
+  for (const sku of nextSkus || []) {
+    const old = before.get(sku.id);
+    if (!old) { await productLog(tx, { kind: 'sku-add', productId, skuId: sku.id, after: { price: sku.price, stock: stockOf(sku) }, operator, requestId }); continue; }
+    if (old.price !== sku.price) await productLog(tx, { kind: 'price', productId, skuId: sku.id, before: old.price, after: sku.price, operator, requestId });
+    if (stockOf(old) !== stockOf(sku)) await productLog(tx, { kind: 'stock', productId, skuId: sku.id, before: stockOf(old), after: stockOf(sku), via: 'saveProduct', operator, requestId });
+  }
+}
+
+async function saveProduct({ product, requestId }, operator = '') {
   const p = product || {};
   const data = {};
   for (const k of PRODUCT_FIELDS) if (k in p) data[k] = p[k];
@@ -373,6 +391,7 @@ async function saveProduct({ product, requestId }) {
   const skus = 'skus' in data ? cleanSkus(data.skus) : null;
   delete data.skus;
   data.updatedAt = now();
+  data.updatedBy = String(operator || '');
 
   if (p._id) {
     // 事务内读当前库存再合并，打开编辑页到保存之间顾客买走的数量不会被加回去。
@@ -386,12 +405,13 @@ async function saveProduct({ product, requestId }) {
       const patch = skus ? { ...data, skus: mergeSkus(old.skus, skus) } : { ...data };
       if (rid) patch.editRequestIds = seen.concat(rid).slice(-EDIT_REQUEST_KEEP);
       await tx.collection('products').doc(p._id).update({ data: patch });
+      if (patch.skus) await logSkuChanges(tx, p._id, old.skus, patch.skus, operator, rid);
       return { _id: p._id };
     });
   }
   if (!data.name || !skus) bad('请填写商品名称和价格');
   const doc = { subtitle: '', description: '', images: [], categoryId: '', dinein: true, mail: false, onSale: true, sort: 0, ...data,
-    skus: skus.map(({ hasBase, stockBase, ...s }) => s), createdAt: now() };
+    skus: skus.map(({ hasBase, stockBase, ...s }) => s), createdAt: now(), createdBy: String(operator || '') };
   if (!str(requestId, 100)) { const r = await C('products').add({ data: doc }); return { _id: r._id }; }
   // 新建带请求号：网络超时后重试返回同一个商品，不重复上架。
   const id = requestDocId('P', requestId);
@@ -406,7 +426,7 @@ async function saveProduct({ product, requestId }) {
  * 单独调整库存（不改商品资料）：delta 为增减量；或 stock + expectedStock 设定绝对值，
  * 当前库存与 expectedStock 不一致时返回 STOCK_CHANGED，由店员刷新后再改。stock 为 '' / null 表示不限量。
  */
-async function adjustProductStock({ id, skuId, delta, stock, expectedStock }) {
+async function adjustProductStock({ id, skuId, delta, stock, expectedStock }, operator = '') {
   const sid = str(skuId, 32); if (!id || !sid) bad('请选择要改库存的规格');
   const useDelta = delta !== undefined && delta !== null && delta !== '';
   if (useDelta && !Number.isInteger(Number(delta))) bad('库存增减量必须是整数');
@@ -425,14 +445,20 @@ async function adjustProductStock({ id, skuId, delta, stock, expectedStock }) {
       if (expected !== was) bad('库存已经变化（现在是' + (was === null ? '不限量' : was) + '），请刷新后再改', 'STOCK_CHANGED');
       s.stock = stock === '' || stock == null ? null : Math.max(0, int(stock));
     }
-    await tx.collection('products').doc(p._id).update({ data: { skus, updatedAt: now() } });
+    await tx.collection('products').doc(p._id).update({ data: { skus, updatedAt: now(), updatedBy: String(operator || '') } });
+    await productLog(tx, { kind: 'stock', productId: p._id, skuId: sid, before: was, after: s.stock, ...(useDelta ? { delta: Number(delta) } : {}), via: 'adjustProductStock', operator });
     return { _id: p._id, skuId: sid, stock: s.stock };
   });
 }
 
-async function deleteProduct({ id }) {
-  if (!await getDoc('products', id)) bad('商品不存在');
-  await C('products').doc(id).update({ data: { archived: true, onSale: false, archivedAt: now() } });
+async function deleteProduct({ id }, operator = '') {
+  const pid = str(id, 64); if (!pid) bad('商品不存在');
+  await txn(async (tx) => {
+    const p = await txGet(tx, 'products', pid);
+    if (!p) bad('商品不存在');
+    await tx.collection('products').doc(pid).update({ data: { archived: true, onSale: false, archivedAt: now(), archivedBy: String(operator || '') } });
+    await productLog(tx, { kind: 'archive', productId: pid, operator });
+  });
   return { ok: true };
 }
 

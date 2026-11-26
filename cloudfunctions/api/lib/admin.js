@@ -386,20 +386,25 @@ async function adminOrder({ id, includeArchived = false }) {
 // 还在「待出餐 / 待发货 / 已发货」的单必须先处理完，避免把正在进行的生意删掉；
 // 未付款的单也不能删：它还占着库存，要等超时自动取消（库存那时才还回去）之后再删。
 const DELETABLE = ['cancelled', 'completed', 'refunded'];
-async function deleteOrder({ id }) {
-  const o = await getDoc('orders', id);
-  if (!o) bad('订单不存在');
-  if (o.status === 'unpaid') bad('这单还没付款，超时会自动取消，取消后再删');
-  if (!DELETABLE.includes(o.status)) bad('这单还没处理完，先出餐或发货，再删除');
-  if (o.archived) bad('订单不存在');
-  await C('orders').doc(id).update({ data: { archived: true, archivedAt: now() } });
+async function deleteOrder({ id }, operator = '') {
+  // 评审3 P2-3 / P3-11：事务内重读再归档，记录操作者与时间。
+  await txn(async (tx) => {
+    const o = await txGet(tx, 'orders', str(id, 64) || '-');
+    if (!o) bad('订单不存在');
+    if (o.status === 'unpaid') bad('这单还没付款，超时会自动取消，取消后再删');
+    if (!DELETABLE.includes(o.status)) bad('这单还没处理完，先出餐或发货，再删除');
+    if (o.archived) bad('订单不存在');
+    await tx.collection('orders').doc(o._id).update({ data: { archived: true, archivedAt: now(), archivedBy: String(operator || '') } });
+  });
   return { ok: true };
 }
 
-async function restoreOrder({ id }) {
-  const o = await getDoc('orders', id);
-  if (!o || !o.archived) bad('订单未归档');
-  await C('orders').doc(id).update({ data: { archived: false, restoredAt: now() } });
+async function restoreOrder({ id }, operator = '') {
+  await txn(async (tx) => {
+    const o = await txGet(tx, 'orders', str(id, 64) || '-');
+    if (!o || !o.archived) bad('订单未归档');
+    await tx.collection('orders').doc(o._id).update({ data: { archived: false, restoredAt: now(), restoredBy: String(operator || '') } });
+  });
   return { ok: true };
 }
 
@@ -432,7 +437,7 @@ async function serveOrder({ id, reason }, operator) {
 }
 
 /** 历史订单手工发货兜底，自动运单须在履约管理操作。 */
-async function shipOrder({ id, expressCompany, expressNo }) {
+async function shipOrder({ id, expressCompany, expressNo }, operator = '') {
   const no = str(expressNo, 40);
   if (!no) bad('请填写快递单号');
   const company = str(expressCompany, 20) || '顺丰速运';
@@ -443,8 +448,10 @@ async function shipOrder({ id, expressCompany, expressNo }) {
     assertNoFinancialLock(o);
     if (o.shipmentId) bad('这单已有运单，请在发货管理中处理');
     original = o; first = o.status === 'paid';
+    // 评审3 P2-3：手工填单号记操作者；首次发货记 shippedBy，之后改单号记 expressNoBy/expressNoAt。
     await tx.collection('orders').doc(id).update({ data: { status: 'shipped', expressCompany: company, expressNo: no,
-      shippedAt: o.shippedAt || now(), deliveryCostIncurred: true } });
+      shippedAt: o.shippedAt || now(), shippedBy: o.shippedBy || String(operator || ''), shipVia: o.shipVia || 'manual',
+      expressNoBy: String(operator || ''), expressNoAt: now(), deliveryCostIncurred: true } });
   });
   return { ok: true, notified: first ? await notify.send('shipped', { ...original, expressCompany: company, expressNo: no }) : false };
 }

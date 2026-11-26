@@ -23,7 +23,7 @@
 
 ## 数据和必须保持的规则
 
-集合：`users`、`categories`、`products`、`tables`、`groups`、`orders`、`settings`、`counters`、`payments`、`refunds`、`ledger`、`topups`、`order_changes`、`verifications`、`shipments`、`shipment_batches`、`integration_events`、`shipping_refund_batches`。另有 `label_printer_pairs`、`label_printers`、`label_print_jobs`、`errors`。首次调用自动创建（只有“已存在”算正常，其他失败写 `errors` 的 `scope=schema`、不写版本标记、1分钟后重试）。所有集合客户端 `read/write=false`、云存储公开读仅上传者可写，规则在 `security-rules/`，与 `common.COLLECTIONS` 由 `security-rules.test.js` 校验一一对应；新增集合时代码、规则文件、上线指南、`miniprogram/utils/db-check.js` 同步。店主可在店铺设置“检查数据库权限”从小程序端自检。金额均以分存储。
+集合：`users`、`categories`、`products`、`tables`、`groups`、`orders`、`settings`、`counters`、`payments`、`refunds`、`ledger`、`topups`、`order_changes`、`verifications`、`shipments`、`shipment_batches`、`integration_events`、`shipping_refund_batches`。另有 `label_printer_pairs`、`label_printers`、`label_print_jobs`、`errors`、`product_logs`（商品改价/改库存/下架留痕）。首次调用自动创建（只有“已存在”算正常，其他失败写 `errors` 的 `scope=schema`、不写版本标记、1分钟后重试）。所有集合客户端 `read/write=false`、云存储公开读仅上传者可写，规则在 `security-rules/`，与 `common.COLLECTIONS` 由 `security-rules.test.js` 校验一一对应；新增集合时代码、规则文件、上线指南、`miniprogram/utils/db-check.js` 同步。店主可在店铺设置“检查数据库权限”从小程序端自检。金额均以分存储。
 
 - 订单 `source=menu|group`，一级 `mode=dinein|takeout`，`fulfillment=dinein|pickup|courier|express`。保留旧 `type=dinein|pickup|delivery|mail|group` 读兼容；普通点单不能新建邮寄，历史订单继续处理。
 - 外卖菜单联合自取和跑腿可售商品，结算后端校验当前方式及各SKU可售性。跑腿默认5公里边界含5公里，费用由店主配置；普通超范围提示自取，团购可选已开放邮寄。
@@ -40,7 +40,7 @@
 - 未制作退商品自动返原库存；已制作/交付须验收可再售后返。退款和返库均幂等。订单、商品归档不删除资金或库存历史；订单可恢复。
 - 合包只限同用户、同团、同配送方式及同收件人姓名电话完整地址，先使用原openid分组再剥内部字段。已绑定运单或交寄的单不并入新包裹。原交易保留，店主/店员确认总应收邮费后由持久任务原路退多收差额。
 - 快递100 ORDERFIRST直接取号及打印，取号不等于交寄。原业务号幂等，未知结果先核对，复打用printOld。达达询价后建单，回调不直接信任业务状态，必须认证查单。
-- 核销凭证绑定唯一订单，取餐序号不是凭证。制作进度 queued/preparing/ready；核销与交寄记录操作者及时间。
+- 核销凭证绑定唯一订单，取餐序号不是凭证。制作进度 queued/preparing/ready；核销与交寄记录操作者及时间。店员写操作留痕（评审3 P2-3）：订单归档/恢复/手工发货写 `archivedBy`/`restoredBy`/`shippedBy`+`expressNoBy`，商品保存写 `updatedBy`/`createdBy`、下架写 `archivedBy`；改价、改库存、下架另写 `product_logs`（operator、at、规格、改前改后，事务内用 doc().set）。
 - 会员按净商品消费升级，退款减消费但保留已获等级。等额充值，整单余额或整单微信，补款单独选择；不用混合抵扣。充值本金退联系店主。
 - `ledger` 追加记录，余额调整必填原因，每日余额对账。充值及余额消费不能重复计营业额；实际微信结算余额在商户平台。
 

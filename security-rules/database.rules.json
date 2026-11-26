@@ -88,6 +88,10 @@
     "errors": {
       "read": false,
       "write": false
+    },
+    "product_logs": {
+      "read": false,
+      "write": false
     }
   }
 }
