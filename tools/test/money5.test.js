@@ -657,5 +657,9 @@ test('P2-1 回调送达标记：早期订单没有付款记录不算失败；付
   await api.main({ action: '__payNotify', orderNo: 'LEGACY-NO-PAYMENT', internalKey: KEY, callbackVia: 'bogus' });
   assert.equal(Object.values(store().errors || {}).filter((e) => e.scope === 'pay-notify').length, 1);
   assert.ok(Object.values(store().errors || {}).length >= before);
-  assert.equal(store().counters['pay-notify'].via, 'source', '评审5 P3-2：识别方式按平台调用链，不信事件里的 callbackVia');
+  assert.equal(
+    store().counters['pay-notify'].via,
+    'source',
+    '评审5 P3-2：识别方式按平台调用链，不信事件里的 callbackVia',
+  );
 });
