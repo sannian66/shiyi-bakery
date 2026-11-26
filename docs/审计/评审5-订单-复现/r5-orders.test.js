@@ -157,8 +157,8 @@ test('R5-P3-4 两张同团自取单分两天付款，领取当天取餐号相同
   assert.equal(b.pickupNo, a.pickupNo, '问题：同一天来取的两单取餐号都是 001');
 });
 
-// ---------- R5-P3-5 达达“已过期”状态无法识别 ----------
-test('R5-P3-5 达达查单返回 7（已过期）：运单停在等待骑手、只记错误，订单一直锁在配送中，首页无告警', async () => {
+// ---------- R5-P2-1 达达“已过期”状态无法识别 ----------
+test('R5-P2-1 达达查单返回 7（已过期）：运单停在等待骑手、只记错误，订单一直锁在配送中，首页无告警', async () => {
   E.shop.MCH_ID = '1900000000';
   E.shop.MOCK_PAY = false;
   await E.put('orders', 'c1o', {
@@ -237,6 +237,40 @@ test('R5-P3-7 领取开始前标记备好即推送“请到店出示核销码领
   const v = notify.valuesOf('ready', await E.read('orders', o._id), { shopName: '十一', address: '店' });
   assert.match(v.tip, /请到店出示核销码领取/);
   assert.doesNotMatch(v.tip, /\d{1,2}:\d{2}|月|日/, '问题：顾客按通知提前到店会被核销拒绝');
+});
+
+// ---------- R5-P3-8 同一请求号换了自取时间重提，静默返回旧单 ----------
+test('R5-P3-8 下单超时后顾客改了自取时间再提交（同一请求号）：返回原单、不报错，自取时间仍是旧的', async () => {
+  await E.put('users', 'alice', { role: 'customer' });
+  await E.put('settings', 'shop', { shopName: '十一', address: '店' });
+  await E.put('products', 'p', {
+    name: '卷',
+    onSale: true,
+    dinein: true,
+    pickup: true,
+    skus: [{ id: 's', name: '单个', price: 1000, stock: 30 }],
+  });
+  const payload = {
+    source: 'menu',
+    mode: 'takeout',
+    fulfillment: 'pickup',
+    items: [{ productId: 'p', skuId: 's', qty: 1 }],
+  };
+  const q = await orders.checkoutQuote('alice', payload);
+  const first = await orders.createOrder('alice', {
+    ...payload,
+    quoteToken: q.quoteToken,
+    requestId: 'same',
+    pickupTime: '18:00',
+  });
+  const again = await orders.createOrder('alice', {
+    ...payload,
+    quoteToken: q.quoteToken,
+    requestId: 'same',
+    pickupTime: '19:30',
+  });
+  assert.equal(again._id, first._id);
+  assert.equal(again.pickupTime, '18:00', '问题：顾客以为改成了 19:30，实际仍是 18:00，且没有任何提示');
 });
 
 // ---------- G-1 门禁：money4 用例依赖墙钟 ----------
