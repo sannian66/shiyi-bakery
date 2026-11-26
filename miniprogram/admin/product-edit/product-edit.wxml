@@ -49,7 +49,7 @@
       <text class="hand card-title">价格</text>
       <view class="row small">
         <text class="muted">多个规格</text>
-        <switch color="{{ui.ink}}" checked="{{multi}}" bindchange="toggleMulti" style="transform: scale(0.8)" />
+        <switch aria-label="多个规格" color="{{ui.ink}}" checked="{{multi}}" bindchange="toggleMulti" style="transform: scale(0.8)" />
       </view>
     </view>
     <view wx:for="{{skus}}" wx:key="index" class="sku">
@@ -79,23 +79,23 @@
   <view class="card">
     <view class="switch-row">
       <view><view>堂食可点</view><view class="field-tip">店里扫桌码能点到</view></view>
-      <switch color="{{ui.ink}}" checked="{{p.dinein}}" data-k="dinein" bindchange="onSwitch" />
+      <switch aria-label="堂食可点" color="{{ui.ink}}" checked="{{p.dinein}}" data-k="dinein" bindchange="onSwitch" />
     </view>
     <view class="switch-row">
       <view><view>可以自取</view><view class="field-tip">顾客先下单付款，晚点来店里拿</view></view>
-      <switch color="{{ui.ink}}" checked="{{p.pickup}}" data-k="pickup" bindchange="onSwitch" />
+      <switch aria-label="可以自取" color="{{ui.ink}}" checked="{{p.pickup}}" data-k="pickup" bindchange="onSwitch" />
     </view>
     <view class="switch-row">
       <view><view>可以外卖</view><view class="field-tip">出现在「外卖」菜单里，按收货距离算配送费</view></view>
-      <switch color="{{ui.ink}}" checked="{{p.delivery}}" data-k="delivery" bindchange="onSwitch" />
+      <switch aria-label="可以外卖" color="{{ui.ink}}" checked="{{p.delivery}}" data-k="delivery" bindchange="onSwitch" />
     </view>
     <view class="switch-row">
       <view><view>可以邮寄</view><view class="field-tip">主要给团购用；普通点单不再显示邮寄</view></view>
-      <switch color="{{ui.ink}}" checked="{{p.mail}}" data-k="mail" bindchange="onSwitch" />
+      <switch aria-label="可以邮寄" color="{{ui.ink}}" checked="{{p.mail}}" data-k="mail" bindchange="onSwitch" />
     </view>
     <view class="switch-row">
       <view><view>上架</view><view class="field-tip">关掉就暂时不卖，不会删除</view></view>
-      <switch color="{{ui.ink}}" checked="{{p.onSale}}" data-k="onSale" bindchange="onSwitch" />
+      <switch aria-label="上架" color="{{ui.ink}}" checked="{{p.onSale}}" data-k="onSale" bindchange="onSwitch" />
     </view>
     <view class="field">
       <text class="field-label">排序</text>

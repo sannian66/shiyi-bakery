@@ -19,7 +19,7 @@
       <view class="hand">快递100与云打印</view>
       <view class="switch-row">
         <text>启用自动面单</text>
-        <switch color="{{ui.ink}}" checked="{{config.kuaidi100.enabled}}" data-path="kuaidi100.enabled" bindchange="configSwitch" />
+        <switch aria-label="启用自动面单" color="{{ui.ink}}" checked="{{config.kuaidi100.enabled}}" data-path="kuaidi100.enabled" bindchange="configSwitch" />
       </view>
       <view class="field">
         <text class="field-label">接口授权码（key）</text>
@@ -43,19 +43,19 @@
       </view>
       <view class="field">
         <text class="field-label">寄件人姓名</text>
-        <input class="field-input" value="{{config.kuaidi100.sender.name}}" data-path="kuaidi100.sender.name" bindinput="configInput" />
+        <input aria-label="寄件人姓名" class="field-input" value="{{config.kuaidi100.sender.name}}" data-path="kuaidi100.sender.name" bindinput="configInput" />
       </view>
       <view class="field">
         <text class="field-label">寄件人电话</text>
-        <input type="number" class="field-input" value="{{config.kuaidi100.sender.phone}}" data-path="kuaidi100.sender.phone" bindinput="configInput" />
+        <input aria-label="寄件人电话" type="number" class="field-input" value="{{config.kuaidi100.sender.phone}}" data-path="kuaidi100.sender.phone" bindinput="configInput" />
       </view>
       <view class="field">
         <text class="field-label">寄件人完整地址</text>
-        <input class="field-input" value="{{config.kuaidi100.sender.address}}" data-path="kuaidi100.sender.address" bindinput="configInput" />
+        <input aria-label="寄件人完整地址" class="field-input" value="{{config.kuaidi100.sender.address}}" data-path="kuaidi100.sender.address" bindinput="configInput" />
       </view>
       <view class="switch-row">
         <text>订阅物流状态</text>
-        <switch color="{{ui.ink}}" checked="{{config.kuaidi100.trackingEnabled}}" data-path="kuaidi100.trackingEnabled" bindchange="configSwitch" />
+        <switch aria-label="订阅物流状态" color="{{ui.ink}}" checked="{{config.kuaidi100.trackingEnabled}}" data-path="kuaidi100.trackingEnabled" bindchange="configSwitch" />
       </view>
       <view class="field">
         <text class="field-label">物流订阅授权码（可与面单授权码相同）</text>
@@ -85,11 +85,11 @@
         </view>
         <view class="field">
           <text class="field-label">网点（有要求时填写）</text>
-          <input class="field-input" value="{{item.net}}" data-path="kuaidi100.carriers[{{index}}].net" bindinput="configInput" />
+          <input aria-label="网点（有要求时填写）" class="field-input" value="{{item.net}}" data-path="kuaidi100.carriers[{{index}}].net" bindinput="configInput" />
         </view>
         <view class="field">
           <text class="field-label">主单模板编号</text>
-          <input class="field-input" value="{{item.tempId}}" data-path="kuaidi100.carriers[{{index}}].tempId" bindinput="configInput" />
+          <input aria-label="主单模板编号" class="field-input" value="{{item.tempId}}" data-path="kuaidi100.carriers[{{index}}].tempId" bindinput="configInput" />
         </view>
         <view class="field">
           <text class="field-label">快递产品类型（有要求时填写）</text>
@@ -102,7 +102,7 @@
       <view class="hand">达达／京东秒送</view>
       <view class="switch-row">
         <text>启用跑腿发单</text>
-        <switch color="{{ui.ink}}" checked="{{config.dada.enabled}}" data-path="dada.enabled" bindchange="configSwitch" />
+        <switch aria-label="启用跑腿发单" color="{{ui.ink}}" checked="{{config.dada.enabled}}" data-path="dada.enabled" bindchange="configSwitch" />
       </view>
       <view class="field">
         <text class="field-label">应用Key</text>
@@ -114,11 +114,11 @@
       </view>
       <view class="field">
         <text class="field-label">商户编号（source_id）</text>
-        <input class="field-input" value="{{config.dada.sourceId}}" data-path="dada.sourceId" bindinput="configInput" />
+        <input aria-label="商户编号（source_id）" class="field-input" value="{{config.dada.sourceId}}" data-path="dada.sourceId" bindinput="configInput" />
       </view>
       <view class="field">
         <text class="field-label">门店编号（shop_no）</text>
-        <input class="field-input" value="{{config.dada.shopNo}}" data-path="dada.shopNo" bindinput="configInput" />
+        <input aria-label="门店编号（shop_no）" class="field-input" value="{{config.dada.shopNo}}" data-path="dada.shopNo" bindinput="configInput" />
       </view>
       <view class="field">
         <text class="field-label">订单回调地址</text>
@@ -126,11 +126,11 @@
       </view>
       <view class="field">
         <text class="field-label">每单默认重量（公斤）</text>
-        <input type="digit" class="field-input" value="{{config.dada.defaultWeightKg}}" data-path="dada.defaultWeightKg" bindinput="configInput" />
+        <input aria-label="每单默认重量（公斤）" type="digit" class="field-input" value="{{config.dada.defaultWeightKg}}" data-path="dada.defaultWeightKg" bindinput="configInput" />
       </view>
       <view class="field">
         <text class="field-label">配送品类编号（选填）</text>
-        <input type="number" class="field-input" value="{{config.dada.cargoType}}" data-path="dada.cargoType" bindinput="configInput" />
+        <input aria-label="配送品类编号（选填）" type="number" class="field-input" value="{{config.dada.cargoType}}" data-path="dada.cargoType" bindinput="configInput" />
       </view>
       <picker range="{{environments}}" value="{{config.dada.environment === 'sandbox' ? 1 : 0}}" bindchange="setEnvironment">
         <view class="field-input">{{config.dada.environment === 'sandbox' ? '测试商户环境' : '正式商户环境'}} ›</view>

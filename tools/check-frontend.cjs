@@ -1658,6 +1658,12 @@ await test('资金异常提醒（评审3 P2-2）：配置了模板时店主首�
   const he = harness(), e = he.page('admin/product-edit/product-edit'); let n = []; he.wx.showModal = (r) => n.push(r);
   e.newCategory(); e.newCategory(); assert.equal(n.length, 1, '新建分类只弹一个框');
  });
+ /* UI6_TESTS_START 评审4-UI 门禁 */
+ const gates = require('./frontend-gates.cjs');
+ await test('UI6 P3-7 所有输入框都有读屏名称（aria-label 或 placeholder）', () => {
+  assert.deepEqual(gates.unlabeledInputs(), [], '这些输入框没有读屏名称');
+ });
+ /* UI6_TESTS_END */
  /* UI5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

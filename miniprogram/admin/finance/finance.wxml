@@ -15,7 +15,7 @@
       <picker mode="date" value="{{toDate}}" data-k="toDate" bindchange="onDate"><view class="picker-box">{{toDate || '结束日期'}}</view></picker>
       <text class="op" bindtap="clearDates" hover-class="tap-dim" aria-role="button">全部</text>
     </view>
-    <view class="switch-row"><text>包含模拟测试流水</text><switch color="{{ui.ink}}" checked="{{includeMock}}" bindchange="toggleMock" /></view>
+    <view class="switch-row"><text>包含模拟测试流水</text><switch aria-label="包含模拟测试流水" color="{{ui.ink}}" checked="{{includeMock}}" bindchange="toggleMock" /></view>
   </view>
   <!-- 加载中 / 失败 / 已加载三态（第三轮 UI P2）：没拿到流水时不显示 ¥0 汇总和“没有流水”空态 -->
   <view wx:if="{{!loaded && !error}}" class="state-loading" aria-label="正在加载"><view class="skel skel-card short"></view><view class="skel skel-card"></view></view>
