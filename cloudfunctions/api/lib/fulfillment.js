@@ -51,7 +51,7 @@ const STATUS_TEXT = {
 };
 
 // 店员/店主判断统一在 lib/auth.js（评审2 P2-8）。
-const { requireAdmin, requireOwner } = require('./auth');
+const { requireAdmin, requireOwner, isAdmin } = require('./auth');
 // 事务内读文档统一走 common.txGet：只有「不存在」当 null，网络等异常让事务失败（C12）。
 const txDoc = txGet;
 function assertPaid(o) {
@@ -418,8 +418,8 @@ async function verifyOrder(openid, { code }) {
 }
 async function verificationQrcode(openid, { id }) {
   const old = await getDoc('orders', id);
-  if (!old) bad('订单不存在');
-  if (old.openid !== openid) await requireAdmin(openid);
+  // 评审5 P3-4：别人的订单与不存在统一提示“订单不存在”，不能拿来探测订单号
+  if (!old || (old.openid !== openid && !(await isAdmin(openid)))) bad('订单不存在');
   if (!['paid', 'completed'].includes(old.status) || !['dinein', 'pickup'].includes(fulfillmentOf(old)))
     bad('只有已付款的到店订单有核销码');
   let code = old.verificationCode;

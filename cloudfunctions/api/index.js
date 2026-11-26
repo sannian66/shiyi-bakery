@@ -415,6 +415,7 @@ function assertRequestId(action, params) {
 // 传对象/数组会被云数据库当成嵌套字段匹配或操作符，入口统一拒绝，各函数里仍按需 str()/int() 截断。
 const SCALAR_PARAMS = [
   'id',
+  'mode', // 评审5 P3-6
   'orderId',
   'groupId',
   'productId',

@@ -208,7 +208,7 @@ test('评审4 P3-6：uploadImage 只下载临时 CDN 的腾讯域名，任意 ht
   } finally {
     media.fetchRemote = orig;
   }
-  assert.equal(media.allowedRemote('https://x.myqcloud.com:443/a'), 'https://x.myqcloud.com/a');
+  assert.equal(media.allowedRemote('https://tmp.vweixinf.tc.qq.com:443/a'), 'https://tmp.vweixinf.tc.qq.com/a');
 });
 
 test('评审4 P3-6：DNS 解析到内网/回环/链路本地地址时拒绝连接（防解析到内网）', async () => {

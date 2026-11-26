@@ -60,6 +60,7 @@ module.exports = {
   ensureLegacyPayment: paymentDocs.ensureLegacyPayment,
   markPaymentPaid: payments.markPaymentPaid,
   verifyPayment: payments.verifyPayment,
+  verifyPaymentForClient: payments.verifyPaymentForClient,
   payRecord: payments.payRecord,
   payOrder: payments.payOrder,
   wallet: topups.wallet,

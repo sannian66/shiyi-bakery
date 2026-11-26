@@ -591,7 +591,8 @@ const payOrder = (openid, params, ctx) => finance().payOrder(openid, params, ctx
 async function confirmPay(openid, { id }) {
   const o = await getDoc('orders', id);
   if (!o || o.openid !== openid) bad('订单不存在');
-  if (o.status === 'unpaid' && !pay.isMock()) await verifyAndMarkPaid(o.currentPaymentId || o.orderNo);
+  // 评审5 P3-5：顾客触发的查单有节流（同一付款单8秒内只查一次微信）
+  if (o.status === 'unpaid' && !pay.isMock()) await finance().verifyPaymentForClient(o.currentPaymentId || o.orderNo);
   return orderDetail(openid, { id });
 }
 async function cancelOrder(openid, { id }) {
