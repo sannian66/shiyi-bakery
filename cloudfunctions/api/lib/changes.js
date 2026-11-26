@@ -233,6 +233,7 @@ async function cancelOrderChange(operator, { id }, system = false) {
   return { ok: true };
 }
 const CHANGE_RETRY_MS = 5 * 60e3;
+const WECHAT_STEP_MS = () => pay.PAY_TIMEOUT_MS || 8e3; // 与 finance 超时取消同一估算
 const REFUNDING_CHECK_MS = 10 * 60e3; // 退差价发起 10 分钟后仍是 refunding 才去核对（正常流程几秒内完成）
 const CHANGE_RETRY_MAX_MS = 2 * 3600e3;
 /** 生效失败的退避：5 分钟起翻倍，最长 2 小时；连续失败次数落库供首页告警。 */
@@ -277,6 +278,9 @@ async function maintenance({ deadline } = {}) {
     _.or([{ nextCheckAt: _.exists(false) }, { nextCheckAt: _.lte(t) }])])).orderBy('expireAt', 'asc').limit(20).get();
   for (const c of list.data) {
     if (!timeLeft()) break;
+    // O5-P3-4：已发起微信补款的单撤销前要查单+关单（最坏 2×8 秒），剩余时间不够就留给下一轮，不让维护超出 60 秒被杀。
+    const payment = c.paymentId ? await getDoc('payments', c.paymentId) : null;
+    if (payment && finance.paymentMayExist(payment) && deadline && deadline - now() < 2 * WECHAT_STEP_MS()) break;
     try { await cancelOrderChange('system', { id: c._id }, true); cancelled++; } catch (e) {
       // 已付款或平台暂不可查：保留库存与履约锁，稍后再核对。
       deferred++; await logError('change-cancel', c._id, e);

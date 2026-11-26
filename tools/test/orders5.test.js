@@ -203,3 +203,26 @@ test('O5-P3-1 团购改单改成空（整单退）生效后参团人数照常减
   assert.equal(store().orders[o._id].status, 'refunded');
   assert.equal(store().groups.g.joined, 0);
 });
+
+// ---------- P3-4 超时改单撤销给微信查单/关单预留时间 ----------
+test('O5-P3-4 超时补款单撤销：剩余时间不够查单+关单（2×8 秒）就留给下一轮，时间够再撤销', async () => {
+  shop.MCH_ID = 'merchant'; shop.MOCK_PAY = false;
+  try {
+    mock.__state.openid = 'alice';
+    const p = { source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [{ productId: 'p', skuId: 's', qty: 1 }] };
+    const o = await orders.createOrder('alice', { ...p, quoteToken: (await orders.checkoutQuote('alice', p)).quoteToken });
+    await finance.payOrder('alice', { id: o._id }); mock.__state.paidOrders.add(o._id); await finance.verifyPayment(o._id);
+    const c = await previewAndCreate('boss', { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 2 }], requestId: 'add' });
+    assert.equal(c.status, 'awaiting_payment');
+    await changes.payChange('alice', { id: c._id }); // 顾客发起了微信补款但没付
+    clock += 16 * 60e3;
+    const queries = mock.__state.queryCalls.length;
+    let r = await changes.maintenance({ deadline: clock + 10e3 });
+    assert.equal(r.changesCancelled, 0);
+    assert.equal(store().order_changes[c._id].status, 'awaiting_payment');
+    assert.equal(mock.__state.queryCalls.length, queries, '时间不够时不发起微信查单');
+    r = await changes.maintenance({ deadline: clock + 20e3 });
+    assert.equal(r.changesCancelled, 1);
+    assert.equal(store().order_changes[c._id].status, 'cancelled');
+  } finally { shop.MCH_ID = ''; shop.MOCK_PAY = true; }
+});
