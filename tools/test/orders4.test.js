@@ -224,3 +224,42 @@ test('O4-P2 定时维护在自动补货之后续跑未完成的手动补货', as
   assert.equal(stockNow(), 10);
   assert.equal(store().counters['manual-restock'].done, true);
 });
+
+// ---------- O4-P2 改团领取/发货时间同步到已下单订单 ----------
+test('O4-P2 改团领取时间：同步到该团未付款/已付款订单并标记供顾客提示，已完成的不动；单独延长过的取较晚截止', async () => {
+  const fulfillment = require(path.join(API_DIR, 'lib/fulfillment.js'));
+  const H = 3600e3, start = clock + H, end = clock + 3 * H;
+  const g = await catalog.saveGroup({ group: { title: '周末团', startAt: clock - H, endAt: clock + 2 * H, allowedFulfillments: ['pickup', 'express'], pickupStartAt: start, pickupEndAt: end,
+    items: [{ productId: 'p', skuId: 's', price: 1000, stock: 20 }] }, requestId: 'g1' });
+  const line = { lineId: 'p:s', productId: 'p', skuId: 's', name: '卷', price: 1000, qty: 1, refundedQty: 0 };
+  const base = { openid: 'alice', source: 'group', groupId: g._id, fulfillment: 'pickup', mode: 'takeout', items: [line], pickupStartAt: start, pickupEndAt: end, mock: true, transactionId: 'MOCK' };
+  await put('orders', 'o1', { ...base, status: 'paid' });
+  await put('orders', 'o2', { ...base, status: 'unpaid' });
+  await put('orders', 'o3', { ...base, status: 'completed' });
+  await put('orders', 'o4', { ...base, status: 'paid', pickupExtendedUntil: clock + 10 * H });
+  await put('orders', 'o5', { ...base, groupId: 'other', status: 'paid' });
+  const saved = { ...store().groups[g._id], _id: g._id };
+  // 只改说明：时间没变，不同步
+  let r = await catalog.saveGroup({ group: { ...saved, description: '改说明' } });
+  assert.deepEqual(r.timesChanged, []);
+  assert.ok(!store().orders.o1.groupTimesChangedAt);
+  // 领取截止从 3 小时后改到 5 小时后、发货时间新增
+  r = await catalog.saveGroup({ group: { ...saved, pickupEndAt: clock + 5 * H, shipAt: clock + 6 * H } });
+  assert.deepEqual(r.timesChanged.sort(), ['pickupEndAt', 'shipAt']);
+  assert.equal(r.syncedOrders, 3, 'o1、o2、o4');
+  assert.equal(store().orders.o1.pickupEndAt, clock + 5 * H);
+  assert.equal(store().orders.o2.shipAt, clock + 6 * H);
+  assert.equal(store().orders.o3.pickupEndAt, end, '已完成的订单不改');
+  assert.equal(store().orders.o5.pickupEndAt, end, '别的团不改');
+  const shown = orders.customerOrder({ _id: 'o1', ...store().orders.o1 });
+  assert.equal(shown.groupTimesChangedAt, clock);
+  assert.equal(shown.pickupEndAt, clock + 5 * H);
+  // o4 单独延长到 10 小时后：有效截止仍是 10 小时后，不能"延长"到更早
+  await assert.rejects(fulfillment.extendPickup('boss', { id: 'o4', until: clock + 8 * H }), /晚于原领取截止/);
+  // o1 有效截止是新的 5 小时后：延长到 4 小时后被拒，6 小时后可以
+  await assert.rejects(fulfillment.extendPickup('boss', { id: 'o1', until: clock + 4 * H }), /晚于原领取截止/);
+  await fulfillment.extendPickup('boss', { id: 'o1', until: clock + 6 * H });
+  // 再把团截止改到 8 小时后：o1 单独延长到 6 小时，同步后有效截止取较晚的 8 小时
+  await catalog.saveGroup({ group: { ...saved, pickupEndAt: clock + 8 * H, shipAt: clock + 6 * H } });
+  await assert.rejects(fulfillment.extendPickup('boss', { id: 'o1', until: clock + 7 * H }), /晚于原领取截止/);
+});

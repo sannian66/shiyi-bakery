@@ -8,6 +8,13 @@ const hm = (d) => cnHM(d.getTime());
 const toTs = (date, t) => cnTs(date, t);
 const DAY = 86400e3;
 
+/** O4-P2：改了领取/发货时间时，告诉店员已同步到多少张订单，并提醒另行通知顾客（不会自动发订阅消息） */
+function savedText(res) {
+  if (!res || !res.timesChanged || !res.timesChanged.length) return '回到列表后可以把团分享到微信群';
+  const n = res.syncedOrders || 0;
+  return n ? `领取/发货时间已改，已同步到 ${n} 张未完成订单，顾客订单页会显示新时间。小程序不会自动发消息，请在群里或电话通知已下单的顾客。`
+    : '领取/发货时间已改，目前还没有未完成的订单需要同步。';
+}
 Page({
   data: {
     id: '',
@@ -134,9 +141,9 @@ Page({
     this.saving = true;
     this.setData({ saving: true });
     try {
-      await api.call('saveGroup', id ? { group } : { group, requestId: this.createRequestId }, { loading: '保存中' });
+      const res = await api.call('saveGroup', id ? { group } : { group, requestId: this.createRequestId }, { loading: '保存中' });
       wx.showModal({
-        title: id ? '已保存' : '开团成功', content: '回到列表后可以把团分享到微信群', showCancel: false,
+        title: id ? '已保存' : '开团成功', showCancel: false, content: savedText(res),
         success: () => wx.navigateBack(),
       });
     } catch (e) {

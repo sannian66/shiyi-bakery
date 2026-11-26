@@ -400,7 +400,7 @@ async function serveOrder({ id, reason }, operator) {
     if (sourceOf(o) === 'group' && fulfillmentOf(o) === 'dinein' && !o.verificationAt) bad('预约堂食请先到店核销');
     if (o.schemaVersion === 3 && fulfillmentOf(o) === 'pickup' && !o.readyAt) bad('请先备好商品再核销取走');
     // P3-5：领取窗口与扫码核销一致，过期须先延长领取时间或退款，店员“取走”不能绕过。
-    const endAt = Number(o.pickupExtendedUntil || o.pickupEndAt) || 0;
+    const endAt = Math.max(Number(o.pickupExtendedUntil) || 0, Number(o.pickupEndAt) || 0); // O4-P2：改团同步后取较晚者
     if (endAt && now() > endAt) bad('已经超过约定的领取时间，请先延长领取时间或退款');
     original = o;
     await tx.collection('orders').doc(id).update({ data: { status: 'completed', finishedAt: now(),

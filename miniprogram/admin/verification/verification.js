@@ -38,7 +38,7 @@ Page({
   async load() {
     try {
       const r = await api.call('fulfillmentOrders', {}, { silent: true });
-      this.setData({ orders: (r.orders || []).filter((o) => o.status === 'paid' && !o.verificationAt && ['dinein', 'pickup'].includes(o.fulfillment || o.type)).map((o) => ({ ...displayOrder(o), windowText: o.pickupStartAt || o.pickupEndAt ? `${o.pickupStartAt ? time(o.pickupStartAt) : '现在'} — ${o.pickupExtendedUntil || o.pickupEndAt ? time(o.pickupExtendedUntil || o.pickupEndAt) : '未设截止'}` : '' })), loading: false });
+      this.setData({ orders: (r.orders || []).filter((o) => o.status === 'paid' && !o.verificationAt && ['dinein', 'pickup'].includes(o.fulfillment || o.type)).map((o) => ({ ...displayOrder(o), windowText: o.pickupStartAt || o.pickupEndAt ? `${o.pickupStartAt ? time(o.pickupStartAt) : '现在'} — ${o.pickupExtendedUntil || o.pickupEndAt ? time(Math.max(o.pickupExtendedUntil || 0, o.pickupEndAt || 0)) : '未设截止'}` : '' })), loading: false });
     } catch (e) { this.setData({ loading: false, error: e.message }); }
   },
   inputCode(e) { this.setData({ code: e.detail.value, preview: null, error: '', extendOpen: false }); },

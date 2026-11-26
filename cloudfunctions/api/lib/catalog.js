@@ -595,7 +595,7 @@ async function saveGroup({ group, requestId }) {
     items, closed: g.closed === undefined ? !!(old && old.closed) : !!g.closed, updatedAt: now(), schemaVersion: 3, // P3-7：没传沿用原值
   };
   if (old) {
-    await txn(async (tx) => {
+    const before = await txn(async (tx) => {
       const current = await txGet(tx, 'groups', g._id);
       if (!current) bad('团购不存在或已删除，请刷新');
       if ((current.items || []).some((i) => i.sold > 0 && !chosenKeys.has(i.productId + '|' + i.skuId))) bad('已有订单的团购商品不能移除');
@@ -605,8 +605,9 @@ async function saveGroup({ group, requestId }) {
         return { ...i, sold, stock: i.stock == null ? null : Math.max(i.stock, sold) };
       });
       await tx.collection('groups').doc(g._id).update({ data: { ...data, items: next } });
+      return current;
     });
-    return { _id: g._id };
+    return { _id: g._id, ...await syncGroupOrderTimes(g._id, before, data) };
   }
   if (!str(requestId, 100)) { const r = await C('groups').add({ data: { ...data, joined: 0, createdAt: now() } }); return { _id: r._id }; }
   const id = requestDocId('G', requestId);
@@ -615,6 +616,21 @@ async function saveGroup({ group, requestId }) {
     await tx.collection('groups').doc(id).set({ data: { ...data, joined: 0, createdAt: now(), requestId: str(requestId, 100) } });
     return { _id: id };
   });
+}
+
+/**
+ * O4-P2：改团时领取时间或发货时间变了，把新时间同步到该团未付款/已付款未完成的订单（订单下单时存的是快照），
+ * 并记 groupTimesChangedAt 供顾客订单页提示；店员单独延长过的领取截止（pickupExtendedUntil）不受影响，
+ * 有效截止取两者较晚者。订阅消息需要单独模板与顾客授权，这里不发，由前端提示店员通知顾客。
+ */
+const GROUP_TIME_FIELDS = ['pickupStartAt', 'pickupEndAt', 'shipAt'];
+async function syncGroupOrderTimes(groupId, before, data) {
+  const changed = GROUP_TIME_FIELDS.filter((k) => int(before && before[k]) !== int(data[k]));
+  if (!changed.length) return { timesChanged: [], syncedOrders: 0 };
+  const patch = { groupTimesChangedAt: now(), groupTimesChanged: changed };
+  for (const k of changed) patch[k] = int(data[k]);
+  const r = await C('orders').where({ groupId, status: _.in(['unpaid', 'paid']) }).update({ data: patch });
+  return { timesChanged: changed, syncedOrders: int(r && r.stats && r.stats.updated) };
 }
 
 async function closeGroup({ id, closed }) {

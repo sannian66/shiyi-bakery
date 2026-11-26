@@ -84,6 +84,13 @@ function statusText(o) {
   return STATUS[o.status] || '处理中';
 }
 const TYPE = { dinein: '堂食', pickup: '自取', delivery: '外卖', mail: '邮寄', group: '团购' };
+/** O4-P2：有效截止取订单截止（改团会同步）与店员单独延长的较晚者 */
+function pickupTimeText(o, fulfillment) {
+  if (o.pickupStartAt) return time(o.pickupStartAt) + ' — ' + time(Math.max(o.pickupEndAt || 0, o.pickupExtendedUntil || 0));
+  if (fulfillment !== 'pickup') return '';
+  return o.pickupTime ? o.pickupTime + ' 来取' : '尽快来取';
+}
+const timesChangedText = (o) => (o.groupTimesChangedAt && ['unpaid', 'paid'].includes(o.status) ? '店铺在 ' + time(o.groupTimesChangedAt) + ' 调整了领取/发货时间，请以上面的新时间为准' : '');
 function decorateOrder(o) {
   const items = o.items || [];
   const fulfillment = fulfillmentOf(o);
@@ -96,7 +103,7 @@ function decorateOrder(o) {
     inStore: fulfillment === 'dinein' || fulfillment === 'pickup',
     preparationText: PREPARATION[o.preparationStatus] || (o.readyAt ? '已备好' : '待制作'),
     locked: !!(o.financialLock || o.pendingRefundId || o.pendingChangeId || o.changeLock || o.activeChangeId || (pending && !['applied', 'completed', 'cancelled', 'expired', 'rejected'].includes(pending.status))),
-    pickupTimeText: o.pickupStartAt ? time(o.pickupStartAt) + ' — ' + time(o.pickupEndAt) : fulfillment === 'pickup' ? o.pickupTime ? o.pickupTime + ' 来取' : '尽快来取' : '',
+    pickupTimeText: pickupTimeText(o, fulfillment), timesChangedText: timesChangedText(o),
     count, createdText: time(o.createdAt), paidText: time(o.paidAt), shippedText: time(o.shippedAt),
     addressText: o.address ? `${o.address.province || ''}${o.address.city || ''}${o.address.district || ''} ${o.address.detail || ''}` : '',
   };

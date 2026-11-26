@@ -175,10 +175,12 @@ async function orderForCode(code) {
   if (r.data.length !== 1) bad('核销码不存在或无法唯一识别');
   return r.data[0];
 }
+/** O4-P2：有效领取截止 = 订单（随改团同步）截止与店员单独延长的较晚者；旧单没有快照时用团上的。 */
+const pickupDeadline = (o, group) => Math.max(int(o.pickupExtendedUntil), int(o.pickupEndAt || group && group.pickupEndAt));
 async function verificationCheck(o, group) {
   if (group === undefined) group = o.groupId ? await getDoc('groups', o.groupId) : null;
   const f = fulfillmentOf(o);
-  const startAt = int(o.pickupStartAt || group && group.pickupStartAt), endAt = int(o.pickupExtendedUntil || o.pickupEndAt || group && group.pickupEndAt);
+  const startAt = int(o.pickupStartAt || group && group.pickupStartAt), endAt = pickupDeadline(o, group);
   let reason = '';
   if (o.status !== 'paid' || !remaining(o).length) reason = '订单未付款、已退款或已结束';
   else if (isMockOrder(o) && !require('./pay').isMock()) reason = '模拟付款订单不能在正式环境核销';
@@ -244,7 +246,7 @@ async function extendPickup(openid, { id, until }) {
     const o = await txDoc(tx, 'orders', id); assertPaid(o);
     if (!['pickup', 'dinein'].includes(fulfillmentOf(o)) || o.verificationAt) bad('这单不能延长核销时间');
     const group = o.groupId ? await txDoc(tx, 'groups', o.groupId) : null;
-    if (end <= int(o.pickupExtendedUntil || o.pickupEndAt || group && group.pickupEndAt)) bad('请选择晚于原领取截止时间的日期和时间');
+    if (end <= pickupDeadline(o, group)) bad('请选择晚于原领取截止时间的日期和时间');
     const data = { pickupExtendedUntil: end, pickupExtendedBy: openid, pickupExtendedAt: now() }; await tx.collection('orders').doc(id).update({ data }); return { ...o, ...data };
   });
   return { ok: true, order: o };

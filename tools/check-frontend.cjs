@@ -1002,6 +1002,23 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   n.api(async () => ({ products: 3, skus: 3 })); q.restock(); await new Promise((r) => setTimeout(r, 0));
   assert.ok(n.events.some((x) => x[0] === 'toast' && /已补货 3 个商品/.test(x[1].title)));
  });
+ await test('O4-P2 改团同步领取时间：保存后告诉店员同步了几张订单并提醒通知顾客；顾客订单页显示调整提示、截止取较晚者', async () => {
+  const h = harness(), p = h.page('admin/group-edit/group-edit'); const modals = [];
+  const show = h.wx.showModal; h.wx.showModal = (r) => { modals.push(r); };
+  h.api(async () => ({ _id: 'G1', timesChanged: ['pickupEndAt'], syncedOrders: 4 }));
+  p.setData({ g: { title: '团', description: '', cover: '', shipNote: '', freeShipping: false, allowedFulfillments: ['express'], defaultCarrier: '' },
+    items: [{ productId: 'p', skuId: 's', name: '可颂', price: '10', stock: '' }], startDate: '2026-11-26', startTime: '08:00', endDate: '2026-11-27', endTime: '08:00',
+    closed: false, blocks: [], pickupDate: '', pickupStartTime: '', pickupEndTime: '', shipDate: '', shipTime: '', loaded: true, id: 'G1' });
+  await p.save(); h.wx.showModal = show;
+  assert.ok(modals.some((m) => /已同步到 4 张未完成订单/.test(m.content) && /通知已下单的顾客/.test(m.content)));
+  const util = h.load(path.join(ROOT, 'utils/util.js'));
+  const o = util.decorateOrder({ status: 'paid', fulfillment: 'pickup', source: 'group', items: [], pickupStartAt: 1, pickupEndAt: 2000, pickupExtendedUntil: 5000, groupTimesChangedAt: 100 });
+  assert.equal(o.pickupTimeText, util.time(1) + ' — ' + util.time(5000));
+  assert.ok(/调整了领取\/发货时间/.test(o.timesChangedText));
+  assert.equal(util.decorateOrder({ status: 'completed', items: [], groupTimesChangedAt: 100 }).timesChangedText, '', '已完成的订单不再提示');
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/order/order.wxml'), 'utf8');
+  assert.ok(/wx:if="\{\{o\.timesChangedText\}\}"/.test(wxml));
+ });
  /* ORDERS4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
