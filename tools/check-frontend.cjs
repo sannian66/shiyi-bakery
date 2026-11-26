@@ -98,7 +98,8 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.equal(p.data.heroProducts.length, 0);
   const template = fs.readFileSync(path.join(ROOT, 'pages/index/index.wxml'), 'utf8');
   assert.ok(template.includes('wx:if="{{heroProducts.length}}"'));
-  for (const attribute of ['circular', 'autoplay', 'indicator-dots']) assert.ok(template.includes(attribute + '="{{heroProducts.length > 1}}"'));
+  for (const attribute of ['circular', 'indicator-dots']) assert.ok(template.includes(attribute + '="{{heroProducts.length > 1}}"'));
+  assert.ok(template.includes('autoplay="{{heroAutoplay && heroProducts.length > 1}}"'), '单项不轮换；触摸后停（UI5 P3-6）');
   assert.ok(template.indexOf('feature-swiper') < template.indexOf('正在开团'));
  });
  await test('旧云端特色商品按旧主打优先去重，缺主打时使用今日商品', async () => {
@@ -1369,6 +1370,32 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.equal(h.calls.find((c) => c.action === 'adjustBalance').params.delta, 2000);
   const wxml = fs.readFileSync(path.join(ROOT, 'admin/finance/finance.wxml'), 'utf8');
   assert.ok(/class="op\{\{busy \? ' is-busy' : ''\}\}" bindtap="adjust"/.test(wxml), '调整余额入口处理中置灰');
+ });
+ await test('UI5 P2-4 首页首屏：特色商品到达前占同高骨架，到达后无商品才收起；上次内容缓存先显示；失败收起骨架给重试；触摸轮播后停自动轮播', async () => {
+  const hero = { _id: 'h1', name: '可颂', dinein: true, images: ['a.jpg'], skus: [{ price: 1200, stock: null }] };
+  const h = harness(), p = h.page('pages/index/index'), gate = defer();
+  h.api(() => gate.promise.then(() => ({ heroProducts: [hero], featured: [], groups: [{ _id: 'g1', title: '团', startAt: 0, endAt: Date.now() + 9e6, items: [] }] })));
+  p.onLoad(); assert.equal(p.data.homeLoaded, false, '首次加载中显示骨架');
+  const loading = p.load(); assert.equal(p.data.homeLoaded, false); gate.resolve(); await loading;
+  assert.equal(p.data.homeLoaded, true); assert.equal(p.data.heroProducts.length, 1);
+  const cached = h.storage.get('home_cache_v1'); assert.ok(cached && cached.heroProducts.length === 1, '成功后缓存首页内容');
+  // 再次打开：先用缓存渲染，布局不跳
+  const h2 = harness(), q = h2.page('pages/index/index'); h2.storage.set('home_cache_v1', cached); h2.api(() => new Promise(() => {}));
+  q.onLoad(); assert.equal(q.data.homeLoaded, true); eq(q.data.heroProducts.map((x) => x._id), ['h1']); assert.equal(q.data.groups.length, 1);
+  // 没有特色商品：收起骨架
+  const h3 = harness(), r = h3.page('pages/index/index'); h3.api(async () => ({ heroProducts: [], featured: [], groups: [] })); r.onLoad(); await r.load();
+  assert.equal(r.data.homeLoaded, true); assert.equal(r.data.heroProducts.length, 0);
+  // 失败且没有内容：收起骨架，显示重试
+  const h4 = harness(), s = h4.page('pages/index/index'); h4.api(async () => { throw new Error('net'); }); s.onLoad(); await s.load();
+  assert.equal(s.data.homeLoaded, true); assert.equal(s.data.homeError, true);
+  // 触摸后停止自动轮播（P3-6）
+  assert.equal(p.data.heroAutoplay, true); p.pauseHero(); assert.equal(p.data.heroAutoplay, false);
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/index/index.wxml'), 'utf8'), wxss = fs.readFileSync(path.join(ROOT, 'pages/index/index.wxss'), 'utf8');
+  assert.ok(/<view wx:if="\{\{!homeLoaded\}\}" class="feature-skel"[^>]*aria-hidden="true"/.test(wxml), '首屏骨架');
+  assert.ok(wxml.indexOf('feature-skel') < wxml.indexOf('class="doors"'));
+  const skelH = (wxss.match(/\.feature-skel \{[^}]*height: (\d+)rpx/) || [])[1], swiperH = (wxss.match(/\.feature-swiper \{[^}]*height: (\d+)rpx/) || [])[1];
+  assert.ok(skelH && swiperH && Number(skelH) >= Number(swiperH), '骨架不矮于轮播');
+  assert.ok(/bindtouchstart="pauseHero"/.test(wxml));
  });
  /* UI5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}

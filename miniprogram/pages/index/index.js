@@ -4,6 +4,7 @@ const cart = require('../../utils/cart');
 const { countdown, cnParts, navigate } = require('../../utils/util');
 const { lowest } = require('../../utils/price-range');
 
+const HOME_CACHE = 'home_cache_v1';
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 const groupClock = (g, t) => ({ state: t < g.startAt ? 'upcoming' : t >= g.endAt ? 'ended' : 'active', cd: t < g.startAt ? countdown(g.startAt - t) : countdown(g.endAt - t) });
 /** 只返回有变化的路径，例如 { 'groups[0].cd': '03:12' }；没有变化返回 null */
@@ -29,6 +30,8 @@ Page({
     groups: [],
     dateText: '',
     homeError: false,
+    homeLoaded: false,
+    heroAutoplay: true,
   },
 
   onLoad() {
@@ -40,6 +43,9 @@ Page({
       capsuleInset: capsule && capsule.left > 0 && windowWidth ? windowWidth - capsule.left + 12 : 100,
       dateText: `${d.m} 月 ${d.d} 日 · 星期${WEEK[d.wd]}`,
     });
+    // 先用上次的首页内容渲染（评审3-UI P2-4）：特色商品和开团不再晚到后把两扇门推下去；随后静默刷新
+    const cached = wx.getStorageSync(HOME_CACHE);
+    if (cached && typeof cached === 'object') { try { this.apply(cached); } catch (e) { console.warn('home cache', e); } }
   },
 
   async onShow() {
@@ -66,30 +72,39 @@ Page({
   async load() {
     try {
       const r = await api.call('home', {}, { silent: true });
-      this.groupsRaw = (r.groups || []).map((g) => {
-        const lo = lowest(g.items);
-        return { ...g, fromPrice: lo.price, fromOrigin: lo.origin, priceVaries: lo.varies };
-      });
-      // “起”价统一取可售规格最低价（评审2-UI #5）
-      const featured = (r.featured || []).map((p) => { const lo = lowest(p.skus); return { ...p, fromPrice: lo.price, priceVaries: lo.varies }; });
-      const candidates = Array.isArray(r.heroProducts) ? r.heroProducts : [r.heroProduct].concat(featured);
-      const seen = new Set(), heroProducts = [];
-      candidates.forEach((p) => {
-        if (!p || !p._id || seen.has(p._id) || p.archived || p.deleted || p.onSale === false || !(p.dinein || p.pickup || p.delivery)) return;
-        const skus = (p.skus || []).filter((s) => !s.archived && (s.stock == null || s.stock > 0) && Number.isFinite(Number(s.price)) && Number(s.price) >= 0);
-        if (!skus.length) return;
-        seen.add(p._id);
-        heroProducts.push({ ...p, heroImage: (p.images || [])[0] || '', displayPrice: skus.reduce((price, s) => Math.min(price, Number(s.price)), Infinity), priceFrom: skus.length > 1 });
-      });
-      const currentId = (this.data.heroProducts[this.data.heroIndex] || {})._id;
-      const t = Date.now();
-      // 团列表只在加载时整体提交一次，之后每秒只改变化的倒计时字段
-      this.setData({ homeError: false, featured, heroProducts, heroIndex: Math.max(0, heroProducts.findIndex((p) => p._id === currentId)), groups: this.groupsRaw.map((g) => ({ ...g, ...groupClock(g, t) })) });
+      this.apply(r);
+      wx.setStorageSync(HOME_CACHE, { heroProducts: r.heroProducts, heroProduct: r.heroProduct, featured: r.featured, groups: r.groups });
     } catch (e) {
-      // 失败不再静默（RU3）：已有内容时保留，只在门下方给一行可点的重试
-      this.setData({ homeError: true });
+      // 失败不再静默（RU3）：已有内容时保留，只在门下方给一行可点的重试；没有内容时收起骨架
+      this.setData({ homeError: true, homeLoaded: true });
     }
   },
+
+  /** 把 home 接口结果（或缓存）整理成页面数据 */
+  apply(r) {
+    this.groupsRaw = (r.groups || []).map((g) => {
+      const lo = lowest(g.items);
+      return { ...g, fromPrice: lo.price, fromOrigin: lo.origin, priceVaries: lo.varies };
+    });
+    // “起”价统一取可售规格最低价（评审2-UI #5）
+    const featured = (r.featured || []).map((p) => { const lo = lowest(p.skus); return { ...p, fromPrice: lo.price, priceVaries: lo.varies }; });
+    const candidates = Array.isArray(r.heroProducts) ? r.heroProducts : [r.heroProduct].concat(featured);
+    const seen = new Set(), heroProducts = [];
+    candidates.forEach((p) => {
+      if (!p || !p._id || seen.has(p._id) || p.archived || p.deleted || p.onSale === false || !(p.dinein || p.pickup || p.delivery)) return;
+      const skus = (p.skus || []).filter((s) => !s.archived && (s.stock == null || s.stock > 0) && Number.isFinite(Number(s.price)) && Number(s.price) >= 0);
+      if (!skus.length) return;
+      seen.add(p._id);
+      heroProducts.push({ ...p, heroImage: (p.images || [])[0] || '', displayPrice: skus.reduce((price, s) => Math.min(price, Number(s.price)), Infinity), priceFrom: skus.length > 1 });
+    });
+    const currentId = (this.data.heroProducts[this.data.heroIndex] || {})._id;
+    const t = Date.now();
+    // 团列表只在加载时整体提交一次，之后每秒只改变化的倒计时字段
+    this.setData({ homeError: false, homeLoaded: true, featured, heroProducts, heroIndex: Math.max(0, heroProducts.findIndex((p) => p._id === currentId)), groups: this.groupsRaw.map((g) => ({ ...g, ...groupClock(g, t) })) });
+  },
+
+  /** 顾客触摸轮播后不再自动轮换（评审3-UI P3-6） */
+  pauseHero() { if (this.data.heroAutoplay) this.setData({ heroAutoplay: false }); },
 
   tick() {
     if (!this.groupsRaw) return;
