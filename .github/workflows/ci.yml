@@ -1,5 +1,6 @@
 # 持续集成：每次推送和合并请求自动运行。只做本地检查，不需要任何密钥，
 # 不会连接微信云开发、微信支付或物流接口。
+# 评审2 P3-12：第三方 action 固定到提交 SHA（注释为对应大版本），升级时同时改 SHA 与注释。
 name: CI
 
 on:
@@ -26,8 +27,8 @@ jobs:
         # 18、22 使用 Node 自带的 node --test。
         node: ['16.13', '18', '22']
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ matrix.node }}
       # 业务测试和前端检查不依赖任何 npm 包，不需要 npm ci。
@@ -46,13 +47,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
       - name: Node 22（node --test）
         run: SHIYI_TEST_COUNT_FILE="$RUNNER_TEMP/count-22.json" node tools/test/run-tests.cjs
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '16.13'
       - name: Node 16.13（兼容层）
@@ -67,8 +68,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -77,7 +78,7 @@ jobs:
       # error 失败；warning 按规则不得超过 tools/lint-baseline.json（只许减少）
       - name: ESLint（warning 基线）
         run: npm run lint
-      # 云函数覆盖率门槛（Node 22 内置覆盖率，不需要额外依赖）：行 94%、分支 79%、函数 86%，略低于当前值，只许升不许降
+      # 云函数覆盖率门槛（Node 22 内置覆盖率，不需要额外依赖）：行 96%、分支 83%、函数 94%（评审2 P2-7 补齐物流适配器测试后提高），略低于当前值，只许升不许降
       - name: 云函数测试覆盖率门槛
         run: npm run test:coverage
       # madge：只允许 tools/check-cycles.cjs 里登记的存量循环，新增循环即失败
@@ -85,13 +86,22 @@ jobs:
         run: npm run check:cycles
       - name: Prettier（仅已纳入格式化的文件，见 .prettierignore）
         run: npm run format:check
+      # 评审2 P3-12：依赖安全审计。根目录只有开发工具（无生产依赖），high 以上即失败。
+      - name: npm audit（根目录生产依赖）
+        run: npm audit --omit=dev --audit-level=high
+      # 云函数依赖 wx-server-sdk 3.0.4 的传递依赖（request、tough-cookie 等）有上游已知漏洞，升级到 4.x 属于大版本变更、
+      # 需真机回归，记在 docs/审计/交接.md 待决定；这里只报告不阻断，lock 文件保证每次部署安装同一版本。
+      - name: npm audit（云函数依赖，仅报告）
+        continue-on-error: true
+        run: |
+          for d in cloudfunctions/*/; do echo "== $d"; (cd "$d" && npm audit --omit=dev --audit-level=critical) || true; done
 
   label-printer:
     name: Windows 标签客户端核心测试
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: PrinterCore 测试（Windows PowerShell 5.1）
         shell: powershell
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/label-printer/PrinterCore.Tests.ps1

@@ -50,11 +50,32 @@ test('配对码限店主、5分钟过期且只能使用一次，客户端凭据�
   await assert.rejects(labels.bridge({ action: 'pair', code: expired.code }, 'ip2'), /过期|无效/);
 });
 
-test('错误配对五次锁一小时，成功配对也不能绕过锁定', async () => {
+test('错误配对五次锁15分钟，成功配对也不能绕过锁定；店主重新生成配对码后旧失败作废（P3-7）', async () => {
   const p = await labels.createLabelPrinterPair('owner', { name: '标签机' });
   for (let i = 0; i < 5; i++) await assert.rejects(labels.bridge({ action: 'pair', code: 'invalid' }, 'same-ip'));
-  await assert.rejects(labels.bridge({ action: 'pair', code: p.code }, 'same-ip'), /一小时/);
+  await assert.rejects(labels.bridge({ action: 'pair', code: p.code }, 'same-ip'), /15分钟/);
   const device = await labels.bridge({ action: 'pair', code: p.code }, 'other-ip'); assert.ok(device.token);
+  // 网关 IP 被别人锁住时：店主重新生成配对码即可
+  for (let i = 0; i < 5; i++) await assert.rejects(labels.bridge({ action: 'pair', code: 'invalid' }, 'same-ip'));
+  clock += 11e3;
+  const p2 = await labels.createLabelPrinterPair('owner', { name: '标签机2' });
+  assert.ok((await labels.bridge({ action: 'pair', code: p2.code }, 'same-ip')).token);
+});
+
+test('配对限流计数文档数量有上限：大量不同 IP 只落在固定分桶里（P3-7）', async () => {
+  for (let i = 0; i < 300; i++) await assert.rejects(labels.bridge({ action: 'pair', code: 'bad' }, '10.1.' + (i >> 8) + '.' + (i & 255)));
+  const ids = Object.keys(mock.__store().counters || {}).filter((id) => id.startsWith('label-pair-ip-'));
+  assert.ok(ids.length <= labels.LIMITER_SHARDS, '最多 ' + labels.LIMITER_SHARDS + ' 个');
+});
+
+test('读打印任务列表不写库；维护任务把超时租约落库为待核对（P3-15）', async () => {
+  const device = await pair(); const j = await create(device); await claim(device);
+  clock += 5 * 60e3 + 1;
+  const before = JSON.stringify(mock.__store().label_print_jobs);
+  assert.equal((await labels.labelPrintJobs('staff', { orderId: 'O1' })).jobs[0].status, 'uncertain', '展示为待核对');
+  assert.equal(JSON.stringify(mock.__store().label_print_jobs), before, '读接口没有改库');
+  assert.equal((await labels.expireLeases()).expired, 1);
+  assert.equal((await read('label_print_jobs', j.id)).status, 'uncertain');
 });
 
 test('打印快照逐件展开并扣成功退款数量，只含标签字段且不改变订单库存', async () => {

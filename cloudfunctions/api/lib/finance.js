@@ -1,8 +1,9 @@
 // 付款、储值、退款及追加式流水。外部微信调用不放进数据库事务。
 const crypto = require('crypto');
-const { C, _, bad, now, txn, cnDate, cnDayStart, getDoc, txGet, getAll, getAllCapped, getSettings, str, logError, logFail } = require('./common');
+const { C, _, bad, now, txn, cnDate, cnDayStart, getDoc, txGet, getAllCapped, getSettings, str, logError, logFail } = require('./common');
 const pay = require('./pay');
 const wxbill = require('./wxbill');
+const model = require('./order-model'); // 订单形状/锁后补状态只依赖 order-model，不经 orders（减少循环）
 const shop = require('../shop.config');
 const newId = (prefix) => prefix + now().toString(36) + crypto.randomBytes(6).toString('hex');
 // 只把「文档不存在」当 null；读失败（网络、限流）让事务整体失败，避免把空档案写回覆盖用户。
@@ -29,20 +30,8 @@ const money = (v, allowZero = false) => {
 };
 const operationId = (kind, openid, target, requestId) => requestId
   ? kind + crypto.createHash('sha256').update([openid, target, str(requestId, 100)].join(':')).digest('hex').slice(0, 28) : newId(kind);
-async function requireAdmin(openid) {
-  const u = await getDoc('users', openid);
-  if (!u || u.role !== 'admin') bad('没有管理权限', 403);
-}
-async function requireOwner(openid) {
-  const admin = require('./admin');
-  if (admin.requireOwner) return admin.requireOwner(openid);
-  const list = await getAll(C('users').where({ role: 'admin' }));
-  const owner = list.find((u) => u.owner) || list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))[0];
-  if (!owner || owner._id !== openid) bad('只有店主可以操作资金', 403);
-}
-async function isOwnerOperator(openid) {
-  try { await requireOwner(openid); return true; } catch (e) { if (e && e.code === 403) return false; throw e; }
-}
+// 店员/店主判断统一在 lib/auth.js（评审2 P2-8），这里不再各写一份。
+const { requireAdmin, requireOwner, isOwner: isOwnerOperator } = require('./auth');
 const staffLimit = () => Number(shop.STAFF_REFUND_LIMIT) || 0;
 const staffDailyLimit = () => (shop.STAFF_DAILY_REFUND_LIMIT === undefined ? staffLimit() * 3 : Number(shop.STAFF_DAILY_REFUND_LIMIT) || 0);
 const yuan = (fen) => '¥' + (fen / 100);
@@ -211,7 +200,7 @@ async function paidOrderIn(tx, order, payment, levels) {
     paidAmount: (o.paidAmount || 0) + payment.amount, refundAmount: o.refundAmount || 0,
     paymentIds: [...new Set([...(o.paymentIds || []), payment._id])], mock: !!payment.mock, preparationStatus: 'queued', verificationCode: crypto.randomBytes(8).toString('hex') };
   if (o.status === 'cancelled') data.paidAfterCancel = true;
-  const f = require('./orders').orderShape(o).fulfillment;
+  const f = model.orderShape(o).fulfillment;
   if (f === 'dinein' || f === 'pickup') {
     const key = 'pickup-' + cnDate(); const c = await read(tx, 'counters', key); const seq = (c && c.seq || 0) + 1;
     await tx.collection('counters').doc(key).set({ data: { seq } }); data.pickupNo = String(seq).padStart(3, '0');
@@ -522,12 +511,12 @@ async function createTopup(openid, { amount, requestId }) {
   const id = operationId('T', openid, '', requestId);
   return txn(async (tx) => {
     const old = await read(tx, 'topups', id);
-    if (old) { if (old.amount !== amount) bad('同一次充值请求金额不一致'); return { ...old, id }; }
+    if (old) { if (old.amount !== amount) bad('同一次充值请求金额不一致'); return { ...publicTopup({ ...old, _id: id }), id, paymentId: old.paymentId }; }
     const t = { openid, amount, mock: pay.isMock(), status: 'unpaid', consumedAmount: 0, refundedAmount: 0, createdAt: now(),
       expireAt: now() + shop.UNPAID_TIMEOUT_MIN * 60e3, paymentId: id };
     await tx.collection('topups').doc(id).set({ data: t });
     await ensurePayment(tx, { id, openid, amount, purpose: 'topup', targetId: id, expireAt: t.expireAt, title: '十一的面包余额充值' });
-    return { _id: id, id, ...t };
+    return { ...publicTopup({ _id: id, ...t }), id, paymentId: id };
   });
 }
 async function payTopup(openid, { id }, ctx) {
@@ -537,7 +526,7 @@ async function payTopup(openid, { id }, ctx) {
 async function confirmTopup(openid, { id }) {
   const t = await getDoc('topups', id); if (!t || t.openid !== openid) bad('充值单不存在');
   if (t.status === 'unpaid') await verifyPayment(t.paymentId);
-  const { openid: _, ...out } = await getDoc('topups', id); return out;
+  return { ...publicTopup(await getDoc('topups', id)), id }; // 顾客侧白名单（P2-4）
 }
 async function reserveRefund(tx, spec) {
   const old = await read(tx, 'refunds', spec.id);
@@ -650,7 +639,7 @@ async function completeAllocation(refundId, index, offline, wx) {
   });
 }
 async function inventoryReturnAvailable(tx, o, items) {
-  if (require('./orders').orderShape(o).source === 'group') {
+  if (model.orderShape(o).source === 'group') {
     const g = await read(tx, 'groups', o.groupId);
     return !!g && items.every((l) => (g.items || []).some((x) => x.productId === l.productId && x.skuId === l.skuId));
   }
@@ -695,7 +684,7 @@ async function finishOrderRefund(tx, r, levels) {
     if (items.every((l) => l.qty === (l.refundedQty || 0)) || r.unallocated && data.refundAmount >= (o.paidAmount || o.total)) {
       data.status = 'refunded'; data.finishedAt = now();
     }
-    Object.assign(data, require('./orders').statusAfterUnlock(o, data)); // O13：锁期间已交寄的单补齐状态
+    Object.assign(data, model.statusAfterUnlock(o, data)); // O13：锁期间已交寄的单补齐状态
     await returnStockAfterRefund(tx, r, o);
     if (r.goodsAmount) {
       await changeConsumption(tx, o.openid, -r.goodsAmount, levels, !!r.mock);
@@ -1118,7 +1107,7 @@ async function unlockOrderAfterCancel(tx, r) {
     }
     if (o.pendingChangeId === r.changeId) Object.assign(unlock, { pendingChangeId: '', financialLock: !!o.shippingRefundBatchId });
   }
-  await tx.collection('orders').doc(o._id).update({ data: { ...unlock, ...require('./orders').statusAfterUnlock(o, unlock) } });
+  await tx.collection('orders').doc(o._id).update({ data: { ...unlock, ...model.statusAfterUnlock(o, unlock) } });
   return o;
 }
 async function unfreezeTopup(tx, r) {
@@ -1203,7 +1192,7 @@ async function orderFinance(o) {
 function shippingAddressKey(o) {
   const a = o.address || {};
   const normalize = (v) => String(v || '').replace(/\s+/g, '').trim();
-  return [o.openid, o.groupId, require('./orders').orderShape(o).fulfillment, a.name, a.phone, a.province, a.city, a.district, a.detail].map(normalize).join('|');
+  return [o.openid, o.groupId, model.orderShape(o).fulfillment, a.name, a.phone, a.province, a.city, a.district, a.detail].map(normalize).join('|');
 }
 function publicShippingRefundBatch(b) {
   return { _id: b._id, id: b._id, status: b.status, totalShippingAmount: b.totalShippingAmount,
@@ -1212,7 +1201,7 @@ function publicShippingRefundBatch(b) {
 async function readMergedOrders(tx, orderIds) {
   const list = [];
   for (const orderId of orderIds) {
-    const o = await read(tx, 'orders', orderId); const shape = o && require('./orders').orderShape(o);
+    const o = await read(tx, 'orders', orderId); const shape = o && model.orderShape(o);
     if (!o || shape.source !== 'group' || !['courier', 'express'].includes(shape.fulfillment) || !['paid', 'shipped', 'completed', 'refunded'].includes(o.status)) {
       bad('只能处理已付款的同团配送订单');
     }
@@ -1276,7 +1265,7 @@ async function syncShippingBatch(id) {
         const o = await read(tx, 'orders', orderId);
         if (!o || o.shippingRefundBatchId !== id) bad('合并邮费状态需要核对');
         const unlock = { shippingRefundBatchId: '', financialLock: !!o.pendingChangeId, pendingRefundId: '' };
-        await tx.collection('orders').doc(orderId).update({ data: { ...unlock, ...require('./orders').statusAfterUnlock(o, unlock) } });
+        await tx.collection('orders').doc(orderId).update({ data: { ...unlock, ...model.statusAfterUnlock(o, unlock) } });
       }
     }
     const fails = done ? 0 : (current.checkFails || 0) + 1;

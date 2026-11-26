@@ -800,7 +800,7 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   for (const f of files(ROOT).filter((x) => x.endsWith('.wxml') && /^(pages|components|admin)/.test(path.relative(ROOT, x)))) {
    const code = fs.readFileSync(f, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
    for (const m of code.matchAll(/<(?:view|text|image)\b((?:[^<>"']|"[^"]*"|'[^']*')*)>/g)) {
-    if (!/\b(?:bind|catch):?tap=/.test(m[1]) || /aria-hidden="true"/.test(m[1]) || /bindtap="secret"/.test(m[1]) || /weakInviteCode|fundsAlert\.count/.test(m[1])) continue;
+    if (!/\b(?:bind|catch):?tap=/.test(m[1]) || /aria-hidden="true"/.test(m[1]) || /bindtap="secret"/.test(m[1])) continue;
     if (!/^<image/.test(m[0]) && !/tap="noop"/.test(m[1])) assert.ok(/hover-class=/.test(m[1]), path.relative(ROOT, f) + ' 可点元素缺点按反馈：' + m[1].trim().slice(0, 60));
     assert.ok(/aria-role=/.test(m[1]), path.relative(ROOT, f) + ' 可点元素缺 aria-role：' + m[1].trim().slice(0, 60));
    }

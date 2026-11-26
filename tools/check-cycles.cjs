@@ -4,7 +4,7 @@
 //
 // 运行：npm run check:cycles（需先在根目录 npm ci，Node 18.18+）。
 //
-// 存量循环来自审计 code.md RC4（2026-11-25 基线 5 个），都由 orders/finance/changes/fulfillment/admin
+// 存量循环来自审计 code.md RC4（以下面 BASELINE 为准，只减不增），都由 orders/finance/changes/fulfillment/admin
 // 之间的函数内 require 造成。消除某个循环后，把它从 BASELINE 删掉（脚本会提示哪几条已不存在）；
 // 加 --strict 时，基线里已经不存在的循环也算失败，用来确认白名单已收紧。
 // 不要为了让 CI 通过而往 BASELINE 里加新循环：改为把共享逻辑下沉到无依赖的模块（如 common.js）。
@@ -16,16 +16,11 @@ const SCAN = ['cloudfunctions', 'miniprogram', 'tools'];
 const EXCLUDE = /node_modules|miniprogram_npm|fonts-src|label-printer/;
 
 const BASELINE = [
-  ['cloudfunctions/api/lib/admin.js', 'cloudfunctions/api/lib/finance.js'],
-  ['cloudfunctions/api/lib/finance.js', 'cloudfunctions/api/lib/changes.js'],
-  ['cloudfunctions/api/lib/finance.js', 'cloudfunctions/api/lib/changes.js', 'cloudfunctions/api/lib/orders.js'],
-  [
-    'cloudfunctions/api/lib/admin.js',
-    'cloudfunctions/api/lib/finance.js',
-    'cloudfunctions/api/lib/changes.js',
-    'cloudfunctions/api/lib/orders.js',
-    'cloudfunctions/api/lib/fulfillment.js',
-  ],
+  // 2026-11-26 fix/sec3：删掉 admin.readyOrder/refundOrder 死代码、权限统一到 lib/auth.js 后，admin 不再在环里（评审2 P3-1/P2-8）。
+  // finance ↔ orders 的直接边一直存在（原先被 madge 记在更长的环里），这次按 madge 现在的报告方式登记，环总数 4→3。
+  ['cloudfunctions/api/lib/changes.js', 'cloudfunctions/api/lib/finance.js'],
+  ['cloudfunctions/api/lib/changes.js', 'cloudfunctions/api/lib/orders.js', 'cloudfunctions/api/lib/finance.js'],
+  ['cloudfunctions/api/lib/finance.js', 'cloudfunctions/api/lib/orders.js'],
 ];
 
 /** 环的规范形式：从字典序最小的文件开始转一圈，方便与基线比较（与 madge 报告的起点无关）。 */

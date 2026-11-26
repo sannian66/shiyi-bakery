@@ -14,25 +14,18 @@ const finance = () => require('./finance');
 const newOrderNo = () => new Date(now() + 8 * 3600e3).toISOString().replace(/\D/g, '').slice(2, 14) + crypto.randomInt(100000, 999999);
 /** 事务内用 txGet，事务外（只读报价）用 getDoc；两者都只把“不存在”当 null。 */
 const readDoc = (tx, coll, id) => (tx ? txGet(tx, coll, id) : getDoc(coll, id));
-// 报价凭证：base64(issuedAt).签名(规范化明细+总额+顾客+issuedAt)，下单时服务端重算比对。
-// common.quoteSign/quoteVerify（HMAC，密钥只在服务端）存在时使用；否则沿用 sha256 摘要以保持兼容。
+// 报价凭证（评审2 P3-2）：base64(issuedAt).HMAC-SHA256(服务端密钥, 规范化明细+总额+顾客openid+issuedAt)，下单时服务端重算比对。
+// 密钥为 settings/secret.quoteSecret（顾客读不到，首次使用自动生成）或云函数环境变量 QUOTE_SECRET；签发时间在 HMAC 内，改了即失效。
+// 它防的是“报价后价格或商品变化”及换人、改时间重放，不替代下单时的服务端重算（金额仍以重算为准）。
 const QUOTE_TTL_MS = 10 * 60e3;
 function quoteCanonical(selection, groupId, amounts, issuedAt, openid) {
   return JSON.stringify({ source: selection.source, mode: selection.mode, fulfillment: selection.fulfillment, groupId: groupId || '',
     items: amounts.items.map((l) => [l.productId, l.skuId, l.qty, l.price, l.discountAmount, l.netAmount]),
     goodsAmount: amounts.goodsAmount, discountAmount: amounts.discountAmount, shippingFee: amounts.shippingFee, total: amounts.total, issuedAt,
-    ...(typeof common.quoteSign === 'function' ? { openid: openid || '' } : {}) });
-}
-const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
-async function quoteDigest(canonical) {
-  return typeof common.quoteSign === 'function' ? String(await common.quoteSign(canonical)) : sha256(canonical);
-}
-function sameText(a, b) {
-  const x = Buffer.from(String(a)), y = Buffer.from(String(b));
-  return x.length === y.length && crypto.timingSafeEqual(x, y);
+    openid: openid || '' });
 }
 async function signQuote(selection, groupId, amounts, issuedAt, openid) {
-  return Buffer.from(String(issuedAt)).toString('base64') + '.' + await quoteDigest(quoteCanonical(selection, groupId, amounts, issuedAt, openid));
+  return Buffer.from(String(issuedAt)).toString('base64') + '.' + await common.quoteSign(quoteCanonical(selection, groupId, amounts, issuedAt, openid));
 }
 /** 返回不通过的原因：missing / expired / changed；通过返回空串。 */
 async function quoteTokenProblem(token, selection, groupId, amounts, openid) {
@@ -41,9 +34,7 @@ async function quoteTokenProblem(token, selection, groupId, amounts, openid) {
   if (!head || !digest) return 'missing';
   const issuedAt = Number(Buffer.from(head, 'base64').toString('utf8'));
   if (!Number.isSafeInteger(issuedAt) || issuedAt > now() + 60e3 || now() - issuedAt > QUOTE_TTL_MS) return 'expired';
-  const canonical = quoteCanonical(selection, groupId, amounts, issuedAt, openid);
-  if (typeof common.quoteSign === 'function' && typeof common.quoteVerify === 'function') return (await common.quoteVerify(canonical, digest)) ? '' : 'changed';
-  return sameText(await quoteDigest(canonical), digest) ? '' : 'changed';
+  return (await common.quoteVerify(quoteCanonical(selection, groupId, amounts, issuedAt, openid), digest)) ? '' : 'changed';
 }
 const QUOTE_MESSAGES = { missing: '请先确认结算金额后再提交', expired: '报价已过期，请确认最新金额后再提交', changed: '价格或商品有变化，请确认最新金额后再提交' };
 function selectionOf(p) {
@@ -152,36 +143,42 @@ async function groupIn(tx, groupId, active = true) {
   if (active && groupState(g) !== 'active') bad(groupState(g) === 'upcoming' ? '还没开团，再等等哦' : '已经截团啦');
   return g;
 }
+// 结算报价（评审2 P2-9：拆成“每种方式可用性”“推荐方式”“履约说明”三个小函数，逻辑不变）。
+async function quoteOption(fulfillment, { selection, settings, lines, policy, params }) {
+  const optionSelection = { ...selection, mode: fulfillment === 'dinein' ? 'dinein' : 'takeout', fulfillment };
+  const opening = rules.orderingStatus(settings, optionSelection);
+  const row = { fulfillment, label: LABELS[fulfillment], available: opening.open, reason: opening.reason, fee: 0 };
+  if (selection.source === 'menu' && lines.some((l) => !(l.supportedFulfillments || []).includes(fulfillment))) { row.available = false; row.reason = '有商品不支持' + LABELS[fulfillment]; }
+  if (!row.available || !(fulfillment === 'courier' || fulfillment === 'express')) return row;
+  const service = await providerReady(fulfillment);
+  if (!service.ready) return { ...row, available: false, reason: service.reason };
+  try { const addr = cleanAddress(params.address, fulfillment); row.fee = bill(lines, policy, optionSelection, addr).shippingFee; }
+  catch (e) { row.available = false; row.reason = e.message; row.requiresAddress = !params.address || /地址|电话|收件人|地图/.test(e.message); }
+  return row;
+}
+function recommendFulfillment(selection, options) {
+  const isAvailable = (f) => options.some((o) => o.fulfillment === f && o.available);
+  if (selection.mode === 'dinein' && isAvailable('dinein')) return 'dinein';
+  if (selection.mode === 'takeout' && isAvailable('courier')) return 'courier';
+  if (selection.mode === 'takeout' && selection.source === 'group' && isAvailable('express')) return 'express';
+  if (isAvailable('pickup')) return 'pickup';
+  return (options.find((o) => o.available) || {}).fulfillment || '';
+}
+function fulfillmentNote(selection, settings, g) {
+  if (selection.fulfillment === 'pickup' || selection.fulfillment === 'dinein') return g ? '请按团约定时间到店，过期请联系店铺' : '到店地址：' + settings.address;
+  return selection.fulfillment === 'courier' ? '商品备好后同城配送，按后台距离阶梯收费' : settings.mailNote;
+}
 async function checkoutQuote(openid, params) {
   const selection = selectionOf(params), settings = await getSettings();
-  const requested = normalizeItems(params.items); let g;
+  const requested = normalizeItems(params.items);
   // 只读报价不开事务（RO17）：下单事务会重新读取并校验库存与价格。
-  g = selection.source === 'group' ? await groupIn(null, params.groupId) : null;
+  const g = selection.source === 'group' ? await groupIn(null, params.groupId) : null;
   const lines = await snapshotLines(null, selection, requested, g, { ignoreChannel: true });
   const allowed = g ? g.allowedFulfillments || ['express'] : ['dinein', 'pickup', 'courier'];
   const policy = pricingPolicy(settings, g);
   const options = [];
-  for (const fulfillment of allowed) {
-    const optionSelection = { ...selection, mode: fulfillment === 'dinein' ? 'dinein' : 'takeout', fulfillment };
-    const opening = rules.orderingStatus(settings, optionSelection);
-    const row = { fulfillment, label: LABELS[fulfillment], available: opening.open, reason: opening.reason, fee: 0 };
-    if (selection.source === 'menu' && lines.some((l) => !(l.supportedFulfillments || []).includes(fulfillment))) { row.available = false; row.reason = '有商品不支持' + LABELS[fulfillment]; }
-    if (row.available && (fulfillment === 'courier' || fulfillment === 'express')) {
-      const service = await providerReady(fulfillment);
-      if (!service.ready) { row.available = false; row.reason = service.reason; }
-      else {
-        try { const addr = cleanAddress(params.address, fulfillment); row.fee = bill(lines, policy, optionSelection, addr).shippingFee; }
-        catch (e) { row.available = false; row.reason = e.message; row.requiresAddress = !params.address || /地址|电话|收件人|地图/.test(e.message); }
-      }
-    }
-    options.push(row);
-  }
+  for (const fulfillment of allowed) options.push(await quoteOption(fulfillment, { selection, settings, lines, policy, params }));
   const chosen = options.find((o) => o.fulfillment === selection.fulfillment);
-  const isAvailable = (f) => options.some((o) => o.fulfillment === f && o.available);
-  const recommendedFulfillment = selection.mode === 'dinein' && isAvailable('dinein') ? 'dinein'
-    : selection.mode === 'takeout' && isAvailable('courier') ? 'courier'
-    : selection.mode === 'takeout' && selection.source === 'group' && isAvailable('express') ? 'express'
-    : isAvailable('pickup') ? 'pickup' : (options.find((o) => o.available) || {}).fulfillment || '';
   let address = null, amounts;
   if (selection.fulfillment === 'courier' || selection.fulfillment === 'express') {
     try { address = cleanAddress(params.address, selection.fulfillment); } catch (e) { /* 先返回可选方式，让顾客填地址。 */ }
@@ -191,12 +188,10 @@ async function checkoutQuote(openid, params) {
     amounts = bill(lines, policy, selection, address);
     const issuedAt = now(); quoteToken = await signQuote(selection, g ? g._id : '', amounts, issuedAt, openid); quoteExpireAt = issuedAt + QUOTE_TTL_MS;
   } else amounts = bill(lines, policy, { ...selection, fulfillment: 'pickup' }, null);
-  return { ...selection, ...amounts, quoteToken, quoteExpireAt, options, recommendedFulfillment, available: !!(chosen && chosen.available), reason: chosen && chosen.reason || '该团未开放此方式',
+  return { ...selection, ...amounts, quoteToken, quoteExpireAt, options, recommendedFulfillment: recommendFulfillment(selection, options),
+    available: !!(chosen && chosen.available), reason: chosen && chosen.reason || '该团未开放此方式',
     pricingPolicy: policy, pickupStartAt: g && g.pickupStartAt || 0, pickupEndAt: g && g.pickupEndAt || 0,
-    fulfillmentNote: selection.fulfillment === 'pickup' || selection.fulfillment === 'dinein'
-      ? g ? '请按团约定时间到店，过期请联系店铺' : '到店地址：' + settings.address
-      : selection.fulfillment === 'courier' ? '商品备好后同城配送，按后台距离阶梯收费' : settings.mailNote,
-    shipAt: g && g.shipAt || 0 };
+    fulfillmentNote: fulfillmentNote(selection, settings, g), shipAt: g && g.shipAt || 0 };
 }
 /**
  * RO7：返还时按行判断这批数量何时从库存占用：行自带 reservedAt（新单、改单新增行、补货顺延）优先；
@@ -277,7 +272,7 @@ async function createOrder(openid, params) {
     if (existing) {
       if (existing.openid !== openid) bad('订单不存在');
       if (existing.requestSignature !== signature) bad('同一次下单请求内容不一致');
-      return stripOrder(existing);
+      return customerOrder(existing);
     }
   }
   if (pay.unavailable()) bad('小店暂未开通在线收款，请到店付款');
@@ -332,7 +327,7 @@ async function placeOrder(openid, params, { selection, settings, requested, addr
   return txn(async (tx) => {
     const existing = await readDoc(tx, 'orders', orderNo);
     if (existing && (!params.requestId || existing.openid !== openid)) throw Object.assign(new Error('单号已被占用'), { orderNoTaken: true });
-    if (existing) { if (existing.requestSignature !== signature) bad('同一次下单请求内容不一致'); return stripOrder(existing); }
+    if (existing) { if (existing.requestSignature !== signature) bad('同一次下单请求内容不一致'); return customerOrder(existing); }
     const group = selection.source === 'group' ? await groupIn(tx, params.groupId) : null;
     if (group && !(group.allowedFulfillments || ['express']).includes(selection.fulfillment)) bad('该团未开放此交付方式');
     if (group && ['pickup', 'dinein'].includes(selection.fulfillment) && (!group.pickupStartAt || !group.pickupEndAt || group.pickupEndAt < now())) bad('该团领取时间尚未配置或已过期');
@@ -354,7 +349,7 @@ async function placeOrder(openid, params, { selection, settings, requested, addr
     await tx.collection('orders').doc(orderNo).set({ data: doc });
     await finance().ensurePayment(tx, { id: orderNo, openid, amount: doc.total, purpose: 'order', targetId: orderNo,
       orderId: orderNo, expireAt: doc.expireAt, title: '十一的面包-' + lines[0].name });
-    return stripOrder({ _id: orderNo, ...doc });
+    return customerOrder({ _id: orderNo, ...doc });
   });
 }
 async function releaseStock(tx, order) {
@@ -403,15 +398,36 @@ function stripOrder(order) {
     netPaidAmount: Math.max(0, (o.paidAmount || (PAID_STATES.includes(o.status) || o.status === 'refunded' ? o.total : 0)) - (o.refundAmount || 0)) };
 }
 async function enrichOrder(o) { return { ...stripOrder(o), ...await finance().orderFinance(o) }; }
+
+// ---------- 顾客侧订单输出（评审2 P2-4：白名单） ----------
+// 顾客接口只输出下面列出的字段：新增的内部字段（操作人 *By、错误信息、定价快照、锁、批次号等）默认不会漏给顾客。
+// 店员接口继续用 stripOrder（保留内部字段供后台处理）。
+const CUSTOMER_ORDER_FIELDS = ['_id', 'orderNo', 'schemaVersion', 'source', 'mode', 'fulfillment', 'type', 'channel', 'status',
+  'groupId', 'groupTitle', 'shipNote', 'tableId', 'tableName', 'goodsAmount', 'discountAmount', 'discountLabel', 'promotion', 'shippingFee',
+  'total', 'delivery', 'address', 'remark', 'pickupNo', 'pickupTime', 'pickupAt', 'pickupPhone', 'pickupStartAt', 'pickupEndAt', 'pickupExtendedAt', 'shipAt',
+  'preparationStatus', 'preparingAt', 'readyAt', 'verificationCode', 'verificationAt', 'verifiedAt', 'expressCompany', 'expressNo', 'shippedAt',
+  'createdAt', 'paidAt', 'expireAt', 'finishedAt', 'cancelReason', 'refundAmount', 'shippingRefundedAmount', 'paymentMethod',
+  'pendingChangeId', 'pendingRefundId', 'autoCompleted'];
+const CUSTOMER_LINE_FIELDS = ['lineId', 'productId', 'skuId', 'name', 'skuName', 'image', 'price', 'qty', 'goodsAmount', 'discountAmount',
+  'netAmount', 'refundedQty', 'refundedAmount', 'categoryName'];
+const pick = (src, keys) => { const out = {}; for (const k of keys) if (src[k] !== undefined) out[k] = src[k]; return out; };
+function customerOrder(order) {
+  const full = stripOrder(order);
+  const out = pick(full, CUSTOMER_ORDER_FIELDS);
+  out.items = (full.items || []).map((l) => pick(l, CUSTOMER_LINE_FIELDS));
+  return Object.assign(out, { financialLock: hasFinancialLock(order), shipmentStatus: full.shipmentStatus, mock: full.mock,
+    paidAmount: full.paidAmount, netPaidAmount: full.netPaidAmount });
+}
 async function orderDetail(openid, { id }) {
-  const o = await getDoc('orders', id); if (!o || o.openid !== openid) bad('订单不存在'); return enrichOrder(o);
+  const o = await getDoc('orders', id); if (!o || o.openid !== openid) bad('订单不存在');
+  return { ...customerOrder(o), ...await finance().orderFinance(o) };
 }
 const TAB_FILTERS = { all: {}, unpaid: { status: 'unpaid' }, ongoing: { status: _.in(['paid', 'shipped']) }, done: { status: _.in(['completed', 'cancelled', 'refunded']) } };
 async function myOrders(openid, { tab = 'all', page = 0 }) {
   // 归档条件放进查询：先分页再过滤会让某页不足 20 条，前端误判「没有更多」。
   const r = await C('orders').where({ openid, archived: _.neq(true), ...(TAB_FILTERS[tab] || {}) }).orderBy('createdAt', 'desc').orderBy('_id', 'desc')
     .skip(Math.max(0, int(page)) * 20).limit(20).get();
-  return r.data.map(stripOrder);
+  return r.data.map(customerOrder);
 }
 async function quoteSend(openid, params) {
   const s = await getSettings(); const q = pricing.quoteDelivery({ goods: Math.max(0, int(params.goods)), lat: params.lat, lng: params.lng, settings: s });
@@ -459,5 +475,5 @@ async function autoCompleteJob({ deadline } = {}) {
 }
 module.exports = { PAID_STATES, LABELS, QUOTE_TTL_MS, orderShape, selectionOf, cleanAddress, normalizeItems, pricingPolicy, bill,
   snapshotLines, groupIn, adjustStock, createOrder, checkoutQuote, quoteSend, cancelUnpaid, releaseStock,
-  verifyAndMarkPaid, payOrder, confirmPay, cancelOrder, confirmReceive, myOrders, orderDetail, stripOrder, enrichOrder,
+  verifyAndMarkPaid, payOrder, confirmPay, cancelOrder, confirmReceive, myOrders, orderDetail, stripOrder, customerOrder, CUSTOMER_ORDER_FIELDS, enrichOrder,
   expireJob, statusAfterUnlock, unpaidSlotId };

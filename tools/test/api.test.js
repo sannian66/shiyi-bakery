@@ -197,7 +197,7 @@ test('超时未付款：定时任务取消并返还团量', async () => {
 
 test('真实支付模式：统一下单参数、回调查单入账、超时前已付不被取消、退款', async () => {
   const s = await setupShop();
-  shop.MOCK_PAY = false; shop.MCH_ID = '1900000109';
+  shop.MOCK_PAY = false; shop.MCH_ID = '1900000109'; process.env.INTERNAL_KEY = 'test-internal-key';
   try {
     as('cust');
     const o = await ok('createOrder', { type: 'dinein', tableId: s.table, items: [{ productId: s.p1, skuId: s.sku(s.p1, 0), qty: 2 }] });
@@ -214,7 +214,9 @@ test('真实支付模式：统一下单参数、回调查单入账、超时前�
     // 用户实际付款 → 回调（OPENID 为空）
     mock.__state.paidOrders.add(o.orderNo);
     as('');
-    await api.main({ action: '__payNotify', orderNo: o.orderNo });
+    // 正式环境没带共享密钥的内部调用被拒（P2-1），带密钥才查单入账
+    assert.equal((await api.main({ action: '__payNotify', orderNo: o.orderNo })).code, 403);
+    await api.main({ action: '__payNotify', orderNo: o.orderNo, internalKey: 'test-internal-key' });
     as('cust');
     const d = await ok('order', { id: o._id });
     assert.equal(d.status, 'paid');
@@ -244,7 +246,7 @@ test('真实支付模式：统一下单参数、回调查单入账、超时前�
     assert.equal(refundCall.refundFee, 1200);
     assert.equal(refundCall.totalFee, 1200);
   } finally {
-    shop.MOCK_PAY = true; shop.MCH_ID = '';
+    shop.MOCK_PAY = true; shop.MCH_ID = ''; delete process.env.INTERNAL_KEY;
   }
 });
 
@@ -522,11 +524,14 @@ test('店主和店员：只有店主能移除别人、看和换邀请码、交�
   // 店主：看邀请码、换邀请码（旧的立刻失效）
   as('boss');
   assert.equal((await ok('inviteInfo')).code, shop.ADMIN_INVITE_CODE);
-  await fail('setInviteCode', { code: '12345' }, /6 到 32 位/);
+  await fail('setInviteCode', { code: '12345' }, /8 到 32 位/);
   await fail('setInviteCode', { code: 'has space 1' }, /不能有空格/);
+  // P2-2：弱码一律拒绝（纯数字、纯字母、连续、重复字符）
+  for (const weak of ['12345678', 'abcdefgh', 'abcd1234x', 'aaa9bcxq7', 'ab12ab12ab']) await fail('setInviteCode', { code: weak }, /字母和数字|连续|相同|不同的字符/);
   const rnd = (await ok('setInviteCode', { random: true })).code;
-  assert.match(rnd, /^[A-HJKMNP-Z2-9]{8}$/, '随机码 8 位，不含容易看混的字符');
-  assert.equal((await ok('inviteInfo')).code, rnd);
+  assert.match(rnd, /^[A-HJKMNP-Z2-9]{10}$/, '随机码 10 位，不含容易看混的字符');
+  const info = await ok('inviteInfo');
+  assert.equal(info.code, rnd); assert.equal(info.active, true); assert.ok(info.expiresAt > Date.now() + 23 * 3600e3);
   assert.equal((await ok('setInviteCode', { code: ' BREAD2026 ' })).code, 'BREAD2026');
   assert.equal((await ok('inviteInfo')).code, 'BREAD2026');
   assert.equal((await ok('dashboard')).weakInviteCode, false);
@@ -534,6 +539,12 @@ test('店主和店员：只有店主能移除别人、看和换邀请码、交�
   as('carl');
   await fail('joinAdmin', { code: shop.ADMIN_INVITE_CODE }, /邀请码不对/);
   await ok('joinAdmin', { code: 'BREAD2026', nickname: '卡尔' });
+  // 一次性：用过就作废，第二个人拿同一个码进不来；店主能看到谁用掉了
+  as('dan');
+  await fail('joinAdmin', { code: 'BREAD2026' }, /邀请码不对或已失效/);
+  as('boss');
+  const used = await ok('inviteInfo');
+  assert.equal(used.active, false); assert.equal(used.usedBy, '卡尔');
 
   // 店主移除别人；被移除的人不再是店员
   as('boss');
@@ -556,11 +567,13 @@ test('店主和店员：只有店主能移除别人、看和换邀请码、交�
   await fail('inviteInfo', {}, /只有店主/);
   as('amy');
   assert.equal((await ok('inviteInfo')).code, 'BREAD2026');
+  await ok('setInviteCode', { code: 'Rye7Loaf9' });
   await ok('removeStaff', { id: 'boss' });
   await fail('removeStaff', { id: 'amy' }, /至少要保留一个管理员/);
 
   // 已经是店员的人再输一次邀请码：不会变成店主，也不会丢掉店主身份
-  await ok('joinAdmin', { code: 'BREAD2026', nickname: '花花老板' });
+  await ok('joinAdmin', { code: 'Rye7Loaf9', nickname: '花花老板' });
+  assert.equal(mock.__store().settings.secret.inviteUsedAt, 0, '已是店员再输一次不消耗一次性邀请码');
   assert.deepEqual((await ok('staff')).map((u) => [u.nickname, u.owner]), [['花花老板', true]]);
 });
 

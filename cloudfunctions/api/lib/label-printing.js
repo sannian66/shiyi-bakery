@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const { C, _, now, txn, txGet, getSettings, bad, str } = require('./common');
-const admin = require('./admin');
+const { requireAdmin, requireOwner } = require('./auth'); // 店员/店主判断统一在 lib/auth.js（评审2 P2-8）
 
 const hash = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
 const random = (bytes = 24) => crypto.randomBytes(bytes).toString('hex');
@@ -10,7 +10,6 @@ const queueId = (deviceId) => 'label-queue-' + deviceId;
 const orderLockId = (orderId) => 'label-order-' + hash(orderId).slice(0, 40);
 const { hasFinancialLock: locks } = require('./order-model'); // 资金锁判断统一在 order-model（RC5）
 const statusAllowed = (o) => o && !o.archived && ['paid', 'shipped', 'completed'].includes(o.status) && !locks(o);
-async function requireAdmin(openid) { if (!openid || !await admin.isAdmin(openid)) bad('没有管理权限', 403); }
 const read = txGet; // 只有「不存在」当 null，其余异常让事务失败（C12）
 async function readQueue(tx, deviceId) {
   const q = await read(tx, 'counters', queueId(deviceId));
@@ -35,7 +34,7 @@ function snapshot(o, shopName) {
 const fingerprint = (payload) => hash(JSON.stringify(payload));
 
 async function createLabelPrinterPair(openid, { name }) {
-  await admin.requireOwner(openid);
+  await requireOwner(openid);
   name = str(name, 40); if (!name) bad('请填写店内电脑名称');
   const code = crypto.randomBytes(5).toString('hex').slice(0, 8).toUpperCase();
   const t = now();
@@ -50,18 +49,26 @@ async function createLabelPrinterPair(openid, { name }) {
   return { code, expiresAt: t + PAIR_TTL };
 }
 
+// 配对失败限流（评审2 P3-7）：按 IP 散列到固定 64 个计数文档（数量有上限，不随来访 IP 增长）；
+// 同一桶 1 小时内输错 5 次锁 15 分钟。店主生成新配对码时，之前的失败计数作废——即使平台看到的是网关 IP、
+// 别人输错把桶锁住，店主重新生成一次配对码即可配对。配对码 32 位随机、5 分钟过期，限流只防滥用，不是唯一防线。
+const LIMITER_SHARDS = 64;
+const PAIR_LOCK_MS = 15 * 60e3;
+const limiterIdOf = (clientIp) => 'label-pair-ip-' + (parseInt(hash(clientIp || 'unknown').slice(0, 8), 16) % LIMITER_SHARDS);
 async function pairDevice({ code }, clientIp) {
-  const t = now(), limiterId = 'label-pair-ip-' + hash(clientIp || 'unknown').slice(0, 32);
+  const t = now(), limiterId = limiterIdOf(clientIp);
   const deviceId = 'LP' + random(12), token = random(32);
   const result = await txn(async (tx) => {
-    const previous = await read(tx, 'counters', limiterId);
-    if (previous && previous.lockedUntil > t) return { error: '配对失败次数过多，请一小时后重试' };
+    const lastPair = await read(tx, 'counters', 'label-pair-owner');
+    const stored = await read(tx, 'counters', limiterId);
+    const previous = stored && !(lastPair && lastPair.at > stored.at) ? stored : null; // 店主新生成配对码后旧失败作废
+    if (previous && previous.lockedUntil > t) return { error: '配对失败次数过多，请15分钟后重试，或让店主重新生成配对码' };
     const pair = await read(tx, 'label_printer_pairs', hash(str(code, 16).toUpperCase()));
     const owner = pair && await read(tx, 'users', pair.ownerId);
     const registry = await read(tx, 'settings', 'label-printers') || { deviceIds: [] };
     if (!pair || pair.usedAt || pair.expiresAt <= t || !owner || owner.role !== 'admin' || !owner.owner || registry.deviceIds.length >= 5) {
       const fails = previous && previous.at > t - 60 * 60e3 ? previous.fails + 1 : 1;
-      await tx.collection('counters').doc(limiterId).set({ data: { at: t, fails, lockedUntil: fails >= 5 ? t + 60 * 60e3 : 0 } });
+      await tx.collection('counters').doc(limiterId).set({ data: { at: t, fails, lockedUntil: fails >= 5 ? t + PAIR_LOCK_MS : 0 } });
       return { error: '配对码无效、已使用或已过期' };
     }
     await tx.collection('label_printers').doc(deviceId).set({ data: { name: pair.name, ownerId: pair.ownerId,
@@ -85,16 +92,25 @@ async function authenticateDevice(tx, deviceId, token) {
   return d;
 }
 
+// 超时代表可能已出纸，绝不自动重新派发同一个任务。
+const LEASE_EXPIRED_ERROR = '电脑处理超时，请现场核对后再决定复打';
+/** 维护任务（评审2 P3-15）：把租约已过期仍在“打印中”的任务改为待核对。读接口不再写库。 */
+async function expireLeases() {
+  const t = now();
+  const r = await C('label_print_jobs').where({ status: 'printing', leaseUntil: _.lt(t) }).update({ data: { status: 'uncertain', updatedAt: t, error: LEASE_EXPIRED_ERROR } });
+  return { expired: (r && r.stats && r.stats.updated) || 0 };
+}
+/** 列表展示时按当前时间推算：租约已过期的“打印中”显示为待核对（不写库，维护任务或电脑下次领取时落库）。 */
+const viewJob = (j, t) => (j.status === 'printing' && j.leaseUntil < t ? { ...j, status: 'uncertain', error: LEASE_EXPIRED_ERROR } : j);
+
 async function labelPrintJobs(openid, { orderId } = {}) {
   await requireAdmin(openid);
   const t = now();
-  // 超时代表可能已出纸，绝不自动重新派发同一个任务。
-  await C('label_print_jobs').where({ status: 'printing', leaseUntil: _.lt(t) }).update({ data: { status: 'uncertain', updatedAt: t, error: '电脑处理超时，请现场核对后再决定复打' } });
   const devices = (await C('label_printers').where({ revokedAt: 0 }).orderBy('createdAt', 'asc').limit(5).get()).data;
   const q = orderId ? { orderId: str(orderId, 100) } : {};
   const jobs = (await C('label_print_jobs').where(q).orderBy('createdAt', 'desc').limit(50).get()).data;
   const serviceUrl = require('../shop.config').LABEL_PRINT_SERVICE_URL || '';
-  return { serviceUrl, devices: devices.map(publicDevice), jobs: jobs.map(publicJob) };
+  return { serviceUrl, devices: devices.map(publicDevice), jobs: jobs.map((j) => publicJob(viewJob(j, t))) };
 }
 
 async function createLabelPrintJob(openid, { orderId, deviceId, requestId }) {
@@ -136,7 +152,7 @@ async function cancelLabelPrintJob(openid, { id }) {
 }
 
 async function revokeLabelPrinter(openid, { deviceId }) {
-  await admin.requireOwner(openid);
+  await requireOwner(openid);
   return txn(async (tx) => {
     const d = await read(tx, 'label_printers', str(deviceId, 60)); if (!d) bad('打印电脑不存在');
     const t = now();
@@ -163,7 +179,7 @@ async function claimJob({ deviceId, token }) {
     if (queue.activeJobId) {
       const active = await read(tx, 'label_print_jobs', queue.activeJobId);
       if (active && active.status === 'printing' && active.leaseUntil > t) return { job: null };
-      if (active && active.status === 'printing') await tx.collection('label_print_jobs').doc(active._id).update({ data: { status: 'uncertain', updatedAt: t, error: '电脑处理超时，请现场核对后再决定复打' } });
+      if (active && active.status === 'printing') await tx.collection('label_print_jobs').doc(active._id).update({ data: { status: 'uncertain', updatedAt: t, error: LEASE_EXPIRED_ERROR } });
       queue.activeJobId = '';
     }
     let pending;
@@ -206,4 +222,7 @@ async function bridge(data, clientIp) {
   bad('未知打印操作', 404);
 }
 
-module.exports = { createLabelPrinterPair, labelPrintJobs, createLabelPrintJob, cancelLabelPrintJob, revokeLabelPrinter, bridge };
+module.exports = {
+  createLabelPrinterPair, labelPrintJobs, createLabelPrintJob, cancelLabelPrintJob, revokeLabelPrinter, bridge,
+  expireLeases, limiterIdOf, LIMITER_SHARDS,
+};

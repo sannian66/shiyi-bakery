@@ -68,6 +68,20 @@ export default [
     },
     rules: {
       ...shared,
+      // 评审2 P3-9：云函数里 .catch(() => false/null/0/'') 这类只返回字面量的写法同样会吞错，必须先 logError/logFail。
+      'no-restricted-syntax': [
+        'warn',
+        {
+          selector:
+            "CallExpression[callee.property.name='catch'] > :matches(ArrowFunctionExpression, FunctionExpression)[body.type='BlockStatement'][body.body.length=0]",
+          message: '不要用 .catch(() => {}) 吞掉错误：至少 console.error 或写入失败记录',
+        },
+        {
+          selector:
+            "CallExpression[callee.property.name='catch'] > ArrowFunctionExpression:matches([body.type='Literal'], [body.type='Identifier'], [body.type='ObjectExpression'][body.properties.length=0], [body.type='ArrayExpression'][body.elements.length=0])",
+          message: '云函数里不要用 .catch(() => 字面量) 静默吞错：先 common.logError / logFail 记录，再返回默认值',
+        },
+      ],
       'no-restricted-globals': [
         'warn',
         { name: 'structuredClone', message: 'Nodejs16.13 云函数运行时没有 structuredClone' },

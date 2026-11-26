@@ -3,6 +3,7 @@ const api = require('../../utils/api');
 const OWNER_PRICING_KEYS = ['shippingFee', 'freeShippingOver', 'fullReduceTiers', 'deliveryTiers', 'deliveryFreeOver'];
 const { chooseImages, uploadImages, uploadFailed } = require('../../utils/upload');
 const { cnDate, cnHM, cnTs, navigate } = require('../../utils/util');
+const dbCheck = require('../../utils/db-check');
 const privacy = require('../../utils/privacy');
 
 const MAX_TIERS = 10;
@@ -24,9 +25,21 @@ const heroSelection = (ids, products) => {
 
 Page({
   labelPrinter() { navigate('/admin/label-printer/label-printer'); },
+  // 店主自检：数据库安全规则是否已关掉小程序端直接读写（上线指南“数据库与云存储权限”）
+  async checkDbRules() {
+    if (this.checkingDb) return;
+    this.checkingDb = true; this.setData({ dbCheck: '检查中…', dbCheckWarn: false });
+    try {
+      const r = await dbCheck.checkDirectAccess();
+      this.setData({ dbCheck: dbCheck.summary(r), dbCheckWarn: r.open.length > 0 || r.unknown.length > 0 });
+    } catch (e) { this.setData({ dbCheck: '检查没能完成，请稍后再试', dbCheckWarn: true }); }
+    finally { this.checkingDb = false; }
+  },
   data: {
     loadError: '',
     dirty: false,
+    dbCheck: '',
+    dbCheckWarn: false,
     s: null, isOwner: false, products: [], heroProducts: [], heroCandidates: [], heroIndex: 0, storyBlocks: [], openingDays: [], levels: [], topups: [], pauseDate: '', pauseTime: '19:00',
     shippingFee: '',
     freeShippingOver: '',

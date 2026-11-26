@@ -1,9 +1,25 @@
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
+const NAME = 'fulfillmentWorker';
+// 内部调用共享密钥（评审2 P2-1）：与 api 云函数配置同一个环境变量 INTERNAL_KEY，api 校验后才处理。
+const internalKey = () => {
+  const key = process.env.INTERNAL_KEY || '';
+  if (!key) console.error('[%s] 云函数环境变量 INTERNAL_KEY 未配置：正式环境 api 会拒绝这次内部调用，请按上线指南配置。', NAME);
+  return key;
+};
 
+/** 平台来源为 wx_trigger，或事件带 Type/type 且含 timer（含大小写变体与异常值，便于排查触发器配置）。 */
+function looksLikeTimer(event, source) {
+  if (source.split(',')[0] === 'wx_trigger') return true;
+  if (event === null || typeof event !== 'object') return false;
+  return [event.Type, event.type].some((t) => typeof t === 'string' && /timer/i.test(t));
+}
 async function recordTimerDiagnostic(event, ctx) {
   const source = typeof ctx.SOURCE === 'string' ? ctx.SOURCE.slice(0, 128) : '';
   if (ctx.OPENID && source.split(',')[0] !== 'wx_trigger') return;
+  // 评审2 P3-6：只给“像定时事件”的调用写诊断（平台来源 wx_trigger，或事件 Type/type 含 timer）；
+  // 支付回调、物流回调、打印桥等普通无 OPENID 调用不再每次多写一次数据库。
+  if (!looksLikeTimer(event, source)) return;
   try {
     const objectEvent = event !== null && typeof event === 'object';
     const type = objectEvent ? event.Type : undefined;
@@ -26,7 +42,7 @@ exports.main = async (event) => {
   const timerEvent = event && (event.Type === 'Timer' || event.Type === 'timer');
   const trusted = firstSource === 'wx_trigger' || (event && event.Type === 'Timer' && firstSource === 'wx_devtools');
   if (ctx.OPENID || !timerEvent || !trusted) return { ok: false, msg: 'forbidden' };
-  const result = await cloud.callFunction({ name: 'api', data: { action: '__fulfillmentWorker' } });
+  const result = await cloud.callFunction({ name: 'api', data: { action: '__fulfillmentWorker', internalKey: internalKey() } });
   if (result.result && result.result.ok === true) {
     try {
       const processed = result.result.data && result.result.data.processed;

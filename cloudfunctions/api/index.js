@@ -4,6 +4,7 @@ const { cloud, C, now, txn, getDoc, txGet, ensureCollections, BizError, getSetti
 const catalog = require('./lib/catalog');
 const orders = require('./lib/orders');
 const admin = require('./lib/admin');
+const auth = require('./lib/auth');
 const finance = () => require('./lib/finance');
 const changes = () => require('./lib/changes');
 const fulfillment = () => require('./lib/fulfillment');
@@ -40,7 +41,6 @@ const PUBLIC = {
 // 仅管理员
 const ADMIN = {
   createLabelPrinterPair: (p, u) => labelPrinting().createLabelPrinterPair(u, p),
-  labelPrinterSettings: (p, u) => labelPrinting().labelPrintJobs(u, p),
   labelPrintJobs: (p, u) => labelPrinting().labelPrintJobs(u, p),
   createLabelPrintJob: (p, u) => labelPrinting().createLabelPrintJob(u, p),
   cancelLabelPrintJob: (p, u) => labelPrinting().cancelLabelPrintJob(u, p),
@@ -88,8 +88,8 @@ const ADMIN = {
   resolveRefund: (p, u) => finance().resolveRefund(u, p),
   refundIssues: (p, u) => finance().refundIssues(u, p),
   fundsReconcile: (p, u) => finance().fundsReconcile(u, p),
-  wechatBillReconcile: (p, u) => finance().wechatBillReconcile(u, p), // 微信对账单逐笔核对（店主）
-  fundsAlerts: async (p, u) => { await finance().requireOwner(u); return finance().fundsAlerts(); },
+  wechatBillReconcile: (p, u) => finance().wechatBillReconcile(u, p), // 微信对账单逐笔核对（店主，函数内 requireOwner）
+  fundsAlerts: async (p, u) => { await auth.requireOwner(u); return finance().fundsAlerts(); },
   startPreparation: (p, u) => fulfillment().startPreparation(u, p),
   verifyOrder: (p, u) => fulfillment().verifyOrder(u, p),
   verificationPreview: (p, u) => fulfillment().verificationPreview(u, p),
@@ -106,7 +106,7 @@ const ADMIN = {
   confirmShipmentCancellation: (p, u) => fulfillment().confirmShipmentCancellation(u, p),
   integrationSettings: (p, u) => fulfillment().integrationSettings(u),
   saveIntegrationSettings: (p, u) => fulfillment().saveIntegrationSettings(u, p),
-  checkIntegration: async (p, u) => { await admin.requireOwner(u); return fulfillment().availability(); },
+  checkIntegration: async (p, u) => { await auth.requireOwner(u); return fulfillment().availability(); },
   staff: (p, u) => admin.staff(u),
   removeStaff: (p, u) => admin.removeStaff(u, p),
   renameStaff: (p, u) => admin.renameStaff(u, p),
@@ -116,18 +116,28 @@ const ADMIN = {
   setInviteCode: (p, u) => admin.setInviteCode(u, p),
 };
 
+// 店主专属（评审2 P2-7）：入口先查店主，函数里面还会再查一次（双保险）。完整的每个 action 角色见 docs/权限矩阵.md，
+// tools/test/permission-matrix.test.js 逐条断言；新增或改动 action 时三处同步。
+const OWNER_ONLY = new Set([
+  'createLabelPrinterPair', 'revokeLabelPrinter',
+  'financeLedger', 'memberAccounts', 'refundTopup', 'adjustBalance', 'walletReconcile', 'resolveRefund', 'fundsReconcile', 'wechatBillReconcile', 'fundsAlerts',
+  'confirmShipmentCancellation', 'integrationSettings', 'saveIntegrationSettings', 'checkIntegration',
+  'transferOwner', 'inviteInfo', 'setInviteCode',
+]);
+
 // ---------- 后台维护（定时任务 / 管理页兜底） ----------
 // 云函数最长 60 秒：总预算 50 秒，每个子任务开始前检查剩余时间；没轮到的子任务记下来，下一轮排在最前面。
 const TIMER_BUDGET_MS = 50e3;
 const TASK_MIN_MS = 5e3;     // 剩余不足 5 秒就不再开新的子任务
 const LAZY_BUDGET_MS = 20e3; // 管理页兜底只占用很短时间，不拖慢店员操作；至少容得下一笔查单+关单（2×8 秒，R2 P3-6）
 // 先释放超时单和超时改单的库存，再按每日数量补货（与原顺序一致），资金维护与对账最后。
-const MAINTENANCE_TASKS = ['changes', 'expire', 'restock', 'finance'];
+const MAINTENANCE_TASKS = ['changes', 'expire', 'restock', 'finance', 'labels'];
 const runTask = {
   restock: (deadline) => catalog.autoRestock({ deadline }),
   changes: (deadline) => changes().maintenance({ deadline }),
   expire: (deadline) => orders.expireJob({ deadline }),
   finance: (deadline) => finance().maintenance({ deadline }),
+  labels: () => labelPrinting().expireLeases(), // 打印租约超时改待核对（P3-15：不在读接口里写）
 };
 async function runMaintenance(budgetMs) {
   const start = now(); const deadline = start + budgetMs;
@@ -180,10 +190,19 @@ async function timerJob({ source = '', eventType = '' } = {}) {
   return runMaintenance(TIMER_BUDGET_MS);
 }
 
+/** 平台来源为 wx_trigger，或事件带 Type/type 且含 timer（含大小写变体与异常值，便于排查触发器配置）。 */
+function looksLikeTimer(event, source) {
+  if (source.split(',')[0] === 'wx_trigger') return true;
+  if (event === null || typeof event !== 'object') return false;
+  return [event.Type, event.type].some((t) => typeof t === 'string' && /timer/i.test(t));
+}
 async function recordTimerDiagnostic(event, ctx) {
   const source = typeof ctx.SOURCE === 'string' ? ctx.SOURCE.slice(0, 128) : '';
   // SOURCE 来自平台上下文；不能仅凭顾客传入 Type=Timer 就写诊断记录。
   if (ctx.OPENID && source.split(',')[0] !== 'wx_trigger') return;
+  // 评审2 P3-6：只给“像定时事件”的调用写诊断（平台来源 wx_trigger，或事件 Type/type 含 timer）；
+  // 支付回调、物流回调、打印桥等普通无 OPENID 调用不再每次多写一次数据库。
+  if (!looksLikeTimer(event, source)) return;
   try {
     const objectEvent = event !== null && typeof event === 'object';
     const type = objectEvent ? event.Type : undefined;
@@ -196,64 +215,88 @@ async function recordTimerDiagnostic(event, ctx) {
   } catch (_) { console.error('timer diagnostic api write failed'); }
 }
 
-exports.main = async (event, context) => {
-  const ctx = cloud.getWXContext();
-  await recordTimerDiagnostic(event, ctx);
-  const openid = ctx.OPENID;
-  if (event && event.action === '__labelPrinterBridge') {
-    if (openid) return { ok: false, code: 403, msg: '仅允许已配对的打印电脑' };
-    try {
-      await ensureCollections();
-      return { ok: true, data: await labelPrinting().bridge(event.request || {}, event.clientIp) };
-    } catch (e) { return { ok: false, code: e.code || 500, msg: e.code ? e.message : '打印服务暂时不可用' }; }
-  }
-  // 定时维护只认平台上下文里的 SOURCE：真实触发器为 wx_trigger；大写 Timer 另允许开发者工具云端测试（wx_devtools）。
-  const firstSource = typeof ctx.SOURCE === 'string' ? ctx.SOURCE.split(',')[0] : '';
-  const timerEvent = event && (event.Type === 'Timer' || event.Type === 'timer');
-  if (timerEvent && (openid || !(firstSource === 'wx_trigger' || event.Type === 'Timer' && firstSource === 'wx_devtools'))) {
-    return { ok: false, code: 403, msg: '定时维护只能由云端触发' };
-  }
-  if (timerEvent) {
-    return timerJob({ source: ctx.SOURCE, eventType: event.Type });
-  }
-
-  // 支付回调转发（来自 payNotify 云函数，云函数互调时没有 OPENID）
-  if (event && event.action === '__payNotify') {
-    if (openid) return { ok: false, msg: 'forbidden' };
+// ---------- 内部入口（P2-1：共享密钥） ----------
+// 只接受 payNotify / logisticsNotify / printBridge / fulfillmentWorker 带 INTERNAL_KEY 的调用；带 OPENID 或密钥不对一律 403。
+const internalError = (fallback) => (e) => ({ ok: false, code: e.code || 500, msg: e.code ? e.message : fallback });
+const INTERNAL = {
+  // 打印桥：clientIp 只信带密钥信封里 printBridge 填的平台 IP；未核对密钥（测试环境）一律按同一个桶限流。
+  __labelPrinterBridge: async (event, trusted) => {
+    await ensureCollections();
+    const clientIp = trusted && typeof event.clientIp === 'string' ? event.clientIp.slice(0, 64) : 'untrusted';
+    return { ok: true, data: await labelPrinting().bridge(event.request || {}, clientIp) };
+  },
+  // 支付回调转发：服务端查单确认金额与归属后入账。
+  __payNotify: async (event) => {
     const orderNo = String(event.orderNo || '').slice(0, 64);
     if (!orderNo) return { ok: false, msg: 'missing orderNo' };
     try { return await orders.verifyAndMarkPaid(orderNo); } catch (e) {
       console.error('payNotify verify', e && e.message);
-      return { ok: false, code: e.code || 500, msg: e.code ? e.message : '查单失败，等待微信重试' };
+      return internalError('查单失败，等待微信重试')(e);
     }
+  },
+  __logisticsNotify: async (event) => {
+    await ensureCollections();
+    return { ok: true, data: await fulfillment().handleCallback(event) };
+  },
+  __fulfillmentWorker: async () => {
+    await ensureCollections();
+    return { ok: true, data: await fulfillment().maintenance() };
+  },
+};
+const INTERNAL_FALLBACK = { __labelPrinterBridge: '打印服务暂时不可用', __payNotify: '查单失败，等待微信重试' };
+async function handleInternal(event, openid) {
+  const check = await auth.checkInternalCall(event, openid);
+  if (!check.ok) return { ok: false, code: 403, msg: '仅允许云端内部调用' };
+  try { return await INTERNAL[event.action](event, check.trusted); } catch (e) {
+    return internalError(INTERNAL_FALLBACK[event.action] || '履约任务处理失败')(e);
   }
-  if (event && ['__logisticsNotify', '__fulfillmentWorker'].includes(event.action)) {
-    if (openid) return { ok: false, code: 403, msg: '仅允许云端回调' };
-    try {
-      await ensureCollections();
-      const data = event.action === '__logisticsNotify' ? await fulfillment().handleCallback(event)
-        : await fulfillment().maintenance();
-      return { ok: true, data };
-    } catch (e) { return { ok: false, code: e.code || 500, msg: e.code ? e.message : '履约任务处理失败' }; }
-  }
+}
+
+// ---------- 入口（评审2 P2-9：按入口类型拆成三段，main 只做分流） ----------
+const isTimerEvent = (event) => !!event && (event.Type === 'Timer' || event.Type === 'timer');
+/** 定时维护只认平台上下文里的 SOURCE：真实触发器为 wx_trigger；大写 Timer 另允许开发者工具云端测试（wx_devtools）。 */
+function handleTimer(event, ctx) {
+  const firstSource = typeof ctx.SOURCE === 'string' ? ctx.SOURCE.split(',')[0] : '';
+  const trusted = firstSource === 'wx_trigger' || (event.Type === 'Timer' && firstSource === 'wx_devtools');
+  if (ctx.OPENID || !trusted) return { ok: false, code: 403, msg: '定时维护只能由云端触发' };
+  return timerJob({ source: ctx.SOURCE, eventType: event.Type });
+}
+/** 顾客 / 店员 / 店主 action：角色以 docs/权限矩阵.md 为准。 */
+async function resolveAction(action, openid) {
+  if (PUBLIC[action]) return PUBLIC[action];
+  if (!ADMIN[action]) throw new BizError('未知操作：' + action, 404);
+  if (!(await auth.isAdmin(openid))) throw new BizError('没有管理权限', 403);
+  if (OWNER_ONLY.has(action)) await auth.requireOwner(openid);
+  // 店员打开管理页时顺带处理（触发器没上传时的兜底）；兜底失败不影响店员本次操作
+  try { await lazyMaintenance(); } catch (e) { console.error('lazy maintenance', e && e.message); }
+  return ADMIN[action];
+}
+const CLIENT_CODES = [400, 401, 403, 404];
+async function handleUser(event, ctx) {
   const { action, ...params } = event || {};
   try {
-    if (!openid) throw new BizError('请在小程序内访问', 401);
+    if (!ctx.OPENID) throw new BizError('请在小程序内访问', 401);
     await ensureCollections();
-    let fn = PUBLIC[action];
-    if (!fn && ADMIN[action]) {
-      if (!(await admin.isAdmin(openid))) throw new BizError('没有管理权限', 403);
-      fn = ADMIN[action];
-      // 店员打开管理页时顺带处理（触发器没上传时的兜底）；兜底失败不影响店员本次操作
-      try { await lazyMaintenance(); } catch (e) { console.error('lazy maintenance', e && e.message); }
-    }
-    if (!fn) throw new BizError('未知操作：' + action, 404);
-    return { ok: true, data: await fn(params, openid, ctx) };
+    const fn = await resolveAction(action, ctx.OPENID);
+    return { ok: true, data: await fn(params, ctx.OPENID, ctx) };
   } catch (e) {
-    if (e instanceof BizError || e.code === 400 || e.code === 401 || e.code === 403 || e.code === 404) {
+    if (e instanceof BizError || CLIENT_CODES.includes(e.code)) {
       return { ok: false, code: e.code || 400, msg: e.message, ...(e.data ? { data: e.data } : {}) }; // QUOTE_CHANGED 附新报价
     }
     console.error(action, e);
     return { ok: false, code: 500, msg: '服务开小差了，请稍后再试' };
   }
+}
+
+exports.main = async (event, context) => {
+  const ctx = cloud.getWXContext();
+  if (event && Object.prototype.hasOwnProperty.call(INTERNAL, event.action)) return handleInternal(event, ctx.OPENID); // 内部转发不写诊断
+  await recordTimerDiagnostic(event, ctx);
+  if (isTimerEvent(event)) return handleTimer(event, ctx);
+  return handleUser(event, ctx);
 };
+
+// 只读的路由清单，供权限矩阵测试核对（不改变任何行为）。
+exports.__routes = Object.freeze({
+  PUBLIC: Object.keys(PUBLIC), ADMIN: Object.keys(ADMIN), OWNER_ONLY: [...OWNER_ONLY], INTERNAL: Object.keys(INTERNAL),
+});

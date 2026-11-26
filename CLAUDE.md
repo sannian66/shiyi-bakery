@@ -5,6 +5,7 @@
 ## 架构与权限
 
 - 微信云开发，小程序端 `miniprogram/`，云函数 `cloudfunctions/`，业务入口 `api/index.js` 按 action 分发。
+- 每个 action 的角色（顾客/店员/店员*/店主/内部）以 `docs/权限矩阵.md` 为准，`permission-matrix.test.js` 与 `index.js` 路由逐条核对；新增 action 时三处同步。店员/店主判断只在 `lib/auth.js`，店主专属 action 在入口 `OWNER_ONLY` 先查、函数内再查。
 - `PUBLIC` 为顾客入口；`ADMIN` 先检查 `users.role === 'admin'`。资金流水、充值本金退款、余额调整、会员充值规则、接口密钥、邀请码和店主转交还要 `requireOwner`。
 - 店主为首位加入的店员；旧数据无标记时 `ownerOf` 补最早店员。店里还没有店员时，只能用一次性开店码 `settings/secret.bootstrapCode`（或云函数环境变量 `ADMIN_BOOTSTRAP_CODE`）成为店主，事务内核销、用后作废；普通邀请码在首位店主出现前不生效。`ADMIN_INVITE_CODE` 默认留空，邀请码由店主在店员页设置并存 `settings/secret`。邀请码失败5次锁1小时，手机更新存 `settings/secret`，不在公共设置返回。
 - 店员退款（含改单退差价、合并退邮费）在预留退款的同一事务里检查三道限额：单笔及同一订单店员累计不超过 `shop.config.js` 的 `STAFF_REFUND_LIMIT`（分，默认20000，0为不限），该店员当日（北京时间）累计不超过 `STAFF_DAILY_REFUND_LIMIT`（默认60000，0为不限；两项各自独立生效）；超过返回字符串 code `NEED_OWNER`，由店主操作；前端提示“需店主操作”并换新请求号。撤销退款扣回累计。
@@ -15,18 +16,18 @@
 - `lib/catalog.js`：商品、分类、桌台、开团、图文及库存补货；`lib/rules.js`：北京时间营业时段及临时暂停；`lib/pricing.js`：活动分摊与费用。
 - `lib/orders.js`：订单来源/履约兼容、下单与库存、报价、取消；`lib/finance.js`：独立付款、原路退款、储值、追加流水、邮费退款任务及对账；`lib/changes.js`：后台改单、差价及暂占库存。
 - `lib/fulfillment.js`：核销、制作、合包、运单持久任务及物流状态；`lib/integrations/`：快递100、达达及HTTP适配；`lib/admin.js`：后台订单、统计、归档和权限；`lib/notify.js`：订阅通知，文案按 `source`+`fulfillment`（团购堂食/自取、跑腿、快递）生成，兼容旧 `type`，自取提示出示核销码。
-- `payNotify` 转发到 `api.__payNotify`，服务器查单确认金额与归属后入账。`logisticsNotify` 接收原始HTTP body，快递回调验签，达达回调后认证查询。内部入口拒绝携带OPENID的顾客调用。定时事件只认平台上下文 `SOURCE`：`api` 与 `fulfillmentWorker` 同一规则，`wx_trigger` 接受大小写 Type，大写 `Timer` 另允许 `wx_devtools`；无来源或伪造来源拒绝。
+- `payNotify` 转发到 `api.__payNotify`，服务器查单确认金额与归属后入账。`logisticsNotify` 接收原始HTTP body，快递回调验签，达达回调后认证查询。内部入口（`__payNotify`/`__logisticsNotify`/`__fulfillmentWorker`/`__labelPrinterBridge`）由 `lib/auth.checkInternalCall` 校验：带OPENID拒绝，并且必须带与云函数环境变量 `INTERNAL_KEY` 一致的 `internalKey`（5个云函数配置同一值）；未配置时只有模拟测试环境放行，正式环境拒绝、记 `counters/internal-auth-alert` 并在后台首页提醒。打印配对限流的 `clientIp` 只信带密钥信封里 printBridge 填的平台IP。`api` 不得开HTTP访问或未登录访问。定时事件只认平台上下文 `SOURCE`：`api` 与 `fulfillmentWorker` 同一规则，`wx_trigger` 接受大小写 Type，大写 `Timer` 另允许 `wx_devtools`；无来源或伪造来源拒绝。
 - `fulfillmentWorker` 每分钟续跑运单；`api` 每2分钟取消超时单、补货、核对退款、撤销超时改单与对账。管理入口有维护兜底但不替代触发器。后台 `timerOk` 看最近30分钟内 `counters/timer.at` 是否更新：触发器存在不等于心跳健康。每轮维护有50秒预算，超时子任务留给下一轮。超时取消统一走 `finance.expireUnpaidOrders`（按 expireAt+_id 排序、每轮30单、查单失败按 `expireCheckAt` 退避5分钟），自动确认收货逐单事务重读并检查资金锁。共5个云函数（api、payNotify、fulfillmentWorker、logisticsNotify、printBridge），各自 `config.json` 固定 `timeout: 60`；云控制台最大超时60秒，不再按无法设置的120/180秒记载部署结果。
 - `shop.config.js` 配置商户号及通知模板；无商户号、`MOCK_PAY: true` 且当前云环境在 `MOCK_ENVS` 白名单内才是模拟（`MOCK_ENVS` 默认空，部署后需填测试环境ID，否则拒单），模拟时每个页面顶部显示“测试模式”横幅（`components/mock-banner`）；另需二次确认：环境ID带 test/dev/staging/sandbox 字样，或 `settings/secret.mockPayEnv` 等于当前环境ID，否则拒绝模拟付款并告警；有商户号会真实收款，无商户号且false拒绝新下单。测试余额与正式余额隔离，模拟交易不计正式统计，模拟订单不能发往真实物流；达达sandbox可测试。
 - 物流配置及历史版本存 `settings/integrations` 和版本文档，不返回公共 `getSettings`。已创建运单使用原配置版本，不更换账号盲目重试。
 
 ## 数据和必须保持的规则
 
-集合：`users`、`categories`、`products`、`tables`、`groups`、`orders`、`settings`、`counters`、`payments`、`refunds`、`ledger`、`topups`、`order_changes`、`verifications`、`shipments`、`shipment_batches`、`integration_events`、`shipping_refund_batches`。首次调用自动创建。金额均以分存储。
+集合：`users`、`categories`、`products`、`tables`、`groups`、`orders`、`settings`、`counters`、`payments`、`refunds`、`ledger`、`topups`、`order_changes`、`verifications`、`shipments`、`shipment_batches`、`integration_events`、`shipping_refund_batches`。另有 `label_printer_pairs`、`label_printers`、`label_print_jobs`、`errors`。首次调用自动创建（只有“已存在”算正常，其他失败写 `errors` 的 `scope=schema`、不写版本标记、1分钟后重试）。所有集合客户端 `read/write=false`、云存储公开读仅上传者可写，规则在 `security-rules/`，与 `common.COLLECTIONS` 由 `security-rules.test.js` 校验一一对应；新增集合时代码、规则文件、上线指南、`miniprogram/utils/db-check.js` 同步。店主可在店铺设置“检查数据库权限”从小程序端自检。金额均以分存储。
 
 - 订单 `source=menu|group`，一级 `mode=dinein|takeout`，`fulfillment=dinein|pickup|courier|express`。保留旧 `type=dinein|pickup|delivery|mail|group` 读兼容；普通点单不能新建邮寄，历史订单继续处理。
 - 外卖菜单联合自取和跑腿可售商品，结算后端校验当前方式及各SKU可售性。跑腿默认5公里边界含5公里，费用由店主配置；普通超范围提示自取，团购可选已开放邮寄。
-- `checkoutQuote` 返回各方式可用性、原因、完整金额及 `quoteToken`（服务端重算核对的报价指纹，非签名：sha256 摘要、没有密钥，防的是价格变化而非伪造；有效期10分钟，签发时间在凭证内、客户端可改，只作提示不作安全边界）。`createOrder` 必须带 `quoteToken`，提交重算；不一致或过期返回 `QUOTE_CHANGED` 并附新报价，前端弹窗确认新金额后换新 requestId 重提，取消则不下单；过期或失败不得付款。
+- `checkoutQuote` 返回各方式可用性、原因、完整金额及 `quoteToken`（报价指纹：`HMAC-SHA256`，密钥为 `settings/secret.quoteSecret`（首次自动生成，顾客读不到）或环境变量 `QUOTE_SECRET`，绑定明细、总额、顾客 openid 与签发时间；有效期10分钟，签发时间在 HMAC 内、改了即失效。只防报价后价格变化与换人重放，金额仍以下单时服务端重算为准）。`createOrder` 必须带 `quoteToken`，提交重算；不一致或过期返回 `QUOTE_CHANGED` 并附新报价，前端弹窗确认新金额后换新 requestId 重提，取消则不下单；过期或失败不得付款。
 - 普通点单按每周北京时间时段及临时暂停开放；团购按每团窗口。团购堂食/自取有领取窗口，过期由店员延长或退款；堂食团购到店先核销再制作。
 - 商品保存SKU库存和每日数量。下单事务扣库存，取消事务返库；团购限量/sold独立于普通SKU。产品和旧SKU归档保留返库依据；改团不能抹掉sold或移除已售品。
 - 订单保存行ID、分类、原单价、优惠分摊、费用规则和库存来源快照。原单价不变，新增品用当前价/团价；改单按原活动规则重算差价。
@@ -65,7 +66,7 @@ node tools/check-frontend.cjs              # 页面交互、路由、事件及�
 npm run lint                               # ESLint：error 即失败；warning 按规则不得超过 tools/lint-baseline.json
 npm run check:cycles                       # madge 循环依赖：只允许 tools/check-cycles.cjs 里登记的存量循环
 npm run verify                             # 依次运行以上四项
-npm run test:coverage                      # 云函数覆盖率门槛（Node 22.8+ 内置覆盖率；行94/分支79/函数86，只许升）
+npm run test:coverage                      # 云函数覆盖率门槛（Node 22.8+ 内置覆盖率；行96/分支83/函数94，只许升）
 node tools/build-assets.mjs --fonts-only   # 刷新固定文案字体
 node tools/build-assets.mjs                # 会重新生成其他插画，需确有素材变更再运行
 ```
@@ -79,7 +80,7 @@ node tools/build-assets.mjs                # 会重新生成其他插画，需�
 
 ## 商品标签打印
 
-XP-246B USB、Windows、40×30mm，店员在订单详情手动打印。`lib/label-printing.js`＋`printBridge`为受限配对／任务桥接；`admin/label-printer/`管理配对及任务；`tools/label-printer/`为PowerShell/WinForms及.NET4.8 Windows客户端。每件剩余商品一张、模拟单加测试标记，不改资金库存履约；不确定出纸不自动重试。云数据库事务仅使用doc接口、队列存counters固定文档，勿使用事务内where查询或回写只读_id。printBridge 的 `config.json` 已固定60秒；服务端出错返回503（客户端按暂时不可用重试），业务拒绝保持400/403。
+XP-246B USB、Windows、40×30mm，店员在订单详情手动打印。`lib/label-printing.js`＋`printBridge`为受限配对／任务桥接（配对失败按IP散列到64个固定计数桶，1小时内5次锁15分钟，店主新生成配对码后旧失败作废；打印中租约超时由维护任务 `labels` 落库为待核对，读接口只推算显示不写库）；`admin/label-printer/`管理配对及任务；`tools/label-printer/`为PowerShell/WinForms及.NET4.8 Windows客户端。每件剩余商品一张、模拟单加测试标记，不改资金库存履约；不确定出纸不自动重试。云数据库事务仅使用doc接口、队列存counters固定文档，勿使用事务内where查询或回写只读_id。printBridge 的 `config.json` 已固定60秒；服务端出错返回503（客户端按暂时不可用重试），业务拒绝保持400/403。
 
 ## 文档
 

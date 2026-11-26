@@ -20,7 +20,7 @@ const entrypoints = [
   { name: 'worker', main: worker.main, id: 'timer-diagnostic-worker' },
 ];
 test.beforeEach(() => {
-  mock.__reset(); ctx = { SOURCE: 'wx_trigger', OPENID: '' }; businessCalls = 0; diagnosticErrors = [];
+  mock.__reset(); process.env.INTERNAL_KEY = 'test-internal-key'; ctx = { SOURCE: 'wx_trigger', OPENID: '' }; businessCalls = 0; diagnosticErrors = [];
   mock.getWXContext = () => ({ ...ctx }); Date.now = () => 1800000000123;
   console.error = (...args) => diagnosticErrors.push(args);
   orders.expireJob = async () => { businessCalls++; return { cancelled: 0, autoCompleted: 0 }; };
@@ -30,6 +30,7 @@ test.beforeEach(() => {
   mock.__state.functionHandler = async () => ({ result: { ok: true, data: { processed: 0 } } });
 });
 test.afterEach(() => {
+  delete process.env.INTERNAL_KEY;
   mock.getWXContext = original.context; db.collection = original.collection; Date.now = original.now; console.error = original.error;
   orders.expireJob = original.expire; catalog.autoRestock = original.restock; finance.maintenance = original.finance; changes.maintenance = original.changes;
 });
@@ -138,14 +139,24 @@ test('成功心跳区分大写手工测试与小写真实定时来源', async ()
   for (const id of ['timer', 'fulfillment-worker']) { assert.equal(mock.__store().counters[id].source, 'wx_trigger'); assert.equal(mock.__store().counters[id].eventType, 'timer'); }
 });
 
-test('API跨函数入口诊断不会覆盖专属timer心跳来源', async () => {
+test('API内部转发（含 worker 经 wx_trigger,scf 调来）不写诊断，也不覆盖专属timer心跳（评审2 P3-6）', async () => {
   await api.main({ Type: 'timer' });
   const beat = { ...mock.__store().counters.timer };
+  const diag = { ...mock.__store().counters['timer-diagnostic-api'] };
+  Date.now = () => 1800000999999;
   ctx = { SOURCE: 'wx_trigger,scf', OPENID: '' };
-  await api.main({ action: '__fulfillmentWorker' });
-  assert.equal(mock.__store().counters['timer-diagnostic-api'].source, 'wx_trigger,scf');
-  assert.equal(mock.__store().counters['timer-diagnostic-api'].eventType, '');
+  await api.main({ action: '__fulfillmentWorker', internalKey: 'test-internal-key' });
+  ctx = { SOURCE: 'wx_http,scf', OPENID: '' };
+  for (const action of ['__payNotify', '__logisticsNotify', '__labelPrinterBridge']) await api.main({ action, internalKey: 'test-internal-key' });
+  assert.deepEqual(mock.__store().counters['timer-diagnostic-api'], diag, '诊断没有被内部调用改写');
   assert.deepEqual(mock.__store().counters.timer, beat);
+});
+
+test('普通无 OPENID 的非定时调用不写诊断（评审2 P3-6）', async () => {
+  ctx = { SOURCE: 'wx_http', OPENID: '' };
+  await api.main({ action: 'home' }); await worker.main({ body: '{}' });
+  assert.equal(mock.__store().counters && mock.__store().counters['timer-diagnostic-api'], undefined);
+  assert.equal(mock.__store().counters && mock.__store().counters['timer-diagnostic-worker'], undefined);
 });
 
 test('worker失败返回或委托抛错不刷新成功心跳', async () => {

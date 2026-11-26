@@ -1,5 +1,6 @@
 <wxs src="/utils/theme.wxs" module="ui" />
 <mock-banner />
+<view wx:if="{{s && !isOwner}}" class="tip small muted">店名、联系电话、企业微信二维码、地址定位、运费满减和充值会员只有店主可以修改；改了这些再保存会提示需要店主。</view>
 <view wx:if="{{!s && !loadError}}" class="state-loading">
   <view class="skel skel-title"></view>
   <view class="skel skel-card"></view>
@@ -199,6 +200,13 @@
     <view class="between" bindtap="labelPrinter" hover-class="tap-dim" aria-role="button"><text>连接店内标签打印机</text><text class="op">设置 ›</text></view>
     <view class="small muted mt-2">Windows电脑连接芯烨XP-246B，使用40×30mm标签纸；店员在订单详情手动打印。</view>
   </view>
+  <block wx:if="{{isOwner}}">
+    <view class="adm-section">数据安全</view>
+    <view class="card">
+      <view class="between" bindtap="checkDbRules" hover-class="tap-dim" aria-role="button"><text>检查数据库权限</text><text class="op">检查 ›</text></view>
+      <view class="small mt-2 {{dbCheckWarn ? 'warn-text' : 'muted'}}">{{dbCheck || '确认顾客无法绕过小程序直接读取订单、资金和店员数据。新建环境或新增集合后点一次。'}}</view>
+    </view>
+  </block>
   <view class="bottom-bar-space"></view>
   <view class="bottom-bar">
     <text class="small flex1 {{dirty ? 'warn-text' : 'muted'}}">{{dirty ? '有改动未保存' : '已是最新'}}</text>

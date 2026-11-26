@@ -103,17 +103,33 @@ async function getAllCapped(query, max = 1000) {
 
 /**
  * 首次运行自动建集合：冷启动先读 counters/schema 标记，版本一致就不再调用 createCollection；
- * 缺失或版本变化时才逐个创建（已存在报错忽略）并写标记。进程内只做一次。
+ * 缺失或版本变化时才逐个创建并写标记。进程内只做一次。
+ * 评审2 P2-6：只有“集合已存在”当作正常；其他失败（权限、配额、网络）写 errors 记录、不写版本标记，
+ * 1 分钟后的下一次调用重试，不再静默吞掉。新集合的客户端读写权限按 security-rules/ 与上线指南设置（云函数不受影响）。
  */
+const ALREADY_EXISTS = /table exist|already exist|ALREADY_EXIST|已存在|^exists$/i;
+const isAlreadyExists = (e) => !!e && (ALREADY_EXISTS.test(String(e.errMsg || e.message || '')) || ALREADY_EXISTS.test(String(e.errCode || e.code || '')));
+const SCHEMA_RETRY_MS = 60e3;
 let ensured = false;
 let ensuring = null;
+let schemaFailedAt = 0;
+async function createMissingCollections() {
+  const failed = [];
+  await Promise.all(COLLECTIONS.map((n) => db.createCollection(n).catch((e) => { if (!isAlreadyExists(e)) failed.push({ name: n, e }); })));
+  return failed;
+}
 async function ensureCollections() {
-  if (ensured) return;
+  if (ensured || now() - schemaFailedAt < SCHEMA_RETRY_MS) return;
   if (!ensuring) ensuring = (async () => {
     let mark = null;
     try { mark = await getDoc('counters', 'schema'); } catch (e) { mark = null; }
     if (!mark || mark.version !== SCHEMA_VERSION) {
-      await Promise.all(COLLECTIONS.map((n) => db.createCollection(n).catch(() => null))); // 已存在会报错，属正常
+      const failed = await createMissingCollections();
+      if (failed.length) {
+        schemaFailedAt = now();
+        await logError('schema', failed.map((f) => f.name).join(','), failed[0].e, { failed: failed.map((f) => f.name) });
+        return; // 不写标记，稍后重试
+      }
       try { await C('counters').doc('schema').set({ data: { version: SCHEMA_VERSION, at: now() } }); } catch (e) { console.error('schema mark', e && e.message); }
     }
     ensured = true;
@@ -174,7 +190,7 @@ async function quoteVerify(data, sig) {
   return crypto.timingSafeEqual(expect, Buffer.from(sig, 'hex'));
 }
 /** 测试用：清掉进程内密钥缓存（内存数据库重置后） */
-const resetSecretCache = () => { quoteSecretCache = ''; ensured = false; };
+const resetSecretCache = () => { quoteSecretCache = ''; ensured = false; schemaFailedAt = 0; };
 
 // ---------- 店铺设置 ----------
 const DEFAULT_SETTINGS = {
@@ -235,6 +251,15 @@ async function getSettings() {
 
 const MAX_TIERS = 10;
 
+/** 图片地址只允许云存储、https 或小程序包内 /images/（评审2 P2-3）；空串表示不设置。 */
+const IMAGE_PREFIX = /^(cloud:\/\/|https:\/\/|\/images\/)/;
+function cleanImageUrl(v, max = 500) {
+  const image = str(v, max);
+  if (image && !IMAGE_PREFIX.test(image)) bad('请上传有效图片');
+  return image;
+}
+const IMAGE_SETTINGS = ['brandStoryImage', 'contactQrcode'];
+
 /** 保存受控图文块，不存任意 HTML；旧纯文本可作为一个段落读取。 */
 function cleanContentBlocks(list) {
   if (!Array.isArray(list)) return [];
@@ -246,9 +271,7 @@ function cleanContentBlocks(list) {
     if (seen.has(id)) bad('图文内容标识重复');
     seen.add(id);
     if (type === 'image') {
-      const image = str(b.image || b.src, 500);
-      if (image && !/^(cloud:\/\/|https:\/\/|\/images\/)/.test(image)) bad('请上传有效图片');
-      return { id, type, image };
+      return { id, type, image: cleanImageUrl(b.image || b.src) };
     }
     return { id, type, text: str(b && b.text, 4000), bold: !!(b && b.bold) };
   }).filter((b) => b.type === 'image' ? b.image : b.text);
@@ -314,6 +337,7 @@ function cleanSettings(patch) {
     if (k === 'openingHours') { out[k] = cleanOpeningHours(v); continue; }
     if (k === 'brandStoryBlocks') { out[k] = cleanContentBlocks(v); continue; }
     if (k === 'memberLevels') { out[k] = cleanMemberLevels(v); continue; }
+    if (IMAGE_SETTINGS.includes(k)) { out[k] = cleanImageUrl(v); continue; }
     if (k === 'heroProductIds') {
       if (!Array.isArray(v) || v.length > 10 || v.some((id) => typeof id !== 'string' || !id.trim() || id.length > 100)) bad('特色商品最多选择10个有效商品');
       out[k] = [...new Set(v.map((id) => id.trim()))]; continue;
@@ -337,7 +361,7 @@ const int = (v, d = 0) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : 
 
 module.exports = {
   cloud, db, _, C, BizError, bad, now, txn, cnDate, cnHM, isHM, cnDayStart, getDoc, txGet, isNotFound, getAll, getAllCapped, READ_CAP,
-  ensureCollections, logError, logFail, withTimeout, quoteSecret, quoteSign, quoteVerify, resetSecretCache, COLLECTIONS,
+  ensureCollections, isAlreadyExists, logError, logFail, withTimeout, quoteSecret, quoteSign, quoteVerify, resetSecretCache, COLLECTIONS,
   getSettings, cleanSettings, DEFAULT_SETTINGS, str, int,
-  cleanContentBlocks, cleanOpeningHours, cleanMemberLevels,
+  cleanContentBlocks, cleanOpeningHours, cleanMemberLevels, cleanImageUrl,
 };

@@ -69,7 +69,7 @@ test('M6：无默认邀请码；首位店主必须用 settings/secret 的一次�
     assert.equal((await join('b', 'OPEN-SHOP-9271')).ok, false, '开店码只能用一次');
     assert.equal((await join('c', '')).ok, false, '没设置邀请码时谁也不能加入');
     mock.__state.openid = 'boss';
-    assert.equal((await api.main({ action: 'dashboard' })).data.weakInviteCode, true, '未设置邀请码时首页提醒');
+    assert.equal((await api.main({ action: 'dashboard' })).data.weakInviteCode, false, '一次性邀请码：没有可用码是正常状态，不提醒');
     const code = (await api.main({ action: 'setInviteCode', random: true })).data.code;
     assert.equal((await join('c', code)).ok, true); assert.equal(store().users.c.owner, false);
     // 云函数环境变量开店码：仅在还没有任何店员、且未用过开店码时有效
@@ -204,8 +204,8 @@ test('C19/O11：定时任务50秒预算，超时的子任务跳过并在下一�
   try {
     const r1 = await api.main({ Type: 'timer' });
     assert.deepEqual(calls, ['changes']);
-    assert.deepEqual(Object.keys(r1.tasks).filter((k) => r1.tasks[k].skipped).sort(), ['expire', 'finance', 'restock']);
-    assert.deepEqual(store().counters['maintenance-state'].skipped, ['expire', 'restock', 'finance']);
+    assert.deepEqual(Object.keys(r1.tasks).filter((k) => r1.tasks[k].skipped).sort(), ['expire', 'finance', 'labels', 'restock']);
+    assert.deepEqual(store().counters['maintenance-state'].skipped, ['expire', 'restock', 'finance', 'labels']);
     calls.length = 0; changes.maintenance = async () => { calls.push('changes'); return {}; };
     const r2 = await api.main({ Type: 'timer' });
     assert.deepEqual(calls, ['expire', 'restock', 'finance', 'changes'], '上一轮没轮到的先做，补货仍在超时取消之后');

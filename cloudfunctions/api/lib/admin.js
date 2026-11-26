@@ -5,6 +5,7 @@ const { PAID_STATES, stripOrder } = require('./orders');
 const pay = require('./pay');
 const notify = require('./notify');
 const shop = require('../shop.config');
+const auth = require('./auth');
 
 // ---------- 身份 ----------
 async function login(openid) {
@@ -14,110 +15,161 @@ async function login(openid) {
     await C('users').doc(openid).set({ data: u });
   }
   const settings = await getSettings();
-  const owner = u.role === 'admin' ? await ownerOf(await admins()) : null;
+  const owner = u.role === 'admin' ? ownerIn(await admins()) : null;
   return { isAdmin: u.role === 'admin', isOwner: !!owner && owner._id === openid, settings, mockPay: pay.isMock(), tmplIds: notify.tmplIds() };
 }
 
 // ---------- 店主 ----------
-// 店主是店里唯一能「移除别的店员、看和换邀请码、把店主交给别人」的人，普通店员只能处理日常（商品、订单、设置）。
-// 第一个成为店员的人就是店主；老数据里还没有标记时，最早加入的那位算店主，并顺手补上标记。
-const admins = () => getAll(C('users').where({ role: 'admin' }).orderBy('_id', 'asc'));
-async function ownerOf(list) {
-  let owner = list.find((u) => u.owner);
-  if (!owner && list.length) {
-    owner = [...list].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))[0];
-    await C('users').doc(owner._id).update({ data: { owner: true } });
-  }
-  return owner || null;
-}
-async function requireOwner(openid) {
-  const owner = await ownerOf(await admins());
-  if (!owner || owner._id !== openid) bad('只有店主可以操作', 403);
-}
+// 店主是店里唯一能「移除别的店员、看和换邀请码、把店主交给别人」的人，普通店员只能处理日常（商品、订单）。
+// 第一个成为店员的人就是店主；老数据里还没有标记时，最早加入的那位算店主（判断统一在 lib/auth.js）。
+const { admins, ownerIn, ensureOwnerMark, requireOwner } = auth;
 
-// ---------- 邀请码 ----------
-// 店主在手机上换过邀请码的话，以手机上换的为准（存在 settings 集合的 secret 文档里，顾客读不到）；
-// 没换过就用 shop.config.js 里的那个。
-async function inviteCode() {
-  const doc = await getDoc('settings', 'secret');
-  return String((doc && doc.inviteCode) || shop.ADMIN_INVITE_CODE || '');
+// ---------- 邀请码（评审2 P2-2）----------
+// 店主在店员页生成或自定义邀请码：一次性、24 小时内有效，有人用它加入后立刻作废；存 settings/secret（顾客读不到）。
+// shop.config.js 的 ADMIN_INVITE_CODE 只在模拟收款的测试环境生效（方便测试），正式环境只认店主生成的一次性码。
+const INVITE_TTL_MS = 24 * 3600e3;
+const INVITE_ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+/** 含 4 位以上连续递增/递减字符（1234、abcd、9876）。 */
+function hasRun(code, len = 4) {
+  const c = code.toLowerCase();
+  let up = 1, down = 1;
+  for (let i = 1; i < c.length; i++) {
+    const d = c.charCodeAt(i) - c.charCodeAt(i - 1);
+    up = d === 1 ? up + 1 : 1; down = d === -1 ? down + 1 : 1;
+    if (up >= len || down >= len) return true;
+  }
+  return false;
 }
-const isWeakCode = (code) => String(code || '').length < 6;
+/** 邀请码强度：返回不合格原因，合格返回空串。拒绝纯数字/纯字母、连续字符、重复字符。 */
+function inviteWeakness(code) {
+  const c = String(code || '');
+  if (!/^[A-Za-z0-9_-]{8,32}$/.test(c)) return '邀请码要 8 到 32 位字母或数字，中间不能有空格';
+  if (!/[A-Za-z]/.test(c) || !/\d/.test(c)) return '邀请码要同时包含字母和数字';
+  if (/(.)\1\1/.test(c)) return '邀请码不能有连续 3 个相同字符';
+  if (hasRun(c)) return '邀请码不能含 1234、abcd 这样的连续字符';
+  if (new Set(c.toLowerCase()).size < 5) return '邀请码里不同的字符太少';
+  return '';
+}
+const isWeakCode = (code) => !!inviteWeakness(code);
+/** 当前邀请码状态：active=还能用（未使用、未过期）。旧数据没有过期时间的邀请码按已过期处理，需店主重新生成。 */
+function inviteState(secret, t = now()) {
+  const s = secret || {};
+  if (s.inviteCode) {
+    const expired = !s.inviteExpiresAt || s.inviteExpiresAt <= t;
+    return { code: String(s.inviteCode), expiresAt: s.inviteExpiresAt || 0, usedAt: s.inviteUsedAt || 0, active: !s.inviteUsedAt && !expired, oneTime: true };
+  }
+  if (shop.ADMIN_INVITE_CODE && pay.isMock()) return { code: String(shop.ADMIN_INVITE_CODE), expiresAt: 0, usedAt: 0, active: true, oneTime: false };
+  return { code: '', expiresAt: 0, usedAt: 0, active: false, oneTime: true };
+}
 
 async function inviteInfo(openid) {
   await requireOwner(openid);
-  return { code: await inviteCode() };
+  const secret = await getDoc('settings', 'secret');
+  const st = inviteState(secret);
+  let usedBy = '';
+  if (st.usedAt && secret.inviteUsedBy) usedBy = ((await getDoc('users', secret.inviteUsedBy)) || {}).nickname || '店员';
+  return { code: st.code, expiresAt: st.expiresAt, usedAt: st.usedAt, usedBy, active: st.active, oneTime: st.oneTime };
 }
-/** 8 位随机码，去掉了容易看混的 0/O、1/I/L */
+/** 10 位随机码，去掉了容易看混的 0/O、1/I/L；生成到通过强度校验为止。 */
 function randomCode() {
-  const abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-  return Array.from({ length: 8 }, () => abc[crypto.randomInt(abc.length)]).join('');
+  for (;;) {
+    const c = Array.from({ length: 10 }, () => INVITE_ABC[crypto.randomInt(INVITE_ABC.length)]).join('');
+    if (!isWeakCode(c)) return c;
+  }
 }
 async function setInviteCode(openid, { code, random }) {
   await requireOwner(openid);
   const c = random ? randomCode() : str(code, 40);
-  if (!/^\S{6,32}$/.test(c)) bad('邀请码要 6 到 32 位，中间不能有空格');
-  await C('settings').doc('secret').set({ data: { inviteCode: c, updatedAt: now(), updatedBy: openid } });
-  return { code: c };
+  const weak = inviteWeakness(c);
+  if (weak) bad(weak);
+  const t = now();
+  const data = { inviteCode: c, inviteCreatedAt: t, inviteCreatedBy: openid, inviteExpiresAt: t + INVITE_TTL_MS, inviteUsedAt: 0, inviteUsedBy: '' };
+  // P3-3：只改邀请码字段，保留开店码使用记录等其他字段。
+  await txn(async (tx) => {
+    const cur = await txGet(tx, 'settings', 'secret');
+    if (cur) await tx.collection('settings').doc('secret').update({ data });
+    else await tx.collection('settings').doc('secret').set({ data });
+  });
+  return { code: c, expiresAt: data.inviteExpiresAt };
 }
 
 // 邀请码输对就是管理员（能退款、能看顾客电话地址），所以要防「一个个试」：
-// 同一个微信连续输错 JOIN_MAX_FAILS 次，锁 JOIN_LOCK_MIN 分钟，锁定期间输对也不算。
+// 同一个微信连续输错 JOIN_MAX_FAILS 次，锁 JOIN_LOCK_MIN 分钟，锁定期间输对也不算；
+// 另有全店计数：一小时内所有人合计输错 GLOBAL_MAX_FAILS 次，全店暂停加入一小时（多个微信号叠加也绕不过）。
 const JOIN_MAX_FAILS = 5;
 const JOIN_LOCK_MIN = 60;
+const GLOBAL_MAX_FAILS = 20;
+const GLOBAL_ID = 'join-fails-global';
+
+/** 在事务里判断这次输入的码：开店码（店里还没有店员时）或店主的一次性邀请码。 */
+async function matchJoinCode(tx, { first, input, t }) {
+  const secret = await txGet(tx, 'settings', 'secret');
+  if (first) {
+    const bootstrap = String(secret && secret.bootstrapCode || (!(secret && secret.bootstrapUsedAt) && process.env.ADMIN_BOOTSTRAP_CODE) || '');
+    if (!bootstrap || input !== bootstrap) return null;
+    const patch = { bootstrapCode: '', bootstrapUsedAt: t, bootstrapUsedBy: '' };
+    return { kind: 'bootstrap', patch, exists: !!secret };
+  }
+  const st = inviteState(secret, t);
+  if (!st.active || !st.code || input !== st.code) return null;
+  return { kind: st.oneTime ? 'invite' : 'config', exists: !!secret };
+}
+async function recordJoinFail(tx, u, ref, t, global) {
+  // 上一次输错已经是很久以前的事（超过锁定时长）就重新计数，偶尔手滑不会攻成一次锁定
+  const recent = u && u.joinFailAt > t - JOIN_LOCK_MIN * 60e3;
+  const fails = (recent ? u.joinFails || 0 : 0) + 1;
+  const lock = fails >= JOIN_MAX_FAILS;
+  const patch = { joinFails: lock ? 0 : fails, joinFailAt: t, joinLockedUntil: lock ? t + JOIN_LOCK_MIN * 60e3 : 0 };
+  if (u) await ref.update({ data: patch });
+  else await ref.set({ data: { role: 'customer', createdAt: t, ...patch } });
+  const inWindow = global && global.windowAt > t - 60 * 60e3;
+  const gFails = (inWindow ? global.fails || 0 : 0) + 1;
+  const gLock = gFails >= GLOBAL_MAX_FAILS;
+  await tx.collection('counters').doc(GLOBAL_ID).set({ data: { windowAt: inWindow ? global.windowAt : t, fails: gLock ? 0 : gFails,
+    lockedUntil: gLock ? t + JOIN_LOCK_MIN * 60e3 : 0, lastLockAt: gLock ? t : global && global.lastLockAt || 0 } });
+  return { left: JOIN_MAX_FAILS - fails, lockedMin: lock || gLock ? JOIN_LOCK_MIN : 0 };
+}
 
 async function joinAdmin(openid, { code, nickname }) {
   const t = now();
+  const input = str(code, 40);
   // 店里还一个店员都没有：只能用一次性开店码（settings/secret.bootstrapCode，或云函数环境变量 ADMIN_BOOTSTRAP_CODE）成为店主，
-  // 普通邀请码在首位店主出现前不生效；开店码在下面的事务里核销，并发也只有一个人成功。
+  // 普通邀请码在首位店主出现前不生效；开店码、邀请码都在下面的事务里核销，并发也只有一个人成功。
   const first = !(await C('users').where({ role: 'admin' }).count()).total;
-  const real = first ? '' : await inviteCode();
   // 「查次数 → 比对 → 记一笔」放在同一个事务里：同时发很多次请求也只能一次一次地算，绕不过次数限制。
   // 注意事务里不能直接抛错（会把刚记的失败次数一起回滚），所以先把结果带出来再报错。
   const r = await txn(async (tx) => {
     const ref = tx.collection('users').doc(openid);
     const u = await txGet(tx, 'users', openid);
     if (u && u.joinLockedUntil > t) return { lockedMin: Math.ceil((u.joinLockedUntil - t) / 60e3) };
-    let bootstrap = '';
-    if (first) {
-      const secret = await txGet(tx, 'settings', 'secret');
-      bootstrap = String(secret && secret.bootstrapCode || (!(secret && secret.bootstrapUsedAt) && process.env.ADMIN_BOOTSTRAP_CODE) || '');
-      if (bootstrap && str(code, 40) === bootstrap) {
-        const { _id, ...rest } = secret || {};
-        await tx.collection('settings').doc('secret').set({ data: { ...rest, bootstrapCode: '', bootstrapUsedAt: t, bootstrapUsedBy: openid } });
-      } else bootstrap = '';
-    }
-    if (bootstrap || real && str(code, 40) === real) {
-      // 已经是店员的人再输一次：只更新称呼，不动加入时间和店主身份
-      const already = !!u && u.role === 'admin';
-      const data = { role: 'admin', nickname: str(nickname, 20) || (already && u.nickname) || '店员', joinFails: 0, joinLockedUntil: 0 };
-      if (!already) Object.assign(data, { createdAt: t, owner: first });
-      if (u) await ref.update({ data });
-      else await ref.set({ data });
-      return { ok: true };
-    }
-    // 上一次输错已经是很久以前的事（超过锁定时长）就重新计数，偶尔手滑不会攻成一次锁定
-    const recent = u && u.joinFailAt > t - JOIN_LOCK_MIN * 60e3;
-    const fails = (recent ? u.joinFails || 0 : 0) + 1;
-    const lock = fails >= JOIN_MAX_FAILS;
-    const patch = { joinFails: lock ? 0 : fails, joinFailAt: t, joinLockedUntil: lock ? t + JOIN_LOCK_MIN * 60e3 : 0 };
-    if (u) await ref.update({ data: patch });
-    else await ref.set({ data: { role: 'customer', createdAt: t, ...patch } });
-    return { left: JOIN_MAX_FAILS - fails, lockedMin: lock ? JOIN_LOCK_MIN : 0 };
+    const global = await txGet(tx, 'counters', GLOBAL_ID);
+    if (global && global.lockedUntil > t) return { lockedMin: Math.ceil((global.lockedUntil - t) / 60e3), global: true };
+    const hit = input ? await matchJoinCode(tx, { first, input, t }) : null;
+    if (!hit) return recordJoinFail(tx, u, ref, t, global);
+    // 已经是店员的人再输一次：只更新称呼，不动加入时间和店主身份，也不消耗一次性邀请码
+    const already = !!u && u.role === 'admin';
+    const secretRef = tx.collection('settings').doc('secret');
+    if (hit.kind === 'bootstrap') {
+      const patch = { ...hit.patch, bootstrapUsedBy: openid };
+      if (hit.exists) await secretRef.update({ data: patch }); else await secretRef.set({ data: patch });
+    } else if (hit.kind === 'invite' && !already) await secretRef.update({ data: { inviteUsedAt: t, inviteUsedBy: openid } });
+    const data = { role: 'admin', nickname: str(nickname, 20) || (already && u.nickname) || '店员', joinFails: 0, joinLockedUntil: 0 };
+    if (!already) Object.assign(data, { createdAt: t, owner: first });
+    if (u) await ref.update({ data });
+    else await ref.set({ data });
+    return { ok: true };
   });
   if (r.ok) return { isAdmin: true };
+  if (r.global) bad(`尝试的人太多了，店员加入已暂停，请 ${r.lockedMin} 分钟后再试`);
   if (r.lockedMin) bad(`输错太多次了，请 ${r.lockedMin} 分钟后再试`);
-  bad(`邀请码不对，还能试 ${r.left} 次`);
+  bad(`邀请码不对或已失效，还能试 ${r.left} 次`);
 }
 
-async function isAdmin(openid) {
-  const u = await getDoc('users', openid);
-  return !!u && u.role === 'admin';
-}
+const isAdmin = auth.isAdmin;
 
 async function staff(openid) {
   const list = await admins();
-  const owner = await ownerOf(list);
+  const owner = ownerIn(list);
   const isOwner = (u) => !!owner && u._id === owner._id;
   return list
     .sort((a, b) => isOwner(b) - isOwner(a) || (a.createdAt || 0) - (b.createdAt || 0)) // 店主排第一，其余按加入先后
@@ -128,20 +180,25 @@ async function removeStaff(openid, { id }) {
   const list = await admins();
   if (list.length <= 1) bad('至少要保留一个管理员');
   if (!list.some((u) => u._id === id)) bad('这个人已经不是店员了');
-  const owner = await ownerOf(list);
+  const owner = await ensureOwnerMark(list);
   if (id === owner._id) bad('店主不能被移除，要先把店主交给别的店员');
-  if (openid !== owner._id && id !== openid) bad('只有店主可以移除别的店员');
+  if (openid !== owner._id && id !== openid) bad('只有店主可以移除别的店员', 403);
   await C('users').doc(id).update({ data: { role: 'customer', owner: false } });
   return { ok: true };
 }
-/** 把店主交给另一位店员（自己变回普通店员） */
+/** 把店主交给另一位店员（自己变回普通店员）：两处标记在同一个事务里改，中途失败不会出现两个店主或没有店主（P3-4）。 */
 async function transferOwner(openid, { id }) {
   const list = await admins();
-  const owner = await ownerOf(list);
-  if (!owner || owner._id !== openid) bad('只有店主可以操作');
+  const owner = await ensureOwnerMark(list);
+  if (!owner || owner._id !== openid) bad('只有店主可以操作', 403);
   if (id === openid || !list.some((u) => u._id === id)) bad('只能交给店里的其他店员');
-  await C('users').doc(id).update({ data: { owner: true } });
-  await C('users').doc(openid).update({ data: { owner: false } });
+  await txn(async (tx) => {
+    const [me, next] = [await txGet(tx, 'users', openid), await txGet(tx, 'users', id)];
+    if (!me || me.role !== 'admin' || !me.owner) bad('只有店主可以操作', 403);
+    if (!next || next.role !== 'admin') bad('只能交给店里的其他店员');
+    await tx.collection('users').doc(id).update({ data: { owner: true } });
+    await tx.collection('users').doc(openid).update({ data: { owner: false } });
+  });
   return { ok: true };
 }
 async function renameStaff(openid, { nickname }) {
@@ -151,14 +208,14 @@ async function renameStaff(openid, { nickname }) {
 
 // 在店里交付的订单（有取餐号、不用快递）：堂食、到店自取
 const IN_STORE = ['dinein', 'pickup'];
-const fulfillmentOf = (o) => ({ delivery: 'courier', mail: 'express', group: 'express' })[o.fulfillment || o.type] || o.fulfillment || o.type;
-const sourceOf = (o) => o.source || (o.groupId || o.type === 'group' ? 'group' : 'menu');
+// 来源/履约方式、资金锁判断统一在 order-model（评审2 P2-8）：此前这里的副本不认 local 别名、没有 mode 回退。
+const { fulfillmentOf, sourceOf, hasFinancialLock, isMockOrder } = require('./order-model');
 const netReceived = (o) => Math.max(0, (o.paidAmount == null ? o.total || 0 : o.paidAmount) - (o.refundAmount || 0));
 const netQty = (o, i) => o.status === 'refunded' ? 0 : Math.max(0, i.qty - (i.refundedQty || 0));
 const netItemAmount = (o, i) => o.status === 'refunded' ? 0 : Math.max(0, (i.netAmount == null ? i.price * i.qty : i.netAmount) - (i.refundedAmount || 0));
 function assertNoFinancialLock(o) {
-  if (o.activeChangeId || o.changeLock || o.pendingChangeId || o.pendingRefundId || o.financialLock || o.activeRefundId || o.refundLock) bad('这单有改单或退款正在处理，请先完成');
-  if ((o.mock || o.transactionId === 'MOCK') && !pay.isMock()) bad('测试订单不能在正式营业中交付，请使用真实付款订单');
+  if (hasFinancialLock(o)) bad('这单有改单或退款正在处理，请先完成');
+  if (isMockOrder(o) && !pay.isMock()) bad('测试订单不能在正式营业中交付，请使用真实付款订单');
   if (o.paidAfterCancel) bad('这单是取消后晚到的付款，请先退款或人工核对库存后再处理');
 }
 
@@ -180,13 +237,13 @@ function pendingWhere(kind) {
 }
 async function dashboard() {
   const start = cnDayStart();
-  const [todayOrders, pendingDinein, pendingDelivery, pendingShip, unpaid, code, beat, testCount] = await Promise.all([
+  const [todayOrders, pendingDinein, pendingDelivery, pendingShip, unpaid, secret, beat, testCount] = await Promise.all([
     getAll(C('orders').where({ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']), mock: _.neq(true), transactionId: _.neq('MOCK') }).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), Infinity),
     C('orders').where(pendingWhere('instore')).count(),
     C('orders').where(pendingWhere('courier')).count(),
     C('orders').where(pendingWhere('express')).count(),
     C('orders').where({ status: 'unpaid' }).count(),
-    inviteCode(),
+    getDoc('settings', 'secret'),
     getDoc('counters', 'timer'),
     C('orders').where(_.and([{ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']) }, _.or([{ mock: true }, { transactionId: 'MOCK' }])])).count(),
   ]);
@@ -200,7 +257,9 @@ async function dashboard() {
     pendingShip: pendingShip.total,
     unpaid: unpaid.total,
     mockPay: pay.isMock(),
-    weakInviteCode: isWeakCode(code),
+    // 只在有一个还能用的弱邀请码时提醒（一次性邀请码平时没有可用码是正常状态）
+    weakInviteCode: inviteState(secret).active && isWeakCode(inviteState(secret).code),
+    internalKeyMissing: require('./auth').internalKeyMissing(),
     // 「超时未付款自动取消」「每天自动补货」都靠定时任务；它没在跑时在首页提醒店主
     timerOk: !!beat && beat.at > now() - TIMER_STALE_MIN * 60e3,
   };
@@ -354,10 +413,6 @@ async function serveOrder({ id, reason }, operator) {
   return { ok: true, notified: fulfillmentOf(original) === 'dinein' ? await notify.send('ready', original) : false };
 }
 
-async function readyOrder(params, operator) {
-  return require('./fulfillment').readyOrder(operator, params);
-}
-
 /** 历史订单手工发货兜底，自动运单须在履约管理操作。 */
 async function shipOrder({ id, expressCompany, expressNo }) {
   const no = str(expressNo, 40);
@@ -392,10 +447,6 @@ async function completeOrder({ id, reason }, operator) {
     await tx.collection('orders').doc(id).update({ data: { status: 'completed', finishedAt: now(), completedBy: operator || '' } });
   });
   return { ok: true };
-}
-
-async function refundOrder(openid, params) {
-  return require('./finance').refundOrder(openid, params);
 }
 
 /** 开团汇总：备货清单 + 发货名单 */
@@ -442,14 +493,16 @@ async function tableQrcode({ id }) {
 }
 
 // ---------- 设置 ----------
-const PRICING_KEYS = ['fullReduceTiers', 'shippingFee', 'freeShippingOver', 'deliveryTiers', 'deliveryFreeOver'];
+// 顾客联系店家、付款金额和充值本金都依赖这些设置，只有店主能改；营业时间、公告、商品展示等日常设置店员可改。
+const OWNER_SETTINGS = ['shopName', 'phone', 'contactPhone', 'contactQrcode', 'address', 'latitude', 'longitude',
+  'shippingFee', 'freeShippingOver', 'fullReduceTiers', 'deliveryTiers', 'deliveryMaxM', 'deliveryFreeOver',
+  'rechargeOpen', 'topupTiers', 'memberLevels'];
 async function saveSettings({ settings }, openid) {
   const data = cleanSettings(settings || {});
-  if (['rechargeOpen', 'topupTiers', 'memberLevels'].some((k) => k in data)) await requireOwner(openid);
   const old = await getSettings();
-  // R2 P3-10：满减与运费规则直接决定顾客实付，店员改等于绕过退款限额让利，只有店主能改；店员保存其他设置时原值照传不受影响。
-  const changedPricing = PRICING_KEYS.filter((k) => k in data && JSON.stringify(data[k]) !== JSON.stringify(old[k]));
-  if (changedPricing.length) await requireOwner(openid);
+  // 店主专属（评审2 P2-3）：联系方式、地址、运费满减、充值会员等，店员原样提交（值没变）不拦，改了才要店主。
+  const changed = OWNER_SETTINGS.filter((k) => k in data && JSON.stringify(data[k]) !== JSON.stringify(old[k]));
+  if (changed.length && !(await auth.isOwner(openid))) bad('联系电话、二维码、地址、运费满减、充值会员等设置只有店主可以修改', 403);
   const next = { ...old, ...data };
   if (next.rechargeOpen && !next.topupTiers.length) bad('开启充值前请先设置充值档位');
   if (next.scheduleEnabled && !next.openingHours.some((d) => d.slots.length)) bad('开启自动营业接单前请先设置营业时段');
@@ -473,6 +526,6 @@ async function saveSettings({ settings }, openid) {
 
 module.exports = {
   login, joinAdmin, isAdmin, staff, removeStaff, renameStaff, transferOwner, inviteInfo, setInviteCode, dashboard, stats,
-  adminOrders, adminOrder, serveOrder, readyOrder, shipOrder, completeOrder, refundOrder, deleteOrder, groupSummary, tableQrcode, saveSettings,
-  requireOwner, restoreOrder,
+  adminOrders, adminOrder, serveOrder, shipOrder, completeOrder, deleteOrder, groupSummary, tableQrcode, saveSettings,
+  requireOwner, restoreOrder, inviteWeakness, OWNER_SETTINGS,
 };

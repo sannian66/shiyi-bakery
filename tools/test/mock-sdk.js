@@ -100,7 +100,7 @@ function docRef(name, id) {
 const db = {
   command,
   collection: (n) => query(n),
-  async createCollection(n) { if (store[n]) throw new Error('exists'); store[n] = {}; },
+  async createCollection(n) { if (state.createCollectionHook) { const e = state.createCollectionHook(n); if (e) throw e; } if (store[n]) throw Object.assign(new Error('createCollection:fail -501001 resource system error. [ResourceUnavailable] Table exist.'), { errCode: -501001 }); store[n] = {}; },
   runTransaction(fn) {
     const run = transactionTail.then(async () => {
       const snap = clone(store);
@@ -165,6 +165,7 @@ module.exports = {
     state.refundFees = new Map(); state.msgCalls = []; state.msgFail = false; state.functionCalls = []; delete state.functionHandler;
     state.payHooks = {}; state.payerOf = null;
     state.closeCalls = []; state.queryCalls = []; state.getHook = null; state.env = TEST_ENV_DEFAULT(); state.source = undefined;
+    state.createCollectionHook = null;
     if (shopRef) Object.assign(shopRef, shopLimits); },
   __store: () => store,
 };

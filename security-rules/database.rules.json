@@ -1,0 +1,93 @@
+{
+  "说明": "云开发数据库安全规则：所有集合客户端（小程序端 / Web）一律不可读写，顾客和店员只能经 api 云函数按身份访问（云函数不受此规则限制）。部署清单见 docs/上线指南.md。",
+  "collections": {
+    "users": {
+      "read": false,
+      "write": false
+    },
+    "categories": {
+      "read": false,
+      "write": false
+    },
+    "products": {
+      "read": false,
+      "write": false
+    },
+    "tables": {
+      "read": false,
+      "write": false
+    },
+    "groups": {
+      "read": false,
+      "write": false
+    },
+    "orders": {
+      "read": false,
+      "write": false
+    },
+    "settings": {
+      "read": false,
+      "write": false
+    },
+    "counters": {
+      "read": false,
+      "write": false
+    },
+    "payments": {
+      "read": false,
+      "write": false
+    },
+    "refunds": {
+      "read": false,
+      "write": false
+    },
+    "ledger": {
+      "read": false,
+      "write": false
+    },
+    "topups": {
+      "read": false,
+      "write": false
+    },
+    "order_changes": {
+      "read": false,
+      "write": false
+    },
+    "verifications": {
+      "read": false,
+      "write": false
+    },
+    "shipments": {
+      "read": false,
+      "write": false
+    },
+    "shipment_batches": {
+      "read": false,
+      "write": false
+    },
+    "integration_events": {
+      "read": false,
+      "write": false
+    },
+    "shipping_refund_batches": {
+      "read": false,
+      "write": false
+    },
+    "label_printer_pairs": {
+      "read": false,
+      "write": false
+    },
+    "label_printers": {
+      "read": false,
+      "write": false
+    },
+    "label_print_jobs": {
+      "read": false,
+      "write": false
+    },
+    "errors": {
+      "read": false,
+      "write": false
+    }
+  }
+}

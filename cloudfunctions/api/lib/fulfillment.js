@@ -22,13 +22,8 @@ const CALLBACK_QUERY_GAP_MS = 30e3;
 const WORK_STATES = ['queued', 'processing', 'reconcile', 'waybill_created'];
 const STATUS_TEXT = { queued: '待处理', processing: '处理中', reconcile: '待查单', waybill_created: '已取号', printing: '正在打印', print_failed: '打印失败', awaiting_pickup: '待揽收', courier_waiting: '等待骑手', in_transit: '配送中', completed: '已完成', cancelled: '已取消', exception: '异常', failed: '失败', cancellation_check: '取消待确认' };
 
-async function requireAdmin(openid) {
-  if (!openid || !(await require('./admin').isAdmin(openid))) bad('没有管理权限', 403);
-}
-async function requireOwner(openid) {
-  await requireAdmin(openid);
-  await require('./admin').requireOwner(openid);
-}
+// 店员/店主判断统一在 lib/auth.js（评审2 P2-8）。
+const { requireAdmin, requireOwner } = require('./auth');
 // 事务内读文档统一走 common.txGet：只有「不存在」当 null，网络等异常让事务失败（C12）。
 const txDoc = txGet;
 function assertPaid(o) {
@@ -227,15 +222,18 @@ async function verificationQrcode(openid, { id }) {
     });
   }
   if (String(code).length > 28) bad('核销码过长，请联系店铺');
-  // P3-6：同一核销码只生成、上传一次小程序码，之后复用文件，不能被反复调用刷配额和存储。
-  if (old.verificationQrFileId && old.verificationQrCode === code) return { fileID: old.verificationQrFileId, code, orderId: id };
+  // 评审2 P3-5/P3-6：同一核销码、同一版本（正式/体验/开发）只生成并上传一次，之后复用文件，不能被反复调用刷配额和存储。
+  const qrEnv = shop.QRCODE_ENV || '';
+  const cached = (o) => o.verificationQrFileId && o.verificationQrCode === code && (o.verificationQrEnv || '') === qrEnv;
+  if (cached(old)) return { fileID: old.verificationQrFileId, code, orderId: id };
   const r = await cloud.openapi.wxacode.getUnlimited({ scene: 'v=' + code, page: 'pages/order/order', checkPath: false, envVersion: shop.QRCODE_ENV, width: 600, lineColor: { r: 47, g: 42, b: 38 } });
   if (!r.buffer) bad('生成核销码失败，请确认小程序已发布');
-  const up = await cloud.uploadFile({ cloudPath: 'qrcodes/verify-' + id + '-' + crypto.randomBytes(3).toString('hex') + '.png', fileContent: r.buffer });
+  // 文件名由订单号、核销码和版本决定：并发两次请求覆盖同一个文件，不会越传越多。
+  const up = await cloud.uploadFile({ cloudPath: 'qrcodes/verify-' + id + '-' + hash(code + ':' + qrEnv).slice(0, 12) + '.png', fileContent: r.buffer });
   const fileID = await txn(async (tx) => {
     const o = await txDoc(tx, 'orders', id);
-    if (o.verificationQrFileId && o.verificationQrCode === code) return o.verificationQrFileId; // 并发时先写入的为准
-    if (o.verificationCode === code) await tx.collection('orders').doc(id).update({ data: { verificationQrFileId: up.fileID, verificationQrCode: code } });
+    if (cached(o)) return o.verificationQrFileId; // 并发时先写入的为准
+    if (o.verificationCode === code) await tx.collection('orders').doc(id).update({ data: { verificationQrFileId: up.fileID, verificationQrCode: code, verificationQrEnv: qrEnv } });
     return up.fileID;
   });
   return { fileID, code, orderId: id };
@@ -726,29 +724,39 @@ function callbackFields(p) {
   }
   return p.body && typeof p.body === 'object' ? p.body : p;
 }
-async function handleCallback(p) {
-  const data = callbackFields(p);
-  if (data.order_id && data.signature) {
-    if (!dada.verifyCallback(data)) bad('骑手回调签名不正确', 403);
-    const stamp = Number(data.update_time) > 1e12 ? Number(data.update_time) : Number(data.update_time) * 1000;
-    if (!Number.isFinite(stamp) || stamp > now() + 5 * 60e3) bad('骑手回调时间不正确', 403);
-    const s = await getDoc('shipments', String(data.order_id));
-    if (!s || s.fulfillment !== 'courier') bad('骑手回调订单不存在');
-    const eventId = idOf('E', 'dada:' + JSON.stringify(data));
-    if (await getDoc('integration_events', eventId)) return { ok: true, duplicate: true };
-    // RO11：回调签名无密钥，可被伪造放大查单。同一运单30秒内只认证查单一次，其余交给 worker 按 nextCheckAt 尽快复查。
-    if (s.lastCallbackQueryAt && now() - s.lastCallbackQueryAt < CALLBACK_QUERY_GAP_MS) {
-      await patchShipment(s._id, { nextCheckAt: Math.min(int(s.nextCheckAt) || Infinity, s.lastCallbackQueryAt + CALLBACK_QUERY_GAP_MS) });
-      return { ok: true, throttled: true };
-    }
-    await patchShipment(s._id, { lastCallbackQueryAt: now() });
-    // 达达回调签名没有秘钥，仅校验格式不足以证明来源；必须认证查单确认真实状态。
-    const c = await configFor(s), r = await dada.query(c.dada, s);
-    if (!r.exists) bad('平台暂未查到该订单，请稍后重试');
-    await applyDadaResult(s, r, now());
-    await C('integration_events').doc(eventId).set({ data: { kind: 'dada_callback', shipmentId: s._id, providerStatus: r.status, at: now() } });
-    return { ok: true };
+// 物流回调（评审2 P2-9：按平台拆成三段，逻辑不变）。
+async function handleDadaCallback(data) {
+  if (!dada.verifyCallback(data)) bad('骑手回调签名不正确', 403);
+  const stamp = Number(data.update_time) > 1e12 ? Number(data.update_time) : Number(data.update_time) * 1000;
+  if (!Number.isFinite(stamp) || stamp > now() + 5 * 60e3) bad('骑手回调时间不正确', 403);
+  const s = await getDoc('shipments', String(data.order_id));
+  if (!s || s.fulfillment !== 'courier') bad('骑手回调订单不存在');
+  const eventId = idOf('E', 'dada:' + JSON.stringify(data));
+  if (await getDoc('integration_events', eventId)) return { ok: true, duplicate: true };
+  // RO11：回调签名无密钥，可被伪造放大查单。同一运单30秒内只认证查单一次，其余交给 worker 按 nextCheckAt 尽快复查。
+  if (s.lastCallbackQueryAt && now() - s.lastCallbackQueryAt < CALLBACK_QUERY_GAP_MS) {
+    await patchShipment(s._id, { nextCheckAt: Math.min(int(s.nextCheckAt) || Infinity, s.lastCallbackQueryAt + CALLBACK_QUERY_GAP_MS) });
+    return { ok: true, throttled: true };
   }
+  await patchShipment(s._id, { lastCallbackQueryAt: now() });
+  // 达达回调签名没有秘钥，仅校验格式不足以证明来源；必须认证查单确认真实状态。
+  const c = await configFor(s), r = await dada.query(c.dada, s);
+  if (!r.exists) bad('平台暂未查到该订单，请稍后重试');
+  await applyDadaResult(s, r, now());
+  await C('integration_events').doc(eventId).set({ data: { kind: 'dada_callback', shipmentId: s._id, providerStatus: r.status, at: now() } });
+  return { ok: true };
+}
+/** 快递100 物流轨迹推送：运单号与快递公司须一致，按最新一条轨迹时间更新状态。 */
+async function applyKuaidiTracking(s, payload) {
+  const result = payload.lastResult, state = String(result.state);
+  if (String(result.nu) !== s.waybill || result.com && result.com !== s.carrier) bad('回调运单不一致', 403);
+  const next = String(result.ischeck) === '1' || state === '3' ? 'completed' : ['0', '1', '5', '7'].includes(state) ? 'in_transit' : 'exception';
+  const latest = (result.data || [])[0] || {}, rawTime = latest.ftime || latest.time;
+  const stamp = rawTime ? Date.parse(String(rawTime).replace(' ', 'T') + '+08:00') : now();
+  const tracking = (result.data || []).slice(0, 20).map((x) => ({ time: String(x.ftime || x.time || ''), context: str(x.context, 300) }));
+  await updateTransport(s._id, next, { tracking, monitoringError: payload.status === 'abort' ? str(payload.message, 200) : '' }, Number.isFinite(stamp) ? stamp : now());
+}
+async function handleKuaidiCallback(data) {
   if (typeof data.param !== 'string') bad('回调格式不正确');
   let payload; try { payload = JSON.parse(data.param); } catch (_) { bad('回调内容格式不正确'); }
   const q = data.taskId ? { taskId: String(data.taskId) } : payload.lastResult && payload.lastResult.nu ? { waybill: String(payload.lastResult.nu) } : null;
@@ -762,16 +770,14 @@ async function handleCallback(p) {
   if (data.taskId && data.pushType === 'printStatus') {
     if (String(payload.status) === '200') await patchShipment(s._id, { printedAt: now(), state: 'awaiting_pickup', error: '', phase: '' });
     else if (!s.printedAt && s.state !== 'cancelled') await patchShipment(s._id, { state: 'print_failed', error: str(payload.message || '打印未成功，请检查设备后复打', 200), phase: '' });
-  } else if (payload.lastResult) {
-    const result = payload.lastResult, state = String(result.state);
-    if (String(result.nu) !== s.waybill || result.com && result.com !== s.carrier) bad('回调运单不一致', 403);
-    const next = String(result.ischeck) === '1' || state === '3' ? 'completed' : ['0', '1', '5', '7'].includes(state) ? 'in_transit' : 'exception';
-    const latest = (result.data || [])[0] || {}, rawTime = latest.ftime || latest.time;
-    const stamp = rawTime ? Date.parse(String(rawTime).replace(' ', 'T') + '+08:00') : now();
-    await updateTransport(s._id, next, { tracking: (result.data || []).slice(0, 20).map((x) => ({ time: String(x.ftime || x.time || ''), context: str(x.context, 300) })), monitoringError: payload.status === 'abort' ? str(payload.message, 200) : '' }, Number.isFinite(stamp) ? stamp : now());
-  } else if (data.pushType === 'exception') await patchShipment(s._id, { monitoringError: str(payload.message || payload, 200) });
+  } else if (payload.lastResult) await applyKuaidiTracking(s, payload);
+  else if (data.pushType === 'exception') await patchShipment(s._id, { monitoringError: str(payload.message || payload, 200) });
   await C('integration_events').doc(eventId).set({ data: { kind: 'kuaidi_callback', shipmentId: s._id, at: now() } });
   return { result: true, returnCode: '200', message: '成功' };
+}
+async function handleCallback(p) {
+  const data = callbackFields(p);
+  return data.order_id && data.signature ? handleDadaCallback(data) : handleKuaidiCallback(data);
 }
 /** 到期待处理：nextCheckAt 缺省或已到。 */
 const dueNow = () => _.or([{ nextCheckAt: _.exists(false) }, { nextCheckAt: _.lte(now()) }]);
