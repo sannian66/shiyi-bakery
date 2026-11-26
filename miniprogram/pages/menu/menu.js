@@ -12,6 +12,19 @@ const STALE_MS = 60e3;
 /** 老链接里的 mode=mail 已经改成外卖；未知值回退堂食 */
 const normalMode = (m) => (['pickup', 'delivery', 'mail', 'takeout'].includes(m) ? 'takeout' : 'dinein');
 
+const SAFE_KEY = /^[A-Za-z0-9_-]+$/;
+/** 托盘汇总的增量 setData（P3-12）：withLines 为 true 时同步明细；结构变化（首次或 id 不能做路径）时整包提交 */
+function sumPatch(prev, next, withLines) {
+  if (!prev || !prev.byProduct) return { sum: next };
+  const patch = {};
+  if (prev.count !== next.count) patch['sum.count'] = next.count;
+  if (prev.total !== next.total) patch['sum.total'] = next.total;
+  const ids = Object.keys(Object.assign({}, prev.byProduct, next.byProduct));
+  if (!ids.every((id) => SAFE_KEY.test(id))) return { sum: withLines ? next : { ...next, lines: prev.lines || [] } };
+  ids.forEach((id) => { if ((prev.byProduct[id] || 0) !== (next.byProduct[id] || 0)) patch['sum.byProduct.' + id] = next.byProduct[id] || 0; });
+  if (withLines && JSON.stringify(prev.lines || []) !== JSON.stringify(next.lines)) patch['sum.lines'] = next.lines;
+  return patch;
+}
 Page({
   data: {
     mode: 'dinein',
@@ -204,10 +217,18 @@ Page({
   },
 
   // ---------- 购物车 ----------
+  // 评审4-UI P3-12：只提交变化的数量路径（sum.count / sum.total / sum.byProduct.<id>）；托盘明细 lines 只在托盘打开时提交，
+  // 关着时记为待同步，打开托盘再一次性提交。完整汇总留在 this.cartSum 供逻辑使用。
   refreshCart() {
     const sum = cart.summary(this.data.mode);
+    sum.lines = sum.lines.map((l) => ({ ...l })); // 托盘行在 cart 里原地修改，复制一份再比较/提交
     const keep = this.data.cartOpen && sum.count > 0;
-    this.setData({ sum, cartOpen: keep, trayLift: keep });
+    this.cartSum = sum;
+    const patch = sumPatch(this.data.sum, sum, keep);
+    this.linesDirty = !keep;
+    if (this.data.cartOpen !== keep) patch.cartOpen = keep;
+    if (this.data.trayLift !== keep) patch.trayLift = keep;
+    if (Object.keys(patch).length) this.setData(patch);
     const bar = typeof this.getTabBar === 'function' && this.getTabBar();
     if (bar) bar.setData({ badge: sum.count });
   },
@@ -226,7 +247,7 @@ Page({
     const { delta } = e.detail;
     if (p.skus.length > 1) {
       if (delta > 0) this.openDetail({ currentTarget: { dataset: { id: p._id } } });
-      else this.setData({ cartOpen: true });
+      else this.openCart();
       return;
     }
     cart.change(this.data.mode, this.lineOf(p, p.skus[0]), delta);
@@ -238,7 +259,7 @@ Page({
 
   cartChange(e) {
     const { pid, sid } = e.currentTarget.dataset;
-    const l = this.data.sum.lines.find((x) => x.productId === pid && x.skuId === sid);
+    const l = (this.cartSum || this.data.sum).lines.find((x) => x.productId === pid && x.skuId === sid);
     cart.change(this.data.mode, l, e.detail.delta);
     this.refreshCart();
   },
@@ -246,8 +267,13 @@ Page({
   toggleCart() {
     if (!this.data.sum.count) return;
     if (this.data.cartOpen) return this.closeCart();
+    this.openCart();
+  },
+  openCart() {
     clearTimeout(this.liftTimer);
-    this.setData({ cartOpen: true, trayLift: true });
+    const patch = { cartOpen: true, trayLift: true };
+    if (this.linesDirty && this.cartSum) { patch['sum.lines'] = this.cartSum.lines; this.linesDirty = false; }
+    this.setData(patch);
   },
   // 收起时托盘条继续压在上面，等滑下去了再放回去，动画就不会从托盘条上面滑过
   closeCart() {
