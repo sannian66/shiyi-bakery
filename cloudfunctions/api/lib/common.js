@@ -103,17 +103,33 @@ async function getAllCapped(query, max = 1000) {
 
 /**
  * 首次运行自动建集合：冷启动先读 counters/schema 标记，版本一致就不再调用 createCollection；
- * 缺失或版本变化时才逐个创建（已存在报错忽略）并写标记。进程内只做一次。
+ * 缺失或版本变化时才逐个创建并写标记。进程内只做一次。
+ * 评审2 P2-6：只有“集合已存在”当作正常；其他失败（权限、配额、网络）写 errors 记录、不写版本标记，
+ * 1 分钟后的下一次调用重试，不再静默吞掉。新集合的客户端读写权限按 security-rules/ 与上线指南设置（云函数不受影响）。
  */
+const ALREADY_EXISTS = /table exist|already exist|ALREADY_EXIST|已存在|^exists$/i;
+const isAlreadyExists = (e) => !!e && (ALREADY_EXISTS.test(String(e.errMsg || e.message || '')) || ALREADY_EXISTS.test(String(e.errCode || e.code || '')));
+const SCHEMA_RETRY_MS = 60e3;
 let ensured = false;
 let ensuring = null;
+let schemaFailedAt = 0;
+async function createMissingCollections() {
+  const failed = [];
+  await Promise.all(COLLECTIONS.map((n) => db.createCollection(n).catch((e) => { if (!isAlreadyExists(e)) failed.push({ name: n, e }); })));
+  return failed;
+}
 async function ensureCollections() {
-  if (ensured) return;
+  if (ensured || now() - schemaFailedAt < SCHEMA_RETRY_MS) return;
   if (!ensuring) ensuring = (async () => {
     let mark = null;
     try { mark = await getDoc('counters', 'schema'); } catch (e) { mark = null; }
     if (!mark || mark.version !== SCHEMA_VERSION) {
-      await Promise.all(COLLECTIONS.map((n) => db.createCollection(n).catch(() => null))); // 已存在会报错，属正常
+      const failed = await createMissingCollections();
+      if (failed.length) {
+        schemaFailedAt = now();
+        await logError('schema', failed.map((f) => f.name).join(','), failed[0].e, { failed: failed.map((f) => f.name) });
+        return; // 不写标记，稍后重试
+      }
       try { await C('counters').doc('schema').set({ data: { version: SCHEMA_VERSION, at: now() } }); } catch (e) { console.error('schema mark', e && e.message); }
     }
     ensured = true;
@@ -174,7 +190,7 @@ async function quoteVerify(data, sig) {
   return crypto.timingSafeEqual(expect, Buffer.from(sig, 'hex'));
 }
 /** 测试用：清掉进程内密钥缓存（内存数据库重置后） */
-const resetSecretCache = () => { quoteSecretCache = ''; ensured = false; };
+const resetSecretCache = () => { quoteSecretCache = ''; ensured = false; schemaFailedAt = 0; };
 
 // ---------- 店铺设置 ----------
 const DEFAULT_SETTINGS = {
@@ -345,7 +361,7 @@ const int = (v, d = 0) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : 
 
 module.exports = {
   cloud, db, _, C, BizError, bad, now, txn, cnDate, cnHM, isHM, cnDayStart, getDoc, txGet, isNotFound, getAll, getAllCapped, READ_CAP,
-  ensureCollections, logError, logFail, withTimeout, quoteSecret, quoteSign, quoteVerify, resetSecretCache, COLLECTIONS,
+  ensureCollections, isAlreadyExists, logError, logFail, withTimeout, quoteSecret, quoteSign, quoteVerify, resetSecretCache, COLLECTIONS,
   getSettings, cleanSettings, DEFAULT_SETTINGS, str, int,
   cleanContentBlocks, cleanOpeningHours, cleanMemberLevels, cleanImageUrl,
 };

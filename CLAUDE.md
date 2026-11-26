@@ -20,7 +20,7 @@
 
 ## 数据和必须保持的规则
 
-集合：`users`、`categories`、`products`、`tables`、`groups`、`orders`、`settings`、`counters`、`payments`、`refunds`、`ledger`、`topups`、`order_changes`、`verifications`、`shipments`、`shipment_batches`、`integration_events`、`shipping_refund_batches`。首次调用自动创建。金额均以分存储。
+集合：`users`、`categories`、`products`、`tables`、`groups`、`orders`、`settings`、`counters`、`payments`、`refunds`、`ledger`、`topups`、`order_changes`、`verifications`、`shipments`、`shipment_batches`、`integration_events`、`shipping_refund_batches`。另有 `label_printer_pairs`、`label_printers`、`label_print_jobs`、`errors`。首次调用自动创建（只有“已存在”算正常，其他失败写 `errors` 的 `scope=schema`、不写版本标记、1分钟后重试）。所有集合客户端 `read/write=false`、云存储公开读仅上传者可写，规则在 `security-rules/`，与 `common.COLLECTIONS` 由 `security-rules.test.js` 校验一一对应；新增集合时代码、规则文件、上线指南、`miniprogram/utils/db-check.js` 同步。店主可在店铺设置“检查数据库权限”从小程序端自检。金额均以分存储。
 
 - 订单 `source=menu|group`，一级 `mode=dinein|takeout`，`fulfillment=dinein|pickup|courier|express`。保留旧 `type=dinein|pickup|delivery|mail|group` 读兼容；普通点单不能新建邮寄，历史订单继续处理。
 - 外卖菜单联合自取和跑腿可售商品，结算后端校验当前方式及各SKU可售性。跑腿默认5公里边界含5公里，费用由店主配置；普通超范围提示自取，团购可选已开放邮寄。

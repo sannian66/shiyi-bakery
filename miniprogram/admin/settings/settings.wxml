@@ -199,6 +199,13 @@
     <view class="between" bindtap="labelPrinter" hover-class="tap-dim"><text>连接店内标签打印机</text><text class="op">设置 ›</text></view>
     <view class="small muted" style="margin-top:16rpx">Windows电脑连接芯烨XP-246B，使用40×30mm标签纸；店员在订单详情手动打印。</view>
   </view>
+  <block wx:if="{{isOwner}}">
+    <view class="adm-section">数据安全</view>
+    <view class="card">
+      <view class="between" bindtap="checkDbRules" hover-class="tap-dim"><text>检查数据库权限</text><text class="op">检查 ›</text></view>
+      <view class="small {{dbCheckWarn ? 'warn-text' : 'muted'}}" style="margin-top:16rpx">{{dbCheck || '确认顾客无法绕过小程序直接读取订单、资金和店员数据。新建环境或新增集合后点一次。'}}</view>
+    </view>
+  </block>
   <view class="bottom-bar-space"></view>
   <view class="bottom-bar">
     <text class="small flex1 {{dirty ? 'warn-text' : 'muted'}}">{{dirty ? '有改动未保存' : '已是最新'}}</text>
