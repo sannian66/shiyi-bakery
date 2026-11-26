@@ -73,3 +73,16 @@ test('R4-3 通知文案商品件数含已退部分、首行已全退仍用其名
   assert.equal(v.items, '已退的蛋糕等3件');
   assert.equal(v.amount, '30.00元', '金额取下单 total，不扣已退');
 });
+
+// R4-4：快递100 state=13（清关异常）被当作在途，不标运单异常
+test('R4-4 快递100 清关异常（13）记为在途', async () => {
+  await put('orders', 'e2', { orderNo: 'e2', openid: 'c2', source: 'group', groupId: 'g', fulfillment: 'express', mode: 'takeout', status: 'shipped', shippedAt: clock,
+    total: 2000, paidAmount: 2000, items: [{ productId: 'p', skuId: 's', name: '卷', qty: 1, price: 1500 }], address, shipmentId: 'S2', logisticsStatus: 'in_transit' });
+  await put('shipments', 'S2', { fulfillment: 'express', carrier: 'shunfeng', orderIds: ['e2'], state: 'in_transit', taskId: 'T2', waybill: 'SF2',
+    callbackSalt: 'salt2', handedOverAt: clock, leaseUntil: 0, integrationVersion: 'iv1' });
+  const t = new Date(clock + 8 * 3600e3 + 60e3).toISOString().slice(0, 19).replace('T', ' ');
+  const param = JSON.stringify({ status: 'polling', lastResult: { nu: 'SF2', com: 'shunfeng', state: '13', ischeck: '0', data: [{ ftime: t, context: '清关异常' }] } });
+  await fulfillment.handleCallback({ body: { param, sign: real.md5(param + 'salt2') } });
+  assert.equal((await read('shipments', 'S2')).state, 'in_transit');
+  assert.ok(!(await read('orders', 'e2')).logisticsExceptionAt);
+});
