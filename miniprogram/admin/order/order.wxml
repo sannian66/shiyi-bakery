@@ -166,6 +166,7 @@
         <view>修改后 ¥{{f.money(changePreview.total)}}</view>
         <view>{{changePreview.difference > 0 ? '需补款' : changePreview.difference < 0 ? '退差价' : '差价为零'}} ¥{{f.money(changePreview.difference < 0 ? -changePreview.difference : changePreview.difference)}}</view>
         <view wx:if="{{changePreview.promotionNote}}" class="muted small">{{changePreview.promotionNote}}</view>
+        <view wx:if="{{changePreview.shippingNote}}" class="small warn-text">{{changePreview.shippingNote}}</view>
         <button class="btn block" loading="{{busy}}" disabled="{{busy}}" bindtap="submitChange">确认提交修改</button>
       </view>
     </view>

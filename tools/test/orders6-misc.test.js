@@ -22,3 +22,40 @@ test('P3-5 报价仅过期：createOrder 返回 reason=expired 与金额相同�
   const o = await orders.createOrder('alice', { ...params, quoteToken: err.data.quote.quoteToken, requestId: 'r2' });
   assert.equal(o.total, q.total);
 });
+
+test('P3-7 合并退邮费后改地址：原退的邮费不再抵新运费并提示店员；不改地址照旧免收', async () => {
+  const finance = E.lib('finance'), changes = E.lib('changes');
+  await E.put('settings', 'shop', { shopName: '十一', shippingFee: 1200, freeShippingOver: 0 });
+  await E.put('groups', 'g', { title: '团', startAt: E.env.clock - 1000, endAt: E.env.clock + 3600e3, allowedFulfillments: ['express'],
+    items: [{ productId: 'p', skuId: 's', name: '卷', skuName: '单个', price: 1000, stock: 10, sold: 0 }] });
+  const payload = { source: 'group', groupId: 'g', mode: 'takeout', fulfillment: 'express', address: E.address, items: [{ productId: 'p', skuId: 's', qty: 1 }] };
+  const made = [];
+  for (const r of ['m1', 'm2']) {
+    const q = await orders.checkoutQuote('alice', payload);
+    const o = await orders.createOrder('alice', { ...payload, quoteToken: q.quoteToken, requestId: r });
+    await finance.payOrder('alice', { id: o._id }); made.push(o);
+  }
+  const fee = made[0].shippingFee; assert.ok(fee > 0);
+  const b = await finance.refundMergedShipping('boss', { orderIds: made.map((o) => o._id), expectedShippingAmount: fee, requestId: 'mg' });
+  assert.equal(b.status, 'success');
+  const target = (await Promise.all(made.map((o) => E.read('orders', o._id)))).find((o) => o.shippingRefundedAmount > 0);
+  assert.equal(target.mergedShippingRefunded, fee);
+  // 不改地址：已退邮费继续抵扣，无差价
+  const same = await changes.previewOrderChange('boss', { id: target._id, items: [{ productId: 'p', skuId: 's', qty: 1 }] });
+  assert.equal(same.shippingWaived, fee); assert.equal(same.difference, 0); assert.equal(same.shippingNote, '');
+  // 只改地址里的空格：视为同一地址
+  const spaced = await changes.previewOrderChange('boss', { id: target._id, items: [{ productId: 'p', skuId: 's', qty: 1 }], address: { ...E.address, detail: ' 1 号' } });
+  assert.equal(spaced.shippingWaived, fee);
+  // 改地址：不再与原包裹合并，按新地址收邮费
+  const params = { id: target._id, items: [{ productId: 'p', skuId: 's', qty: 1 }], address: { ...E.address, detail: '2号' } };
+  const moved = await changes.previewOrderChange('boss', params);
+  assert.equal(moved.shippingWaived, 0); assert.equal(moved.difference, moved.shippingFee); assert.match(moved.shippingNote, /合并发货并退过邮费/);
+  const c = await changes.createOrderChange('boss', { ...params, quoteToken: moved.quoteToken, requestId: 'mv' });
+  assert.equal(c.status, 'awaiting_payment'); assert.equal(c.difference, moved.shippingFee);
+  await changes.payChange('alice', { id: c._id });
+  const after = await E.read('orders', target._id);
+  assert.equal(after.address.detail, '2号'); assert.equal(after.mergedShippingRefunded, 0); assert.equal(after.shippingRefundedAmount, 0);
+  // 再次改单（地址不变）不会重复收或误抵
+  const again = await changes.previewOrderChange('boss', { id: target._id, items: [{ productId: 'p', skuId: 's', qty: 1 }] });
+  assert.equal(again.difference, 0);
+});

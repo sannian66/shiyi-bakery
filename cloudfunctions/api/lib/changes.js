@@ -69,6 +69,8 @@ function keepOriginalPricing(o, nextBill, selection, nextAddress, sameAddress) {
   }
   nextBill.total = nextBill.goodsAmount - nextBill.discountAmount + nextBill.shippingFee;
 }
+/** 评审4 P3-7：收件人姓名、电话与完整地址（与合包分组同一口径） */
+const addressKey = (a) => { const x = a || {}; return [x.name, x.phone, x.province, x.city, x.district, x.detail].map((v) => String(v || '').replace(/\s+/g, '')).join('|'); };
 const yuan = (cents) => (cents / 100).toFixed(2).replace(/\.00$/, '');
 /**
  * O5-P2-2 满减口径 A（店主未最终确认，单独提交便于回退）：订单退过商品后再改商品时，
@@ -137,13 +139,21 @@ async function previewIn(tx, params) {
   }
   const paid = o.paidAmount || o.total;
   // 已退过的运费继续免收：只抵新运费以内的部分，改单后仍记为已退运费，不重复向顾客收取。
-  const shippingWaived = Math.min(o.shippingRefundedAmount || 0, nextBill.shippingFee || 0);
+  // 评审4 P3-7：其中“合并发货退多收邮费”的部分是因为与同地址订单拼包才退的；改了收件信息后这单不再与原包裹合并，
+  // 这部分不再抵新运费（按新地址正常收），并提示店员。地址未改时照旧免收。
+  const merged = Math.min(o.mergedShippingRefunded || 0, o.shippingRefundedAmount || 0);
+  const addressChanged = ['courier', 'express'].includes(selection.fulfillment) && params.address !== undefined && addressKey(nextAddress) !== addressKey(o.address);
+  const waivable = (o.shippingRefundedAmount || 0) - (addressChanged ? merged : 0);
+  const shippingWaived = Math.min(waivable, nextBill.shippingFee || 0);
+  const mergedWaived = addressChanged ? 0 : Math.min(merged, shippingWaived);
+  const shippingNote = addressChanged && merged > 0 && nextBill.shippingFee > 0
+    ? `本单原与同地址订单合并发货并退过邮费 ¥${yuan(merged)}；改地址后不再合包，按新地址收邮费` : '';
   const difference = nextBill.total - shippingWaived - (paid - (o.refundAmount || 0));
   // O14：指纹只取金额、商品、数量与地址备注；占用时间（reservedAt、批次 at）每次预览都是当时时间，不能进指纹，否则加量改单预览后永远对不上。
   const untimed = ({ reservedAt, reservations, ...l }) => ({ ...l, batches: (reservations || []).map((b) => b.qty) });
   const priced = { ...nextBill, items: (nextBill.items || []).map(untimed) };
   const quoteToken = crypto.createHash('sha256').update(JSON.stringify({ version: o.version || 0, nextBill: priced, shippingWaived, nextAddress, remark: params.remark === undefined ? o.remark || '' : str(params.remark, 200) })).digest('hex');
-  return { quoteToken, promotionNote, o, selection, nextBill, shippingWaived, nextAddress, nextRemark: params.remark === undefined ? o.remark || '' : str(params.remark, 200),
+  return { quoteToken, promotionNote, shippingNote, mergedWaived, o, selection, nextBill, shippingWaived, nextAddress, nextRemark: params.remark === undefined ? o.remark || '' : str(params.remark, 200),
     difference, reservedItems, returnedItems, oldGoodsNet: o.items.reduce((s, l) => s + (l.netAmount === undefined ? l.price * l.qty : l.netAmount) - (l.refundedAmount || 0), 0) };
 }
 async function previewOrderChange(operator, params) {
@@ -152,7 +162,7 @@ async function previewOrderChange(operator, params) {
   return { orderId: params.id, nextItems: p.nextBill.items, nextAddress: p.nextAddress, nextRemark: p.nextRemark,
     total: p.nextBill.total, difference: p.difference, goodsAmount: p.nextBill.goodsAmount, discountAmount: p.nextBill.discountAmount,
     shippingFee: p.nextBill.shippingFee, shippingWaived: p.shippingWaived, discountLabel: p.nextBill.discountLabel, version: p.o.version || 0, quoteToken: p.quoteToken,
-    promotionNote: p.promotionNote };
+    promotionNote: p.promotionNote, shippingNote: p.shippingNote };
 }
 async function createOrderChange(operator, params) {
   await requireAdmin(operator); const ownerOk = await isOwner(operator);
@@ -171,7 +181,7 @@ async function createOrderChange(operator, params) {
     await orders.adjustStock(tx, o, p.reservedItems, 'reserve');
     const status = p.difference > 0 ? 'awaiting_payment' : p.difference < 0 ? 'refunding' : 'ready';
     const data = { orderId: o._id, openid: o.openid, operator, signature, oldVersion: o.version || 0, oldItems: o.items,
-      oldGoodsNet: p.oldGoodsNet, nextBill: p.nextBill, shippingWaived: p.shippingWaived, nextAddress: p.nextAddress, nextRemark: p.nextRemark,
+      oldGoodsNet: p.oldGoodsNet, nextBill: p.nextBill, shippingWaived: p.shippingWaived, mergedWaived: p.mergedWaived, nextAddress: p.nextAddress, nextRemark: p.nextRemark,
       reservedItems: p.reservedItems, returnedItems: p.returnedItems, difference: p.difference, status,
       createdAt: now(), expireAt: now() + shop.UNPAID_TIMEOUT_MIN * 60e3 };
     if (p.difference > 0) {
@@ -240,7 +250,8 @@ async function commitChange(id) {
     await finance.ledger(tx, 'change-sales-' + id, { type: 'sale_adjustment', openid: o.openid, orderId: o._id,
       changeId: id, mock: !!o.mock, amount: Math.abs(delta), salesDelta: delta, note: '改单更新商品净消费' });
     const data = { ...c.nextBill, address: c.nextAddress, remark: c.nextRemark, pendingChangeId: '', financialLock: false,
-      version: c.oldVersion + 1, shippingRefundedAmount: c.shippingWaived || 0, lastChangeId: id, changedAt: now() };
+      version: c.oldVersion + 1, shippingRefundedAmount: c.shippingWaived || 0, lastChangeId: id, changedAt: now(),
+      ...(c.mergedWaived !== undefined ? { mergedShippingRefunded: c.mergedWaived } : {}) }; // 评审4 P3-7
     if (!c.nextBill.items.length) { data.status = 'refunded'; data.finishedAt = now(); }
     Object.assign(data, orders.statusAfterUnlock(o, data)); // O13
     await tx.collection('orders').doc(o._id).update({ data });

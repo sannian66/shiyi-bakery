@@ -711,6 +711,8 @@ async function finishOrderRefund(tx, r, levels) {
       return selected ? { ...l, refundedQty: (l.refundedQty || 0) + selected.qty, refundedAmount: (l.refundedAmount || 0) + selected.amount } : l;
     });
     data.items = items; data.shippingRefundedAmount = (o.shippingRefundedAmount || 0) + r.shippingAmount;
+    // 评审4 P3-7：合并发货退的多收邮费单独累计，改地址（不再与原包裹合并）时不再抵新运费
+    if (r.shippingRefundBatchId && r.shippingAmount) data.mergedShippingRefunded = (o.mergedShippingRefunded || 0) + r.shippingAmount;
     data.pendingRefundId = ''; data.financialLock = !!o.shippingRefundBatchId; data.version = (o.version || 0) + 1;
     if (items.every((l) => l.qty === (l.refundedQty || 0)) || r.unallocated && data.refundAmount >= (o.paidAmount || o.total)) {
       data.status = 'refunded'; data.finishedAt = now();
