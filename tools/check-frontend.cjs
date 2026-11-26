@@ -530,6 +530,15 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   for (const k of ['shippingFee', 'freeShippingOver', 'item.over', 'item.off', 'item.maxKm', 'item.fee', 'deliveryFreeYuan']) assert.ok(tpl.includes('disabled="{{!isOwner}}" value="{{' + k + '}}"'), k);
   assert.ok(tpl.includes('wx:if="{{isOwner}}" class="op" style="margin-top: 16rpx" bindtap="addReduce"') && tpl.includes('wx:if="{{isOwner}}" class="op" style="margin-top: 16rpx" bindtap="addTier"'));
  });
+ await test('R2 P2-3 首页资金告警逐条列出「已收钱但卡住」等事项', async () => {
+  const h = harness(), p = h.page('admin/index/index'); h.app.login = async () => ({ isOwner: true });
+  const items = ['1 笔改单补款已付但改单未生效', '2 笔余额已扣但订单未落账', '1 笔已发起微信付款超时未核对（可能已收款未入账）'];
+  h.api((action) => action === 'fundsAlerts' ? { count: 3, items, text: items.join('；') } : {});
+  await p.load();
+  eq(p.data.fundsAlert.items, items);
+  const tpl = fs.readFileSync(path.join(ROOT, 'admin/index/index.wxml'), 'utf8');
+  assert.ok(tpl.includes('wx:for="{{fundsAlert.items}}"') && tpl.includes('wx:if="{{!fundsAlert.items}}"'), '逐条列出，旧后端只有 text 时兜底');
+ });
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
 })().catch(e=>{console.error(e);process.exitCode=1});

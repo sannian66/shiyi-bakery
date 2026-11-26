@@ -180,7 +180,15 @@ async function maintenance({ deadline } = {}) {
     }
   }
   const ready = await C('order_changes').where({ status: 'paid' }).limit(20).get();
-  for (const c of ready.data) { if (!timeLeft()) break; await commitChange(c._id).catch(logFail('change-commit', c._id)); }
+  for (const c of ready.data) {
+    if (!timeLeft()) break;
+    // R2 P2-3：补款已收但生效失败要落库（commitError/commitFails），首页资金告警按「已付超过 30 分钟未生效」提醒店主。
+    await commitChange(c._id).catch(async (e) => {
+      await logError('change-commit', c._id, e);
+      await C('order_changes').doc(c._id).update({ data: { commitError: String(e && e.message || '改单生效失败').slice(0, 100),
+        commitFails: (c.commitFails || 0) + 1, commitFailedAt: now() } }).catch(logFail('change-commit-mark', c._id));
+    });
+  }
   return { changesCancelled: cancelled, changesDeferred: deferred };
 }
 module.exports = { publicChange, previewOrderChange, createOrderChange, commitChange, payChange, confirmChange, cancelOrderChange, maintenance };

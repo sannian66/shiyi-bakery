@@ -410,7 +410,7 @@ async function payRecord(openid, paymentNo, method, ctx) {
       if (!current || current.status !== 'unpaid' || current.expireAt <= now()) bad('付款单已关闭或超时');
       if (current.method && current.method !== 'balance') bad('请继续使用已选择的付款方式');
       const u = await userIn(tx, openid); const allocations = await consumeWallet(tx, u, current.amount);
-      await tx.collection('payments').doc(paymentNo).update({ data: { method: 'balance', walletAllocations: allocations, status: 'balance_reserved' } });
+      await tx.collection('payments').doc(paymentNo).update({ data: { method: 'balance', walletAllocations: allocations, status: 'balance_reserved', reservedAt: now() } });
     });
     // 失败也不释放已扣资金；maintenance 会完成已占用的付款，避免重复扣款。
     await markPaymentPaid(paymentNo, 'BALANCE');
@@ -1380,7 +1380,7 @@ async function fundsReconcile(operator, { day } = {}) {
 /** 首页资金告警（后端字段，前端只显示一条告警条）：需要处理的退款、长时间未完成、晚到待退、查单不一致、对账异常。 */
 async function fundsAlerts() {
   const t = now();
-  const [failed, attention, stuck, late, verify, recon, wallet, unsettled] = await Promise.all([
+  const [failed, attention, stuck, late, verify, recon, wallet, unsettled, paidChanges, held, expireStuck] = await Promise.all([
     C('refunds').where({ status: 'failed' }).count(),
     C('refunds').where({ status: 'processing', needsAttention: true }).count(),
     C('refunds').where({ status: 'processing', createdAt: _.lt(t - 6 * 3600e3) }).count(),
@@ -1389,12 +1389,20 @@ async function fundsAlerts() {
     getDoc('counters', 'funds-reconcile'), getDoc('counters', 'wallet-reconcile'),
     // R2 P2-1：已发起微信支付、过期 30 分钟仍没核对（查单关单一直失败）的付款：钱可能已到商户号却没入账。
     C('payments').where(_.and([{ status: 'unpaid' }, { environment: 'live' }, { expireAt: _.lt(t - SWEEP_ALERT_MS) }, { sweptAt: _.exists(false) },
-      _.or([{ initiatedAt: _.gt(0) }, { initiatingAt: _.gt(0) }])])).count()]);
+      _.or([{ initiatedAt: _.gt(0) }, { initiatingAt: _.gt(0) }])])).count(),
+    // R2 P2-3：「已收钱但卡住」：改单补款已付超过 30 分钟仍未生效、余额已扣 10 分钟仍未落账、超时取消连续失败 3 次以上。
+    C('order_changes').where({ status: 'paid', createdAt: _.lt(t - 30 * 60e3) }).count(),
+    C('payments').where(_.and([{ status: 'balance_reserved' }, _.or([{ reservedAt: _.lt(t - 10 * 60e3) },
+      _.and([{ reservedAt: _.exists(false) }, { createdAt: _.lt(t - 10 * 60e3) }])])])).count(),
+    C('orders').where({ status: 'unpaid', expireCheckFails: _.gte(3) }).count()]);
   const alerts = { failedRefunds: failed.total, attentionRefunds: attention.total, stuckRefunds: stuck.total, lateRefunds: late.total,
     verifyErrors: verify.total, reconcileDay: recon && recon.day || '', reconcileAnomalies: recon && recon.anomalyCount || 0,
     walletDifferences: wallet && (wallet.differences || []).length || 0, legacyBalances: wallet && (wallet.legacy || []).length || 0,
-    unsettledPayments: unsettled.total };
+    unsettledPayments: unsettled.total, stuckChanges: paidChanges.total, balanceHeld: held.total, expireStuck: expireStuck.total };
   const parts = [];
+  if (alerts.stuckChanges) parts.push(alerts.stuckChanges + ' 笔改单补款已付但改单未生效');
+  if (alerts.balanceHeld) parts.push(alerts.balanceHeld + ' 笔余额已扣但订单未落账');
+  if (alerts.expireStuck) parts.push(alerts.expireStuck + ' 笔超时订单多次取消失败（库存仍占用，可能已付款）');
   if (alerts.unsettledPayments) parts.push(alerts.unsettledPayments + ' 笔已发起微信付款超时未核对（可能已收款未入账）');
   if (alerts.failedRefunds) parts.push(alerts.failedRefunds + ' 笔退款失败待结案');
   if (alerts.attentionRefunds + alerts.stuckRefunds) parts.push(Math.max(alerts.attentionRefunds, alerts.stuckRefunds) + ' 笔退款长时间未完成');
@@ -1403,7 +1411,7 @@ async function fundsAlerts() {
   if (alerts.reconcileAnomalies) parts.push(alerts.reconcileDay + ' 对账 ' + alerts.reconcileAnomalies + ' 项差异');
   if (alerts.walletDifferences) parts.push(alerts.walletDifferences + ' 位顾客余额与流水不一致');
   if (alerts.legacyBalances) parts.push(alerts.legacyBalances + ' 位顾客有旧格式余额待核对');
-  return { ...alerts, count: parts.length, text: parts.join('；') };
+  return { ...alerts, count: parts.length, items: parts, text: parts.join('；') };
 }
 
 // ---------- 资金维护 ----------

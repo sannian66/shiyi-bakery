@@ -296,3 +296,35 @@ test('P2-1 充值发起后没付款：过期后维护向微信关单，充值单
   assert.equal(store().payments[t._id].automaticRefundRequired, false, '充值单已关闭，晚到付款自动退回');
   assert.equal(store().users.alice.balance || 0, 0);
 });
+
+// ---------- P2-3：「已收钱但卡住」进首页告警 ----------
+test('P2-3 改单补款已付但生效一直失败：落库 commitError，超过 30 分钟进首页告警', async () => {
+  const o = await livePaid(1);
+  const c = await changes.createOrderChange('boss', { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 2 }], requestId: 'stuck' });
+  await C('orders').doc(o._id).update({ data: { version: 99 } }); // 让生效时版本校验失败
+  await changes.payChange('alice', { id: c._id });
+  mock.__state.paidOrders.add(c.paymentId);
+  await assert.rejects(changes.confirmChange('alice', { id: c._id }), /版本/);
+  assert.equal(store().order_changes[c._id].status, 'paid');
+  await changes.maintenance({ deadline: Date.now() + 30e3 });
+  assert.match(store().order_changes[c._id].commitError, /版本/);
+  assert.equal((await finance.fundsAlerts()).stuckChanges, 0, '刚付款不立刻告警');
+  const base = Date.now(); Date.now = () => base + 31 * 60e3;
+  const a = await finance.fundsAlerts();
+  assert.equal(a.stuckChanges, 1);
+  assert.match(a.text, /改单补款已付但改单未生效/);
+});
+
+test('P2-3 余额已扣 10 分钟未落账、超时订单取消连续失败 3 次：都进首页告警', async () => {
+  const t = Date.now();
+  await put('payments', 'Pheld', { amount: 500, openid: 'alice', purpose: 'order', status: 'balance_reserved', method: 'balance', reservedAt: t - 11 * 60e3, createdAt: t - 20 * 60e3 });
+  await put('payments', 'Pfresh', { amount: 500, openid: 'alice', purpose: 'order', status: 'balance_reserved', method: 'balance', reservedAt: t - 60e3, createdAt: t - 20 * 60e3 });
+  await put('payments', 'Pold', { amount: 500, openid: 'alice', purpose: 'order', status: 'balance_reserved', method: 'balance', createdAt: t - 20 * 60e3 });
+  await put('orders', 'Ostuck', { openid: 'alice', status: 'unpaid', expireAt: t - 3600e3, expireCheckFails: 3, items: [] });
+  await put('orders', 'Oonce', { openid: 'alice', status: 'unpaid', expireAt: t - 3600e3, expireCheckFails: 1, items: [] });
+  const a = await finance.fundsAlerts();
+  assert.equal(a.balanceHeld, 2, '旧记录没有 reservedAt 时按 createdAt');
+  assert.equal(a.expireStuck, 1);
+  assert.match(a.text, /余额已扣但订单未落账/);
+  assert.match(a.text, /多次取消失败/);
+});
