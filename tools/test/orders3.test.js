@@ -375,3 +375,18 @@ test('O16 下单时存 pickupAt 时间戳', async () => {
   assert.equal(o.pickupAt, common.cnDayStart(clock) + (23 * 60 + 30) * 60e3);
   assert.equal((await buy('bob', 1, 'pt2')).pickupAt, 0, '不选时间即“尽快”');
 });
+
+test('不带请求号下单时随机单号撞上已有单：换号重下，不把已有的（别人的）单当成本次结果', async () => {
+  const crypto = require('crypto'); const real = crypto.randomInt; let n = 0;
+  crypto.randomInt = (a, b) => (n++ < 2 ? 123456 : real(a, b)); // 前两次生成同一个号
+  try {
+    mock.__state.openid = 'alice';
+    const q = await orders.checkoutQuote('alice', P(1));
+    const first = await orders.createOrder('alice', { ...P(1), quoteToken: q.quoteToken });
+    mock.__state.openid = 'bob';
+    const q2 = await orders.checkoutQuote('bob', P(1));
+    const second = await orders.createOrder('bob', { ...P(1), quoteToken: q2.quoteToken });
+    assert.notEqual(second._id, first._id); assert.equal((await read('orders', second._id)).openid, 'bob');
+    assert.equal(await stock(), 8, '两单各扣一份');
+  } finally { crypto.randomInt = real; }
+});

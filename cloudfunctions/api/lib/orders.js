@@ -297,11 +297,18 @@ async function createOrder(openid, params) {
     pickupAt = plan.at; // O16：存完整时间戳，跨午夜的预约不会被当成“今天凌晨”
   }
   // RO6：事务写冲突（热点团/商品/取餐号）按同一请求号重试；仍冲突返回 BUSY 可重试提示。
-  try { return await withTxRetry(() => placeOrder(openid, params, { selection, settings, requested, addr, table, orderNo, signature, pickupAt })); }
+  const ctx = { selection, settings, requested, addr, table, signature, pickupAt };
+  try { return await placeWithFreshNo(orderNo, (no) => withTxRetry(() => placeOrder(openid, params, { ...ctx, orderNo: no }))); }
   catch (e) {
     if (!e.quoteProblem) throw e;
     const quote = await checkoutQuote(openid, params);
     throw Object.assign(new BizError(QUOTE_MESSAGES[e.quoteProblem], 'QUOTE_CHANGED'), { data: { reason: e.quoteProblem, quote } });
+  }
+}
+/** 没带请求号时单号是“秒级时间+6位随机数”：同一秒内碰到已有单号就换一个重来，绝不把别人的（或旧的）单当成本次结果返回。 */
+async function placeWithFreshNo(orderNo, run) {
+  for (let n = 0, no = orderNo; ; n++, no = newOrderNo()) {
+    try { return await run(no); } catch (e) { if (!e.orderNoTaken || n >= 4) throw e; }
   }
 }
 /**
@@ -324,6 +331,7 @@ async function claimUnpaidSlot(tx, openid, orderNo, expireAt) {
 async function placeOrder(openid, params, { selection, settings, requested, addr, table, orderNo, signature, pickupAt = 0 }) {
   return txn(async (tx) => {
     const existing = await readDoc(tx, 'orders', orderNo);
+    if (existing && (!params.requestId || existing.openid !== openid)) throw Object.assign(new Error('单号已被占用'), { orderNoTaken: true });
     if (existing) { if (existing.requestSignature !== signature) bad('同一次下单请求内容不一致'); return stripOrder(existing); }
     const group = selection.source === 'group' ? await groupIn(tx, params.groupId) : null;
     if (group && !(group.allowedFulfillments || ['express']).includes(selection.fulfillment)) bad('该团未开放此交付方式');
