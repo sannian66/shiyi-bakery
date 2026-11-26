@@ -15,7 +15,9 @@ function savedText(res) {
   return n ? `领取/发货时间已改，已同步到 ${n} 张未完成订单，顾客订单页会显示新时间。小程序不会自动发消息，请在群里或电话通知已下单的顾客。`
     : '领取/发货时间已改，目前还没有未完成的订单需要同步。';
 }
-Page({
+// 编辑团购未保存离开提醒（评审3-UI P3-23，同商品编辑/店铺设置）：这些操作改了表单就开启提醒，保存成功后关闭
+const EDIT_HANDLERS = ['onInput', 'onSwitch', 'onPick', 'onBlocks', 'onFulfillment', 'onCarrier', 'confirmPick', 'onItem', 'delItem', 'pickCover'];
+const page = {
   data: {
     id: '',
     g: { title: '', description: '', cover: '', shipNote: '', freeShipping: false, allowedFulfillments: ['dinein', 'pickup', 'courier', 'express'], defaultCarrier: '' },
@@ -142,6 +144,7 @@ Page({
     this.setData({ saving: true });
     try {
       const res = await api.call('saveGroup', id ? { group } : { group, requestId: this.createRequestId }, { loading: '保存中' });
+      this.clearDirty();
       wx.showModal({
         title: id ? '已保存' : '开团成功', showCancel: false, content: savedText(res),
         success: () => back('/admin/groups/groups'),
@@ -151,4 +154,23 @@ Page({
       this.setData({ saving: false });
     }
   },
+  markDirty() {
+    if (this.dirty) return;
+    this.dirty = true;
+    if (wx.enableAlertBeforeUnload) wx.enableAlertBeforeUnload({ message: '团购还没保存，确定离开？' });
+  },
+  clearDirty() {
+    this.dirty = false;
+    if (wx.disableAlertBeforeUnload) wx.disableAlertBeforeUnload();
+  },
+};
+EDIT_HANDLERS.forEach((name) => {
+  const fn = page[name];
+  page[name] = function (...args) {
+    const r = fn.apply(this, args);
+    if (r && typeof r.then === 'function') return r.then((v) => { this.markDirty(); return v; });
+    this.markDirty();
+    return r;
+  };
 });
+Page(page);

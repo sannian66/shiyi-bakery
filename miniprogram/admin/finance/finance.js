@@ -18,10 +18,14 @@ Page({
   onReachBottom() { this.loadMore(); },
   async load() {
     try {
-      const login = await getApp().login(); if (!login || !login.isOwner) { wx.showToast({ title: '资金功能仅店主可用', icon: 'none' }); back('/admin/index/index'); return; }
+      // 店主身份只查一次；之后从详情等页返回静默刷新，不再全屏遮罩（评审3-UI P3-20）
+      if (!this.ownerChecked) {
+        const login = await getApp().login(); if (!login || !login.isOwner) { wx.showToast({ title: '资金功能仅店主可用', icon: 'none' }); back('/admin/index/index'); return; }
+        this.ownerChecked = true;
+      }
       const openid = this.target || (this.data.users[this.data.userIndex] || {})._id;
       this.page = 0;
-      const [r, issues] = await Promise.all([api.call('financeLedger', this.query(openid, 0), { loading: '读取流水' }), this.target ? null : api.call('refundIssues', {}, { silent: true }).catch(() => null)]);
+      const [r, issues] = await Promise.all([api.call('financeLedger', this.query(openid, 0), this.data.loaded ? {} : { loading: '读取流水' }), this.target ? null : api.call('refundIssues', {}, { silent: true }).catch(() => null)]);
       if (issues) this.setData({ issues: (issues.refunds || []).map((x) => ({ ...refundResolve.decorate(x), label: refundLabel(x.status), timeText: time(x.createdAt, true) })) });
       const users = [{ _id: '', label: '全部顾客' }].concat((r.users || []).map((u, i) => ({ ...u, name: u.nickname || '顾客 ' + (i + 1), label: `${u.nickname || '顾客 ' + (i + 1)} · 余额¥${money(u.balance)}` })));
       const map = new Map(users.map((u) => [u._id, u.label]));

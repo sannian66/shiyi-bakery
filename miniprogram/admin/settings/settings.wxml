@@ -87,7 +87,7 @@
     <view class="field">
       <text class="field-label">恢复时间</text>
       <picker mode="date" value="{{pauseDate}}" bindchange="onPauseDate"><view class="picker-box">{{pauseDate || '手动恢复'}}</view></picker>
-      <picker wx:if="{{pauseDate}}" mode="time" value="{{pauseTime}}" bindchange="onPauseTime">{{pauseTime}}</picker>
+      <picker wx:if="{{pauseDate}}" mode="time" value="{{pauseTime}}" bindchange="onPauseTime"><view class="picker-box">{{pauseTime}}</view></picker>
       <text wx:if="{{pauseDate}}" class="op" bindtap="clearPauseUntil" hover-class="tap-dim" aria-role="button">手动恢复</text>
     </view>
   </view>
@@ -187,8 +187,8 @@
       <view class="op" bindtap="addTopup" hover-class="tap-dim" aria-role="button">+ 充值档位</view>
       <view class="small muted">等额到账；配置至少一个有效档位后才能开放充值。</view>
       <view wx:for="{{levels}}" wx:key="id" class="field">
-        <input class="field-input" value="{{item.name}}" data-i="{{index}}" data-k="name" bindinput="onLevel" placeholder="等级名称" />
-        <input class="field-input" type="digit" value="{{item.thresholdYuan}}" data-i="{{index}}" data-k="thresholdYuan" bindinput="onLevel" placeholder="净消费门槛（元）" />
+        <input class="field-input" value="{{item.name}}" data-i="{{index}}" data-k="name" bindinput="onLevel" placeholder="等级名称" aria-label="会员等级名称" />
+        <input class="field-input" type="digit" value="{{item.thresholdYuan}}" data-i="{{index}}" data-k="thresholdYuan" bindinput="onLevel" placeholder="净消费门槛（元）" aria-label="净消费门槛（元）" />
         <text class="op" data-i="{{index}}" bindtap="deleteLevel" hover-class="tap-dim" aria-role="button" aria-label="删除会员等级{{item.name}}">删除</text>
       </view>
       <view class="op" bindtap="addLevel" hover-class="tap-dim" aria-role="button">+ 会员等级</view>

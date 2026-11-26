@@ -16,6 +16,15 @@ const dateOf = cnDate;
 const hmOf = cnHM;
 // 会改动设置内容的事件：改动后标记未保存，离开前提醒（U22）
 const EDIT_HANDLERS = ['onInput', 'onMoney', 'onSwitch', 'moveHeroProduct', 'onTier', 'onReduce', 'onLevel', 'onOpeningTime', 'removeOpeningSlot', 'removeHeroProduct', 'deleteTopup', 'deleteLevel', 'delTier', 'delReduce', 'clearRestockTime', 'clearPauseUntil', 'chooseStoryImage', 'chooseQr', 'clearQr', 'chooseLocation', 'addTopup', 'addTier', 'addReduce', 'addOpeningSlot', 'addLevel', 'onTopup', 'onRestockTime', 'onPauseTime', 'onPauseDate', 'onHeroAdd', 'onStoryBlocks'];
+const filled = (v) => String(v == null ? '' : v).trim() !== '';
+/** 满减“减 ≥ 满”、跑腿档不足 100 米等无效档：返回提示文字；整行空白的新档照常忽略 */
+function invalidTier(reduces, tiers, fen) {
+  const r = reduces.findIndex((x) => (filled(x.over) || filled(x.off)) && !(fen(x.over) > 0 && fen(x.off) > 0 && fen(x.off) < fen(x.over)));
+  if (r >= 0) return `满减第 ${r + 1} 档无效：门槛和减免都要大于 0，且减免小于门槛`;
+  const t = tiers.findIndex((x) => (filled(x.maxKm) || filled(x.fee)) && !(Math.round((parseFloat(x.maxKm) || 0) * 1000) >= 100));
+  if (t >= 0) return `跑腿第 ${t + 1} 档无效：距离至少 0.1 公里`;
+  return '';
+}
 const heroSelection = (ids, products) => {
   const byId = new Map(products.map((p) => [p._id, p]));
   const selectedIds = [...new Set(Array.isArray(ids) ? ids : [])].filter((id) => byId.has(id)).slice(0, MAX_HERO_PRODUCTS);
@@ -195,6 +204,8 @@ Page({
     const bad = moneyFields.find(([, v]) => String(v == null ? '' : v).trim() && !Number.isFinite(parseYuan(v)));
     if (bad) return wx.showToast({ title: `${bad[0]}格式不对，最多两位小数`, icon: 'none' });
     const fen = (v) => (String(v == null ? '' : v).trim() ? parseYuan(v) : 0);
+    const invalid = this.data.isOwner && invalidTier(reduces, tiers, fen); // 无效档不再静默丢掉（评审3-UI P3-22）
+    if (invalid) return wx.showToast({ title: invalid, icon: 'none', duration: 2500 });
     const hero = heroSelection(s.heroProductIds, this.data.products);
     const settings = {
       ...s, brandStoryBlocks: this.data.storyBlocks, openingHours: this.data.openingDays.map(({ day, slots }) => ({ day, slots })),

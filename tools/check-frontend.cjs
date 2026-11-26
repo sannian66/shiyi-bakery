@@ -1508,6 +1508,33 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   h.wx.navigateBack = (r) => r.fail({}); h.wx.reLaunch = (r) => seen.push(r.url);
   util.back('/admin/index/index'); eq(seen, ['/admin/index/index']);
  });
+ await test('UI5 P3-20/21/22/23 后台表单：资金页只首次全屏读取、店主身份只查一次；暂停恢复时间用 picker-box、会员等级输入有读屏标签；满减/配送无效档保存前点明是哪一档；编辑团购未保存离开提醒', async () => {
+  const h = harness(), p = h.page('admin/finance/finance'); let logins = 0; h.app.login = async () => { logins++; return { isOwner: true }; };
+  h.api(async (a) => (a === 'financeLedger' ? { ledger: [], users: [], topups: [], summary: { cash: 0, wallet: 0, sales: 0 } } : { refunds: [] }));
+  await p.onLoad({}); await p.onShow(); await flush(); await p.onShow(); await flush();
+  const loads = h.calls.filter((c) => c.action === 'financeLedger');
+  assert.equal(loads.length, 2); assert.equal(loads[0].opts.loading, '读取流水'); assert.ok(!loads[1].opts.loading, '返回时静默刷新'); assert.equal(logins, 1, '店主身份只查一次');
+  const sw = fs.readFileSync(path.join(ROOT, 'admin/settings/settings.wxml'), 'utf8');
+  assert.ok(/bindchange="onPauseTime"><view class="picker-box">\{\{pauseTime\}\}<\/view><\/picker>/.test(sw), '恢复时间 picker-box');
+  assert.ok(/data-k="name" bindinput="onLevel"[^>]*aria-label="会员等级名称"/.test(sw) && /data-k="thresholdYuan" bindinput="onLevel"[^>]*aria-label="净消费门槛（元）"/.test(sw));
+  const S = { notice: '', shippingFee: 0, freeShippingOver: 0, fullReduceTiers: [{ over: 5000, off: 1000 }], deliveryTiers: [{ maxM: 3000, fee: 500 }], deliveryMaxM: 5000, deliveryFreeOver: 0, openingHours: [], memberLevels: [], topupTiers: [], heroProductIds: [] };
+  const hs = harness(); hs.app.globalData.isOwner = true; hs.api((a) => (a === 'settings' ? clone(S) : a === 'products' ? { products: [] } : S));
+  const s = hs.page('admin/settings/settings'); s.trackEdits = () => {}; s.clearDirty = () => {}; await s.onLoad();
+  s.setData({ 'reduces[0].off': '60' }); await s.save();
+  assert.ok(!hs.calls.some((c) => c.action === 'saveSettings')); assert.ok(hs.events.some((x) => x[0] === 'toast' && /满减第 1 档/.test(x[1].title)), '减免不小于门槛时点明哪一档');
+  s.setData({ 'reduces[0].off': '10', 'tiers[0].maxKm': '0.05' }); await s.save();
+  assert.ok(!hs.calls.some((c) => c.action === 'saveSettings')); assert.ok(hs.events.some((x) => x[0] === 'toast' && /跑腿第 1 档/.test(x[1].title)), '配送档不足 100 米点明哪一档');
+  s.setData({ 'tiers[0].maxKm': '3', reduces: s.data.reduces.concat({ over: '', off: '' }) }); await s.save();
+  assert.ok(hs.calls.some((c) => c.action === 'saveSettings'), '空白新档照常忽略，能保存');
+  const hg = harness(), g = hg.page('admin/group-edit/group-edit'); let on = 0, off = 0; hg.wx.enableAlertBeforeUnload = () => on++; hg.wx.disableAlertBeforeUnload = () => off++;
+  g.setData({ g: { title: '' } }); g.onInput(ev({ k: 'title' }, { value: '周末团' })); g.onInput(ev({ k: 'title' }, { value: '周末团2' }));
+  assert.equal(on, 1, '改动后开启离开提醒（只开一次）');
+  hg.api(async () => ({ _id: 'G1' }));
+  g.setData({ g: { title: '团', description: '', cover: '', shipNote: '', freeShipping: false, allowedFulfillments: ['express'], defaultCarrier: '' },
+   items: [{ productId: 'p', skuId: 's', name: '可颂', price: '10', stock: '' }], startDate: '2026-11-26', startTime: '08:00', endDate: '2026-11-27', endTime: '08:00',
+   closed: false, blocks: [], pickupDate: '', pickupStartTime: '', pickupEndTime: '', shipDate: '', shipTime: '', loaded: true, id: 'G1' });
+  await g.save(); assert.ok(off >= 1, '保存成功后关闭离开提醒');
+ });
  /* UI5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
