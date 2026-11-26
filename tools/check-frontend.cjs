@@ -1004,6 +1004,16 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   h.api(async()=>{throw new Error('又断了')});await p.load();
   assert.equal(p.data.groups.length,1,'刷新失败保留原列表');assert.match(p.data.loadError,/又断了/);
  });
+ await test('第三轮UI P2 核销页列表加载失败不与“没有待核销”空态同时出现，也不占用查单错误',async()=>{
+  const h=harness(),p=h.page('admin/verification/verification');
+  h.api(async()=>{throw new Error('网络断了')});await p.load();
+  assert.equal(p.data.listLoaded,false);assert.match(p.data.listError,/网络断了/);assert.equal(p.data.error,'','查单错误区不显示列表失败');
+  const wxml=fs.readFileSync(path.join(ROOT,'admin/verification/verification.wxml'),'utf8');
+  assert.ok(/<empty wx:if="\{\{listLoaded && !orders\.length\}\}" text="没有待核销/.test(wxml),'空态只在加载成功后出现');
+  assert.ok(/wx:elif="\{\{listError && !listLoaded\}\}"/.test(wxml),'首次失败显示失败态');
+  h.api(async()=>({orders:[{_id:'o1',status:'paid',fulfillment:'pickup',items:[]}]}));await p.load();
+  assert.equal(p.data.listLoaded,true);assert.equal(p.data.listError,'');assert.equal(p.data.orders.length,1);
+ });
  /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
