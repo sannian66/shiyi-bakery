@@ -12,6 +12,7 @@
     <view><text class="num big">¥{{f.money(s.income)}}</text></view>
     <view><text class="num big">{{s.unshipped}}</text><text class="muted small"> 待发</text></view>
   </view>
+  <view wx:if="{{s.truncated}}" class="card small muted">这个团的订单太多，汇总只统计了前一部分，备货与发货名单请分批核对。</view>
 
   <view class="card">
     <view class="hand card-title">要烤多少</view>

@@ -1,6 +1,6 @@
 // 店员 / 订单处理 / 统计 / 桌码 / 设置
 const crypto = require('crypto');
-const { cloud, db, C, _, bad, now, txn, cnDate, cnHM, cnDayStart, getDoc, txGet, getAll, getSettings, cleanSettings, storedImages, str, int } = require('./common');
+const { cloud, db, C, _, bad, now, txn, cnDate, cnHM, cnDayStart, getDoc, txGet, getAll, getAllCapped, getSettings, cleanSettings, storedImages, str, int } = require('./common');
 const { PAID_STATES, stripOrder } = require('./orders');
 const pay = require('./pay');
 const notify = require('./notify');
@@ -256,9 +256,9 @@ function pendingWhere(kind) {
 }
 async function dashboard() {
   const start = cnDayStart();
-  const [todayOrders, pendingDinein, pendingDelivery, pendingShip, unpaid, secret, beat, testCount,
+  const [today, pendingDinein, pendingDelivery, pendingShip, unpaid, secret, beat, testCount,
     authAlerts, maintenanceState, keyMissing] = await Promise.all([
-    getAll(C('orders').where({ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']), mock: _.neq(true), transactionId: _.neq('MOCK') }).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), Infinity),
+    getAllCapped(C('orders').where({ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']), mock: _.neq(true), transactionId: _.neq('MOCK') }).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), Infinity),
     C('orders').where(pendingWhere('instore')).count(),
     C('orders').where(pendingWhere('courier')).count(),
     C('orders').where(pendingWhere('express')).count(),
@@ -270,11 +270,13 @@ async function dashboard() {
     getDoc('counters', 'maintenance-state'),
     auth.internalKeyMissing(),
   ]);
+  const todayOrders = today.rows;
   const income = todayOrders.reduce((s, o) => s + netReceived(o), 0);
   const invite = inviteState(secret, now(), await configInviteAllowed());
   return {
     todayCount: todayOrders.length,
     todayIncome: income,
+    todayTruncated: today.truncated, // 评审3 P3-12：读到上限时首页注明“只统计了前若干单”
     testCount: testCount.total,
     pendingDinein: pendingDinein.total,
     pendingDelivery: pendingDelivery.total,
@@ -502,7 +504,7 @@ async function groupSummary({ id }) {
   if (!g) bad('团不存在');
   const where = { groupId: id, status: _.in(PAID_STATES) };
   if (!pay.isMock()) Object.assign(where, { mock: _.neq(true), transactionId: _.neq('MOCK') });
-  const orders = await getAll(C('orders').where(where).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), Infinity);
+  const { rows: orders, truncated } = await getAllCapped(C('orders').where(where).orderBy('paidAt', 'asc').orderBy('_id', 'asc'), Infinity);
   const totals = new Map(), categories = new Map();
   for (const o of orders) for (const i of o.items) {
     const k = `${i.name}｜${i.skuName}`;
@@ -512,6 +514,7 @@ async function groupSummary({ id }) {
   }
   return {
     title: g.title,
+    truncated, // 评审3 P3-12：订单超过读取上限时页面提示汇总不完整
     orderCount: orders.length,
     income: orders.reduce((s, o) => s + netReceived(o), 0),
     unshipped: orders.filter((o) => o.status === 'paid').length,

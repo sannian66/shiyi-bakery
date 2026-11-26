@@ -64,3 +64,20 @@ test('评审3 P3-11：两人同时保存店铺设置的不同项，彼此的修�
   const shopDoc = store().settings.shop;
   assert.equal(shopDoc.notice, '新公告'); assert.equal(shopDoc.autoRestockTime, '06:00');
 });
+
+test('评审3 P3-12：首页今日营业额、开团汇总读到上限时返回截断标记，不再静默少算', async () => {
+  const { READ_CAP } = require('../../cloudfunctions/api/lib/common');
+  const t = Date.now(), orders = store().orders = store().orders || {};
+  for (let i = 0; i <= READ_CAP; i++) {
+    orders['T' + i] = { _id: 'T' + i, openid: 'c', status: 'paid', paidAt: t - i, total: 100, paidAmount: 100, items: [], groupId: 'G1', transactionId: 'wx' + i, createdAt: t };
+  }
+  await C('groups').doc('G1').set({ data: { title: '团', items: [] } });
+  const d = (await call('dashboard')).data;
+  assert.equal(d.todayTruncated, true);
+  assert.equal(d.todayCount, READ_CAP);
+  const s = (await call('groupSummary', { id: 'G1' })).data;
+  assert.equal(s.truncated, true);
+  // 没到上限时不提示
+  delete orders.T0;
+  assert.equal((await call('dashboard')).data.todayTruncated, false);
+});

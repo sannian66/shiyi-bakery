@@ -42,6 +42,7 @@
       </view>
     </view>
 
+    <view wx:if="{{d.todayTruncated}}" class="card small muted">今天的单太多，收入只统计了前一部分，请到营业数据或资金页核对。</view>
     <view wx:if="{{d.testCount}}" class="card small muted">另有 {{d.testCount}} 笔测试单，未计入收入。</view>
     <view class="todo">
       <view class="todo-i" hover-class="tap-hover" aria-role="button" data-url="/admin/orders/orders?tab=dinein" bindtap="go">
