@@ -1,9 +1,12 @@
 const api = require('../../utils/api');
+const privacy = require('../../utils/privacy');
 
 Page({
-  data: { list: [], qr: null, qrName: '' },
+  data: { list: [], loaded: false, loadError: '', qr: null, qrName: '' },
   onShow() { this.load(); },
-  async load() { try { this.setData({ list: await api.call('tables') }); } catch (e) {} },
+  async load() {
+    try { this.setData({ list: await api.call('tables'), loaded: true, loadError: '' }); } catch (e) { this.setData({ loadError: (e && e.message) || '网络不太好' }); }
+  },
 
   async add() {
     const r = await new Promise((res) => wx.showModal({ title: '新增桌台', editable: true, placeholderText: '比如：1 号桌 / 窗边 / 吧台', success: res }));
@@ -41,7 +44,7 @@ Page({
     wx.saveImageToPhotosAlbum({
       filePath: this.data.qr,
       success: () => wx.showToast({ title: '已保存到相册，拿去打印吧', icon: 'none' }),
-      fail: (e) => { if (/auth/.test(e.errMsg)) wx.openSetting(); },
+      fail: (err) => privacy.explainFail(err, '保存图片到相册'),
     });
   },
 });

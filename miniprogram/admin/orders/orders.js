@@ -1,5 +1,6 @@
 const api = require('../../utils/api');
 const { decorateOrder, navigate } = require('../../utils/util');
+const alert = require('../../utils/order-alert');
 
 const TABS = [
   { key: 'dinein', name: '待出餐' },
@@ -10,7 +11,7 @@ const TABS = [
 ];
 
 Page({
-  data: { tabs: TABS, tab: 'dinein', list: [], loading: false, noMore: false, stale: false, autoRefresh: true, includeArchived: false, loadError: '' },
+  data: { busyIds: {}, tabs: TABS, tab: 'dinein', list: [], loading: false, noMore: false, stale: false, autoRefresh: true, includeArchived: false, loadError: '' },
 
   onLoad(q) { if (q.tab) this.setData({ tab: q.tab }); },
   onShow() {
@@ -61,12 +62,11 @@ Page({
       if (seq !== this.fetchSeq || key !== this.data.tab + '|' + this.data.includeArchived || key !== this.listKey) return;
       const known = new Set(this.data.list.map((o) => o._id));
       if (r.some((o) => !known.has(o._id))) {
-        wx.vibrateLong();
-        wx.showToast({ title: '有新订单', icon: 'none' });
+        alert.ring('有新订单'); // 震动 + 可选提示音（评审2-UI #14）
         this.setData({ list: r.map(decorateOrder), noMore: r.length < 20 });
         this.page = 1;
       }
-    } catch (e) {}
+    } catch (e) { console.error('checkNew', e); }
   },
 
   goFulfillment() { navigate('/admin/fulfillment/fulfillment'); },
@@ -74,22 +74,33 @@ Page({
   toggleArchived(e) { this.setData({ includeArchived: e.detail.value, tab: 'all' }); this.reload(); },
   async restore(e) { try { await api.call('restoreOrder', { id: e.currentTarget.dataset.id }, { loading: true }); await this.reload(); } catch (e) {} },
   // 同一单的推进按钮防连点：请求未返回前再次点击忽略
-  lock(id) { this.acting = this.acting || {}; if (this.acting[id]) return false; this.acting[id] = true; return true; },
-  unlock(id) { if (this.acting) delete this.acting[id]; },
+  // 界面上也显示处理中（评审2-UI #13）：busyIds 让按钮变灰并标 aria-disabled
+  lock(id) { this.acting = this.acting || {}; if (this.acting[id]) return false; this.acting[id] = true; this.setData({ ['busyIds.' + id]: true }); return true; },
+  unlock(id) { if (this.acting) delete this.acting[id]; this.setData({ ['busyIds.' + id]: false }); },
   async start(e) { const id = e.currentTarget.dataset.id; if (!this.lock(id)) return; try { await api.call('startPreparation', { id }); this.patch(id, { preparationStatus: 'preparing', preparingAt: Date.now() }); } catch (err) {} finally { this.unlock(id); } },
   verify(e) { const o = this.data.list.find((o) => o._id === e.currentTarget.dataset.id); navigate('/admin/verification/verification' + (o && o.verificationCode ? '?code=' + encodeURIComponent(o.verificationCode) : '')); },
 
   // 堂食：已出餐；自取：顾客已取走。「全部」页里只更新这一条，其它页直接从待办里拿掉
-  serve(e) {
+  // 完成订单并通知顾客、不能撤销：先轻确认（评审2-UI #13）
+  async serve(e) {
     const id = e.currentTarget.dataset.id;
     const cur = this.data.list.find((o) => o._id === id);
     const pickup = cur && cur.fulfillment === 'pickup';
-    if (!this.lock(id)) return;
+    if (this.acting && this.acting[id]) return;
+    const label = (cur && cur.pickupNo ? cur.pickupNo + ' 号' : '这一单');
+    const ok = await new Promise((resolve) => wx.showModal({
+      title: pickup ? '确认顾客已取走？' : '确认已出餐？',
+      content: label + (pickup ? '将完成订单。' : '将完成订单并通知顾客。') + '完成后不能撤销。',
+      confirmText: pickup ? '已取走' : '已出餐',
+      success: (r) => resolve(!!r.confirm),
+      fail: () => resolve(false),
+    }));
+    if (!ok || !this.lock(id)) return;
     api.call('serveOrder', { id }).finally(() => this.unlock(id)).then((r) => {
       wx.showToast({ title: pickup ? '已取走' : r.notified ? '已出餐，已通知顾客' : '已出餐', icon: 'none' });
       if (this.data.tab === 'all') this.patch(id, { status: 'completed' });
       else this.setData({ list: this.data.list.filter((o) => o._id !== id) });
-    }).catch(() => {});
+    }).catch((err) => console.error('serveOrder', err)); // api.call 已提示失败原因
   },
 
   // 自取：面包备好了，通知顾客来拿（单子还留在待办里，等顾客取走）
@@ -99,18 +110,7 @@ Page({
     api.call('readyOrder', { id }).finally(() => this.unlock(id)).then((r) => {
       wx.showToast({ title: r.notified ? '已通知顾客来取' : '已标记备好', icon: 'none' });
       this.patch(id, { readyAt: Date.now(), preparationStatus: 'ready' });
-    }).catch(() => {});
-  },
-
-  // 外卖：骑手送到，点一下就完成
-  deliver(e) {
-    const id = e.currentTarget.dataset.id;
-    if (!this.lock(id)) return;
-    api.call('completeOrder', { id }).finally(() => this.unlock(id)).then(() => {
-      wx.showToast({ title: '已送达', icon: 'none' });
-      if (this.data.tab === 'all') this.patch(id, { status: 'completed' });
-      else this.setData({ list: this.data.list.filter((o) => o._id !== id) });
-    }).catch(() => {});
+    }).catch((err) => console.error('readyOrder', err));
   },
 
   patch(id, change) {

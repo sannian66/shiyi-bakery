@@ -3,7 +3,9 @@ const api = require('../../utils/api');
 const cart = require('../../utils/cart');
 const pay = require('../../utils/pay');
 const notify = require('../../utils/notify');
+const privacy = require('../../utils/privacy');
 const { time, parseScene, cnHM, money, navigate } = require('../../utils/util');
+const { pickupOptions } = require('../../utils/shop-status');
 const LABELS = { dinein: '堂食', pickup: '到店自取', courier: '跑腿配送', express: '快递邮寄' };
 const requestId = () => 'order-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 const QUOTE_CHANGED = 'QUOTE_CHANGED';
@@ -24,9 +26,9 @@ const shipPayload = (s) => (s ? { name: s.name || '', phone: s.phone || '', lat:
 const postalAddress = (a) => a ? { name: a.name || a.userName || '', phone: a.phone || a.telNumber || '', province: a.province || a.provinceName || '', city: a.city || a.cityName || '', district: a.district || a.countyName || '', detail: a.detail || a.detailInfo || '', postalCode: a.postalCode || '' } : null;
 Page({
   data: {
-    source: 'menu', mode: 'dinein', fulfillment: 'dinein', groupId: '', group: null, canDinein: true, canTakeout: true,
+    source: 'menu', mode: 'dinein', fulfillment: 'dinein', groupId: '', group: null, groupError: '', canDinein: true, canTakeout: true,
     lines: [], goods: 0, quote: null, quoteReady: false, quoteError: '', quoting: false, options: [],
-    tableName: '', address: null, ship: null, pickupTime: '', pickupPhone: '', nowTime: '', remark: '',
+    tableName: '', address: null, ship: null, pickupTime: '', pickupLabel: '', pickupOptions: [], pickupLabels: [], pickupIndex: 0, pickupPhone: '', nowTime: '', remark: '',
     settings: {}, wallet: null, method: 'wechat', submitting: false, pickupWindow: '', missingHint: '', insufficient: false,
   },
   async onLoad(o) {
@@ -36,23 +38,66 @@ Page({
     this.scope = source === 'group' ? 'group:' + o.groupId : mode;
     this.token = requestId();
     this.setData({ source, mode, fulfillment, groupId: o.groupId || '', address: postalAddress(wx.getStorageSync('last_address')), ship: normalizeShip(wx.getStorageSync('last_ship') || null), pickupPhone: wx.getStorageSync('pickup_phone') || '' });
+    const sum = cart.summary(this.scope); // 本地托盘先读，空托盘立即显示空态
+    this.setData({ lines: sum.lines, goods: sum.total });
     await app.ensureLogin();
     this.setData({ settings: app.globalData.settings || {}, tableName: app.globalData.tableName || '' });
-    const sum = cart.summary(this.scope);
-    this.setData({ lines: sum.lines, goods: sum.total });
     this.updateClock();
-    if (source === 'group') {
-      try { const group = await api.call('group', { id: o.groupId }); const allowed = group.allowedFulfillments || ['express']; const canDinein = allowed.includes('dinein'), canTakeout = allowed.some((f) => f !== 'dinein'); const groupMode = mode === 'dinein' && canDinein ? 'dinein' : canTakeout ? 'takeout' : 'dinein'; let f = fulfillment; if (!allowed.includes(f) || (groupMode === 'dinein' ? f !== 'dinein' : f === 'dinein')) f = groupMode === 'dinein' ? 'dinein' : allowed.find((x) => x !== 'dinein'); this.setData({ group, mode: groupMode, canDinein, canTakeout, fulfillment: f, pickupWindow: group.pickupStartAt ? time(group.pickupStartAt) + ' — ' + time(group.pickupEndAt) : '' }); } catch (e) {}
-    }
-    try { this.setData({ wallet: await api.call('wallet', {}, { silent: true }) }); } catch (e) {}
+    this.query = { mode, fulfillment, groupId: o.groupId || '' };
+    if (!sum.lines.length) return; // 空托盘：只显示空态，不报价（评审2-UI #7）
+    if (source === 'group' && !(await this.loadGroup())) return;
+    await this.finishLoad();
+  },
+  async finishLoad() {
+    try { this.setData({ wallet: await api.call('wallet', {}, { silent: true }) }); } catch (e) { console.error('wallet', e); }
     this.loaded = true;
     this.updateOptions();
     this.refreshQuote();
   },
+  /**
+   * 团购结算先拿到团信息再渲染取货方式和付款按钮；失败显示页级错误加重试，
+   * 不再静默退回普通点单的“堂食/自取/跑腿”（评审2-UI #6）。返回是否成功。
+   */
+  async loadGroup() {
+    const { mode, fulfillment, groupId } = this.query;
+    this.setData({ groupError: '' });
+    try {
+      const group = await api.call('group', { id: groupId }, { silent: true });
+      const allowed = group.allowedFulfillments || ['express'];
+      const canDinein = allowed.includes('dinein'), canTakeout = allowed.some((f) => f !== 'dinein');
+      const groupMode = mode === 'dinein' && canDinein ? 'dinein' : canTakeout ? 'takeout' : 'dinein';
+      let f = fulfillment;
+      if (!allowed.includes(f) || (groupMode === 'dinein' ? f !== 'dinein' : f === 'dinein')) f = groupMode === 'dinein' ? 'dinein' : allowed.find((x) => x !== 'dinein');
+      this.setData({ group, mode: groupMode, canDinein, canTakeout, fulfillment: f, pickupWindow: group.pickupStartAt ? time(group.pickupStartAt) + ' — ' + time(group.pickupEndAt) : '' });
+      return true;
+    } catch (e) {
+      this.setData({ groupError: e.message || '团购信息没拿到' });
+      return false;
+    }
+  },
+  async retryGroup() {
+    if (!(await this.loadGroup())) return;
+    if (!this.loaded) await this.finishLoad();
+  },
+  /** 托盘为空时回去挑（评审2-UI #7） */
+  backToShop() {
+    if (this.data.source === 'group' && this.data.groupId) return wx.redirectTo({ url: '/pages/group/group?id=' + this.data.groupId });
+    wx.switchTab({ url: '/pages/menu/menu' });
+  },
   onShow() { this.updateClock(); if (this.loaded) { api.call('wallet', {}, { silent: true }).then((wallet) => { this.setData({ wallet }); this.updateHint(); }).catch(() => {}); this.refreshQuote(); } },
   onUnload() { clearTimeout(this.quoteTimer); this.quoteSeq = (this.quoteSeq || 0) + 1; if (this.shipSaveTimer) { clearTimeout(this.shipSaveTimer); if (this.data.ship) wx.setStorageSync('last_ship', this.data.ship); } },
   // 自取时间按北京时间（店铺所在地），不随顾客手机时区
-  updateClock() { this.setData({ nowTime: cnHM() }); },
+  // 取货时间选项按营业时段生成（含跨午夜时段的次日凌晨），不再用 mode=time 的 start 卡死在“现在之后的今天”（订单分支 O16 反馈）
+  updateClock() {
+    const options = pickupOptions(this.data.settings);
+    const keep = this.data.pickupTime && options.find((o) => o.hm === this.data.pickupTime);
+    const patch = { nowTime: cnHM(), pickupOptions: options, pickupLabels: options.map((o) => o.label) };
+    if (this.data.pickupTime && !keep) {
+      Object.assign(patch, { pickupTime: '', pickupLabel: '' });
+      wx.showToast({ title: '之前选的取货时间已过，已改为尽快', icon: 'none' });
+    } else if (keep) patch.pickupLabel = keep.label;
+    this.setData(patch);
+  },
   /** 底栏提示还差什么（U16） */
   updateHint() {
     const d = this.data, missing = [], anchors = [];
@@ -117,20 +162,23 @@ Page({
     this.setData({ fulfillment: f });
     this.refreshQuote();
   },
-  chooseAddress() { wx.chooseAddress({ success: (a) => { wx.setStorageSync('last_address', a); this.setData({ address: postalAddress(a) }); this.refreshQuote(); }, fail: (e) => { if (/auth deny|authorize/.test(e.errMsg || '')) wx.showModal({ title: '需要地址权限', content: '请在设置里允许使用收货地址', confirmText: '去设置', success: (r) => r.confirm && wx.openSetting() }); } }); },
-  chooseShipLocation() { wx.chooseLocation({ success: (r) => { const ship = { ...(this.data.ship || {}), lat: r.latitude, lng: r.longitude, poiName: r.name || '', address: r.address || '', room: (this.data.ship && this.data.ship.room) || '' }; ship.detail = shipDetail(ship); wx.setStorageSync('last_ship', ship); this.setData({ ship }); this.refreshQuote(); } }); },
+  chooseAddress() { wx.chooseAddress({ success: (a) => { wx.setStorageSync('last_address', a); this.setData({ address: postalAddress(a) }); this.refreshQuote(); }, fail: (err) => privacy.explainFail(err, '选择收货地址') }); },
+  chooseShipLocation() { wx.chooseLocation({ success: (r) => { const ship = { ...(this.data.ship || {}), lat: r.latitude, lng: r.longitude, poiName: r.name || '', address: r.address || '', room: (this.data.ship && this.data.ship.room) || '' }; ship.detail = shipDetail(ship); wx.setStorageSync('last_ship', ship); this.setData({ ship }); this.refreshQuote(); }, fail: (err) => privacy.explainFail(err, '在地图上选择位置') }); },
   // 输入时只更新页面，本地缓存节流 500ms 再写（C29）
   onShipInput(e) { const ship = { ...(this.data.ship || {}), [e.currentTarget.dataset.k]: e.detail.value }; ship.detail = shipDetail(ship); this.setData({ ship }); clearTimeout(this.shipSaveTimer); this.shipSaveTimer = setTimeout(() => wx.setStorageSync('last_ship', this.data.ship), 500); this.updateHint(); this.scheduleQuote(); },
   /** 用微信收货地址填入收件人和手机号（位置仍以地图选点为准） */
-  useWechatAddress() { wx.chooseAddress({ success: (a) => { const ship = { ...(this.data.ship || {}), name: a.userName || '', phone: a.telNumber || '' }; wx.setStorageSync('last_ship', ship); this.setData({ ship }); this.updateHint(); this.scheduleQuote(); } }); },
-  onPickupTime(e) { this.setData({ pickupTime: e.detail.value }); this.refreshQuote(); },
-  clearPickupTime() { this.setData({ pickupTime: '' }); this.refreshQuote(); },
+  useWechatAddress() { wx.chooseAddress({ success: (a) => { const ship = { ...(this.data.ship || {}), name: a.userName || '', phone: a.telNumber || '' }; wx.setStorageSync('last_ship', ship); this.setData({ ship }); this.updateHint(); this.scheduleQuote(); }, fail: (err) => privacy.explainFail(err, '读取微信收货地址') }); },
+  onPickupTime(e) {
+    const o = this.data.pickupOptions[Number(e.detail.value)]; if (!o) return;
+    this.setData({ pickupTime: o.hm, pickupLabel: o.label, pickupIndex: Number(e.detail.value) }); this.refreshQuote();
+  },
+  clearPickupTime() { this.setData({ pickupTime: '', pickupLabel: '' }); this.refreshQuote(); },
   onPickupPhone(e) { this.setData({ pickupPhone: e.detail.value }); },
   onRemark(e) { this.setData({ remark: e.detail.value }); },
   chooseMethod(e) { this.setData({ method: e.currentTarget.dataset.method }); },
   goRecharge() { navigate('/pages/member/member'); },
   openMap() { const s = this.data.settings; if (s.latitude && s.longitude) wx.openLocation({ latitude: s.latitude, longitude: s.longitude, name: s.shopName, address: s.address }); },
-  scanTable() { wx.scanCode({ success: async (r) => { const m = (r.path || r.result || '').match(/scene=([^&]+)/); const scene = m ? parseScene(m[1]) : parseScene(r.result); if (!scene.t) return wx.showToast({ title: '请扫本店桌码', icon: 'none' }); try { const table = await api.call('table', { id: scene.t }); app.globalData.tableId = table._id; app.globalData.tableName = table.name; this.setData({ tableName: table.name }); this.refreshQuote(); } catch (e) {} } }); },
+  scanTable() { wx.scanCode({ success: async (r) => { const m = (r.path || r.result || '').match(/scene=([^&]+)/); const scene = m ? parseScene(m[1]) : parseScene(r.result); if (!scene.t) return wx.showToast({ title: '请扫本店桌码', icon: 'none' }); try { const table = await api.call('table', { id: scene.t }); app.globalData.tableId = table._id; app.globalData.tableName = table.name; this.setData({ tableName: table.name }); this.refreshQuote(); } catch (e) { console.error('table', e); } }, fail: (err) => privacy.explainFail(err, '扫码') }); },
   async submit() {
     if (this.data.submitting) return;
     if (!this.data.quoteReady) return this.explainNotReady();

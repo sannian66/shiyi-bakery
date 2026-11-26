@@ -15,7 +15,7 @@
       <text class="st st-{{item.status}}">{{item.statusText}}</text>
     </view>
     <view class="pics">
-      <image wx:for="{{item.items}}" wx:for-item="it" wx:key="skuId" wx:if="{{index < 3}}" class="thumb" src="{{f.img(it.image)}}" mode="aspectFill" />
+      <image wx:for="{{item.items}}" wx:for-item="it" wx:key="skuId" wx:if="{{index < 3}}" class="thumb" src="{{f.thumb(it.image)}}" mode="aspectFill" />
       <view class="flex1 names">
         <text class="ellipsis">{{item.items[0].name}}{{item.items.length > 1 ? ' 等 ' + item.items.length + ' 款' : ''}}</text>
       </view>
@@ -29,12 +29,12 @@
 
   <!-- 加载失败与“没有订单”分开（RU1）：弱网下不能让已付款的顾客以为订单丢了 -->
   <empty wx:if="{{loadError && !list.length}}" plain="{{true}}" text="订单没拿到：{{loadError}}">
-    <view class="btn small ghost" hover-class="btn-hover" bindtap="retry">再试一次</view>
+    <view class="btn small ghost" hover-class="btn-hover" bindtap="retry" aria-role="button">再试一次</view>
   </empty>
   <empty wx:elif="{{!loading && !list.length}}" text="还没有订单">
-    <view class="btn small ghost" hover-class="btn-hover" bindtap="goMenu">去挑面包</view>
+    <view class="btn small ghost" hover-class="btn-hover" bindtap="goMenu" aria-role="button">去挑面包</view>
   </empty>
-  <view wx:if="{{loadError && list.length}}" class="state-error" bindtap="retry" hover-class="tap-dim">订单没刷新成功 · 点这里再试</view>
+  <view wx:if="{{loadError && list.length}}" class="state-error" bindtap="retry" hover-class="tap-dim" aria-role="button">订单没刷新成功 · 点这里再试</view>
   <view wx:if="{{list.length && noMore}}" class="center muted small no-more">— 没有更多了 —</view>
 </view>
 <view class="tabbar-space"></view>

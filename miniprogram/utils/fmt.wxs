@@ -8,6 +8,12 @@ function money(fen) {
 function img(src, fallback) {
   return src ? src : fallback || '/images/bread.png';
 }
+// 列表缩略图（评审2-UI #11）：上传时带 _t 标记的图有 360px 小图 _t_s，其他图（旧图、包内图）原样返回
+function thumb(src, fallback) {
+  if (!src) return fallback || '/images/bread.png';
+  var re = getRegExp('_t\\.(\\w+)$');
+  return re.test(src) ? src.replace(re, '_t_s.$1') : src;
+}
 function left(stock, sold) {
   if (stock === null || stock === undefined) return -1;
   return stock - (sold || 0);
@@ -17,4 +23,4 @@ function pct(stock, sold) {
   var p = Math.round(((sold || 0) / stock) * 100);
   return p > 100 ? 100 : p;
 }
-module.exports = { money: money, img: img, left: left, pct: pct };
+module.exports = { money: money, img: img, thumb: thumb, left: left, pct: pct };

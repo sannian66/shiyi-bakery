@@ -623,6 +623,11 @@ const FINAL_ALLOC = ['success', 'offline'];
 const allocDone = (a) => FINAL_ALLOC.includes(a.status);
 const isWechatAlloc = (a, p) => a.method !== 'balance' && !!p && p.transactionId !== 'MOCK' && isLivePayment(p);
 /** 一笔分配落账：成功（微信/余额原路）或店主确认线下已退（offline）。幂等。 */
+/** 查退款得到的微信成功时间与实际退款金额（供微信对账单核对），没有就不写。 */
+function wxRefundFacts(wx) {
+  if (!wx) return {};
+  return { ...(wx.successAt ? { wxSuccessAt: wx.successAt } : {}), ...(wx.amount !== null && wx.amount !== undefined ? { wxRefundFee: wx.amount } : {}) };
+}
 async function completeAllocation(refundId, index, offline, wx) {
   await txn(async (tx) => {
     const r = await read(tx, 'refunds', refundId); const a = r && r.allocations[index];
@@ -631,7 +636,7 @@ async function completeAllocation(refundId, index, offline, wx) {
     let walletReturned = p.walletReturned || {};
     if (a.method === 'balance') walletReturned = await restoreWallet(tx, p, a.amount);
     const next = offline ? { ...a, status: 'offline', finishedAt: now(), offlineNote: offline.note, offlineBy: offline.operator, error: '' }
-      : { ...a, status: 'success', finishedAt: now(), error: '', ...(wx && wx.successAt ? { wxSuccessAt: wx.successAt } : {}), ...(wx && wx.amount != null ? { wxRefundFee: wx.amount } : {}) };
+      : { ...a, status: 'success', finishedAt: now(), error: '', ...wxRefundFacts(wx) };
     const allocations = r.allocations.map((x, i) => (i === index ? next : x));
     await tx.collection('payments').doc(p._id).update({ data: { refundedAmount: (p.refundedAmount || 0) + a.amount,
       reservedRefundAmount: Math.max(0, (p.reservedRefundAmount || 0) - a.amount), walletReturned } });

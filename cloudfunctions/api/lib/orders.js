@@ -110,6 +110,12 @@ async function categoryName(tx, id, cache) {
   if (!cache.has(id)) cache.set(id, ((await readDoc(tx, 'categories', id)) || { name: '其他' }).name || '其他');
   return cache.get(id);
 }
+/** P1-1：每规格单笔上限——商品规格/团购商品自带 maxPerOrder 优先，否则用 shop.config 的 MAX_QTY_PER_SKU（0 不限）。 */
+const qtyCapOf = (item) => (int(item && item.maxPerOrder) > 0 ? int(item.maxPerOrder) : Math.max(0, int(shop.MAX_QTY_PER_SKU)));
+function assertQtyCap(item, name, qty) {
+  const cap = qtyCapOf(item);
+  if (cap && qty > cap) bad(`「${name}」每单最多买 ${cap} 份`, 'QTY_LIMIT');
+}
 async function snapshotLines(tx, selection, requested, group, { checkStock = true, originalPrices, ignoreChannel = false } = {}) {
   const cats = new Map(), reservedAt = now();
   const result = [];
@@ -118,6 +124,7 @@ async function snapshotLines(tx, selection, requested, group, { checkStock = tru
     if (selection.source === 'group') {
       const gi = (group.items || []).find((x) => x.productId === l.productId && x.skuId === l.skuId);
       if (!gi) bad('团里没有这个商品');
+      if (checkStock) assertQtyCap(gi, gi.name, l.qty);
       if (checkStock && gi.stock != null && gi.stock - (gi.sold || 0) < l.qty) bad(`「${gi.name}」只剩 ${Math.max(0, gi.stock - (gi.sold || 0))} 份了`);
       result.push({ productId: gi.productId, skuId: gi.skuId, name: gi.name, skuName: gi.skuName, image: gi.image || '',
         price: originalPrices && originalPrices.get(l.productId + '|' + l.skuId) || gi.price, qty: l.qty,
@@ -130,6 +137,7 @@ async function snapshotLines(tx, selection, requested, group, { checkStock = tru
     sku = (p.skus || []).find((s) => s.id === l.skuId && !s.archived);
     if (!sku) bad('商品规格已变化，请重新选择');
     if (!ignoreChannel && (selection.fulfillment === 'dinein' && !p.dinein || selection.fulfillment === 'pickup' && !canPickup(p) || selection.fulfillment === 'courier' && !canDeliver(p))) bad('商品不支持所选交付方式');
+    if (checkStock) assertQtyCap(sku, p.name, l.qty);
     if (checkStock && sku.stock != null && sku.stock < l.qty) bad(sku.stock ? `「${p.name}」只剩 ${sku.stock} 份了` : `「${p.name}」卖完啦`);
     result.push({ productId: p._id, skuId: sku.id, name: p.name, skuName: sku.name, image: (p.images || [])[0] || '',
       price: originalPrices && originalPrices.get(l.productId + '|' + l.skuId) || sku.price, qty: l.qty,
@@ -203,18 +211,39 @@ async function reservationTimes(tx, order, lines) {
   }
   return lines.map((l) => l.reservedAt || changeAt || lineReservedAt(order, l));
 }
-async function adjustStock(tx, order, lines, direction) {
-  const selection = orderShape(order); const sign = direction === 'reserve' ? -1 : 1;
-  if (selection.source === 'group') {
-    const g = await readDoc(tx, 'groups', order.groupId); if (!g) bad('原团库存不存在，需要核对');
-    const items = g.items.map((x) => ({ ...x }));
-    for (const l of lines) {
-      const gi = items.find((x) => x.productId === l.productId && x.skuId === l.skuId); if (!gi) bad('原团商品库存不存在，需要核对');
-      if (direction === 'reserve' && gi.stock != null && gi.stock - (gi.sold || 0) < l.qty) bad('团购剩余数量不足');
-      gi.sold = Math.max(0, (gi.sold || 0) - sign * l.qty);
-    }
-    await tx.collection('groups').doc(g._id).update({ data: { items } }); return;
+/**
+ * P2-2：这次返还的数量分别属于哪几批占用。改单暂占/减量自带 batches（恰好是这几份）；
+ * 否则按订单原行的 reservations，跳过已退的最早几份后取；都没有时整份按 fallbackAt。
+ */
+function returnBatches(order, l, fallbackAt) {
+  const qty = Math.max(0, Math.round(Number(l.qty) || 0));
+  if (Array.isArray(l.batches) && l.batches.length) return model.takeBatches(l.batches.map((b) => ({ qty: int(b.qty), at: b.at || 0 })), 0, qty);
+  const src = (order.items || []).find((x) => (l.lineId ? x.lineId === l.lineId : x.productId === l.productId && x.skuId === l.skuId));
+  if (!src || !Array.isArray(src.reservations) || !src.reservations.length) return [{ qty, at: fallbackAt }];
+  const offset = Math.max(0, Math.min(int(src.refundedQty), int(src.qty) - qty));
+  return model.takeBatches(model.lineBatches(order, src), offset, qty);
+}
+/** P3-9：这次返还是否把订单剩下的商品全部退回（按行 ID 对齐；改单暂占的新行 ID 不同，不会误判）。 */
+function returnsWholeOrder(order, lines) {
+  const left = model.remaining(order); if (!left.length) return false;
+  const keyOf = (l) => l.lineId || l.productId + ':' + l.skuId;
+  return left.every((r) => lines.filter((l) => keyOf(l) === keyOf(r)).reduce((n, l) => n + int(l.qty), 0) === r.qty);
+}
+async function adjustGroupStock(tx, order, lines, direction, join) {
+  const sign = direction === 'reserve' ? -1 : 1;
+  const g = await readDoc(tx, 'groups', order.groupId); if (!g) bad('原团库存不存在，需要核对');
+  const items = g.items.map((x) => ({ ...x }));
+  for (const l of lines) {
+    const gi = items.find((x) => x.productId === l.productId && x.skuId === l.skuId); if (!gi) bad('原团商品库存不存在，需要核对');
+    if (direction === 'reserve' && gi.stock != null && gi.stock - (gi.sold || 0) < l.qty) bad('团购剩余数量不足');
+    gi.sold = Math.max(0, (gi.sold || 0) - sign * l.qty);
   }
+  // P2-5：参团人数与库存合并为对团文档的一次写（下单 +1；整单取消/退完 −1，P3-9），缩短热点文档的冲突窗口。
+  const joined = direction === 'reserve' ? (join ? 1 : 0) : returnsWholeOrder(order, lines) ? -1 : 0;
+  await tx.collection('groups').doc(g._id).update({ data: { items, ...(joined ? { joined: Math.max(0, (g.joined || 0) + joined) } : {}) } });
+}
+async function adjustStock(tx, order, lines, direction, { join = false } = {}) {
+  if (orderShape(order).source === 'group') return adjustGroupStock(tx, order, lines, direction, join);
   const ids = [...new Set(lines.map((l) => l.productId))];
   const times = direction === 'return' ? await reservationTimes(tx, order, lines) : [];
   for (const id of ids) {
@@ -224,10 +253,12 @@ async function adjustStock(tx, order, lines, direction) {
       if (l.productId !== id) continue;
       const s = skus.find((x) => x.id === l.skuId); if (!s) bad('原规格库存不存在，需要核对');
       if (s.stock == null) continue;
-      // 每日补货已把库存重置为当天出炉数：补货前占用（且未被补货顺延）的数量属于旧批次，返还时不再叠加到今天。
-      if (direction === 'return' && isOldBatch(s, times[i])) continue;
-      if (direction === 'reserve' && s.stock < l.qty) bad('商品库存不足');
-      s.stock += sign * l.qty;
+      if (direction === 'reserve') {
+        if (s.stock < l.qty) bad('商品库存不足');
+        s.stock -= l.qty; continue;
+      }
+      // 每日补货已把库存重置为当天出炉数：补货前占用（且未被补货顺延）的批次属于旧批次，返还时不再叠加到今天（P2-2 按批次逐段判断）。
+      for (const b of returnBatches(order, l, times[i])) if (!isOldBatch(s, b.at)) s.stock += b.qty;
     }
     await tx.collection('products').doc(id).update({ data: { skus } });
   }
@@ -258,21 +289,49 @@ async function createOrder(openid, params) {
   if (selection.source === 'menu' && selection.fulfillment === 'dinein') {
     table = await getDoc('tables', params.tableId); if (!table || table.deleted) bad('请先扫桌上的二维码');
   }
-  if (selection.source === 'menu' && selection.fulfillment === 'pickup' && isHM(params.pickupTime)) {
-    const problem = rules.pickupTimeProblem(settings, params.pickupTime);
-    if (problem) bad(problem);
+  let pickupAt = 0;
+  // P3-8：不填自取时间表示“尽快”；填了就必须是营业时间内的有效 HH:MM，非法值不再静默存成空。
+  if (selection.source === 'menu' && selection.fulfillment === 'pickup' && params.pickupTime !== undefined && params.pickupTime !== null && params.pickupTime !== '') {
+    const plan = rules.pickupPlan(settings, params.pickupTime);
+    if (plan.problem) bad(plan.problem);
+    pickupAt = plan.at; // O16：存完整时间戳，跨午夜的预约不会被当成“今天凌晨”
   }
   // RO6：事务写冲突（热点团/商品/取餐号）按同一请求号重试；仍冲突返回 BUSY 可重试提示。
-  try { return await withTxRetry(() => placeOrder(openid, params, { selection, settings, requested, addr, table, orderNo, signature })); }
+  const ctx = { selection, settings, requested, addr, table, signature, pickupAt };
+  try { return await placeWithFreshNo(orderNo, (no) => withTxRetry(() => placeOrder(openid, params, { ...ctx, orderNo: no }))); }
   catch (e) {
     if (!e.quoteProblem) throw e;
     const quote = await checkoutQuote(openid, params);
     throw Object.assign(new BizError(QUOTE_MESSAGES[e.quoteProblem], 'QUOTE_CHANGED'), { data: { reason: e.quoteProblem, quote } });
   }
 }
-async function placeOrder(openid, params, { selection, settings, requested, addr, table, orderNo, signature }) {
+/** 没带请求号时单号是“秒级时间+6位随机数”：同一秒内碰到已有单号就换一个重来，绝不把别人的（或旧的）单当成本次结果返回。 */
+async function placeWithFreshNo(orderNo, run) {
+  for (let n = 0, no = orderNo; ; n++, no = newOrderNo()) {
+    try { return await run(no); } catch (e) { if (!e.orderNoTaken || n >= 4) throw e; }
+  }
+}
+/**
+ * P1-1：每位顾客同时持有的未付款单上限，在下单事务内计数。
+ * counters/unpaid-<openid摘要> 记最近的未付款单号；每次下单在同一事务里逐个 doc 重读，已付款/已取消/已到期的不再计入，
+ * 所以付款、取消、超时不用另外回写计数（不会因漏减而永久卡住顾客）。
+ */
+const unpaidSlotId = (openid) => 'unpaid-' + crypto.createHash('sha256').update(String(openid)).digest('hex').slice(0, 24);
+async function claimUnpaidSlot(tx, openid, orderNo, expireAt) {
+  const limit = Math.max(0, int(shop.UNPAID_ORDER_LIMIT)); if (!limit) return;
+  const id = unpaidSlotId(openid), cur = await readDoc(tx, 'counters', id), live = [];
+  for (const e of (cur && Array.isArray(cur.orders) ? cur.orders : []).slice(-20)) {
+    if (!e || !e.id || !(e.expireAt > now())) continue;
+    const o = await readDoc(tx, 'orders', e.id);
+    if (o && o.status === 'unpaid' && o.openid === openid) live.push({ id: e.id, expireAt: e.expireAt });
+  }
+  if (live.length >= limit) bad(`你还有 ${live.length} 张未付款的订单，请先支付或取消后再下单`, 'UNPAID_LIMIT');
+  await tx.collection('counters').doc(id).set({ data: { kind: 'unpaid-orders', orders: [...live, { id: orderNo, expireAt }], updatedAt: now() } });
+}
+async function placeOrder(openid, params, { selection, settings, requested, addr, table, orderNo, signature, pickupAt = 0 }) {
   return txn(async (tx) => {
     const existing = await readDoc(tx, 'orders', orderNo);
+    if (existing && (!params.requestId || existing.openid !== openid)) throw Object.assign(new Error('单号已被占用'), { orderNoTaken: true });
     if (existing) { if (existing.requestSignature !== signature) bad('同一次下单请求内容不一致'); return stripOrder(existing); }
     const group = selection.source === 'group' ? await groupIn(tx, params.groupId) : null;
     if (group && !(group.allowedFulfillments || ['express']).includes(selection.fulfillment)) bad('该团未开放此交付方式');
@@ -285,16 +344,13 @@ async function placeOrder(openid, params, { selection, settings, requested, addr
     const doc = { schemaVersion: 3, version: 0, orderNo, openid, ...selection, channel: selection.source,
       groupId: group ? group._id : '', groupTitle: group ? group.title : '', shipNote: group ? group.shipNote || '' : '',
       tableId: table ? table._id : '', tableName: table ? table.name : '', status: 'unpaid', ...amounts, pricingPolicy: policy,
-      address: addr, remark: str(params.remark, 200), pickupNo: '', pickupTime: isHM(params.pickupTime) ? params.pickupTime : '',
+      address: addr, remark: str(params.remark, 200), pickupNo: '', pickupTime: isHM(params.pickupTime) ? params.pickupTime : '', pickupAt,
       pickupPhone: str(params.pickupPhone, 20).replace(/[^\d+\- ]/g, ''), pickupStartAt: group && group.pickupStartAt || 0, pickupEndAt: group && group.pickupEndAt || 0,
       shipAt: group && group.shipAt || 0, preparationStatus: 'queued', paidAmount: 0, refundAmount: 0,
       shippingRefundedAmount: 0, createdAt: now(), expireAt: now() + shop.UNPAID_TIMEOUT_MIN * 60e3, currentPaymentId: orderNo,
       paymentIds: [orderNo], requestSignature: signature };
-    await adjustStock(tx, doc, lines, 'reserve');
-    if (group) {
-      const latest = await readDoc(tx, 'groups', group._id);
-      await tx.collection('groups').doc(group._id).update({ data: { joined: (latest.joined || 0) + 1 } });
-    }
+    await claimUnpaidSlot(tx, openid, orderNo, doc.expireAt);
+    await adjustStock(tx, doc, lines, 'reserve', { join: !!group });
     await tx.collection('orders').doc(orderNo).set({ data: doc });
     await finance().ensurePayment(tx, { id: orderNo, openid, amount: doc.total, purpose: 'order', targetId: orderNo,
       orderId: orderNo, expireAt: doc.expireAt, title: '十一的面包-' + lines[0].name });
@@ -303,11 +359,8 @@ async function placeOrder(openid, params, { selection, settings, requested, addr
 }
 async function releaseStock(tx, order) {
   if (order.stockReturned) return;
+  // 团购参团人数在 adjustStock 里随整单返还一起减（P2-5 合并写）。
   await adjustStock(tx, order, order.items.map((l) => ({ ...l, qty: l.qty - (l.refundedQty || 0) })).filter((l) => l.qty > 0), 'return');
-  if (orderShape(order).source === 'group') {
-    const g = await readDoc(tx, 'groups', order.groupId);
-    await tx.collection('groups').doc(g._id).update({ data: { joined: Math.max(0, (g.joined || 0) - 1) } });
-  }
 }
 async function cancelUnpaid(orderNo, reason, expectedPaymentId, { initiatedSeen } = {}) {
   return withTxRetry(() => txn(async (tx) => {
@@ -374,17 +427,32 @@ async function expireJob(opts = {}) {
   const { cancelled } = await finance().expireUnpaidOrders(opts);
   return { cancelled, autoCompleted: await autoCompleteJob(opts) };
 }
-/** 发货满 10 天自动确认收货：每单在事务内重读，只在仍是 shipped 且没有任何资金锁时完成。 */
+/**
+ * 发货满 10 天自动确认收货：每单在事务内重读，只在仍是 shipped 且没有任何资金锁时完成。
+ * P3-2：带资金锁/取消后到账的单在同一事务里记 autoCompleteCheckAt 推迟 30 分钟，出错的写入 errors 并推迟，队头不会被卡死。
+ */
+const AUTO_COMPLETE_RETRY_MS = 30 * 60e3;
 async function autoCompleteJob({ deadline } = {}) {
-  const shipped = await C('orders').where({ status: 'shipped', shippedAt: _.lt(now() - AUTO_COMPLETE_MS) }).orderBy('shippedAt', 'asc').orderBy('_id', 'asc').limit(100).get();
+  const t = now();
+  const shipped = await C('orders').where(_.and([{ status: 'shipped', shippedAt: _.lt(t - AUTO_COMPLETE_MS) },
+    _.or([{ autoCompleteCheckAt: _.exists(false) }, { autoCompleteCheckAt: _.lte(t) }])])).orderBy('shippedAt', 'asc').orderBy('_id', 'asc').limit(100).get();
   let autoCompleted = 0;
   for (const o of shipped.data) {
     if (deadline && now() >= deadline) break;
-    const done = await txn(async (tx) => {
-      const cur = await readDoc(tx, 'orders', o._id);
-      if (!cur || cur.status !== 'shipped' || !(cur.shippedAt < now() - AUTO_COMPLETE_MS) || hasFinancialLock(cur) || cur.paidAfterCancel) return false;
-      await tx.collection('orders').doc(o._id).update({ data: { status: 'completed', finishedAt: now(), autoCompleted: true } }); return true;
-    }).catch(() => false);
+    let done = false;
+    try {
+      done = await txn(async (tx) => {
+        const cur = await readDoc(tx, 'orders', o._id);
+        if (!cur || cur.status !== 'shipped' || !(cur.shippedAt < now() - AUTO_COMPLETE_MS)) return false;
+        if (hasFinancialLock(cur) || cur.paidAfterCancel) {
+          await tx.collection('orders').doc(o._id).update({ data: { autoCompleteCheckAt: now() + AUTO_COMPLETE_RETRY_MS } }); return false;
+        }
+        await tx.collection('orders').doc(o._id).update({ data: { status: 'completed', finishedAt: now(), autoCompleted: true } }); return true;
+      });
+    } catch (e) {
+      await common.logError('auto-complete', o._id, e);
+      await C('orders').doc(o._id).update({ data: { autoCompleteCheckAt: now() + AUTO_COMPLETE_RETRY_MS } }).catch(common.logFail('auto-complete-defer', o._id));
+    }
     if (done) autoCompleted++;
   }
   return autoCompleted;
@@ -392,4 +460,4 @@ async function autoCompleteJob({ deadline } = {}) {
 module.exports = { PAID_STATES, LABELS, QUOTE_TTL_MS, orderShape, selectionOf, cleanAddress, normalizeItems, pricingPolicy, bill,
   snapshotLines, groupIn, adjustStock, createOrder, checkoutQuote, quoteSend, cancelUnpaid, releaseStock,
   verifyAndMarkPaid, payOrder, confirmPay, cancelOrder, confirmReceive, myOrders, orderDetail, stripOrder, enrichOrder,
-  expireJob, statusAfterUnlock };
+  expireJob, statusAfterUnlock, unpaidSlotId };

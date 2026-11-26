@@ -10,12 +10,15 @@ function TEST_ENV_DEFAULT() { return 'test-env'; }
 // 内存测试环境 test-env 视同店主在 shop.config.js 的 MOCK_ENVS 中登记的测试环境；
 // 测试用邀请码 / 一次性开店码对应店主在后台或云函数环境变量里配置的值，生产默认均为空。
 const TEST_INVITE_CODE = 'TESTJOIN88';
+// 下单上限（P1-1）：每次 __reset 恢复为 shop.config.js 里的默认值，个别批量造数据的用例可临时设为 0。
+let shopRef = null, shopLimits = {};
 try {
   const shop = require('../../cloudfunctions/api/shop.config');
   if (!Array.isArray(shop.MOCK_ENVS)) shop.MOCK_ENVS = [];
   if (!shop.MOCK_ENVS.includes('test-env')) shop.MOCK_ENVS.push('test-env');
   if (!shop.ADMIN_INVITE_CODE) shop.ADMIN_INVITE_CODE = TEST_INVITE_CODE;
   if (!process.env.ADMIN_BOOTSTRAP_CODE) process.env.ADMIN_BOOTSTRAP_CODE = shop.ADMIN_INVITE_CODE;
+  shopRef = shop; shopLimits = { UNPAID_ORDER_LIMIT: shop.UNPAID_ORDER_LIMIT, MAX_QTY_PER_SKU: shop.MAX_QTY_PER_SKU };
 } catch (_) { /* 非本仓库目录下使用时忽略 */ }
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
@@ -161,6 +164,7 @@ module.exports = {
   __reset() { store = {}; idSeq = 1; transactionTail = Promise.resolve(); state.payCalls = []; state.paidOrders = new Set(); state.paidAmounts = new Map(); state.refundStatuses = new Map();
     state.refundFees = new Map(); state.msgCalls = []; state.msgFail = false; state.functionCalls = []; delete state.functionHandler;
     state.payHooks = {}; state.payerOf = null;
-    state.closeCalls = []; state.queryCalls = []; state.getHook = null; state.env = TEST_ENV_DEFAULT(); state.source = undefined; },
+    state.closeCalls = []; state.queryCalls = []; state.getHook = null; state.env = TEST_ENV_DEFAULT(); state.source = undefined;
+    if (shopRef) Object.assign(shopRef, shopLimits); },
   __store: () => store,
 };

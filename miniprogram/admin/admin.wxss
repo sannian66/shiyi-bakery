@@ -14,6 +14,8 @@
 .op { position: relative; display: inline-flex; align-items: center; min-height: 72rpx; color: var(--sky-ink); font-size: var(--fs-body); padding: 0 0 0 var(--sp-3); }
 .op::after { content: ''; position: absolute; left: 0; right: 0; top: -8rpx; bottom: -8rpx; }
 .op.danger { color: var(--stamp-ink); }
+/* 处理中（评审2-UI #27）：变灰虚化，不再响应 */
+.op.is-busy { color: var(--muted); pointer-events: none; }
 /* 后台「整页流式」页面统一外边距，避开左侧首页书签（U1） */
 .adm-page { padding: var(--sp-3) var(--sp-4) calc(var(--sp-5) + env(safe-area-inset-bottom)); }
 .adm-page .card { margin-left: 0; margin-right: 0; margin-top: var(--sp-3); margin-bottom: var(--sp-3); }

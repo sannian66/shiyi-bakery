@@ -1,16 +1,19 @@
 const api = require('../../utils/api');
 const pay = require('../../utils/pay');
 const { decorateOrder, countdown, time, refundLabel, parseScene, shipmentState, navigate } = require('../../utils/util');
+const privacy = require('../../utils/privacy');
 Page({
-  data: { o: null, loadError: '', left: '', changeLeft: '', shop: {}, wallet: null, method: 'wechat', contactOpen: false, qr: '', busy: false, refunds: [], paymentRecords: [], canSupplement: false },
+  data: { o: null, loadError: '', left: '', changeLeft: '', shop: {}, wallet: null, method: 'wechat', contactOpen: false, qr: '', busy: false, refunds: [], paymentRecords: [], canSupplement: false, insufficient: false },
   async onLoad(q) {
-    this.id = q.id; this.fresh = q.fresh === '1';
+    this.id = q.id;
     if (q.scene) {
       const scene = parseScene(q.scene); await getApp().ensureLogin();
       if (scene.v && getApp().globalData.isAdmin) { wx.redirectTo({ url: '/admin/verification/verification?code=' + encodeURIComponent(scene.v) }); return; }
-      if (!this.id) wx.showToast({ title: '取货时请向店员出示凭证', icon: 'none' });
     }
+    // 没有订单号（只扫到核销码等）：不停在骨架屏，给出说明和回首页（评审2-UI #8）
+    if (!this.id) this.setData({ loadError: q.scene ? '这是到店核销码，请把它出示给店员扫码' : '没有找到这个订单', noOrder: true });
   },
+  goHome() { wx.switchTab({ url: '/pages/index/index' }); },
   onShow() { this.hidden = false; if (this.id) this.load(); },
   onHide() { this.hidden = true; this.loadSeq = (this.loadSeq || 0) + 1; this.stopTimer(); },
   onUnload() { this.onHide(); },
@@ -30,7 +33,7 @@ Page({
       const canSupplement = !!pending && pending.difference > 0 && ['awaiting_payment', 'pending_payment', 'unpaid'].includes(pending.status);
       this.setData({ o, loadError: '', shop: getApp().globalData.settings || {}, canSupplement, qr: this.cachedQr(o), refunds: (o.refunds || []).map((r) => ({ ...r, label: refundLabel(r.status), timeText: time(r.createdAt) })), paymentRecords: (o.paymentRecords || o.payments || []).map((p) => ({ ...p, timeText: time(p.paidAt || p.createdAt), methodText: (p.method || p.paymentMethod) === 'balance' ? '余额' : '微信', purposeText: p.purpose === 'change' || p.kind === 'change' ? '改单补款' : '订单付款' })) });
       // 钱包只在需要付款/补款时读取（C27）
-      if (o.status === 'unpaid' || canSupplement) { try { const wallet = await api.call('wallet', {}, { silent: true }); if (seq === this.loadSeq && !this.hidden) this.setData({ wallet }); } catch (e) {} }
+      if (o.status === 'unpaid' || canSupplement) { try { const wallet = await api.call('wallet', {}, { silent: true }); if (seq === this.loadSeq && !this.hidden) { this.setData({ wallet }); this.updateBalance(); } } catch (e) { console.error('wallet', e); } }
       if (seq !== this.loadSeq || this.hidden) return;
       // 只保留一个定时器：待付款/待补款每秒倒计时（tick 内每 15 秒顺带 poll）；其余进行中状态每 15 秒 poll
       this.stopTimer(); this.lastPoll = Date.now(); this.tick();
@@ -63,13 +66,26 @@ Page({
       }
     } catch (e) {} finally { this.polling = false; }
   },
+  /** 应付金额：待付款为订单金额，待补款为差价 */
+  dueAmount() { const o = this.data.o || {}; return this.data.canSupplement ? (o.pendingChange || {}).difference || 0 : o.total || 0; },
+  /** 余额是否够付（评审2-UI #26，同结算页 insufficient）；不够时自动退回微信支付 */
+  updateBalance() {
+    const w = this.data.wallet, insufficient = !!w && w.availableBalance < this.dueAmount();
+    this.setData(insufficient && this.data.method === 'balance' ? { insufficient, method: 'wechat' } : { insufficient });
+  },
   chooseMethod(e) { this.setData({ method: e.currentTarget.dataset.method }); },
-  async pay() { if (this.data.busy) return; this.setData({ busy: true }); try { await pay.payOrder(this.id, this.data.method); await this.load(); } finally { this.setData({ busy: false }); } },
-  async paySupplement() { if (this.data.busy || !this.data.canSupplement) return; this.setData({ busy: true }); try { const c = this.data.o.pendingChange; await pay.payChange(c._id || c.id, this.data.method); await this.load(); } finally { this.setData({ busy: false }); } },
+  /** 余额不足时点余额支付：去充值 */
+  balanceTap(e) { if (this.data.insufficient) return this.goRecharge(); this.chooseMethod(e); },
+  balanceOk() {
+    if (this.data.method === 'balance' && this.data.insufficient) { wx.showToast({ title: '余额不足，请选微信或先充值', icon: 'none' }); return false; }
+    return true;
+  },
+  async pay() { if (this.data.busy || !this.balanceOk()) return; this.setData({ busy: true }); try { await pay.payOrder(this.id, this.data.method); await this.load(); } finally { this.setData({ busy: false }); } },
+  async paySupplement() { if (this.data.busy || !this.data.canSupplement || !this.balanceOk()) return; this.setData({ busy: true }); try { const c = this.data.o.pendingChange; await pay.payChange(c._id || c.id, this.data.method); await this.load(); } finally { this.setData({ busy: false }); } },
   cancel() { if (this.data.busy) return; wx.showModal({ title: '取消这个订单？', confirmText: '取消订单', cancelText: '再想想', success: (r) => r.confirm && this.guarded('cancelOrder') }); },
   receive() { if (this.data.busy) return; wx.showModal({ title: '确认已经收到商品？', success: (r) => r.confirm && this.guarded('confirmReceive') }); },
   async guarded(action) { if (this.data.busy) return; this.setData({ busy: true }); try { await api.call(action, { id: this.id }, { loading: true }); await this.load(); } catch (e) {} finally { this.setData({ busy: false }); } },
-  copy(e) { wx.setClipboardData({ data: e.currentTarget.dataset.v }); },
+  copy(e) { wx.setClipboardData({ data: e.currentTarget.dataset.v, fail: (err) => privacy.explainFail(err, '复制') }); },
   again() { const o = this.data.o; if (o.source === 'group') wx.redirectTo({ url: '/pages/group/group?id=' + o.groupId }); else { getApp().globalData.menuMode = o.fulfillment === 'dinein' ? 'dinein' : 'takeout'; wx.switchTab({ url: '/pages/menu/menu' }); } },
   openMap() { const s = this.data.shop; if (s.latitude && s.longitude) wx.openLocation({ latitude: s.latitude, longitude: s.longitude, name: s.shopName, address: s.address }); },
   contact() { this.setData({ contactOpen: true }); }, closeContact() { this.setData({ contactOpen: false }); },

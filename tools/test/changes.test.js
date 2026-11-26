@@ -11,6 +11,9 @@ const { C } = require('../../cloudfunctions/api/lib/common');
 const orders = require('../../cloudfunctions/api/lib/orders');
 const finance = require('../../cloudfunctions/api/lib/finance');
 const changes = require('../../cloudfunctions/api/lib/changes');
+const rawCreateChange = changes.createOrderChange; // O14：改单必须带预览报价凭证，测试按前端流程先预览再提交
+const previewToken = async (op, p) => (await changes.previewOrderChange(op, p).catch(() => ({}))).quoteToken || '';
+changes.createOrderChange = async (op, p = {}) => rawCreateChange(op, p.quoteToken !== undefined ? p : { ...p, quoteToken: await previewToken(op, p) });
 // 下单必须带 quoteToken：旧用例按顾客流程先取报价再提交（报价失败时由 createOrder 报原本的错误）。
 const rawCreateOrder = orders.createOrder;
 orders.createOrder = async (openid, p = {}) => rawCreateOrder(openid, p.quoteToken !== undefined ? p : { ...p, quoteToken: (await orders.checkoutQuote(openid, p).catch(() => ({}))).quoteToken || '' });

@@ -35,11 +35,14 @@
 .line-info { margin: 0 var(--sp-2h); }
 .sum-row { padding: var(--sp-1) 0; font-size: var(--fs-body); }
 
-.mode-row { display: flex; gap: var(--sp-2); margin-bottom: var(--sp-2h); }
-.mode-chip { flex: 1; text-align: center; padding: var(--sp-2); min-height: 72rpx; box-sizing: border-box; border: 2rpx solid var(--line-ui); border-radius: var(--r-sm); }
+/* 评审2-UI #12：iOS 14.5 以下不支持 flex gap，关键布局改用 margin */
+.mode-row { display: flex; margin: 0 calc(var(--sp-2) / -2) var(--sp-2h); }
+.mode-row .mode-chip { margin: 0 calc(var(--sp-2) / 2); }
+.mode-chip { flex: 1; text-align: center; padding: var(--sp-2); min-height: var(--hit); box-sizing: border-box; display: flex; align-items: center; justify-content: center; border: 2rpx solid var(--line-ui); border-radius: var(--r-sm); }
 .mode-chip.on { background: var(--sky); border-color: var(--ink); }
-.fulfill-options { display: flex; gap: var(--sp-1h); flex-wrap: wrap; margin-top: var(--sp-2); }
-.fulfill { flex: 1; min-width: 120rpx; padding: var(--sp-2) var(--sp-1h); border: 2rpx solid var(--line-ui); border-radius: var(--r-sm); text-align: center; font-size: var(--fs-body); }
+.fulfill-options { display: flex; flex-wrap: wrap; margin: var(--sp-2) calc(var(--sp-1h) / -2) calc(0rpx - var(--sp-1h)); }
+.fulfill-options .fulfill { margin: 0 calc(var(--sp-1h) / 2) var(--sp-1h); }
+.fulfill { flex: 1; min-width: 120rpx; min-height: var(--hit); box-sizing: border-box; padding: var(--sp-2) var(--sp-1h); border: 2rpx solid var(--line-ui); border-radius: var(--r-sm); text-align: center; font-size: var(--fs-body); }
 .fulfill .reason { color: var(--muted); }
 /* 不可用：虚线 + 原因用提示色（RU8） */
 .fulfill.off { border-style: dashed; color: var(--muted); background: var(--paper); }

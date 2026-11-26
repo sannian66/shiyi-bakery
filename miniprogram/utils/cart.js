@@ -43,17 +43,48 @@ function summary(scope) {
   return { lines: ls, count, total, byProduct, bySku };
 }
 
-/** 菜单刷新后，去掉已下架/不存在的规格，同步最新价格 */
+/**
+ * 菜单刷新后，去掉已下架/不存在/售罄的规格，数量压到当前库存，同步最新价格。
+ * 返回变更摘要，页面据此告诉顾客托盘变了（评审2-UI #18）：{ removed: [名称], reduced: [{ name, qty }] }
+ */
 function sync(scope, products) {
+  const changes = { removed: [], reduced: [] };
   const list = load()[scope];
-  if (!list) return;
+  if (!list) return changes;
   const map = {};
   products.forEach((p) => p.skus.forEach((s) => (map[p._id + '|' + s.id] = { p, s })));
-  carts[scope] = list.filter((l) => map[l.productId + '|' + l.skuId]).map((l) => {
-    const { p, s } = map[l.productId + '|' + l.skuId];
-    return { ...l, price: s.price, name: p.name, skuName: s.name, max: s.stock, qty: s.stock != null ? Math.min(l.qty, s.stock) : l.qty };
-  }).filter((l) => l.qty > 0);
+  const label = (l) => l.name + (l.skuName && l.skuName !== '默认' ? '（' + l.skuName + '）' : '');
+  carts[scope] = list.filter((l) => l.qty > 0).map((l) => {
+    const hit = map[l.productId + '|' + l.skuId];
+    if (!hit) { changes.removed.push(label(l)); return null; }
+    const { p, s } = hit;
+    const qty = s.stock != null ? Math.min(l.qty, s.stock) : l.qty;
+    const next = { ...l, price: s.price, name: p.name, skuName: s.name, max: s.stock, qty };
+    if (qty <= 0) changes.removed.push(label(next));
+    else if (qty < l.qty) changes.reduced.push({ name: label(next), qty });
+    return next;
+  }).filter((l) => l && l.qty > 0);
   save();
+  return changes;
 }
 
-module.exports = { lines, change, clear, summary, sync };
+/** 托盘变更摘要的提示文案；没有变化返回空串 */
+function syncNotice(changes) {
+  if (!changes) return '';
+  const parts = [];
+  if (changes.removed.length) parts.push(changes.removed.slice(0, 2).join('、') + (changes.removed.length > 2 ? '等' : '') + ' 已售罄或下架，已从托盘移除');
+  changes.reduced.slice(0, 2).forEach((r) => parts.push(r.name + ' 只剩 ' + r.qty + ' 份，托盘已改为 ' + r.qty + ' 份'));
+  return parts.join('；');
+}
+
+/** 托盘被同步修改时告诉顾客（弹窗而非 toast：文案可能较长，toast 会被截断） */
+function notifyChange(text) {
+  if (text) wx.showModal({ title: '托盘有变化', content: text, showCancel: false, confirmText: '知道了' });
+}
+
+/** 底栏托盘角标：当前点单模式托盘里的件数，各 tab 页 onShow 同步（评审2-UI #24） */
+function trayCount(mode) {
+  return summary(['pickup', 'delivery', 'mail', 'takeout'].includes(mode) ? 'takeout' : 'dinein').count;
+}
+
+module.exports = { lines, change, clear, summary, sync, syncNotice, notifyChange, trayCount };

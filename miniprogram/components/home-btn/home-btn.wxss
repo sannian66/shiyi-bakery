@@ -8,8 +8,8 @@
   border-radius: 0 30rpx 36rpx 0 / 0 26rpx 46rpx 0;
   box-shadow: 3rpx 5rpx 0 rgba(47, 42, 38, 0.12);
 }
-/* 按钮本身比较窄，上下各多给一点可点区域，手指更容易点中（不往右扩，免得抢了旁边内容的点击） */
-.home::after { content: ''; position: absolute; left: 0; right: -4rpx; top: -18rpx; bottom: -18rpx; }
+/* 按钮本身比较窄：可点区域上下各扩 18rpx，向右扩到 88rpx 宽（评审2-UI #19）；只覆盖页面左侧留白，不压内容 */
+.home::after { content: ''; position: absolute; left: 0; right: calc(54rpx - var(--hit, 88rpx)); top: -18rpx; bottom: -18rpx; }
 .ico { width: 38rpx; height: 38rpx; }
 .t { margin-top: 2rpx; font-size: var(--fs-cap, 22rpx); line-height: 1.2; color: var(--ink-2, #5b524a); white-space: nowrap; }
 .hv { background: var(--paper-2, #efe7d9); }

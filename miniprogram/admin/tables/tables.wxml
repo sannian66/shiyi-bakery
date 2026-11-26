@@ -1,15 +1,25 @@
 <mock-banner />
 <view class="tip small muted">每张桌子一个二维码，顾客扫码后点单会自动带上桌号。生成后保存到相册，打印贴在桌上即可。</view>
+
+<!-- 加载中 / 失败 / 空 三态分开（评审2-UI 收尾）：数据到达前不显示「还没有…」的假空态 -->
+<view wx:if="{{!loaded && !loadError}}" class="state-loading" aria-label="正在加载">
+  <view class="skel skel-card short"></view>
+  <view class="skel skel-card short"></view>
+</view>
+<empty wx:elif="{{!loaded}}" plain="{{true}}" text="桌台没拿到：{{loadError}}">
+  <view class="btn small" bindtap="load" hover-class="btn-hover" aria-role="button">重新加载</view>
+</empty>
+<view wx:elif="{{loadError}}" class="state-error" bindtap="load" hover-class="tap-dim" aria-role="button">列表可能不是最新的 · 点这里刷新</view>
 <view class="adm-list">
   <view wx:for="{{list}}" wx:key="_id" class="item">
-    <text class="flex1 nm dyn-name" data-i="{{index}}" bindtap="rename" hover-class="tap-dim">{{item.name}}</text>
-    <text class="op" data-i="{{index}}" bindtap="qrcode" hover-class="tap-dim">二维码</text>
-    <text class="op danger" data-i="{{index}}" bindtap="del" hover-class="tap-dim">删除</text>
+    <text class="flex1 nm dyn-name" data-i="{{index}}" bindtap="rename" hover-class="tap-dim" aria-role="button">{{item.name}}</text>
+    <text class="op" data-i="{{index}}" bindtap="qrcode" hover-class="tap-dim" aria-role="button">二维码</text>
+    <text class="op danger" data-i="{{index}}" bindtap="del" hover-class="tap-dim" aria-role="button">删除</text>
   </view>
 </view>
-<empty wx:if="{{!list.length}}" text="还没有桌台" />
-<view style="height: 200rpx"></view>
-<view class="fab" bindtap="add" hover-class="tap-dim">+</view>
+<empty wx:if="{{loaded && !list.length}}" text="还没有桌台，点右下角 + 新增" />
+<view class="spacer-200"></view>
+<view aria-label="新增桌台" class="fab" bindtap="add" hover-class="tap-dim" aria-role="button">+</view>
 
 <sheet show="{{!!qr}}" title="{{qrName}}" hand-title="{{false}}" bind:close="closeQr">
   <view class="qr-box">
@@ -17,7 +27,8 @@
       <image src="{{qr}}" mode="aspectFit" class="qr" show-menu-by-longpress />
       <view class="qr-t dyn-name">{{qrName}} · 扫码点单</view>
     </view>
-    <view class="btn block" bindtap="saveQr" hover-class="btn-hover">保存到相册</view>
+    <view class="btn block" bindtap="saveQr" hover-class="btn-hover" aria-role="button">保存到相册</view>
   </view>
 </sheet>
 <home-btn />
+<privacy-sheet />

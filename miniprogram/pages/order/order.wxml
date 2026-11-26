@@ -3,7 +3,10 @@
 <view wx:if="{{!o && !loadError}}" class="state-loading">
   <view class="skel skel-title"></view><view class="skel skel-card"></view><view class="skel skel-card short"></view>
 </view>
-<empty wx:elif="{{!o}}" plain="{{true}}" text="{{loadError}}"><view class="btn small ghost" hover-class="btn-hover" bindtap="load">重新加载</view></empty>
+<empty wx:elif="{{!o}}" plain="{{true}}" text="{{loadError}}">
+  <view wx:if="{{noOrder}}" class="btn small ghost" hover-class="btn-hover" aria-role="button" bindtap="goHome">回首页</view>
+  <view wx:else class="btn small ghost" hover-class="btn-hover" aria-role="button" bindtap="load">重新加载</view>
+</empty>
 <view wx:else class="page">
   <view class="head">
     <view class="h-t">{{o.statusText}}</view>
@@ -14,7 +17,7 @@
       <text class="h-s">{{o.preparationText}}</text>
     </view>
     <view wx:elif="{{o.status === 'paid'}}" class="muted">{{o.preparationText}}</view>
-    <view wx:if="{{o.expressNo}}" class="muted">{{o.expressCompany}} {{o.expressNo}} <text class="link inline" hover-class="tap-dim" aria-label="复制快递单号" data-v="{{o.expressNo}}" bindtap="copy">复制</text></view>
+    <view wx:if="{{o.expressNo}}" class="muted">{{o.expressCompany}} {{o.expressNo}} <text class="link inline" hover-class="tap-dim" aria-label="复制快递单号" data-v="{{o.expressNo}}" bindtap="copy" aria-role="button">复制</text></view>
   </view>
   <view wx:if="{{o.pendingChange}}" class="card">
     <view class="card-title">店铺发起的订单修改</view>
@@ -40,9 +43,9 @@
   </view>
   <view wx:if="{{o.inStore && o.status === 'paid' && o.verificationCode && !o.verifiedAt && !o.verificationAt}}" class="card center">
     <view class="card-title">到店取货凭证</view>
-    <view class="verification-code" aria-label="核销码 {{o.verificationCode}}，点按复制" hover-class="tap-dim" data-v="{{o.verificationCode}}" bindtap="copy">{{o.verificationCode}}</view>
+    <view class="verification-code" aria-label="核销码 {{o.verificationCode}}，点按复制" hover-class="tap-dim" data-v="{{o.verificationCode}}" bindtap="copy" aria-role="button">{{o.verificationCode}}</view>
     <image wx:if="{{qr}}" src="{{qr}}" mode="aspectFit" class="verification-qr" />
-    <view wx:else class="btn ghost small" hover-class="btn-hover" bindtap="showQr">显示核销二维码</view>
+    <view wx:else class="btn ghost small" hover-class="btn-hover" bindtap="showQr" aria-role="button">显示核销二维码</view>
     <view class="small muted">向店员出示，按约定时间领取；错过时间请联系店铺。</view>
   </view>
   <view wx:if="{{o.verifiedAt || o.verificationAt}}" class="card small muted">已到店核销，请按店铺安排取餐。</view>
@@ -51,7 +54,7 @@
   <view class="card receipt-edge">
     <view class="between"><text class="chip">{{o.typeText}}</text><text class="small muted">{{o.groupTitle}}</text></view>
     <view wx:for="{{o.items}}" wx:key="lineId" class="line">
-      <image class="thumb" src="{{f.img(item.image)}}" mode="aspectFill" />
+      <image class="thumb" src="{{f.thumb(item.image)}}" mode="aspectFill" />
       <view class="flex1 line-info">
         <view class="clamp-2">{{item.name}}</view>
         <view class="small muted">{{item.skuName === '默认' ? '' : item.skuName}} ×{{item.qty}}<text wx:if="{{item.refundedQty}}"> · 已退{{item.refundedQty}}份</text></view>
@@ -82,7 +85,7 @@
     </view>
   </view>
   <view class="card small info">
-    <view class="between"><text class="muted">订单号</text><text data-v="{{o.orderNo}}" hover-class="tap-dim" aria-label="订单号 {{o.orderNo}}，点按复制" bindtap="copy">{{o.orderNo}}</text></view>
+    <view class="between"><text class="muted">订单号</text><text class="break-all" data-v="{{o.orderNo}}" hover-class="tap-dim" aria-label="订单号 {{o.orderNo}}，点按复制" bindtap="copy" aria-role="button">{{o.orderNo}}</text></view>
     <view class="between"><text class="muted">下单时间</text><text>{{o.createdText}}</text></view>
     <view wx:if="{{o.paidAt}}" class="between"><text class="muted">付款时间</text><text>{{o.paidText}}</text></view>
     <view wx:if="{{o.remark}}">备注：{{o.remark}}</view>
@@ -90,13 +93,21 @@
   <view wx:if="{{o.status === 'unpaid' || canSupplement}}" class="card">
     <view class="between"><text>支付方式</text><text class="muted small">可用余额 ¥{{f.money(wallet.availableBalance)}}</text></view>
     <view class="choice {{method === 'wechat' ? 'on' : ''}}" aria-role="radio" aria-checked="{{method === 'wechat'}}" hover-class="tap-hover" data-method="wechat" bindtap="chooseMethod">微信全额支付</view>
-    <view class="choice {{method === 'balance' ? 'on' : ''}}" aria-role="radio" aria-checked="{{method === 'balance'}}" hover-class="tap-hover" data-method="balance" bindtap="chooseMethod">足额余额支付</view>
-    <view class="link" hover-class="tap-dim" bindtap="goRecharge">查看余额 / 充值 ›</view>
+    <view
+      class="choice {{method === 'balance' ? 'on' : ''}} {{insufficient ? 'off' : ''}}"
+      aria-role="radio"
+      aria-checked="{{method === 'balance'}}"
+      aria-disabled="{{insufficient}}"
+      hover-class="tap-hover"
+      data-method="balance"
+      bindtap="balanceTap"
+    >足额余额支付<text wx:if="{{insufficient}}" class="small link-text"> · 余额不足，去充值 ›</text></view>
+    <view class="link" hover-class="tap-dim" bindtap="goRecharge" aria-role="button">查看余额 / 充值 ›</view>
   </view>
   <view wx:if="{{o.status !== 'unpaid' && o.status !== 'cancelled'}}" class="tip small muted">已付款订单不能自行修改；需要修改请联系店铺。</view>
   <view class="bottom-bar-space"></view>
   <view class="bottom-bar">
-    <view class="link contact-link" hover-class="tap-dim" bindtap="contact">联系店家</view><view class="flex1"></view>
+    <view class="link contact-link" hover-class="tap-dim" bindtap="contact" aria-role="button">联系店家</view><view class="flex1"></view>
     <block wx:if="{{o.status === 'unpaid'}}">
       <view class="btn ghost" hover-class="btn-hover" aria-role="button" bindtap="cancel">取消</view>
       <button class="btn" disabled="{{busy}}" loading="{{busy}}" bindtap="pay">去付款</button>
@@ -106,3 +117,4 @@
   </view>
   <contact-sheet settings="{{shop}}" show="{{contactOpen}}" bind:close="closeContact" />
 </view><home-btn />
+<privacy-sheet />
