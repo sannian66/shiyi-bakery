@@ -2491,7 +2491,7 @@ const defer = () => {
       t.api(async () => []);
       const tp = t.page(rel);
       tp.getTabBar = () => ({ setData: (d) => bars.push(d) });
-      await Promise.resolve(tp.onShow()).catch(() => {});
+      await tp.onShow();
       await new Promise((r) => setImmediate(r));
       assert.equal(bars[0] && bars[0].badge, 2, rel + ' 同步角标');
     }
@@ -3180,11 +3180,31 @@ const defer = () => {
         rel + ' 元→分请用 parseYuan',
       );
     }
-    assert.match(
-      fs.readFileSync(path.join(ROOT, 'admin/group-edit/group-edit.js'), 'utf8'),
-      /parseYuan\(it\.price\) > 0/,
-      '开团价先按统一格式校验',
-    );
+    // 行为：开团价先按统一格式校验（「12元」、0、空都拦下，不发 saveGroup）
+    for (const [price, tip] of [
+      ['12元', /团购价格式不对/],
+      ['0', /团购价格式不对/],
+      ['', /请填团购价/],
+    ]) {
+      const ge = harness(),
+        gp = ge.page('admin/group-edit/group-edit');
+      gp.setData({
+        g: { title: '团', description: '', allowedFulfillments: ['express'], defaultCarrier: '' },
+        items: [{ productId: 'p', skuId: 's', name: '可颂', price, stock: '' }],
+        startDate: '2026-11-26',
+        startTime: '08:00',
+        endDate: '2026-11-27',
+        endTime: '08:00',
+        blocks: [],
+        loaded: true,
+      });
+      await gp.save();
+      assert.ok(
+        ge.events.some((x) => x[0] === 'toast' && tip.test(x[1].title)),
+        '开团价先按统一格式校验：' + JSON.stringify(price),
+      );
+      assert.ok(!ge.calls.some((c) => c.action === 'saveGroup'), '格式不对不提交');
+    }
     // 时间格式统一：页面不自己拼 UTC+8，全部走 util 的北京时间函数
     for (const f of files(ROOT).filter((x) => x.endsWith('.js') && !x.endsWith(path.join('utils', 'util.js'))))
       assert.ok(
@@ -3969,8 +3989,38 @@ const defer = () => {
     assert.ok(!/aria-role="button">删<\/text>/.test(wxml), '不再用单字“删”');
     for (const fn of ['delReduce', 'delTier', 'deleteTopup', 'deleteLevel'])
       assert.ok(new RegExp('bindtap="' + fn + '"[^>]*aria-label="删除').test(wxml), fn);
-    const js = fs.readFileSync(path.join(ROOT, 'admin/settings/settings.js'), 'utf8');
-    assert.ok(/this\.setData\(\{ saving: true \}\)/.test(js) && /this\.setData\(\{ saving: false \}\)/.test(js));
+    // 行为：保存请求在途时 saving 为 true（按钮“保存中…”且重复点按不再提交），结束（含失败）后复位
+    for (const fail of [false, true]) {
+      const hs = harness(),
+        sp = hs.page('admin/settings/settings'),
+        d = defer();
+      hs.api(async (action) => {
+        if (action !== 'saveSettings') return {};
+        await d.promise;
+        if (fail) throw new Error('网络不太好');
+        return {};
+      });
+      sp.setData({
+        s: {},
+        shippingFee: '',
+        freeShippingOver: '',
+        reduces: [],
+        tiers: [],
+        deliveryMaxKm: '5',
+        deliveryFreeYuan: '',
+        levels: [],
+        topups: [],
+        openingDays: [],
+        isOwner: false,
+      });
+      const run = sp.save();
+      assert.equal(sp.data.saving, true, '保存中按钮状态');
+      await sp.save();
+      assert.equal(hs.calls.filter((c) => c.action === 'saveSettings').length, 1, '保存中再点不重复提交');
+      d.resolve();
+      await run;
+      assert.equal(sp.data.saving, false, fail ? '失败后恢复可点' : '保存完成恢复');
+    }
   });
   await test('第三轮UI P3 商品编辑：归档后先清掉未保存提醒再返回并提示；新建空分类名给提示', async () => {
     const h = harness(),
@@ -4684,7 +4734,24 @@ const defer = () => {
       p.data.rows.map((r) => r.walletText),
       ['-¥5', '+¥3'],
     );
-    assert.ok(/deltaText: signedYuan\(/.test(read('pages/member/member.js')));
+    // 行为：会员页余额明细的变动金额带正负号
+    const mh = harness(),
+      mp = mh.page('pages/member/member');
+    mh.api(() => ({
+      mock: false,
+      availableBalance: 100,
+      topupTiers: [],
+      ledger: [
+        { type: 'adjust', walletDelta: -500, createdAt: 1 },
+        { type: 'topup', balanceDelta: 300, createdAt: 2 },
+      ],
+      topups: [],
+    }));
+    await mp.load();
+    eq(
+      mp.data.ledger.map((r) => r.deltaText),
+      ['-¥5', '+¥3'],
+    );
   });
   await test('UI5 P3-4/5 对比度：“确认并付款”报价未就绪不再整体降透明度（虚线描边、文字 ≥4.5:1）；说明色 --muted 在纸底 2 色上也 ≥4.5:1', () => {
     const app = fs.readFileSync(path.join(ROOT, 'app.wxss'), 'utf8');
@@ -4746,11 +4813,11 @@ const defer = () => {
     p.tapCat(ev({ i: 1 }));
     p.tapCat(ev({ i: 1 }));
     eq(seen, ['', 'sec-1', '', 'sec-1'], '先置空再设值，同一分类再次点按也会触发滚动');
-    assert.ok(
-      /onUnload\(\)\s*\{[^}]*clearTimeout\(this\.lockTimer\)/.test(
-        fs.readFileSync(path.join(ROOT, 'pages/menu/menu.js'), 'utf8'),
-      ),
-    );
+    // 行为：点分类后的滚动锁定时器在离开页面时清掉
+    assert.ok(p.lockTimer && h.timeouts.has(p.lockTimer), '点分类开了滚动锁定时器');
+    const lock = p.lockTimer;
+    p.onUnload();
+    assert.ok(!h.timeouts.has(lock), '离开菜单页清掉滚动锁定时器');
   });
   await test('UI5 P3-13/14/15/30 结算页：建单后金额变化弹窗按“继续付款”说明订单已建好；没有报价时合计显示“待核对”；自取电话填了不足 11 位提示并拦截；首份报价前底栏写“正在核对费用…”', async () => {
     const h = harness(),
@@ -5006,9 +5073,26 @@ const defer = () => {
         fs.existsSync(path.join(ROOT, 'admin/sounds/new-order.wav')),
       '提示音在后台分包',
     );
-    assert.ok(
-      fs.readFileSync(path.join(ROOT, 'utils/order-alert.js'), 'utf8').includes("'/admin/sounds/new-order.wav'"),
-    );
+    // 行为：新单提醒播放后台分包里的提示音
+    const oa = harness(),
+      audios = [];
+    oa.wx.vibrateLong = () => {};
+    oa.wx.createInnerAudioContext = () => {
+      const a = {
+        played: 0,
+        stop() {},
+        play() {
+          a.played++;
+        },
+      };
+      audios.push(a);
+      return a;
+    };
+    oa.load(path.join(ROOT, 'utils/order-alert.js')).ring();
+    assert.equal(audios.length, 1);
+    assert.equal(audios[0].src, '/admin/sounds/new-order.wav', '提示音路径在后台分包');
+    assert.ok(fs.existsSync(path.join(ROOT, audios[0].src.slice(1))));
+    assert.equal(audios[0].played, 1);
     let handFonts = 0;
     for (const file of files(ROOT).filter((f) => f.endsWith('.wxss'))) {
       // fix/eng4：Prettier 把 CSS 引号统一成单引号，先规范化再匹配，避免一条都匹配不到而空过
