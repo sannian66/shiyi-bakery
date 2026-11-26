@@ -65,7 +65,10 @@ async function subscribe(config, shipment) {
   if (!r.result && Number(r.returnCode) !== 501) throw new Error('物流订阅：' + String(r.message || '未成功').slice(0, 100));
   return { accepted: true };
 }
+// 评审4 P3-3：运单缺盐或盐太短（手工导入、迁移、以后改代码漏写）时一律验签失败，不能用 md5(param+'undefined') 伪造回调。
+const MIN_SALT_LEN = 16;
 function verifyCallback(param, sign, salt) {
+  if (typeof salt !== 'string' || salt.length < MIN_SALT_LEN) return false;
   const expected = md5(String(param) + salt), actual = String(sign || '').toUpperCase();
   return actual.length === expected.length && crypto.timingSafeEqual(Buffer.from(actual), Buffer.from(expected));
 }

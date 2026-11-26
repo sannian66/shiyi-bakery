@@ -54,12 +54,12 @@ async function poll(minutes = 3) { clock += minutes * 60e3; await fulfillment.ma
 async function expressInTransit(id) {
   await order(id, { source: 'group', groupId: 'g', fulfillment: 'express', shipmentId: 'S-' + id, fulfillmentLocked: true, status: 'shipped', shippedAt: clock, logisticsStatus: 'in_transit' });
   await put('shipments', 'S-' + id, { batchId: 'B', fulfillment: 'express', carrier: 'shunfeng', carrierName: '顺丰速运', orderIds: [id], state: 'in_transit', taskId: 'T-' + id, waybill: 'SF' + id,
-    callbackSalt: 'salt-' + id, submittedAt: clock - 60e3, printedAt: clock - 50e3, handedOverAt: clock, leaseUntil: 0, integrationVersion: 'iv1' });
+    callbackSalt: 'salt-0123456789abcdef-' + id, submittedAt: clock - 60e3, printedAt: clock - 50e3, handedOverAt: clock, leaseUntil: 0, integrationVersion: 'iv1' });
 }
 function tracking(id, state, ischeck, minutesLater = 1) {
   const t = new Date(clock + 8 * 3600e3 + minutesLater * 60e3).toISOString().slice(0, 19).replace('T', ' ');
   const param = JSON.stringify({ status: 'polling', lastResult: { nu: 'SF' + id, com: 'shunfeng', state: String(state), ischeck: String(ischeck), data: [{ ftime: t, context: '轨迹 state=' + state }] } });
-  return { body: { param, sign: real.kuaidi.md5(param + 'salt-' + id) } };
+  return { body: { param, sign: real.kuaidi.md5(param + 'salt-0123456789abcdef-' + id) } };
 }
 
 // ---------- P2-1 物流异常结局 ----------
