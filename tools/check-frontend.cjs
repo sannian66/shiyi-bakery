@@ -1055,6 +1055,23 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.ok(wxml.includes("{{quote ? '¥' + f.money(quote.shippingFee) : '待核对'}}"),'没有报价时运费显示待核对，不显示 ¥0');
   assert.ok(/receipt-edge \{\{quoting \? 'quoting' : ''\}\}/.test(wxml),'核对中置灰');
  });
+ await test('第三轮UI P2 余额读取失败显示“没拿到 · 重试”不显示 ¥0，选余额支付先提示重试',async()=>{
+  for(const rel of ['pages/checkout/checkout','pages/order/order']){
+   const wxml=fs.readFileSync(path.join(ROOT,rel+'.wxml'),'utf8');
+   assert.ok(/wx:if="\{\{wallet\}\}"[^>]*>(可用)?余额 ¥\{\{f\.money\(wallet\.availableBalance\)\}\}/.test(wxml),rel+' 只有拿到余额才显示金额');
+   assert.ok(/wx:elif="\{\{walletError\}\}"[^>]*bindtap="retryWallet"[^>]*>余额没拿到 · 重试/.test(wxml),rel+' 失败显示重试');
+  }
+  const h=harness(),p=h.page('pages/checkout/checkout');
+  h.api(async()=>{throw new Error('网络断了')});await p.loadWallet();
+  assert.equal(p.data.wallet,null);assert.match(p.data.walletError,/网络断了/);
+  p.chooseMethod(ev({method:'balance'}));assert.equal(p.data.method,'wechat');assert.ok(h.events.some(x=>x[0]==='toast'&&/余额还没拿到/.test(x[1].title)));
+  h.api(async()=>({availableBalance:5000}));await p.retryWallet();assert.equal(p.data.walletError,'');assert.equal(p.data.wallet.availableBalance,5000);
+  h.api(async()=>{throw new Error('又断了')});await p.loadWallet();assert.equal(p.data.wallet.availableBalance,5000,'刷新失败保留原余额');assert.equal(p.data.walletError,'');
+  const o=harness(),q=o.page('pages/order/order');q.loadSeq=1;q.setData({o:{status:'unpaid',total:100}});
+  o.api(async()=>{throw new Error('网络断了')});await q.loadWallet(1);assert.match(q.data.walletError,/网络断了/);
+  q.setData({method:'balance'});assert.equal(q.balanceOk(),false);
+  o.api(async()=>({availableBalance:50}));await q.retryWallet();assert.equal(q.data.insufficient,true);assert.equal(q.data.method,'wechat');
+ });
  /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

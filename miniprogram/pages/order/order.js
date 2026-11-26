@@ -3,7 +3,7 @@ const pay = require('../../utils/pay');
 const { decorateOrder, countdown, time, refundLabel, parseScene, shipmentState, navigate } = require('../../utils/util');
 const privacy = require('../../utils/privacy');
 Page({
-  data: { o: null, loadError: '', left: '', changeLeft: '', shop: {}, wallet: null, method: 'wechat', contactOpen: false, qr: '', busy: false, refunds: [], paymentRecords: [], canSupplement: false, insufficient: false },
+  data: { o: null, loadError: '', left: '', changeLeft: '', shop: {}, wallet: null, method: 'wechat', contactOpen: false, qr: '', walletError: '', busy: false, refunds: [], paymentRecords: [], canSupplement: false, insufficient: false },
   async onLoad(q) {
     this.id = q.id;
     if (q.scene) {
@@ -33,7 +33,7 @@ Page({
       const canSupplement = !!pending && pending.difference > 0 && ['awaiting_payment', 'pending_payment', 'unpaid'].includes(pending.status);
       this.setData({ o, loadError: '', shop: getApp().globalData.settings || {}, canSupplement, qr: this.cachedQr(o), refunds: (o.refunds || []).map((r) => ({ ...r, label: refundLabel(r.status), timeText: time(r.createdAt) })), paymentRecords: (o.paymentRecords || o.payments || []).map((p) => ({ ...p, timeText: time(p.paidAt || p.createdAt), methodText: (p.method || p.paymentMethod) === 'balance' ? '余额' : '微信', purposeText: p.purpose === 'change' || p.kind === 'change' ? '改单补款' : '订单付款' })) });
       // 钱包只在需要付款/补款时读取（C27）
-      if (o.status === 'unpaid' || canSupplement) { try { const wallet = await api.call('wallet', {}, { silent: true }); if (seq === this.loadSeq && !this.hidden) { this.setData({ wallet }); this.updateBalance(); } } catch (e) { console.error('wallet', e); } }
+      if (o.status === 'unpaid' || canSupplement) await this.loadWallet(seq);
       if (seq !== this.loadSeq || this.hidden) return;
       // 只保留一个定时器：待付款/待补款每秒倒计时（tick 内每 15 秒顺带 poll）；其余进行中状态每 15 秒 poll
       this.stopTimer(); this.lastPoll = Date.now(); this.tick();
@@ -45,6 +45,12 @@ Page({
       else this.setData({ loadError: e.message || '网络不太好' });
     }
   },
+  /** 余额读取失败显示“没拿到 · 重试”，不显示 ¥0（第三轮 UI P2）；刷新失败保留已有余额 */
+  async loadWallet(seq = this.loadSeq) {
+    try { const wallet = await api.call('wallet', {}, { silent: true }); if (seq === this.loadSeq && !this.hidden) { this.setData({ wallet, walletError: '' }); this.updateBalance(); } }
+    catch (e) { if (seq === this.loadSeq && !this.data.wallet) this.setData({ walletError: (e && e.message) || '网络不太好' }); }
+  },
+  retryWallet() { this.setData({ walletError: '' }); return this.loadWallet(); },
   tick() {
     const o = this.data.o; if (!o) return;
     const pending = o.pendingChange;
@@ -75,8 +81,9 @@ Page({
   },
   chooseMethod(e) { this.setData({ method: e.currentTarget.dataset.method }); },
   /** 余额不足时点余额支付：去充值 */
-  balanceTap(e) { if (this.data.insufficient) return this.goRecharge(); this.chooseMethod(e); },
+  balanceTap(e) { if (this.data.insufficient) return this.goRecharge(); if (!this.data.wallet) { wx.showToast({ title: '余额还没拿到，请点“重试”或选微信', icon: 'none' }); return; } this.chooseMethod(e); },
   balanceOk() {
+    if (this.data.method === 'balance' && !this.data.wallet) { wx.showToast({ title: '余额还没拿到，请点“重试”或选微信', icon: 'none' }); return false; }
     if (this.data.method === 'balance' && this.data.insufficient) { wx.showToast({ title: '余额不足，请选微信或先充值', icon: 'none' }); return false; }
     return true;
   },

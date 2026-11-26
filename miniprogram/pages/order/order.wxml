@@ -91,7 +91,12 @@
     <view wx:if="{{o.remark}}">备注：{{o.remark}}</view>
   </view>
   <view wx:if="{{o.status === 'unpaid' || canSupplement}}" class="card">
-    <view class="between"><text>支付方式</text><text class="muted small">可用余额 ¥{{f.money(wallet.availableBalance)}}</text></view>
+    <view class="between">
+      <text>支付方式</text>
+      <text wx:if="{{wallet}}" class="muted small">可用余额 ¥{{f.money(wallet.availableBalance)}}</text>
+      <text wx:elif="{{walletError}}" class="small link-text" hover-class="tap-dim" bindtap="retryWallet" aria-role="button">余额没拿到 · 重试</text>
+      <text wx:else class="muted small">余额读取中…</text>
+    </view>
     <view class="choice {{method === 'wechat' ? 'on' : ''}}" aria-role="radio" aria-checked="{{method === 'wechat'}}" hover-class="tap-hover" data-method="wechat" bindtap="chooseMethod">微信全额支付</view>
     <view
       class="choice {{method === 'balance' ? 'on' : ''}} {{insufficient ? 'off' : ''}}"

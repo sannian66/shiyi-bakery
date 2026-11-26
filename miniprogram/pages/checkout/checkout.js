@@ -29,7 +29,7 @@ Page({
     source: 'menu', mode: 'dinein', fulfillment: 'dinein', groupId: '', group: null, groupError: '', canDinein: true, canTakeout: true,
     lines: [], goods: 0, quote: null, quoteReady: false, quoteError: '', quoting: false, options: [],
     tableName: '', address: null, ship: null, pickupTime: '', pickupLabel: '', pickupOptions: [], pickupLabels: [], pickupIndex: 0, pickupPhone: '', nowTime: '', remark: '',
-    settings: {}, wallet: null, method: 'wechat', submitting: false, pickupWindow: '', missingHint: '', insufficient: false,
+    settings: {}, wallet: null, walletError: '', method: 'wechat', submitting: false, pickupWindow: '', missingHint: '', insufficient: false,
   },
   async onLoad(o) {
     const source = o.source === 'group' || o.type === 'group' ? 'group' : 'menu';
@@ -49,7 +49,7 @@ Page({
     await this.finishLoad();
   },
   async finishLoad() {
-    try { this.setData({ wallet: await api.call('wallet', {}, { silent: true }) }); } catch (e) { console.error('wallet', e); }
+    await this.loadWallet();
     this.loaded = true;
     this.updateOptions();
     this.refreshQuote();
@@ -84,7 +84,13 @@ Page({
     if (this.data.source === 'group' && this.data.groupId) return wx.redirectTo({ url: '/pages/group/group?id=' + this.data.groupId });
     wx.switchTab({ url: '/pages/menu/menu' });
   },
-  onShow() { this.updateClock(); if (this.loaded) { api.call('wallet', {}, { silent: true }).then((wallet) => { this.setData({ wallet }); this.updateHint(); }).catch(() => {}); this.refreshQuote(); } },
+  onShow() { this.updateClock(); if (this.loaded) { this.loadWallet().then(() => this.updateHint()); this.refreshQuote(); } },
+  /** 余额读取失败时显示“没拿到 · 重试”，不显示 ¥0，也不当成余额不足（第三轮 UI P2）；已有余额时刷新失败保留原值 */
+  async loadWallet() {
+    try { this.setData({ wallet: await api.call('wallet', {}, { silent: true }), walletError: '' }); }
+    catch (e) { if (!this.data.wallet) this.setData({ walletError: (e && e.message) || '网络不太好' }); }
+  },
+  async retryWallet() { this.setData({ walletError: '' }); await this.loadWallet(); this.updateHint(); },
   onUnload() { clearTimeout(this.quoteTimer); this.quoteSeq = (this.quoteSeq || 0) + 1; if (this.shipSaveTimer) { clearTimeout(this.shipSaveTimer); if (this.data.ship) wx.setStorageSync('last_ship', this.data.ship); } },
   // 自取时间按北京时间（店铺所在地），不随顾客手机时区
   // 取货时间选项按营业时段生成（含跨午夜时段的次日凌晨），不再用 mode=time 的 start 卡死在“现在之后的今天”（订单分支 O16 反馈）
@@ -176,14 +182,15 @@ Page({
   clearPickupTime() { this.setData({ pickupTime: '', pickupLabel: '' }); this.refreshQuote(); },
   onPickupPhone(e) { this.setData({ pickupPhone: e.detail.value }); },
   onRemark(e) { this.setData({ remark: e.detail.value }); },
-  chooseMethod(e) { this.setData({ method: e.currentTarget.dataset.method }); },
+  chooseMethod(e) { const method = e.currentTarget.dataset.method; if (method === 'balance' && !this.data.wallet) { wx.showToast({ title: '余额还没拿到，请点“重试”或选微信', icon: 'none' }); return; } this.setData({ method }); },
   goRecharge() { navigate('/pages/member/member'); },
   openMap() { const s = this.data.settings; if (s.latitude && s.longitude) wx.openLocation({ latitude: s.latitude, longitude: s.longitude, name: s.shopName, address: s.address }); },
   scanTable() { wx.scanCode({ success: async (r) => { const m = (r.path || r.result || '').match(/scene=([^&]+)/); const scene = m ? parseScene(m[1]) : parseScene(r.result); if (!scene.t) return wx.showToast({ title: '请扫本店桌码', icon: 'none' }); try { const table = await api.call('table', { id: scene.t }); app.globalData.tableId = table._id; app.globalData.tableName = table.name; this.setData({ tableName: table.name }); this.refreshQuote(); } catch (e) { console.error('table', e); } }, fail: (err) => privacy.explainFail(err, '扫码') }); },
   async submit() {
     if (this.data.submitting) return;
     if (!this.data.quoteReady) return this.explainNotReady();
-    if (this.data.method === 'balance' && (!this.data.wallet || this.data.wallet.availableBalance < this.data.quote.total)) return wx.showToast({ title: '余额不足，请选微信或先充值', icon: 'none' });
+    if (this.data.method === 'balance' && !this.data.wallet) return wx.showToast({ title: '余额还没拿到，请点“重试”或选微信', icon: 'none' });
+    if (this.data.method === 'balance' && this.data.wallet.availableBalance < this.data.quote.total) return wx.showToast({ title: '余额不足，请选微信或先充值', icon: 'none' });
     this.setData({ submitting: true });
     try {
       const kind = ['dinein', 'pickup'].includes(this.data.fulfillment) ? 'ready' : 'shipped';
