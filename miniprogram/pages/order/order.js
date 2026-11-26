@@ -9,6 +9,8 @@ const EXPIRED_POLL = [15000, 20000, 30000], EXPIRED_POLL_MAX = 10;
 const CONFIRM_POLL_MS = 5000, CONFIRM_POLL_MAX = 12;
 const methodText = (p) => ((p.method || p.paymentMethod) === 'balance' ? '余额' : '微信');
 const purposeText = (p) => (p.purpose === 'change' || p.kind === 'change' ? '改单补款' : '订单付款');
+// 评审4 P3-4：新版云函数返回 data URL（image），旧版返回云文件号（fileID），两种都能显示
+const qrSrc = (r) => (r && (r.image || r.fileID)) || '';
 const records = (o) => ({
   refunds: (o.refunds || []).map((r) => ({ ...r, label: refundLabel(r.status), timeText: time(r.createdAt) })),
   paymentRecords: (o.paymentRecords || o.payments || []).map((p) => ({ ...p, timeText: time(p.paidAt || p.createdAt), methodText: methodText(p), purposeText: purposeText(p) })),
@@ -47,7 +49,7 @@ Page({
       if (seq !== this.loadSeq || this.hidden) return;
       const o = decorateOrder(raw);
       const now = Date.now(), { canSupplement, due, expired, changeExpired, waitKind } = this.payState(o, now);
-      this.setData({ o, loadError: '', expired, changeExpired, confirming: waitKind === 'confirm', shop: getApp().globalData.settings || {}, canSupplement, qr: this.cachedQr(o), ...records(o) });
+      this.setData({ o, loadError: '', expired, changeExpired, confirming: waitKind === 'confirm', shop: getApp().globalData.settings || {}, canSupplement, qr: this.data.qr || '', ...records(o) });
       // 钱包只在需要付款/补款时读取（C27）；已超时或确认中不能付款，不读
       if (due && !waitKind) await this.loadWallet(seq);
       if (seq !== this.loadSeq || this.hidden) return;
@@ -171,21 +173,19 @@ Page({
   openMap() { const s = this.data.shop; if (s.latitude && s.longitude) wx.openLocation({ latitude: s.latitude, longitude: s.longitude, name: s.shopName, address: s.address }); },
   contact() { this.setData({ contactOpen: true }); }, closeContact() { this.setData({ contactOpen: false }); },
   goRecharge() { navigate('/pages/member/member'); },
-  // 核销二维码按「订单 + 核销码」缓存在本地，同一凭证不再每次重新生成上传（C32 前端部分）
-  /** 缓存的二维码文件被云端清理后裂图（评审3-UI P3-28）：清缓存重新生成一次；再失败就收起，顾客可再点“显示凭证” */
+  // 评审4 P3-4：核销码图片不再放公开云存储，云函数核对身份后返回 data URL（兼容旧版云函数返回的 fileID）；
+  // 图片较大不写本地缓存，只在本页内存保留，服务端已缓存不会重复生成。
+  /** 二维码裂图（评审3-UI P3-28）：重新取一次；再失败就收起，顾客可再点“显示凭证” */
   async onQrError() {
-    const o = this.data.o; wx.setStorageSync(this.qrKey(o), '');
     this.setData({ qr: '' });
     if (this.qrRetried) return;
     this.qrRetried = true;
-    try { const qr = await api.call('verificationQrcode', { id: this.id }, { silent: true }); const fileID = qr.fileID || ''; if (fileID) wx.setStorageSync(this.qrKey(o), fileID); this.setData({ qr: fileID }); } catch (e) { console.warn('qr retry', e); }
+    try { this.setData({ qr: qrSrc(await api.call('verificationQrcode', { id: this.id }, { silent: true })) }); } catch (e) { console.warn('qr retry', e); }
   },
-  qrKey(o) { return 'verify-qr:' + this.id + ':' + ((o && o.verificationCode) || ''); },
-  cachedQr(o) { return (o && o.verificationCode && wx.getStorageSync(this.qrKey(o))) || this.data.qr || ''; },
   async showQr() {
     if (this.data.busy || this.qrLoading) return;
-    const cached = this.cachedQr(this.data.o); if (cached) return this.setData({ qr: cached });
+    if (this.data.qr) return;
     this.qrLoading = true;
-    try { const qr = await api.call('verificationQrcode', { id: this.id }, { loading: '加载凭证' }); const fileID = qr.fileID || ''; if (fileID) wx.setStorageSync(this.qrKey(this.data.o), fileID); this.setData({ qr: fileID }); } catch (e) {} finally { this.qrLoading = false; }
+    try { this.setData({ qr: qrSrc(await api.call('verificationQrcode', { id: this.id }, { loading: '加载凭证' })) }); } catch (e) {} finally { this.qrLoading = false; }
   },
 });

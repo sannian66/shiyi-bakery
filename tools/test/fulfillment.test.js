@@ -113,14 +113,14 @@ test('逾期不自动取消，店员延长后可以核销，延长不可缩短�
 
 test('核销码需唯一，顾客不能生成其他人的小程序核销码或操作核销', async () => {
   const o = await seedOrder('qr-order', { fulfillment: 'pickup', readyAt: clock - 1000 });
-  const r = await fulfillment.verificationQrcode('customer', { id: o._id }); assert.match(r.fileID, /qrcodes\/verify/);
+  const r = await fulfillment.verificationQrcode('customer', { id: o._id }); assert.match(r.image, /^data:image\/png;base64,/);
   await assert.rejects(fulfillment.verificationQrcode('other', { id: o._id }), /权限/);
   await assert.rejects(fulfillment.verificationPreview('customer', { code: o.verificationCode }), /权限/);
   await put('orders', 'duplicate', order('duplicate', { verificationCode: o.verificationCode }));
   await assert.rejects(fulfillment.verificationPreview('staff', { code: o.verificationCode }), /唯一/);
 });
 
-test('P3-5：核销小程序码按核销码+版本缓存，重复请求不再调用 getUnlimited 和上传；换版本才重新生成', async () => {
+test('P3-5：核销小程序码按核销码+版本缓存，重复请求不再调用 getUnlimited；换版本才重新生成（评审4 P3-4 起不再上传云存储）', async () => {
   const o = await seedOrder('qr-cache', { fulfillment: 'pickup', readyAt: clock - 1000 });
   const raw = mock.openapi.wxacode.getUnlimited, rawUp = mock.uploadFile; let gen = 0, ups = 0;
   mock.openapi.wxacode.getUnlimited = async (...a) => { gen++; return raw(...a); };
@@ -130,8 +130,8 @@ test('P3-5：核销小程序码按核销码+版本缓存，重复请求不再调
     const a = await fulfillment.verificationQrcode('customer', { id: o._id });
     const b = await fulfillment.verificationQrcode('customer', { id: o._id });
     const c = await fulfillment.verificationQrcode('staff', { id: o._id });
-    assert.equal(gen, 1); assert.equal(ups, 1);
-    assert.equal(b.fileID, a.fileID); assert.equal(c.fileID, a.fileID); assert.equal(b.code, a.code);
+    assert.equal(gen, 1); assert.equal(ups, 0, '核销码不进公开云存储');
+    assert.equal(b.image, a.image); assert.equal(c.image, a.image); assert.equal(b.code, a.code);
     shop.QRCODE_ENV = shop.QRCODE_ENV === 'trial' ? 'release' : 'trial';
     await fulfillment.verificationQrcode('customer', { id: o._id });
     assert.equal(gen, 2, '换版本重新生成');
@@ -388,7 +388,7 @@ test('P3-1 取消待确认/异常的运单：迟到的打印成功回调只记�
   }
 });
 
-test('P3-6 核销小程序码按订单复用：重复调用只生成、上传一次', async () => {
+test('P3-6 核销小程序码按订单复用：重复调用只生成一次（评审4 P3-4：存 verification_qrcodes，不上传）', async () => {
   const o = await seedOrder('qr-reuse', { fulfillment: 'pickup', readyAt: clock - 1000 });
   const cloud = require('../../cloudfunctions/api/lib/common').cloud;
   const realGen = cloud.openapi.wxacode.getUnlimited, realUp = cloud.uploadFile; let gens = 0, ups = 0;
@@ -397,8 +397,8 @@ test('P3-6 核销小程序码按订单复用：重复调用只生成、上传一
   try {
     const a = await fulfillment.verificationQrcode('customer', { id: o._id });
     const b = await fulfillment.verificationQrcode('customer', { id: o._id });
-    assert.equal(a.fileID, b.fileID); assert.equal(gens, 1); assert.equal(ups, 1);
-    assert.equal((await read('orders', o._id)).verificationQrFileId, a.fileID);
+    assert.equal(a.image, b.image); assert.equal(gens, 1); assert.equal(ups, 0);
+    assert.equal(a.image, 'data:image/png;base64,' + (await read('verification_qrcodes', o._id)).png);
   } finally { cloud.openapi.wxacode.getUnlimited = realGen; cloud.uploadFile = realUp; }
 });
 

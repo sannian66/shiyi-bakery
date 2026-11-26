@@ -11,7 +11,7 @@ const state = { openid: 'user_A', payCalls: [], paidOrders: new Set(), paidAmoun
   // 可选注入：payerOf(outTradeNo, record) 返回查单里的付款人字段（默认取付款记录 openid）。
   // payHooks.unifiedOrder/queryOrder/closeOrder(p) 返回对象即替代默认响应（如 ORDERNOTEXIST）；getHook(coll, id) 返回 Error 即让 doc().get() 抛出。
   paidTimes: new Map(), payHooks: {}, closeCalls: [], queryCalls: [], getHook: null, env: TEST_ENV_DEFAULT(), source: undefined,
-  uploadCalls: [], uploadHook: null,
+  uploadCalls: [], uploadHook: null, deleteCalls: [], deleteHook: null,
   // 事务语义（评审3 P2-10 + P3-4 合并）：txMode 'serial'（默认）| 'optimistic'；txConflicts 为接下来几笔事务注入写冲突；
   // txYield 每次读写及提交前让出事件循环以交错并发事务；txRetries 为冲突后自动重跑次数（默认 0：先提交者胜、冲突抛 -502001）。
   // txStats 若由用例设为对象，则同时累计 commits/conflicts/retries（money4 用例用）；__txStats() 返回全局计数。
@@ -249,6 +249,11 @@ module.exports = {
     const injected = state.uploadHook && state.uploadHook(cloudPath); if (injected) throw injected;
     state.uploadCalls.push({ cloudPath, size: fileContent ? fileContent.length : 0 }); return { fileID: 'cloud://' + cloudPath };
   },
+  // deleteCalls 记录服务端删除的云文件；deleteHook(fileList) 返回 Error 即让这次删除失败。
+  async deleteFile({ fileList }) {
+    const injected = state.deleteHook && state.deleteHook(fileList); if (injected) throw injected;
+    state.deleteCalls.push(...fileList); return { fileList: fileList.map((fileID) => ({ fileID, status: 0 })) };
+  },
   async callFunction(p) { state.functionCalls.push(p); return state.functionHandler ? state.functionHandler(p) : {}; },
   __state: state,
   __reset() { store = {}; idSeq = 1; transactionTail = Promise.resolve(); state.payCalls = []; state.paidOrders = new Set(); state.paidAmounts = new Map(); state.refundStatuses = new Map();
@@ -256,6 +261,7 @@ module.exports = {
     state.payHooks = {}; state.payerOf = null; state.paidTimes = new Map();
     state.closeCalls = []; state.queryCalls = []; state.getHook = null; state.env = TEST_ENV_DEFAULT(); state.source = undefined;
     state.createCollectionHook = null; state.uploadCalls = []; state.uploadHook = null; state.paidTimes = new Map();
+    state.deleteCalls = []; state.deleteHook = null;
     state.txMode = 'serial'; state.txConflicts = 0; state.txYield = false; state.txRetries = 0; state.txStats = null; versions = new Map(); Object.assign(txStats, { started: 0, committed: 0, conflicts: 0, retries: 0 });
     if (shopRef) Object.assign(shopRef, shopLimits); },
   __store: () => store,

@@ -190,3 +190,39 @@ test('评审4 P3-5：顾客订单详情的退款记录与改单只走白名单�
   as('boss'); const a = await call('adminOrder', { id: o._id });
   assert.equal(a.ok, true); assert.match(a.data.refunds.find((x) => x._id === 'R1').resolutionNote, /凭证/);
 });
+
+test('评审4 P3-4：核销码图片不进公开云存储，存客户端不可读集合、核对身份后以 data URL 返回；旧公开文件自动删除', async () => {
+  const fulfillment = require('../../cloudfunctions/api/lib/fulfillment');
+  const rules = require('../../security-rules/database.rules.json');
+  assert.deepEqual(rules.collections.verification_qrcodes, { read: false, write: false });
+  await put('users', 'boss', { role: 'admin', owner: true, createdAt: 1 });
+  const base = { openid: 'custB', status: 'paid', source: 'menu', mode: 'takeout', fulfillment: 'pickup', items: [], createdAt: 1 };
+  await put('orders', 'q1', { ...base, verificationCode: 'abc123' });
+  await put('orders', 'q2', { ...base, verificationCode: 'def456', verificationQrFileId: 'cloud://env/qrcodes/verify-q2-x.png', verificationQrCode: 'def456', verificationQrEnv: '' });
+  as('custB');
+  const r = await call('verificationQrcode', { id: 'q1' });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.match(r.data.image, /^data:image\/png;base64,/); assert.equal(r.data.fileID, undefined);
+  assert.deepEqual(mock.__state.uploadCalls, [], '没有上传任何文件');
+  assert.equal(mock.__store().verification_qrcodes.q1.code, 'abc123');
+  as('other'); assert.equal((await call('verificationQrcode', { id: 'q1' })).ok, false, '别人拿不到');
+  as('boss'); assert.equal((await call('verificationQrcode', { id: 'q1' })).data.image, r.data.image, '店员可取、复用缓存');
+  // 旧版公开文件：删文件并清字段，返回新图
+  as('custB'); const r2 = await call('verificationQrcode', { id: 'q2' });
+  assert.match(r2.data.image, /^data:image/);
+  assert.deepEqual(mock.__state.deleteCalls, ['cloud://env/qrcodes/verify-q2-x.png']);
+  const q2 = mock.__store().orders.q2;
+  assert.equal(q2.verificationQrFileId, undefined); assert.equal(q2.verificationQrCode, undefined);
+  await call('verificationQrcode', { id: 'q2' }); assert.equal(mock.__state.deleteCalls.length, 1, '只删一次');
+  // 删除失败不挡顾客取码，记 errors、下次再试
+  await put('orders', 'q3', { ...base, verificationCode: 'ghi789', verificationQrFileId: 'cloud://env/qrcodes/verify-q3-y.png' });
+  mock.__state.deleteHook = () => new Error('storage down');
+  assert.equal((await call('verificationQrcode', { id: 'q3' })).ok, true);
+  assert.equal(mock.__store().orders.q3.verificationQrFileId, 'cloud://env/qrcodes/verify-q3-y.png');
+  assert.ok(Object.values(mock.__store().errors).some((e) => e.scope === 'verify-qr-cleanup' && e.refId === 'q3'));
+  // 过大的图拒绝存库
+  mock.__state.deleteHook = null; await put('orders', 'q4', { ...base, verificationCode: 'jkl012' });
+  const cloud = require('../../cloudfunctions/api/lib/common').cloud; const real = cloud.openapi.wxacode.getUnlimited;
+  cloud.openapi.wxacode.getUnlimited = async () => ({ buffer: Buffer.alloc(600 * 1024) });
+  try { await assert.rejects(fulfillment.verificationQrcode('custB', { id: 'q4' }), /生成核销码失败/); } finally { cloud.openapi.wxacode.getUnlimited = real; }
+});

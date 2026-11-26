@@ -3,7 +3,7 @@
 // 集合清单与云函数 common.COLLECTIONS、security-rules/database.rules.json 一致（tools/test/security-rules.test.js 校验）。
 const COLLECTIONS = ['users', 'categories', 'products', 'tables', 'groups', 'orders', 'settings', 'counters',
   'payments', 'refunds', 'ledger', 'topups', 'order_changes', 'verifications', 'shipments', 'shipment_batches', 'integration_events', 'shipping_refund_batches',
-  'label_printer_pairs', 'label_printers', 'label_print_jobs', 'errors', 'product_logs'];
+  'label_printer_pairs', 'label_printers', 'label_print_jobs', 'errors', 'product_logs', 'verification_qrcodes'];
 const DENIED = /permission|denied|-502003|-501007|权限|not authorized|unauthorized/i;
 const MISSING = /not exist|-502005|不存在/i;
 
