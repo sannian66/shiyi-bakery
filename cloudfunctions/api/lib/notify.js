@@ -140,9 +140,9 @@ async function send(kind, order) {
   const id = order && order._id;
   if (r.error && Number(r.errCode) !== 43101) {
     await logError('notify', id || order && order.orderNo, { code: r.errCode, message: r.error }, { action: 'notify:' + kind, orderNo: order && order.orderNo || '' });
-    if (id) await C('orders').doc(id).update({ data: { notifyIssue: { kind, code: String(r.errCode || ''), msg: r.error, at: now() } } }).catch(() => {});
+    if (id) await C('orders').doc(id).update({ data: { notifyIssue: { kind, code: String(r.errCode || ''), msg: r.error, at: now() } } }).catch((e) => console.error('notifyIssue write failed', e && e.message));
   } else if (r.sent && id && order.notifyIssue && order.notifyIssue.kind === kind) {
-    await C('orders').doc(id).update({ data: { notifyIssue: null } }).catch(() => {});
+    await C('orders').doc(id).update({ data: { notifyIssue: null } }).catch((e) => console.error('notifyIssue clear failed', e && e.message));
   }
   return !!r.sent;
 }
