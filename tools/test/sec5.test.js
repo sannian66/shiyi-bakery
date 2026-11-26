@@ -111,3 +111,45 @@ test('评审4 P3-7：adminOrders 的 groupId 转成字符串；标识类参数�
   // 正常字符串照常
   as('boss'); assert.equal((await call('adminOrders', { tab: 'all', groupId: 'G1' })).ok, true);
 });
+
+test('评审4 P3-6：uploadImage 只下载临时 CDN 的腾讯域名，任意 https / IP / 非 443 端口 / 内网解析都不请求', async () => {
+  const media = require('../../cloudfunctions/api/lib/media');
+  await put('users', 'boss', { role: 'admin', owner: true, createdAt: 1 });
+  const seen = [];
+  const orig = media.fetchRemote;
+  media.fetchRemote = async (url) => { seen.push(url); return Buffer.from('not-image-but-fetched'); };
+  try {
+    for (const bad of ['https://10.0.0.1:8443/internal/admin', 'https://127.0.0.1/x.jpg', 'https://[::1]/x.jpg', 'https://evil.example/x.jpg',
+      'https://qq.com.evil.example/x.jpg', 'https://tmp.vweixinf.tc.qq.com:8443/x.jpg', 'https://u:p@tmp.vweixinf.tc.qq.com/x.jpg',
+      'http://tmp.vweixinf.tc.qq.com/x.jpg', 'ftp://tmp.vweixinf.tc.qq.com/x.jpg', 'file:///etc/passwd', 'https://%zz']) {
+      await assert.rejects(media.uploadImage('boss', { dir: 'products', file: bad }), /只接受小程序上传的临时文件/, bad);
+    }
+    assert.deepEqual(seen, [], '不合规地址一个都没请求');
+    // 临时 CDN 域名照常下载（内容不是图片仍按文件头拒绝）
+    await assert.rejects(media.uploadImage('boss', { dir: 'products', file: 'https://tmp.vweixinf.tc.qq.com/301/a?m=1' }), /只支持/);
+    assert.deepEqual(seen, ['https://tmp.vweixinf.tc.qq.com/301/a?m=1']);
+  } finally { media.fetchRemote = orig; }
+  assert.equal(media.allowedRemote('https://x.myqcloud.com:443/a'), 'https://x.myqcloud.com/a');
+});
+
+test('评审4 P3-6：DNS 解析到内网/回环/链路本地地址时拒绝连接（防解析到内网）', async () => {
+  const media = require('../../cloudfunctions/api/lib/media');
+  const dns = require('dns');
+  for (const ip of ['10.1.2.3', '127.0.0.1', '172.16.0.1', '172.31.255.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '224.0.0.1',
+    '198.18.0.1', '::1', '::', 'fc00::1', 'fd12::1', 'fe80::1', 'ff02::1', '::ffff:10.0.0.1', 'not-an-ip']) assert.equal(media.privateAddress(ip), true, ip);
+  for (const ip of ['183.3.226.35', '172.32.0.1', '100.128.0.1', '2408:8000::1', '::ffff:183.3.226.35']) assert.equal(media.privateAddress(ip), false, ip);
+  const real = dns.lookup;
+  const look = (opts) => new Promise((res) => (opts === undefined ? media.safeLookup('h.qq.com', (e, a) => res([e, a])) : media.safeLookup('h.qq.com', opts, (e, a) => res([e, a]))));
+  try {
+    dns.lookup = (h, o, cb) => cb(null, '10.0.0.8', 4);
+    assert.match((await look())[0].message, /不可访问/);
+    dns.lookup = (h, o, cb) => cb(null, [{ address: '183.3.226.35', family: 4 }, { address: '192.168.0.2', family: 4 }]);
+    assert.match((await look({ all: true }))[0].message, /不可访问/);
+    dns.lookup = (h, o, cb) => cb(null, [], 4);
+    assert.match((await look({ all: true }))[0].message, /不可访问/);
+    dns.lookup = (h, o, cb) => cb(null, '183.3.226.35', 4);
+    assert.deepEqual(await look({}), [null, '183.3.226.35']);
+    dns.lookup = (h, o, cb) => cb(new Error('ENOTFOUND'));
+    assert.match((await look({}))[0].message, /ENOTFOUND/);
+  } finally { dns.lookup = real; }
+});
