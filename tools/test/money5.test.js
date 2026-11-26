@@ -213,3 +213,73 @@ test('P3-4 金额一致的线下结案不受影响：仍按记录金额记账、
   assert.equal(store().payments[o._id].wxAmount, undefined);
   assert.deepEqual(cashLedger(o._id).map((l) => l.cashDelta).sort((x, y) => x - y), [-1200, 1200]);
 });
+
+// ---------- P2-2：退款对账按申请日查找（跨日、银行卡 3 天到账不误报） ----------
+// 由评审复现 docs/审计/评审4-money-复现/refund-bill-day.test.js 改写：复现时 D+2 误报 local_refund_missing_in_wx。
+const { cnDayStart, cnDate } = common;
+const DAY = 86400e3; const H = 3600e3;
+const y = (f) => '`' + (f / 100).toFixed(2);
+const REFUND_HEAD = '交易时间,公众账号ID,商户号,特约商户号,设备号,微信订单号,商户订单号,用户标识,交易类型,交易状态,付款银行,货币种类,应结订单金额,代金券金额,退款申请时间,退款成功时间,微信退款单号,商户退款单号,退款金额,充值券退款金额,退款类型,退款状态,商品名称,商户数据包,手续费,费率,订单金额,申请退款金额';
+const TRADE = '交易时间,公众账号ID,商户号,特约商户号,设备号,微信订单号,商户订单号,用户标识,交易类型,交易状态,付款银行,货币种类,订单金额,代金券金额,商品名称,商户数据包,手续费,费率';
+const tradeRow = (no, fen) => ['`x', '`a', '`1', '`m', '`', '`TX' + no, '`' + no, '`o', '`JSAPI', '`SUCCESS', '`CFT', '`CNY', y(fen), '`0.00', '`b', '`', '`0.00', '`0.60%'].join(',');
+const refundRow = (payNo, refundNo, fen, state) => ['`x', '`a', '`1', '`m', '`', '`TX' + payNo, '`' + payNo, '`o', '`JSAPI', '`REFUND', '`CFT', '`CNY', y(0), '`0.00',
+  '`申请', '`', '`WX' + refundNo, '`' + refundNo, y(fen), '`0.00', '`ORIGINAL', '`' + state, '`b', '`', '`0.00', '`0.60%', y(fen), y(fen)].join(',');
+/** 付款日 D 10:00；退款 submitAt 申请、successAt 到账。bills(day, type) 返回该天账单行或 Error。 */
+async function crossDayRefund({ submitAt, successAt }) {
+  shop.MCH_ID = 'merchant'; shop.MOCK_PAY = false;
+  const D = cnDayStart() - 8 * DAY;
+  await put('payments', 'PAY1', { status: 'paid', amount: 1200, method: 'wechat', environment: 'live', mock: false, purpose: 'order', orderId: 'O1',
+    openid: 'alice', transactionId: 'TX1', paidAt: D + 10 * H, wxPaidAt: D + 10 * H, paymentNo: 'PAY1' });
+  await put('refunds', 'F1', { status: 'success', orderId: 'O1', amount: 1200, mock: false, finishedAt: successAt(D),
+    allocations: [{ paymentId: 'PAY1', amount: 1200, method: 'wechat', status: 'success', refundNo: 'RNO1',
+      submittedAt: submitAt(D), wxSuccessAt: successAt(D), finishedAt: successAt(D) }] });
+  return D;
+}
+function installBills(D, refundDay, { failDays = [] } = {}) {
+  const calls = [];
+  wxPay.downloadBill = async (q) => {
+    calls.push(q.billDate + ':' + q.billType);
+    if (failDays.includes(q.billDate) && q.billType === 'REFUND') throw new Error('下载超时');
+    if (q.billType === 'SUCCESS') return { returnCode: 'SUCCESS', data: TRADE + '\n' + (q.billDate === cnDate(D) ? tradeRow('PAY1', 1200) + '\n' : '') };
+    return { returnCode: 'SUCCESS', data: REFUND_HEAD + '\n' + (refundDay !== null && q.billDate === cnDate(refundDay) ? refundRow('PAY1', 'RNO1', 1200, 'PROCESSING') + '\n' : '') };
+  };
+  return calls;
+}
+async function runDays(D, n) {
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(await wxbill.wechatBillReconcile({ day: D + i * DAY + H, scheduled: true }));
+  return out.map((r) => (r.anomalies || []).map((a) => a.kind));
+}
+test('P2-2 评审复现：D 日 23:48 申请、D+1 到账，退款账单记在申请日 D → D/D+1/D+2 都没有差异', async () => {
+  const D = await crossDayRefund({ submitAt: (d) => d + 23.8 * H, successAt: (d) => d + DAY + 12 * H });
+  const calls = installBills(D, D);
+  assert.deepEqual(await runDays(D, 3), [[], [], []]);
+  assert.ok(calls.filter((c) => c === cnDate(D) + ':REFUND').length >= 2, 'D+1 核对时回看了申请日 D 的退款账单');
+});
+test('P2-2 银行卡退款 3 天到账（D 申请、D+3 到账）：在申请日账单里找到，D～D+4 都没有差异', async () => {
+  const D = await crossDayRefund({ submitAt: (d) => d + 15 * H, successAt: (d) => d + 3 * DAY + 9 * H });
+  installBills(D, D);
+  assert.deepEqual(await runDays(D, 5), [[], [], [], [], []]);
+});
+test('P2-2 申请日起的账单里都没有这笔退款：仍然报 local_refund_missing_in_wx（次日复查后）', async () => {
+  const D = await crossDayRefund({ submitAt: (d) => d + 15 * H, successAt: (d) => d + 2 * DAY + 9 * H });
+  installBills(D, null);
+  const kinds = await runDays(D, 4);
+  assert.deepEqual(kinds.slice(0, 3), [[], [], []]);
+  assert.deepEqual(kinds[3], ['local_refund_missing_in_wx'], '到账日 D+2 当天没找到，留到 D+3 复查后报出');
+});
+test('P2-2 回看的申请日账单下载失败：先留待复查，次日再回看找到就不误报', async () => {
+  const D = await crossDayRefund({ submitAt: (d) => d + 15 * H, successAt: (d) => d + DAY + 9 * H });
+  const fail = [cnDate(D)];
+  installBills(D, D, { failDays: fail });
+  // D 日本身的退款账单下载失败 → D 日整体 error；随后恢复
+  const r0 = await wxbill.wechatBillReconcile({ day: D + H, scheduled: true });
+  assert.equal(r0.status, 'error');
+  const r1 = await wxbill.wechatBillReconcile({ day: D + DAY + H, scheduled: true });
+  assert.equal(r1.status, 'done');
+  assert.deepEqual(r1.anomalies, []);
+  assert.equal(r1.carry.length, 1, '回看失败：不报差异，留到次日');
+  fail.length = 0;
+  const r2 = await wxbill.wechatBillReconcile({ day: D + 2 * DAY + H, scheduled: true });
+  assert.deepEqual(r2.anomalies, [], '次日回看申请日账单找到了');
+});
