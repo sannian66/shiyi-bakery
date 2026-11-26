@@ -611,7 +611,7 @@ const FINAL_ALLOC = ['success', 'offline'];
 const allocDone = (a) => FINAL_ALLOC.includes(a.status);
 const isWechatAlloc = (a, p) => a.method !== 'balance' && !!p && p.transactionId !== 'MOCK' && isLivePayment(p);
 /** 一笔分配落账：成功（微信/余额原路）或店主确认线下已退（offline）。幂等。 */
-async function completeAllocation(refundId, index, offline) {
+async function completeAllocation(refundId, index, offline, wx) {
   await txn(async (tx) => {
     const r = await read(tx, 'refunds', refundId); const a = r && r.allocations[index];
     if (!r || !a || allocDone(a)) return;
@@ -619,7 +619,7 @@ async function completeAllocation(refundId, index, offline) {
     let walletReturned = p.walletReturned || {};
     if (a.method === 'balance') walletReturned = await restoreWallet(tx, p, a.amount);
     const next = offline ? { ...a, status: 'offline', finishedAt: now(), offlineNote: offline.note, offlineBy: offline.operator, error: '' }
-      : { ...a, status: 'success', finishedAt: now(), error: '' };
+      : { ...a, status: 'success', finishedAt: now(), error: '', ...(wx && wx.successAt ? { wxSuccessAt: wx.successAt } : {}), ...(wx && wx.amount != null ? { wxRefundFee: wx.amount } : {}) };
     const allocations = r.allocations.map((x, i) => (i === index ? next : x));
     await tx.collection('payments').doc(p._id).update({ data: { refundedAmount: (p.refundedAmount || 0) + a.amount,
       reservedRefundAmount: Math.max(0, (p.reservedRefundAmount || 0) - a.amount), walletReturned } });
@@ -731,13 +731,20 @@ const CHANGE_MSG = '微信退款异常（顾客银行卡作废或冻结），请
  * 处理一笔分配，返回 { ok } / { pending } / { transient } / { failed }。
  * 先查退款（已提交过才查）→ 成功落账；处理中等待；CHANGE 进入失败终态；关闭则换号；未受理用同一退款号补发（微信按号幂等）。
  */
+// R2 P3-4：微信说退款成功时核对实际退款金额；不一致进入 failed 终态（首页告警），由店主到商户平台核对后结案。
+const amountMismatch = (q, a) => q.amount !== null && q.amount !== undefined && q.amount !== a.amount;
+const mismatchFailure = (q, a) => ({ failed: { code: 'AMOUNT_MISMATCH', msg: '微信退款金额 ' + yuan(q.amount) + ' 与记录 ' + yuan(a.amount) + ' 不一致，请到微信支付商户平台核对后结案' }, summary: q.summary });
+async function succeeded(refundId, i, q, a) {
+  if (amountMismatch(q, a)) return mismatchFailure(q, a);
+  await completeAllocation(refundId, i, null, q); return { ok: true };
+}
 async function processAllocation(refundId, r, i) {
   let a = r.allocations[i];
   const p = await getDoc('payments', a.paymentId);
   if (!p) return { failed: { code: 'NO_PAYMENT', msg: '原付款记录缺失，请核对' } };
   if (!isWechatAlloc(a, p)) { await completeAllocation(refundId, i); return { ok: true }; }
   let q = a.submittedAt ? await pay.queryRefund(a.refundNo) : { status: 'NOT_FOUND' };
-  if (q.status === 'SUCCESS') { await completeAllocation(refundId, i); return { ok: true }; }
+  if (q.status === 'SUCCESS') return succeeded(refundId, i, q, a);
   if (q.status === 'PROCESSING') return { pending: true, summary: q.summary };
   if (q.status === 'CHANGE') return { failed: { code: 'CHANGE', msg: CHANGE_MSG }, summary: q.summary };
   if (q.status === 'REFUNDCLOSE') {
@@ -751,13 +758,13 @@ async function processAllocation(refundId, r, i) {
     const d = e && e.data || {};
     // 同号可能早已受理（如超时后补发）：先复查，确认没成功再判断。
     const again = await pay.queryRefund(a.refundNo).catch((err) => ({ status: 'UNKNOWN', err }));
-    if (again.status === 'SUCCESS') { await completeAllocation(refundId, i); return { ok: true }; }
+    if (again.status === 'SUCCESS') return succeeded(refundId, i, again, a);
     if (again.status === 'PROCESSING') return { pending: true, summary: again.summary };
     const error = { code: d.errCode || 'UNKNOWN', msg: d.errMsg || e.message || '退款未受理' };
     return d.transient === false ? { failed: error, summary: d.summary } : { transient: error, summary: d.summary };
   }
   q = await pay.queryRefund(a.refundNo);
-  if (q.status === 'SUCCESS') { await completeAllocation(refundId, i); return { ok: true }; }
+  if (q.status === 'SUCCESS') return succeeded(refundId, i, q, a);
   if (q.status === 'PROCESSING' || q.status === 'NOT_FOUND' || q.status === 'UNKNOWN') return { pending: true, summary: q.summary };
   if (q.status === 'CHANGE') return { failed: { code: 'CHANGE', msg: CHANGE_MSG }, summary: q.summary };
   return { transient: { code: q.status, msg: '微信退款待核对' }, summary: q.summary };
@@ -1006,7 +1013,12 @@ async function confirmNoWechatRefund(refundId, action) {
     const p = await getDoc('payments', a.paymentId);
     if (!isWechatAlloc(a, p) || !a.submittedAt) continue;
     const q = await pay.queryRefund(a.refundNo);
-    if (q.status === 'SUCCESS') { await completeAllocation(refundId, i); continue; }
+    if (q.status === 'SUCCESS' && amountMismatch(q, a)) {
+      // 微信实际退款金额与记录不同：只能在商户平台核对后按「线下已退」结案，不能重试或撤销。
+      if (action !== 'offline') bad('微信退款金额与记录不一致，请到商户平台核对后选择「线下已退」');
+      continue;
+    }
+    if (q.status === 'SUCCESS') { await completeAllocation(refundId, i, null, q); continue; }
     if (q.status === 'PROCESSING') bad('微信仍在处理这笔退款，请稍后再结案');
     if (q.status === 'CHANGE' && action !== 'offline') bad('微信退款异常（CHANGE）只能在商户平台处理后选择「线下已退」');
     if (q.status === 'UNKNOWN' && a.errCode !== 'CHANGE') bad('暂时查不到微信退款结果，请稍后再试');
@@ -1035,6 +1047,7 @@ async function retryRefund(r) {
     const a = r.allocations[i];
     if (a.status === 'failed') {
       if (a.errCode === 'CHANGE') bad('微信退款异常（CHANGE）不能直接重试，请到商户平台处理后选择「线下已退」');
+      if (a.errCode === 'AMOUNT_MISMATCH') bad('微信退款金额与记录不一致，不能重试，请到商户平台核对后选择「线下已退」');
       await rotateRefundNo(r._id, i, a.refundNo);
     }
   }

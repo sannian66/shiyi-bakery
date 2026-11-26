@@ -81,7 +81,7 @@ async function query(paymentNo) {
   // 服务商模式下付款人在小程序 appid 下的 openid 为 sub_openid，优先使用；普通商户只有 openid。
   return { paid: state === 'SUCCESS', state, amount: rawAmount === undefined ? null : Number(rawAmount),
     paymentNo: field(r, 'outTradeNo') || paymentNo, openid: field(r, 'subOpenid') || field(r, 'openid') || '',
-    transactionId: field(r, 'transactionId') || '', summary: summarize(r) };
+    transactionId: field(r, 'transactionId') || '', wxPaidAt: wxTimeMs(field(r, 'timeEnd')), summary: summarize(r) };
 }
 /** 关单：已关闭或微信侧不存在都视为已关闭；已付款返回 paid，由调用方查单入账，不能取消。 */
 async function close(paymentNo) {
@@ -127,23 +127,42 @@ async function refund({ orderNo, refundNo, total, amount, reason }) {
   }
   return { ok: true, summary: summarize(r) };
 }
+/** wx 时间串（yyyy-MM-dd HH:mm:ss 或 yyyyMMddHHmmss，北京时间）转毫秒；解析不了返回 0。 */
+function wxTimeMs(v) {
+  const d = String(v || '').replace(/\D/g, '');
+  if (d.length < 14) return 0;
+  const t = Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), +d.slice(8, 10), +d.slice(10, 12), +d.slice(12, 14)) - 8 * 3600e3;
+  return Number.isFinite(t) ? t : 0;
+}
+/** 从查退款结果里取出这笔退款号对应的状态、实际退款金额（分，R2 P3-4）与成功时间。 */
 function refundStatusOf(r, refundNo) {
   const count = Number(field(r, 'refundCount')) || 0;
-  let status = '';
+  let status = '', amount, successTime;
   for (let i = 0; i < Math.max(1, count) && !status; i++) {
-    if (count <= 1 || field(r, 'outRefundNo' + i) === refundNo) status = field(r, 'refundStatus' + i) || '';
+    if (count <= 1 || field(r, 'outRefundNo' + i) === refundNo) {
+      status = field(r, 'refundStatus' + i) || '';
+      amount = field(r, 'refundFee' + i);
+      successTime = field(r, 'refundSuccessTime' + i);
+    }
   }
   status = status || field(r, 'refundStatus') || '';
+  if (amount === undefined && count <= 1) amount = field(r, 'refundFee');
+  if (successTime === undefined) successTime = field(r, 'refundSuccessTime');
   const list = field(r, 'refundList');
   if (Array.isArray(list)) {
     const row = list.find((x) => field(x, 'outRefundNo') === refundNo) || (list.length === 1 ? list[0] : null);
-    if (row) status = field(row, 'refundStatus') || status;
+    if (row) {
+      status = field(row, 'refundStatus') || status;
+      if (field(row, 'refundFee') !== undefined) amount = field(row, 'refundFee');
+      successTime = field(row, 'refundSuccessTime') || successTime;
+    }
   }
   status = String(status || 'UNKNOWN').toUpperCase();
-  return status === 'CLOSED' ? 'REFUNDCLOSE' : status;
+  const n = amount === undefined || amount === null || amount === '' ? null : Number(amount);
+  return { status: status === 'CLOSED' ? 'REFUNDCLOSE' : status, amount: Number.isSafeInteger(n) ? n : null, successAt: wxTimeMs(successTime) };
 }
 /**
- * 查询退款，返回 { status, summary }：SUCCESS / PROCESSING / REFUNDCLOSE / CHANGE / NOT_FOUND / UNKNOWN。
+ * 查询退款，返回 { status, amount, successAt, summary }（amount 为微信实际退款金额，查不到为 null）：SUCCESS / PROCESSING / REFUNDCLOSE / CHANGE / NOT_FOUND / UNKNOWN。
  * NOT_FOUND 表示微信确认没有这笔退款（REFUNDNOTEXIST），可以安全地重提或撤销；UNKNOWN 表示没查清。
  */
 async function queryRefund(refundNo) {
@@ -154,7 +173,7 @@ async function queryRefund(refundNo) {
     if (!returnFail(r) && errCodeOf(r) === 'REFUNDNOTEXIST') return { status: 'NOT_FOUND', refundNo, summary: summarize(r) };
     return { status: 'UNKNOWN', refundNo, errCode: errCodeOf(r), errMsg: errMsgOf(r).slice(0, 120), summary: summarize(r) };
   }
-  return { status: refundStatusOf(r, refundNo), refundNo, summary: summarize(r) };
+  return { ...refundStatusOf(r, refundNo), refundNo, summary: summarize(r) };
 }
 module.exports = { isMock, unavailable, currentEnv, mockEnvAllowed, MIN_PAY_WINDOW_MS, PAY_TIMEOUT_MS, wxTime, unifiedOrder, unifiedPayment,
-  query, close, refund, queryRefund, refundDesc, isTransientRefund, summarize, field };
+  query, close, refund, queryRefund, refundDesc, wxTimeMs, isTransientRefund, summarize, field };

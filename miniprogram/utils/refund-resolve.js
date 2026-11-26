@@ -3,10 +3,13 @@
 const api = require('./api');
 const LABELS = { retry: '重试退款', offline: '线下已退', cancel: '撤销退款' };
 const ask = (options) => new Promise((resolve) => wx.showModal({ ...options, success: resolve, fail: () => resolve({ confirm: false }) }));
-/** 退款是否需要店主结案；CHANGE（银行卡异常）不能重试，只能线下已退。 */
+// CHANGE（银行卡异常）与 AMOUNT_MISMATCH（微信实际退款金额与记录不一致）不能重试或撤销，只能核对后线下已退。
+const OFFLINE_ONLY = ['CHANGE', 'AMOUNT_MISMATCH'];
+/** 退款是否需要店主结案及可选的结案方式。 */
 function decorate(r) {
   const open = r.status === 'failed' || (r.status === 'processing' && r.needsAttention);
-  return { ...r, resolvable: open, canRetry: open && r.errCode !== 'CHANGE', canCancel: open && r.purpose !== 'late' && r.errCode !== 'CHANGE' };
+  const offlineOnly = OFFLINE_ONLY.includes(r.errCode);
+  return { ...r, resolvable: open, canRetry: open && !offlineOnly, canCancel: open && r.purpose !== 'late' && !offlineOnly };
 }
 async function resolve(refund, resolution) {
   if (!refund || !LABELS[resolution]) return null;

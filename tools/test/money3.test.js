@@ -124,3 +124,28 @@ test('P3-7 微信查单缺少付款人或付款人不一致时不入账，落库
   assert.deepEqual(await finance.verifyPayment(o._id), { ok: true });
   assert.equal(store().orders[o._id].status, 'paid');
 });
+
+// ---------- P3-4：退款成功时核对微信实际退款金额 ----------
+test('P3-4 微信查退款 SUCCESS 但 refund_fee 与分配金额不同：不落账、进入 failed（AMOUNT_MISMATCH）并告警，只能线下已退结案', async () => {
+  const o = await livePaid();
+  const realRefund = mock.cloudPay.refund;
+  mock.cloudPay.refund = async (p) => { const r = await realRefund.call(mock.cloudPay, p); mock.__state.refundFees.set(p.outRefundNo, p.refundFee - 100); return r; };
+  const r = await finance.refundOrder('boss', { id: o._id, items: [{ lineId: o.items[0].lineId, qty: 1 }], requestId: 'm1' });
+  assert.equal(r.status, 'failed');
+  assert.equal(r.lastError.code, 'AMOUNT_MISMATCH');
+  assert.equal(store().payments[o._id].refundedAmount, 0, '金额不符不记成功');
+  assert.equal(store().orders[o._id].pendingRefundId, r._id, '订单保持资金锁');
+  assert.equal((await finance.fundsAlerts()).failedRefunds, 1);
+  await assert.rejects(finance.resolveRefund('boss', { id: r._id, resolution: 'retry' }), /不一致/);
+  await assert.rejects(finance.resolveRefund('boss', { id: r._id, resolution: 'cancel', note: '撤销试试' }), /不一致/);
+  const done = await finance.resolveRefund('boss', { id: r._id, resolution: 'offline', note: '商户平台核对后补退 1 元' });
+  assert.equal(done.status, 'success');
+  assert.equal(done.resolution, 'offline');
+  // 金额一致时记录微信成功时间与实际退款金额（供微信对账单核对）
+  mock.cloudPay.refund = realRefund;
+  const b = await livePaid();
+  const ok = await finance.refundOrder('boss', { id: b._id, items: [{ lineId: b.items[0].lineId, qty: 1 }], requestId: 'm2' });
+  assert.equal(ok.status, 'success');
+  assert.equal(ok.allocations[0].wxRefundFee, 1200);
+  assert.ok(ok.allocations[0].wxSuccessAt > 0);
+});
