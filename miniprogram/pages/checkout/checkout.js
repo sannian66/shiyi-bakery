@@ -189,17 +189,25 @@ Page({
       await notify.ask(kind);
       const order = await this.placeOrder();
       if (!order) return;
-      const id = order._id || order.id || order.orderNo;
+      await this.payAndOpen(order);
+    } catch (e) {} finally { this.setData({ submitting: false }); }
+  },
+  /**
+   * 订单已建好：无论付款成功、取消、失败还是中途出错，都离开结算页进订单详情（第三轮 UI P2），
+   * 未付款的单在详情页倒计时内可“去付款”继续，不会停在结算页让顾客重复下单。
+   */
+  async payAndOpen(order) {
+    const id = order._id || order.id || order.orderNo;
+    let paid = false;
+    try {
       cart.clear(this.scope); wx.setStorageSync('pickup_phone', this.data.pickupPhone);
       // 兜底：服务端建单金额与顾客确认的金额不一致时，先确认再付款（余额支付不会再弹微信金额）
       const confirmed = this.data.quote && this.data.quote.total;
-      if (order.total != null && confirmed != null && order.total !== confirmed) {
-        const ok = await this.confirmAmount(confirmed, order.total);
-        if (!ok) { wx.redirectTo({ url: '/pages/order/order?id=' + id }); return; }
-      }
-      await pay.payOrder(id, this.data.method);
-      wx.redirectTo({ url: '/pages/order/order?id=' + id + '&fresh=1' });
-    } catch (e) {} finally { this.setData({ submitting: false }); }
+      if (order.total != null && confirmed != null && order.total !== confirmed && !(await this.confirmAmount(confirmed, order.total))) return;
+      paid = await pay.payOrder(id, this.data.method);
+    } catch (e) { console.error('payAndOpen', e); wx.showToast({ title: '订单已保存，可在订单里继续付款', icon: 'none', duration: 2500 }); } finally {
+      wx.redirectTo({ url: '/pages/order/order?id=' + id + (paid ? '&fresh=1' : '') });
+    }
   },
   /**
    * 带 quoteToken 下单。服务端发现报价已变化时返回错误码 QUOTE_CHANGED，并在 data.quote 附上新报价（含新 quoteToken）：

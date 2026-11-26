@@ -1025,6 +1025,22 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   h.api(async(a)=>a==='financeLedger'?{ledger:[],users:[],topups:[],summary:{cash:100,wallet:0,sales:100}}:{refunds:[]});await p.load();
   assert.equal(p.data.loaded,true);assert.equal(p.data.error,'');assert.equal(p.data.summary.cash,100);
  });
+ await test('第三轮UI P2 支付取消/失败/出错都离开结算页进订单详情，可在详情继续付款',async()=>{
+  for(const mode of ['cancel','fail','throw']){
+   const h=harness(),p=h.page('pages/checkout/checkout');p.scope='dinein';p.token='t';
+   p.setData({quoteReady:true,quote:{total:100,quoteToken:'q'},lines:[{productId:'p',skuId:'s',qty:1}]});
+   h.wx.requestPayment=r=>mode==='throw'?(()=>{throw new Error('boom')})():r.fail({errMsg:mode==='cancel'?'requestPayment:fail cancel':'requestPayment:fail'});
+   h.api(async(a)=>a==='createOrder'?{_id:'O1',total:100}:a==='payOrder'?{payment:{timeStamp:'1'}}:{});
+   await p.submit();
+   const nav=h.events.filter(x=>x[0]==='redirect');assert.equal(nav.length,1,mode+' 应跳到订单详情');assert.match(nav[0][1],/^\/pages\/order\/order\?id=O1$/);
+   if(mode==='cancel')assert.ok(h.events.some(x=>x[0]==='toast'&&/订单保留/.test(x[1].title)),'取消付款提示订单保留可继续付款');
+   assert.equal(p.data.submitting,false);
+  }
+  const h=harness(),p=h.page('pages/checkout/checkout');p.scope='dinein';p.token='t';
+  p.setData({quoteReady:true,quote:{total:100,quoteToken:'q'},lines:[{productId:'p',skuId:'s',qty:1}]});
+  h.api(async(a)=>a==='createOrder'?{_id:'O2',total:100}:a==='payOrder'?{payment:{}}:a==='confirmPay'?{paid:true}:{});
+  await p.submit();assert.deepEqual(h.events.filter(x=>x[0]==='redirect').map(x=>x[1]),['/pages/order/order?id=O2&fresh=1']);
+ });
  /* UI4_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);
