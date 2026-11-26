@@ -854,10 +854,11 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   for (const bad of ['', '12元', '1.234', 'abc', '-3', '1,000', '.5', '12.']) assert.ok(Number.isNaN(P(bad)), '拒绝：' + bad);
   assert.equal(P('-3.5', { allowNegative: true }), -350); assert.equal(util.yuanInput(1250), '12.5'); assert.equal(util.yuanInput(null), '');
   // 后台各处元→分不再手写 *100 / parseFloat
-  for (const rel of ['admin/finance/finance.js', 'admin/fulfillment/fulfillment.js', 'admin/group-summary/group-summary.js', 'admin/order/order.js', 'admin/group-edit/group-edit.js', 'admin/product-edit/product-edit.js', 'admin/settings/settings.js']) {
+  for (const rel of ['admin/finance/finance.js', 'admin/fulfillment/fulfillment.js', 'admin/group-summary/group-summary.js', 'admin/order/order.js', 'admin/product-edit/product-edit.js', 'admin/settings/settings.js'] /* group-edit 先用 parseYuan 校验再换算，见下 */) {
    const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
    assert.ok(!/(?:Number|parseFloat)\([^)]*\)\s*\|\|\s*0\)\s*\*\s*100\b|(?:Number|parseFloat)\([^()]*\)\s*\*\s*100\b/.test(code), rel + ' 元→分请用 parseYuan');
   }
+  assert.match(fs.readFileSync(path.join(ROOT, 'admin/group-edit/group-edit.js'), 'utf8'), /parseYuan\(it\.price\) > 0/, '开团价先按统一格式校验');
   // 时间格式统一：页面不自己拼 UTC+8，全部走 util 的北京时间函数
   for (const f of files(ROOT).filter((x) => x.endsWith('.js') && !x.endsWith(path.join('utils', 'util.js')))) assert.ok(!/\+ 8 \* 3600e3|toISOString\(\)\.slice/.test(fs.readFileSync(f, 'utf8')), path.relative(ROOT, f) + ' 北京时间请用 util.cnDate/cnHM/time');
   // 行为：退款运费格式不对时提示，不发请求；商品价格「12元」被拦

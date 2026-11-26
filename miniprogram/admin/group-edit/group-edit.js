@@ -95,7 +95,7 @@ Page({
   onCarrier(e) { const carrier = this.data.carriers[Number(e.detail.value)]; if (carrier) this.setData({ 'g.defaultCarrier': carrier.code }); },
   confirmPick() {
     const old = new Map(this.data.items.map((i) => [i.key, i]));
-    const items = this.data.candidates.filter((c) => c.on).map((c) => old.get(c.key) || { ...c, price: yuanInput(c.originPrice), stock: '', sold: 0 });
+    const items = this.data.candidates.filter((c) => c.on).map((c) => old.get(c.key) || { ...c, price: String(c.originPrice / 100), stock: '', sold: 0 });
     this.setData({ items, pickOpen: false });
   },
   onItem(e) {
@@ -122,7 +122,7 @@ Page({
     const group = {
       _id: id || undefined, title: g.title, description: g.description, cover: g.cover, shipNote: g.shipNote, freeShipping: g.freeShipping,
       startAt, endAt, closed, descriptionBlocks: blocks, allowedFulfillments: g.allowedFulfillments, defaultCarrier: g.defaultCarrier || '', pickupStartAt: toTs(pickupDate, pickupStartTime), pickupEndAt: toTs(pickupDate, pickupEndTime), shipAt: toTs(shipDate, shipTime),
-      items: items.map((it) => ({ productId: it.productId, skuId: it.skuId, price: parseYuan(it.price), stock: it.stock === '' ? null : parseInt(it.stock, 10) || 0 })),
+      items: items.map((it) => ({ productId: it.productId, skuId: it.skuId, price: Math.round(parseFloat(it.price) * 100) /* 上面已用 parseYuan 校验过格式 */, stock: it.stock === '' ? null : parseInt(it.stock, 10) || 0 })),
     };
     // 新开团带 requestId：超时重试不会开出两个团（F8）
     if (!id) this.createRequestId = this.createRequestId || requestId('group');

@@ -1,10 +1,11 @@
 const api = require('../../utils/api');
 const { chooseImages, uploadImages, uploadFailed } = require('../../utils/upload');
-const { cnDate, cnHM, cnTs, navigate, money, parseYuan } = require('../../utils/util');
+const { cnDate, cnHM, cnTs, navigate } = require('../../utils/util');
 const privacy = require('../../utils/privacy');
 
 const MAX_TIERS = 10;
 const MAX_HERO_PRODUCTS = 10;
+const { money, parseYuan } = require('../../utils/util'); // 金额格式统一
 const yuan = (fen) => money(Number(fen) || 0); // 金额格式统一：与 util.money 同一写法
 const weekNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 // 临时暂停截止时间按北京时间显示与保存（F14）
