@@ -604,7 +604,9 @@ async function saveGroup({ group, requestId }) {
         const sold = (currentItems.get(i.productId + '|' + i.skuId) || {}).sold || 0;
         return { ...i, sold, stock: i.stock == null ? null : Math.max(i.stock, sold) };
       });
-      await tx.collection('groups').doc(g._id).update({ data: { ...data, items: next } });
+      // 截团开关没传时以事务内的当前值为准（与列表上的截团/开团操作并发时不回滚对方）。
+      const closed = g.closed === undefined ? !!current.closed : data.closed;
+      await tx.collection('groups').doc(g._id).update({ data: { ...data, closed, items: next } });
       return current;
     });
     return { _id: g._id, ...await syncGroupOrderTimes(g._id, before, data) };

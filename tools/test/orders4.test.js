@@ -263,3 +263,14 @@ test('O4-P2 改团领取时间：同步到该团未付款/已付款订单并标�
   await catalog.saveGroup({ group: { ...saved, pickupEndAt: clock + 8 * H, shipAt: clock + 6 * H } });
   await assert.rejects(fulfillment.extendPickup('boss', { id: 'o1', until: clock + 7 * H }), /晚于原领取截止/);
 });
+
+test('O4-P2 改团不传截团开关时以事务内当前值为准，不回滚并发的截团', async () => {
+  const g = await catalog.saveGroup({ group: { title: '团', startAt: clock - 1000, endAt: clock + 3600e3, items: [{ productId: 'p', skuId: 's', price: 1000 }] }, requestId: 'g2' });
+  const form = { ...store().groups[g._id], _id: g._id }; delete form.closed;
+  // 编辑页保存时：事务外读到的是未截团，事务开始前店员在列表上截了团
+  let reads = 0;
+  mock.__state.getHook = (coll, id) => { if (coll === 'groups' && id === g._id && ++reads === 2) store().groups[g._id].closed = true; return null; };
+  await catalog.saveGroup({ group: form });
+  mock.__state.getHook = null;
+  assert.equal(store().groups[g._id].closed, true);
+});
