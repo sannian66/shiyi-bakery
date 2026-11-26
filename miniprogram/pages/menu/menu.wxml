@@ -51,7 +51,7 @@
       bindscroll="onGoodsScroll"
     >
       <view id="top"></view>
-      <view wx:for="{{sections}}" wx:for-item="sec" wx:for-index="si" wx:key="si" class="section" id="sec-{{si}}">
+      <view wx:for="{{sections}}" wx:for-item="sec" wx:for-index="si" wx:key="key" class="section" id="sec-{{si}}">
         <view class="sec-title">{{sec.cat.name}}</view>
         <view wx:for="{{sec.products}}" wx:for-item="p" wx:key="_id" class="goods-item" hover-class="tap-hover" hover-stay-time="80" data-id="{{p._id}}" bindtap="openDetail" aria-role="button">
           <view class="pic-wrap">

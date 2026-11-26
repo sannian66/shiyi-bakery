@@ -1421,7 +1421,8 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const fmt = { exports: {} }; vm.runInNewContext(read('utils/fmt.wxs'), { module: fmt, getRegExp: (p, f) => new RegExp(p, f) });
   const h = harness(), util = h.load(path.join(ROOT, 'utils/util.js'));
   for (const [fen, yuan, signed] of [[-1250, '-¥12.5', '-¥12.5'], [1250, '¥12.5', '+¥12.5'], [0, '¥0', '¥0'], [-1, '-¥0.01', '-¥0.01']]) {
-   assert.equal(fmt.exports.yuan(fen), yuan); assert.equal(util.yuan(fen), yuan); assert.equal(fmt.exports.signed(fen), signed); assert.equal(util.signedYuan(fen), signed);
+   assert.equal(fmt.exports.yuan(fen), yuan); assert.equal(util.yuan(fen), yuan);
+   assert.equal(fmt.exports.signed(fen), signed); assert.equal(util.signedYuan(fen), signed);
   }
   const fin = read('admin/finance/finance.wxml');
   for (const k of ['summary.cash', 'summary.sales', 'summary.wallet']) assert.ok(fin.includes('{{f.yuan(' + k + ')}}') && !fin.includes('¥{{f.money(' + k + ')}}'), k);
@@ -1433,7 +1434,10 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   const app = fs.readFileSync(path.join(ROOT, 'app.wxss'), 'utf8');
   const tok = (name) => app.match(new RegExp('--' + name + ':\\s*(#[0-9a-fA-F]{6})'))[1];
   const linear = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
-  const lum = (hex) => { const c = [1, 3, 5].map((i) => linear(parseInt(hex.slice(i, i + 2), 16) / 255)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const lum = (hex) => {
+   const c = [1, 3, 5].map((i) => linear(parseInt(hex.slice(i, i + 2), 16) / 255));
+   return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
   const ratio = (a, b) => { const x = lum(tok(a)), y = lum(tok(b)); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
   assert.ok(ratio('muted', 'paper-2') >= 4.5, 'muted / paper-2 ' + ratio('muted', 'paper-2').toFixed(2));
   for (const file of files(ROOT).filter((f) => f.endsWith('.wxss'))) { const code = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); for (const mm of code.matchAll(/--muted(?:\s*:|,)\s*(#[0-9a-fA-F]{6})/g)) assert.equal(mm[1].toLowerCase(), tok('muted').toLowerCase(), path.relative(ROOT, file) + ': --muted 兜底色与 app.wxss 一致'); }
@@ -1441,6 +1445,21 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   assert.ok(!/opacity/.test(m[1]) && /dashed/.test(m[1]), '待就绪按钮用虚线描边，不降透明度');
   const color = (m[1].match(/(?:^|;)\s*color:\s*var\(--([\w-]+)\)/) || [])[1], bg = (m[1].match(/background:\s*var\(--([\w-]+)\)/) || [])[1];
   assert.ok(color && bg && ratio(color, bg) >= 4.5, '待就绪按钮文字对比度 ≥4.5');
+ });
+ await test('UI5 P3-9/10 列表 key 与分类跳转：wx:key 不得写成循环下标变量名（会去取 item 上不存在的字段）；再点同一分类也能滚回去，离开页面清定时器', () => {
+  for (const file of files(ROOT).filter((f) => f.endsWith('.wxml'))) {
+   const code = fs.readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+   for (const m of code.matchAll(/<[\w-]+\b(?:[^<>"']|"[^"]*"|'[^']*')*\bwx:for=(?:[^<>"']|"[^"]*"|'[^']*')*>/g)) {
+    const idx = (m[0].match(/wx:for-index="(\w+)"/) || [])[1], key = (m[0].match(/wx:key="([^"]+)"/) || [])[1];
+    assert.ok(!idx || idx === 'index' || key !== idx, path.relative(ROOT, file) + ': wx:key="' + key + '" 是下标变量名，应写 wx:key="index" 或唯一字段');
+   }
+  }
+  assert.ok(/wx:for="\{\{sections\}\}"[^>]*wx:key="key"/.test(fs.readFileSync(path.join(ROOT, 'pages/menu/menu.wxml'), 'utf8')), '菜单分区用分类 key');
+  const h = harness(), p = h.page('pages/menu/menu'), seen = []; h.wx.nextTick = (fn) => fn();
+  const set = p.setData; p.setData = (patch) => { if ('scrollInto' in patch) seen.push(patch.scrollInto); set(patch); };
+  p.tapCat(ev({ i: 1 })); p.tapCat(ev({ i: 1 }));
+  eq(seen, ['', 'sec-1', '', 'sec-1'], '先置空再设值，同一分类再次点按也会触发滚动');
+  assert.ok(/onUnload\(\)\s*\{[^}]*clearTimeout\(this\.lockTimer\)/.test(fs.readFileSync(path.join(ROOT, 'pages/menu/menu.js'), 'utf8')));
  });
  /* UI5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}

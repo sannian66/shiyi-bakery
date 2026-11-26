@@ -64,7 +64,7 @@
     <view wx:for="{{openingDays}}" wx:for-item="day" wx:key="day" class="opening-day">
       <view class="between"><text>{{day.name}}</text><text class="op" data-day="{{day.day}}" bindtap="addOpeningSlot" hover-class="tap-dim" aria-role="button">+ 时段</text></view>
       <view wx:if="{{!day.slots.length}}" class="small muted">休息</view>
-      <view wx:for="{{day.slots}}" wx:for-item="slot" wx:for-index="si" wx:key="si" class="field">
+      <view wx:for="{{day.slots}}" wx:for-item="slot" wx:for-index="si" wx:key="index" class="field">
         <picker mode="time" value="{{slot.start}}" data-day="{{day.day}}" data-i="{{si}}" data-k="start" bindchange="onOpeningTime">
           <view class="picker-box">{{slot.start}}</view>
         </picker>

@@ -75,7 +75,7 @@ Page({
     clearTimeout(this.liftTimer);
     if (this.data.cartOpen || this.data.trayLift) this.setData({ cartOpen: false, trayLift: false });
   },
-  onUnload() { clearTimeout(this.liftTimer); clearTimeout(this.bumpTimer); },
+  onUnload() { clearTimeout(this.liftTimer); clearTimeout(this.bumpTimer); clearTimeout(this.lockTimer); },
   /** 商品栏下拉刷新（页面 disableScroll，用 scroll-view 的 refresher） */
   async onRefresh() {
     this.setData({ refreshing: true });
@@ -106,8 +106,9 @@ Page({
       if (seq !== this.menuSeq || mode !== this.data.mode) return;
       // “起”价取可售规格最低价（评审2-UI #5）
       const products = raw.map((p) => { const r = lowest(p.skus); return { ...p, fromPrice: r.price, priceVaries: r.varies }; });
-      const sections = categories.map((c) => ({ cat: c, products: products.filter((p) => (p.categoryId || '') === c._id || (!c._id && !categories.find((x) => x._id && x._id === p.categoryId))) }))
-        .filter((s) => s.products.length);
+      const inCat = (c) => (p) => (p.categoryId || '') === c._id || (!c._id && !categories.find((x) => x._id && x._id === p.categoryId));
+      // key 供 wx:key 使用（评审3-UI P3-9）：分类 ID，未分类为 'none'
+      const sections = categories.map((c) => ({ key: c._id || 'none', cat: c, products: products.filter(inCat(c)) })).filter((s) => s.products.length);
       this.products = products;
       this.loadedAt = Date.now();
       const notice = cart.syncNotice(cart.sync(mode, products));
@@ -153,8 +154,11 @@ Page({
   tapCat(e) {
     const i = e.currentTarget.dataset.i;
     this.lockScroll = true;
-    this.setData({ activeCat: i, scrollInto: 'sec-' + i });
-    setTimeout(() => (this.lockScroll = false), 400);
+    // 先置空再设值（评审3-UI P3-10）：再次点同一分类时 scroll-into-view 值有变化，才会滚回去
+    this.setData({ activeCat: i, scrollInto: '' });
+    wx.nextTick(() => this.setData({ scrollInto: 'sec-' + i }));
+    clearTimeout(this.lockTimer);
+    this.lockTimer = setTimeout(() => (this.lockScroll = false), 400);
   },
 
   switchMode(e) {
