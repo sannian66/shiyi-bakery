@@ -35,7 +35,7 @@
       </view>
     </view>
     <view wx:if="{{item.remark}}" class="remark small">备注：{{item.remark}}</view>
-    <view wx:if="{{item.paidAfterCancel}}" class="remark small">⚠ 这单超时取消后又付款成功了，请核对库存</view>
+    <view wx:if="{{item.paidAfterCancel}}" class="remark small"><text class="warn-mark">注意</text>这单超时取消后又付款成功了，请核对库存</view>
     <view class="between foot">
       <text class="small muted">{{item.statusText}} · ¥{{f.money(item.total)}}<text wx:if="{{item.groupTitle}}"> · {{item.groupTitle}}</text></text>
       <view

@@ -1558,6 +1558,14 @@ const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=
   hc.wx.makePhoneCall = (r) => r.fail({ errMsg: 'makePhoneCall:fail cancel' }); c.call(); eq(copied, [], '取消拨号不打扰');
   hc.wx.makePhoneCall = (r) => r.fail({ errMsg: 'makePhoneCall:fail' }); c.call(); eq(copied, ['0571-123']);
  });
+ await test('UI5 P3-24 后台风格：提示不用 ⚠/☎ 等 emoji（改“注意”小印章、“拨打”文字），首页轮播排序用 .op 文字操作而非原生灰按钮', () => {
+  for (const file of files(ROOT).filter((f) => f.endsWith('.wxml'))) assert.ok(!/[⚠☎]/.test(fs.readFileSync(file, 'utf8')), path.relative(ROOT, file) + ': 不用 ⚠/☎ emoji');
+  const idx = fs.readFileSync(path.join(ROOT, 'admin/index/index.wxml'), 'utf8');
+  assert.ok((idx.match(/<text class="warn-mark">注意<\/text>/g) || []).length >= 6);
+  assert.ok(/\.warn-mark \{[^}]*border: 2rpx solid currentColor/.test(fs.readFileSync(path.join(ROOT, 'admin/admin.wxss'), 'utf8')));
+  const st = fs.readFileSync(path.join(ROOT, 'admin/settings/settings.wxml'), 'utf8');
+  assert.ok(!/<button class="hero-action/.test(st) && (st.match(/class="op[^"]*" [^>]*bindtap="(?:moveHeroProduct|removeHeroProduct)"/g) || []).length === 3);
+ });
  /* UI5_TESTS_END */
  for(const file of files(ROOT).filter(f=>f.endsWith('.js'))){const check=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(check.status,0,check.stderr)}
  finished=true; console.log(`Frontend smoke: ${passed} cases passed; JavaScript syntax and all JSON passed.`);

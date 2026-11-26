@@ -36,9 +36,12 @@
     <view wx:for="{{heroProducts}}" wx:key="_id" class="hero-row">
       <view class="hero-name"><text class="hero-order">{{index + 1}}.</text><text class="hero-product-name">{{item.name}}</text></view>
       <view class="hero-actions">
-        <button class="hero-action" disabled="{{index === 0}}" data-i="{{index}}" data-step="-1" bindtap="moveHeroProduct">上移</button>
-        <button class="hero-action" disabled="{{index === heroProducts.length - 1}}" data-i="{{index}}" data-step="1" bindtap="moveHeroProduct">下移</button>
-        <button class="hero-action remove" data-i="{{index}}" bindtap="removeHeroProduct">移除</button>
+        <view class="op{{index === 0 ? ' is-busy' : ''}}" aria-role="button" aria-disabled="{{index === 0}}" hover-class="tap-dim" data-i="{{index}}" data-step="-1" bindtap="moveHeroProduct">上移</view>
+        <view
+          class="op{{index === heroProducts.length - 1 ? ' is-busy' : ''}}" aria-role="button" aria-disabled="{{index === heroProducts.length - 1}}"
+          hover-class="tap-dim" data-i="{{index}}" data-step="1" bindtap="moveHeroProduct"
+        >下移</view>
+        <view class="op danger" aria-role="button" hover-class="tap-dim" data-i="{{index}}" bindtap="removeHeroProduct">移除</view>
       </view>
     </view>
     <view wx:if="{{!heroProducts.length}}" class="small muted hero-tip">未指定商品时，首页自动从「今日出炉」选择在售商品。</view>

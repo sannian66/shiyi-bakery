@@ -12,9 +12,5 @@
 .hero-order { width: 40rpx; flex-shrink: 0; color: var(--muted); }
 .hero-product-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hero-actions { display: flex; justify-content: flex-end; margin-top: var(--sp-1h); }
-.hero-actions > button + button { margin-left: var(--sp-2); }
-.hero-action { margin: 0; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-body); line-height: 1.6; font-weight: normal; background: transparent; color: var(--sky-ink); border-radius: var(--r-xs); }
-.hero-action::after { border: 2rpx solid var(--line); }
-.hero-action[disabled] { color: var(--muted); opacity: 0.4; background: transparent; }
-.hero-action.remove { color: var(--stamp-ink); }
+.hero-actions > view + view { margin-left: var(--sp-2); }
 .hero-add { padding: var(--sp-2) 0; color: var(--sky-ink); font-size: var(--fs-body); }
