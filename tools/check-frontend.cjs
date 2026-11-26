@@ -4915,13 +4915,18 @@ const defer = () => {
     assert.ok(
       fs.readFileSync(path.join(ROOT, 'utils/order-alert.js'), 'utf8').includes("'/admin/sounds/new-order.wav'"),
     );
+    let handFonts = 0;
     for (const file of files(ROOT).filter((f) => f.endsWith('.wxss'))) {
-      for (const m of fs.readFileSync(file, 'utf8').matchAll(/font-family:\s*"ShiyiHand"[^;}]*/g))
+      // fix/eng4：Prettier 把 CSS 引号统一成单引号，先规范化再匹配，避免一条都匹配不到而空过
+      for (const m of normCss(fs.readFileSync(file, 'utf8')).matchAll(/font-family:\s*"ShiyiHand"[^;}]*/g)) {
+        handFonts++;
         assert.ok(
           /"Noto Serif CJK SC"/.test(m[0]) && /"Source Han Serif SC"/.test(m[0]),
           path.relative(ROOT, file) + ': 手写字体回退缺 Android 衬线字体',
         );
+      }
     }
+    assert.ok(handFonts >= 8, '找到的手写字体声明 ' + handFonts + ' 处（防止空过）');
     // 核销二维码裂图
     const h = harness(),
       p = h.page('pages/order/order');
