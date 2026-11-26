@@ -7,6 +7,7 @@ const stock = require('../stock');
 const changeCommit = require('../change-commit');
 const { ATTENTION_FAILS, allocDone, backoff, cashAmount, isWechatAlloc, newId, read, yuan } = require('./base');
 const { changeConsumption, ledger, restoreWallet, saveUser, userIn } = require('./wallet');
+const { bookWechatSuccess, watchPatch } = require('./orphan-refunds');
 async function reserveRefund(tx, spec) {
   const old = await read(tx, 'refunds', spec.id);
   if (old) {
@@ -69,7 +70,8 @@ async function completeAllocation(refundId, index, offline, wx) {
     const a = r && r.allocations[index];
     if (!r || !a || allocDone(a)) return '';
     // 评审3 P3-1：租约过期后退款单可能已被店主撤销或已结束：不在已撤销/已结束的单上记成功，改为标记待核对（下方告警）。
-    if (!['processing', 'failed'].includes(r.status) || a.status === 'cancelled') return r.status;
+    if (!['processing', 'failed'].includes(r.status) || a.status === 'cancelled')
+      return { status: r.status, no: a.refundNo };
     const p = await read(tx, 'payments', a.paymentId);
     if (!p) bad('退款付款记录需要核对');
     let walletReturned = p.walletReturned || {};
@@ -114,6 +116,8 @@ async function completeAllocation(refundId, index, offline, wx) {
     });
     return '';
   });
+  // 评审5 P2-2：撤销后微信仍成功——同一事务补记流水、付款与订单累计退款并重新占用退款额度，再进首页告警由店主结案。
+  if (closed && !offline && (await bookWechatSuccess(refundId, index, closed.no, wx))) return;
   if (closed && !offline) {
     await C('refunds')
       .doc(refundId)
@@ -121,7 +125,7 @@ async function completeAllocation(refundId, index, offline, wx) {
       .catch(logFail('refund-orphan', refundId));
     await logError('refund', refundId, {
       code: 'SUCCESS_AFTER_CLOSE',
-      message: '退款单已' + closed + '，微信侧却显示成功，请到商户平台核对',
+      message: '退款单已' + closed.status + '，微信侧却显示成功，请到商户平台核对',
     });
   }
 }
@@ -289,10 +293,12 @@ async function rotateRefundNo(refundId, i, expectNo) {
       errCode: '',
       previousRefundNos: [...(part.previousRefundNos || []), part.refundNo],
     };
+    // 评审5 P3-4：提交过的旧号登记低频复查（1h/6h/24h/7d），事后成功即补记并告警双退。
+    const watch = part.submittedAt ? watchPatch(current, [{ no: part.refundNo, index: i }]) : {};
     await tx
       .collection('refunds')
       .doc(refundId)
-      .update({ data: { allocations: current.allocations.map((x, j) => (j === i ? next : x)) } });
+      .update({ data: { allocations: current.allocations.map((x, j) => (j === i ? next : x)), ...watch } });
     return next;
   });
 }
@@ -341,7 +347,8 @@ async function processAllocation(refundId, r, i, token) {
   }
   // 评审3 P3-1：提交微信退款前确认租约仍是自己的（并续租）；租约已被店主结案等接管就停下，不再提交。
   if (token && !(await renewRefundLease(refundId, token))) return { leaseLost: true };
-  await patchAllocation(refundId, i, (x) => ({ submittedAt: x.submittedAt || now() }));
+  // 评审5 P3-1：lastSubmittedAt 每次提交前都更新（submittedAt 只记首次），结案冷却按它计算。
+  await patchAllocation(refundId, i, (x) => ({ submittedAt: x.submittedAt || now(), lastSubmittedAt: now() }));
   try {
     await pay.refund({
       orderNo: p.paymentNo,

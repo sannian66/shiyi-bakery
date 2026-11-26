@@ -855,6 +855,17 @@
       "source": "money4"
     },
     {
+      "collection": "refunds",
+      "fields": [
+        {
+          "name": "watchNextAt",
+          "order": "asc"
+        }
+      ],
+      "for": "旧退款号与线下已退/撤销结案退款号低频复查（finance/orphan-refunds.maintainRefundWatch，评审5 P3-4）",
+      "source": "money6"
+    },
+    {
       "collection": "orders",
       "fields": [
         {

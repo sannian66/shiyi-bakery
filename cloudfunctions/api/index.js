@@ -109,6 +109,8 @@ const ADMIN = routeTable({
   // 退款结案（重试 / 线下已退 / 撤销）、逐笔资金核对、资金告警：函数里 requireOwner；待处理退款列表店员可看。
   resolveRefund: (p, u) => finance().resolveRefund(u, p),
   refundIssues: (p, u) => finance().refundIssues(u, p),
+  // 评审5 P2-2：结案后微信仍成功（已自动补记）由店主核对后结案（函数内 requireOwner）
+  resolveOrphanRefund: (p, u) => finance().resolveOrphanRefund(u, p),
   fundsReconcile: (p, u) => finance().fundsReconcile(u, p),
   wechatBillReconcile: (p, u) => finance().wechatBillReconcile(u, p), // 微信对账单逐笔核对（店主，函数内 requireOwner）
   fundsAlerts: async (p, u) => {
@@ -159,6 +161,7 @@ const OWNER_ONLY = new Set([
   'adjustBalance',
   'walletReconcile',
   'resolveRefund',
+  'resolveOrphanRefund',
   'fundsReconcile',
   'wechatBillReconcile',
   'fundsAlerts',

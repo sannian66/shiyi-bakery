@@ -353,6 +353,7 @@ async function createOrderChange(operator, params) {
         items: [],
         requiresReturn: false,
         staffCharge,
+        mock: !!o.mock || o.transactionId === 'MOCK', // 评审5 P3-3：模拟订单的退差价标测试，不占正式退款预算
         paymentIds: o.paymentIds || [o.orderNo || o._id],
       });
     }

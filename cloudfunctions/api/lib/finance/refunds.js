@@ -1,5 +1,5 @@
 // 退款入口与结案：订单退款、退款返库、充值本金退款、失败退款结案（retry/offline/cancel）、需处理退款列表。
-const { C, bad, now, txn, getDoc, str } = require('../common');
+const { C, _, bad, now, txn, getDoc, str } = require('../common');
 const pay = require('../pay');
 const model = require('../order-model');
 const { requireAdmin, requireOwner, isOwner: isOwnerOperator } = require('../auth');
@@ -18,6 +18,7 @@ const {
   rotateRefundNo,
 } = require('./refund-engine');
 const { processShippingRefundBatch } = require('./shipping-refunds');
+const { watchPatch } = require('./orphan-refunds');
 function lineRefundAmount(l, qty) {
   const old = l.refundedQty || 0;
   const net = l.netAmount === undefined ? l.price * l.qty - (l.discountAmount || 0) : l.netAmount;
@@ -228,6 +229,7 @@ const RESOLVE_ACTIONS = ['retry', 'offline', 'cancel'];
 /** 结案前向微信确认每笔未完成的分配：已成功的直接落账；仍在处理或查不清的拒绝结案，避免一笔钱退两次。 */
 async function confirmNoWechatRefund(refundId, action) {
   const r = await getDoc('refunds', refundId);
+  let cooling = false;
   for (let i = 0; i < r.allocations.length; i++) {
     const a = r.allocations[i];
     if (allocDone(a) || a.status === 'cancelled') continue;
@@ -247,7 +249,11 @@ async function confirmNoWechatRefund(refundId, action) {
     if (q.status === 'CHANGE' && action !== 'offline')
       bad('微信退款异常（CHANGE）只能在商户平台处理后选择「线下已退」');
     if (q.status === 'UNKNOWN' && a.errCode !== 'CHANGE') bad('暂时查不到微信退款结果，请稍后再试');
+    // 评审5 P2-1：线下已退/撤销与重试一样，距该退款号最近一次提交满 10 分钟才允许结案（微信结果可能还没同步）。
+    if (action !== 'retry' && inCooldown(a)) cooling = true;
   }
+  if (cooling)
+    bad('距上次向微信提交这笔退款不到 10 分钟，微信结果可能还没同步，请 10 分钟后再结案（期间微信成功会自动落账）');
   return getDoc('refunds', refundId);
 }
 /** 结案期间占住退款租约（与 processRefund 同一字段），防止定时任务同时向微信提交，造成撤销/线下已退后微信又退一次。 */
@@ -276,11 +282,12 @@ async function releaseRefundLease(refundId, token) {
 }
 // 评审3 P3-6：微信「确定性失败」后旧号可能因最终一致性延迟其实已受理。换新号重提前要求距上次提交满 10 分钟，
 // 且结案前 confirmNoWechatRefund 已重新查过旧号（成功则直接落账、不换号）。
+// 评审5 P3-1：冷却按该退款号最近一次提交（lastSubmittedAt）计算，同号重提后重新起算；旧数据没有时用首次提交时间。
 const RETRY_COOLDOWN_MS = 10 * 60e3;
+const lastSubmitOf = (a) => a.lastSubmittedAt || a.submittedAt || 0;
+const inCooldown = (a) => !!lastSubmitOf(a) && now() - lastSubmitOf(a) < RETRY_COOLDOWN_MS;
 async function retryRefund(r) {
-  const recent = r.allocations.find(
-    (a) => a.status === 'failed' && a.submittedAt && now() - a.submittedAt < RETRY_COOLDOWN_MS,
-  );
+  const recent = r.allocations.find((a) => a.status === 'failed' && inCooldown(a));
   if (recent) bad('上次提交微信退款不到 10 分钟，微信结果可能还没同步，请 10 分钟后再重试（不影响选择线下已退或撤销）');
   for (let i = 0; i < r.allocations.length; i++) {
     const a = r.allocations[i];
@@ -318,9 +325,20 @@ async function offlineRefund(r, operator, note) {
     if (!allocDone(r.allocations[i])) await completeAllocation(r._id, i, { operator, note });
   }
   await finishRefund(r._id);
-  await C('refunds')
-    .doc(r._id)
-    .update({ data: { resolution: 'offline', resolutionNote: note, resolvedBy: operator, resolvedAt: now() } });
+  await txn(async (tx) => {
+    const cur = await read(tx, 'refunds', r._id);
+    // 评审5 P2-1/P3-4：提交过微信的号按线下已退结案后继续低频复查，微信事后成功即补记并告警双退。
+    const watch = watchPatch(
+      cur,
+      cur.allocations.map((a, index) => (a.status === 'offline' && a.submittedAt ? { no: a.refundNo, index } : {})),
+    );
+    await tx
+      .collection('refunds')
+      .doc(r._id)
+      .update({
+        data: { resolution: 'offline', resolutionNote: note, resolvedBy: operator, resolvedAt: now(), ...watch },
+      });
+  });
 }
 async function unlockOrderAfterCancel(tx, r) {
   const o = await read(tx, 'orders', r.orderId);
@@ -374,8 +392,10 @@ async function cancelRefund(r, operator, note) {
     if (!cur || !['failed', 'processing'].includes(cur.status)) bad('这笔退款已经结束');
     if (cur.allocations.some(allocDone)) bad('这笔退款已有部分到账，不能撤销；剩余部分请选择重试或线下已退');
     cur._id = r._id;
-    for (const a of cur.allocations) {
+    const watched = [];
+    for (const [index, a] of cur.allocations.entries()) {
       const p = await read(tx, 'payments', a.paymentId);
+      if (a.submittedAt && isWechatAlloc(a, p)) watched.push({ no: a.refundNo, index });
       if (p)
         await tx
           .collection('payments')
@@ -401,6 +421,7 @@ async function cancelRefund(r, operator, note) {
           needsAttention: false,
           processingUntil: 0,
           allocations: cur.allocations.map((a) => ({ ...a, status: 'cancelled' })),
+          ...watchPatch(cur, watched), // 评审5 P3-4：撤销后继续低频复查，微信事后成功即补记并告警
         },
       });
   });
@@ -442,11 +463,20 @@ async function resolveRefund(operator, { id, resolution, action: legacyAction, n
 /** 后台「需要处理的退款」列表：失败终态与多次未成功的，店主据此结案。 */
 async function refundIssues(operator) {
   await requireAdmin(operator);
-  const [failed, attention] = await Promise.all([
+  const [failed, attention, orphans] = await Promise.all([
     C('refunds').where({ status: 'failed' }).orderBy('failedAt', 'desc').limit(50).get(),
     C('refunds').where({ status: 'processing', needsAttention: true }).orderBy('createdAt', 'asc').limit(50).get(),
+    // 评审5 P2-2：结案后微信仍成功（已自动补记）待店主核对结案
+    C('refunds')
+      .where({ wechatSuccessAfterClose: _.gt(0) })
+      .orderBy('wechatSuccessAfterClose', 'asc')
+      .limit(50)
+      .get(),
   ]);
-  return { refunds: [...failed.data, ...attention.data].map(publicRefund) };
+  return {
+    refunds: [...failed.data, ...attention.data].map(publicRefund),
+    orphans: orphans.data.map(publicRefund),
+  };
 }
 
 module.exports = { hasStarted, refundOrder, returnRefundStock, refundTopup, resolveRefund, refundIssues };

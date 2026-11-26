@@ -134,8 +134,9 @@ async function applyTopupPayment(tx, p, transactionId) {
 }
 async function applyChangePayment(tx, p, transactionId) {
   const change = await read(tx, 'order_changes', p.targetId);
-  if (!change || change.status === 'cancelled') return markLatePayment(tx, p, transactionId, '改单补款晚到待退');
-  if (!['awaiting_payment', 'paid'].includes(change.status)) bad('改单状态需要核对');
+  // 评审5 P3-2：只认改单当前的补款单；被换下的旧付款单、改单已撤销/已生效后才到账的补款都按晚到付款自动原路退回。
+  if (!change || change.status !== 'awaiting_payment' || (change.paymentId && change.paymentId !== p._id))
+    return markLatePayment(tx, p, transactionId, '改单补款晚到待退');
   const o = await read(tx, 'orders', p.orderId);
   if (!o || o.pendingChangeId !== change._id) return markLatePayment(tx, p, transactionId, '改单补款晚到待退');
   await tx

@@ -14,6 +14,7 @@
 //   reconcile       每日余额对账、逐笔资金核对、微信对账单
 //   alerts          首页资金告警
 //   maintenance     资金维护定时子任务
+//   orphan-refunds  结案后微信仍成功（撤销后/线下已退后/旧号）的补记、低频复查与店主结案（评审5）
 // 依赖方向单向（base ← staff-limits/wallet/payment-docs ← refund-engine ← payments/refunds/shipping-refunds ← maintenance），
 // 订单库存与改单生效分别在下层 lib/stock.js、lib/change-commit.js，finance 不再反向 require orders/changes，没有循环依赖。
 const { requireAdmin, requireOwner, isOwner: isOwnerOperator } = require('./auth');
@@ -31,6 +32,7 @@ const ledger = require('./finance/ledger');
 const reconcile = require('./finance/reconcile');
 const alerts = require('./finance/alerts');
 const maintenance = require('./finance/maintenance');
+const orphanRefunds = require('./finance/orphan-refunds');
 
 module.exports = {
   wechatBillReconcile: reconcile.wechatBillReconcile,
@@ -72,6 +74,8 @@ module.exports = {
   returnRefundStock: refunds.returnRefundStock,
   resolveRefund: refunds.resolveRefund,
   refundIssues: refunds.refundIssues,
+  resolveOrphanRefund: orphanRefunds.resolveOrphanRefund,
+  checkRefundWatch: orphanRefunds.checkRefundWatch,
   refundTopup: refunds.refundTopup,
   financeLedger: ledger.financeLedger,
   adjustBalance: ledger.adjustBalance,

@@ -212,9 +212,12 @@ async function checkOrderTotals(orderIds, add) {
           p.status === 'paid' && ['order', 'change'].includes(p.purpose) && p.automaticRefundRequired === undefined,
       )
       .reduce((sum, p) => sum + p.amount, 0);
-    const refunded = (refunds.map.get(o._id) || [])
-      .filter((r) => r.status === 'success' && r.purpose !== 'late')
-      .reduce((sum, r) => sum + r.amount, 0);
+    // 评审5 P2-2：结案后微信仍成功的补记（afterCloseOrderAmount）同样计入订单累计退款
+    const refunded = (refunds.map.get(o._id) || []).reduce(
+      (sum, r) =>
+        sum + (r.status === 'success' && r.purpose !== 'late' ? r.amount : 0) + (r.afterCloseOrderAmount || 0),
+      0,
+    );
     if ((o.paidAmount || 0) !== paid) add('order_paid_mismatch', o._id, paid, o.paidAmount || 0);
     if ((o.refundAmount || 0) !== refunded) add('order_refund_mismatch', o._id, refunded, o.refundAmount || 0);
   }
@@ -275,7 +278,8 @@ async function checkCashLedger(range, add) {
     } else {
       const r = refunds.get(l.refundId);
       const a = r && (r.allocations || []).find((x) => x.paymentId === l.paymentId && allocDone(x));
-      if (!r || !a) add('ledger_without_refund', l._id, l.cashDelta);
+      const extra = r && l.refundNo && (r.extraRefunds || []).some((x) => x.refundNo === l.refundNo);
+      if (!r || !(a || extra)) add('ledger_without_refund', l._id, l.cashDelta);
     }
   }
   return { checked: cash.length, truncated };
