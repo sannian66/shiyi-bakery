@@ -169,7 +169,8 @@ test('O5-P2-2 免配送门槛 24 元的跑腿单，退 1 件后只改地址（�
 });
 
 test('O5-P2-2 没退过款时只改地址到更远一档：照常按新地址算配送费差价', async () => {
-  Object.assign(store().settings.shop, { latitude: 30, longitude: 120, deliveryTiers: [{ maxM: 1000, fee: 300 }, { maxM: 5000, fee: 800 }], deliveryMaxM: 5000 });
+  const tiers = [{ maxM: 1000, fee: 300 }, { maxM: 5000, fee: 800 }];
+  Object.assign(store().settings.shop, { latitude: 30, longitude: 120, deliveryTiers: tiers, deliveryMaxM: 5000 });
   store().products.p.delivery = true;
   const o = await paidOrder({ source: 'menu', mode: 'takeout', fulfillment: 'courier', address: courierAddress(), items: [{ productId: 'p', skuId: 's', qty: 1 }] });
   assert.equal(o.shippingFee, 300);
