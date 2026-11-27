@@ -66,7 +66,8 @@ async function createOrderChange(operator, params) {
     const old = await finance.read(tx, 'order_changes', id);
     if (old) { if (old.signature !== signature) bad('同一次改单请求内容不一致'); return old; }
     const p = await previewIn(tx, params); const o = p.o;
-    if (params.quoteToken && params.quoteToken !== p.quoteToken) bad('报价已变化，请重新预览后确认');
+    // 必须带预览报价：店员确认的金额与提交时重算结果一致才生效
+    if (!params.quoteToken || params.quoteToken !== p.quoteToken) bad('报价已变化，请重新预览后确认');
     await finance.ensureLegacyPayment(tx, o);
     await orders.adjustStock(tx, o, p.reservedItems, 'reserve');
     const status = p.difference > 0 ? 'awaiting_payment' : p.difference < 0 ? 'refunding' : 'ready';

@@ -21,7 +21,7 @@
 
 - 订单 `source=menu|group`，一级 `mode=dinein|takeout`，`fulfillment=dinein|pickup|courier|express`。保留旧 `type=dinein|pickup|delivery|mail|group` 读兼容；普通点单不能新建邮寄，历史订单继续处理。
 - 外卖菜单联合自取和跑腿可售商品，结算后端校验当前方式及各SKU可售性。跑腿默认5公里边界含5公里，费用由店主配置；普通超范围提示自取，团购可选已开放邮寄。
-- `checkoutQuote` 返回各方式可用性、原因、完整金额及 `quoteToken`。提交重算，过期或失败不得付款。
+- `checkoutQuote` 返回各方式可用性、原因及完整金额（仅供展示）。`createOrder` 在事务内按当前价格、库存、规则全部重算，不信任客户端金额；后台改单 `createOrderChange` 必须带预览返回的 `quoteToken`，不一致即拒绝。
 - 普通点单按每周北京时间时段及临时暂停开放；团购按每团窗口。团购堂食/自取有领取窗口，过期由店员延长或退款；堂食团购到店先核销再制作。
 - 商品保存SKU库存和每日数量。下单事务扣库存，取消事务返库；团购限量/sold独立于普通SKU。产品和旧SKU归档保留返库依据；改团不能抹掉sold或移除已售品。
 - 订单保存行ID、分类、原单价、优惠分摊、费用规则和库存来源快照。原单价不变，新增品用当前价/团价；改单按原活动规则重算差价。
