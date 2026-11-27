@@ -165,3 +165,38 @@ test('P2-1 fulfillmentWorker 触发器停摆：排队运单不处理，api 心�
   assert.match(page.worker.warning, /fulfillmentWorker|排队/);
   assert.equal((await E.read('shipments', b.shipmentIds[0])).state, 'queued');
 });
+
+// ---------- P3-1 改团领取日后，已付款单的团购取餐号与新领取日的号重复 ----------
+const catalog = E.lib('catalog');
+test('P3-1 团A领取日从D1改到D2后，已付款单保留D1序列的T001；团B在D2领取的新单也拿到T001，同一天两张T001', async () => {
+  const D = 24 * H;
+  const d1 = E.env.clock + D,
+    d2 = E.env.clock + 2 * D;
+  await seedGroup({ fulfillments: ['pickup'], pickupStartAt: d1, pickupEndAt: d1 + 4 * H });
+  const a = await groupOrder('pickup', 1, 'ra');
+  assert.equal(a.pickupNo, 'T001');
+  // 店员把团A的领取时间改到 D2（syncGroupOrderTimes 会把已付款单的 pickupStartAt 同步过去）
+  const g = await E.read('groups', 'g');
+  await catalog.saveGroup({ group: { ...g, _id: 'g', pickupStartAt: d2, pickupEndAt: d2 + 4 * H } });
+  assert.equal((await E.read('orders', a._id)).pickupStartAt, d2);
+  // 团B本来就在 D2 领取
+  await E.put('groups', 'g2', {
+    ...(await E.read('groups', 'g')),
+    title: '团B',
+    pickupStartAt: d2,
+    pickupEndAt: d2 + 4 * H,
+  });
+  const payload = {
+    source: 'group',
+    groupId: 'g2',
+    mode: 'takeout',
+    fulfillment: 'pickup',
+    items: [{ productId: 'p', skuId: 's', qty: 1 }],
+  };
+  const q = await orders.checkoutQuote('alice', payload);
+  const b = await orders.createOrder('alice', { ...payload, quoteToken: q.quoteToken, requestId: 'rb' });
+  await finance.payOrder('alice', { id: b._id });
+  const bo = await E.read('orders', b._id);
+  assert.equal(bo.pickupNo, 'T001');
+  assert.equal((await E.read('orders', a._id)).pickupStartAt, bo.pickupStartAt); // 同一领取日、同一个取餐号
+});
