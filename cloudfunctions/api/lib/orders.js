@@ -281,7 +281,7 @@ async function cancelOrder(openid, { id }) {
 async function confirmReceive(openid, { id }) {
   return txn(async (tx) => {
     const o = await require('./finance').read(tx, 'orders', id); if (!o || o.openid !== openid) bad('订单不存在');
-    if (o.status !== 'shipped' || o.pendingChangeId || o.pendingRefundId) bad('订单状态不支持确认收货');
+    if (o.status !== 'shipped' || o.pendingChangeId || o.pendingRefundId || o.financialLock) bad('订单正在处理退款或修改，请稍后再确认收货');
     await tx.collection('orders').doc(id).update({ data: { status: 'completed', finishedAt: now() } }); return { ok: true };
   });
 }

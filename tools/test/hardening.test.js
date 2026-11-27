@@ -292,3 +292,16 @@ test('退款结果不确定时指数退避，不每轮重复调用微信', async
     } finally { cp.queryRefund = oq; }
   });
 });
+
+test('团购到店单超过领取窗口不能在后台直接完成；店主转交在事务内完成', async () => {
+  mock.__reset();
+  const s = mock.__store(); const t = Date.now();
+  s.users = { boss: { _id: 'boss', role: 'admin', owner: true, createdAt: 1 }, amy: { _id: 'amy', role: 'admin', createdAt: 2 } };
+  s.orders = { g1: { _id: 'g1', openid: 'c', source: 'group', groupId: 'G', mode: 'takeout', fulfillment: 'pickup', status: 'paid', schemaVersion: 3, readyAt: 1, pickupStartAt: t - 7200e3, pickupEndAt: t - 3600e3, items: [] } };
+  const r = await callAs('boss', 'serveOrder', { id: 'g1' });
+  assert.equal(r.ok, false); assert.match(r.msg, /超过约定领取时间/);
+  mock.__store().orders.g1.pickupExtendedUntil = t + 3600e3; // 失败事务回滚会替换内存库，需重新取引用
+  const r2 = await callAs('boss', 'serveOrder', { id: 'g1' }); assert.equal(r2.ok, true, r2.msg);
+  assert.equal((await callAs('boss', 'transferOwner', { id: 'amy' })).ok, true);
+  assert.equal(mock.__store().users.amy.owner, true); assert.equal(mock.__store().users.boss.owner, false);
+});

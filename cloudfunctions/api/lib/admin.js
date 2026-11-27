@@ -150,8 +150,15 @@ async function transferOwner(openid, { id }) {
   const owner = await ownerOf(list);
   if (!owner || owner._id !== openid) bad('只有店主可以操作');
   if (id === openid || !list.some((u) => u._id === id)) bad('只能交给店里的其他店员');
-  await C('users').doc(id).update({ data: { owner: true } });
-  await C('users').doc(openid).update({ data: { owner: false } });
+  // 同一事务内交接：中途失败不会出现两个店主或没有店主
+  await txn(async (tx) => {
+    const me = (await tx.collection('users').doc(openid).get().catch(() => ({}))).data;
+    const to = (await tx.collection('users').doc(id).get().catch(() => ({}))).data;
+    if (!me || !me.owner || me.role !== 'admin') bad('只有店主可以操作');
+    if (!to || to.role !== 'admin') bad('只能交给店里的其他店员');
+    await tx.collection('users').doc(id).update({ data: { owner: true } });
+    await tx.collection('users').doc(openid).update({ data: { owner: false } });
+  });
   return { ok: true };
 }
 async function renameStaff(openid, { nickname }) {
@@ -328,6 +335,12 @@ async function serveOrder({ id }, operator) {
     assertNoFinancialLock(o);
     if (sourceOf(o) === 'group' && fulfillmentOf(o) === 'dinein' && !o.verificationAt) bad('预约堂食请先到店核销');
     if (o.schemaVersion === 3 && fulfillmentOf(o) === 'pickup' && !o.readyAt) bad('请先备好商品再核销取走');
+    // 团购到店单须在领取窗口内（含店员延长）；未核销的单不能绕过窗口直接完成
+    if (sourceOf(o) === 'group' && !o.verificationAt) {
+      const startAt = int(o.pickupStartAt), endAt = int(o.pickupExtendedUntil || o.pickupEndAt);
+      if (startAt && now() < startAt) bad('还没到约定的到店时间');
+      if (endAt && now() > endAt) bad('已经超过约定领取时间，请先延长领取时间或退款');
+    }
     original = o;
     await tx.collection('orders').doc(id).update({ data: { status: 'completed', finishedAt: now(),
       preparationStatus: 'ready', readyAt: o.readyAt || now(), verificationAt: o.verificationAt || now(), verificationBy: o.verificationBy || operator || '' } });
