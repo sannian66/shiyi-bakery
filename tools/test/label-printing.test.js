@@ -14,7 +14,7 @@ const originalNow = Date.now;
 const originalContext = mock.getWXContext;
 let clock;
 const hash = (s) => crypto.createHash('sha256').update(s).digest('hex');
-const put = (collection, id, data) => db.collection(collection).doc(id).set({ data });
+const put = (collection, id, { _id, ...data }) => db.collection(collection).doc(id).set({ data });
 const read = async (collection, id) => (await db.collection(collection).doc(id).get()).data;
 const order = (extra = {}) => ({ orderNo: '261117123456789012', status: 'paid', fulfillment: 'pickup',
   items: [{ name: '海盐黄油卷', skuName: '小份', qty: 3, refundedQty: 1 }, { name: '生吐司', skuName: '原味', qty: 1 }],

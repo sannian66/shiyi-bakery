@@ -14,7 +14,7 @@ const shop = require('../../cloudfunctions/api/shop.config');
 const { C } = require('../../cloudfunctions/api/lib/common');
 const orders = require('../../cloudfunctions/api/lib/orders');
 const finance = require('../../cloudfunctions/api/lib/finance');
-async function put(coll, id, data) { await C(coll).doc(id).set({ data }); }
+async function put(coll, id, data) { const { _id, ...rest } = data; await C(coll).doc(id).set({ data: rest }); }
 async function setup() {
   mock.__reset(); shop.MCH_ID = ''; shop.MOCK_PAY = true;
   await put('users', 'boss', { role: 'admin', owner: true, createdAt: 1 });

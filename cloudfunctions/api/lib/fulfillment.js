@@ -279,7 +279,9 @@ async function createShipmentBatch(openid, { orderIds, carrier, requestId, kind 
   const c = await rawSettings();
   if (!c.version) {
     c.version = 'iv' + hash(JSON.stringify(c)).slice(0, 28);
-    await C('settings').doc(c.version).set({ data: c });
+    // 旧配置文档带只读 _id，写入新版本文档前必须剥掉，否则云数据库拒绝写入
+    const { _id, ...versionData } = c;
+    await C('settings').doc(c.version).set({ data: versionData });
   }
   const orders = await Promise.all(ids.map((id) => getDoc('orders', id)));
   for (const o of orders) {

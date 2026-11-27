@@ -15,7 +15,7 @@ const real = { kuaidi: { ...kuaidi }, dada: { ...dada }, http: { ...http }, now:
 const paymentConfig = { MCH_ID: shop.MCH_ID, MOCK_PAY: shop.MOCK_PAY };
 const db = mock.database();
 let calls, clock;
-const put = async (collection, id, data) => db.collection(collection).doc(id).set({ data });
+const put = async (collection, id, { _id, ...data }) => db.collection(collection).doc(id).set({ data });
 const read = async (collection, id) => (await db.collection(collection).doc(id).get()).data;
 const config = () => ({ version: 'iv_test', kuaidi100: { enabled: true, key: 'test-key', secret: 'test-secret', printerId: 'test-printer', callbackUrl: 'https://example.test/logistics', defaultWeightKg: 1, trackingEnabled: true, sender: { name: '面包店', phone: '13800000000', address: '测试寄件地址' }, carriers: [{ code: 'shunfeng', name: '顺丰速运', partnerId: 'test-partner', partnerKey: 'test-password', tempId: 'test-template' }] }, dada: { enabled: true, appKey: 'test-app', appSecret: 'test-secret', sourceId: 'test-source', shopNo: 'test-shop', callbackUrl: 'https://example.test/logistics', defaultWeightKg: 1, environment: 'sandbox' } });
 const address = () => ({ name: '顾客', phone: '13900000000', province: '测试省', city: '测试市', district: '测试区', detail: '家园1号', lat: 30, lng: 120 });

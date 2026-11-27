@@ -13,7 +13,7 @@ const finance = require('../../cloudfunctions/api/lib/finance');
 const changes = require('../../cloudfunctions/api/lib/changes');
 /** 店员先预览再带报价提交（与后台页面一致） */
 async function submitChange(params) { const preview = await changes.previewOrderChange('boss', params); return changes.createOrderChange('boss', { ...params, quoteToken: preview.quoteToken }); }
-async function put(coll, id, data) { await C(coll).doc(id).set({ data }); }
+async function put(coll, id, data) { const { _id, ...rest } = data; await C(coll).doc(id).set({ data: rest }); }
 async function setup() {
   mock.__reset(); shop.MCH_ID = ''; shop.MOCK_PAY = true;
   await put('users', 'boss', { role: 'admin', owner: true, createdAt: 1 }); await put('users', 'alice', { role: 'customer' });

@@ -72,8 +72,9 @@ function query(name, q = null, ord = [], sk = 0, lim = 100) {
 function docRef(name, id) {
   return {
     async get() { const d = coll(name)[id]; if (!d) throw new Error('document not exists'); return { data: clone(d) }; },
-    async set({ data }) { coll(name)[id] = { _id: id, ...clone(data) }; return {}; },
-    async update({ data }) { const d = coll(name)[id]; if (!d) throw new Error('not exists'); patchDoc(d, data); return { stats: { updated: 1 } }; },
+    // 与真实云数据库一致：写入数据里不能带只读 _id
+    async set({ data }) { if (data && '_id' in data) throw new Error('不能更新_id的值'); coll(name)[id] = { _id: id, ...clone(data) }; return {}; },
+    async update({ data }) { if (data && '_id' in data) throw new Error('不能更新_id的值'); const d = coll(name)[id]; if (!d) throw new Error('not exists'); patchDoc(d, data); return { stats: { updated: 1 } }; },
     async remove() { delete coll(name)[id]; return {}; },
   };
 }
