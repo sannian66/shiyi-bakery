@@ -1,5 +1,5 @@
 // 流水：店主资金流水查询与汇总、余额调整。
-const { C, _, bad, now, txn, cnDayStart, getAllCapped, sumFields, str } = require('../common');
+const { C, _, bad, now, txn, cnDayStart, sumFields, str } = require('../common');
 const pay = require('../pay');
 const { requireOwner } = require('../auth');
 const { DAY_MS, operationId, read } = require('./base');
