@@ -200,3 +200,118 @@ test('P3-1 团A领取日从D1改到D2后，已付款单保留D1序列的T001；�
   assert.equal(bo.pickupNo, 'T001');
   assert.equal((await E.read('orders', a._id)).pickupStartAt, bo.pickupStartAt); // 同一领取日、同一个取餐号
 });
+
+// ---------- P2-2 达达查单白名单不含 7（已过期）与 6：评审5 的“已过期/未知状态”处理在真实接口路径上走不到 ----------
+const http = E.lib('integrations/http');
+const realPost = http.postJSON;
+async function courierOnDada(statusCode) {
+  E.shop.MCH_ID = '1900000000';
+  E.shop.MOCK_PAY = false;
+  await E.put('users', 'staff', { role: 'admin', createdAt: 2 });
+  const dadaCfg = {
+    enabled: true,
+    appKey: 'k',
+    appSecret: 's',
+    sourceId: '1',
+    shopNo: 'shop',
+    environment: 'production',
+    callbackUrl: 'https://x.test/dada',
+    defaultWeightKg: 1,
+  };
+  await E.put('settings', 'iv1', { ...E.integ(), dada: dadaCfg });
+  await E.put('settings', 'integrations', { ...E.integ(), dada: dadaCfg });
+  await E.put('orders', 'c1o', {
+    orderNo: 'c1o',
+    openid: 'c1',
+    schemaVersion: 3,
+    source: 'menu',
+    fulfillment: 'courier',
+    mode: 'takeout',
+    status: 'paid',
+    total: 2000,
+    paidAmount: 2000,
+    shippingFee: 500,
+    items: [{ lineId: 'p:s', productId: 'p', skuId: 's', name: '卷', qty: 1, price: 1500, netAmount: 1500 }],
+    address: E.address,
+    paidAt: E.env.clock,
+    readyAt: E.env.clock,
+    transactionId: 'TX',
+    shipmentId: 'D1',
+    fulfillmentLocked: true,
+    logisticsStatus: 'courier_waiting',
+    mock: false,
+  });
+  await E.put('shipments', 'D1', {
+    batchId: 'B',
+    businessId: 'D1',
+    fulfillment: 'courier',
+    carrier: 'dada',
+    orderIds: ['c1o'],
+    state: 'courier_waiting',
+    submittedAt: E.env.clock - 120e3,
+    quoteId: 'Q',
+    quotedFee: 600,
+    totalShipping: 500,
+    leaseUntil: 0,
+    attempts: 1,
+    integrationVersion: 'iv1',
+    nextCheckAt: 0,
+  });
+  const calls = [];
+  http.postJSON = async (url, data) => {
+    calls.push(url);
+    if (/status\/query/.test(url))
+      return { status: 'success', code: 0, result: { orderId: 'D1', statusCode, actualFee: 6 } };
+    return { status: 'success', code: 0, result: { deduct_fee: 0 } };
+  };
+  return calls;
+}
+test('P2-2 达达真实查单返回 7（已过期）：被当“状态无法识别”的查单失败，只按退避重试，不记运单异常、首页不告警', async () => {
+  try {
+    await courierOnDada(7);
+    await fulfillment.maintenance({ budgetMs: 45e3 });
+    const s = await E.read('shipments', 'D1');
+    assert.equal(s.state, 'courier_waiting'); // 评审5 预期是 exception
+    assert.match(s.error, /无法识别/);
+    assert.equal(s.pollFailures, 1); // 进入查单失败退避（最长30分钟），永远到不了 applyUnknownDadaStatus
+    assert.ok(!(await E.read('orders', 'c1o')).logisticsExceptionAt);
+    assert.equal((await fulfillment.transportExceptionAlert()).transportException, 0);
+    // 再跑几轮也一样：顾客的跑腿单停在“等待骑手”，没人知道平台早已作废
+    for (let i = 0; i < 5; i++) {
+      E.env.clock += 31 * 60e3;
+      await fulfillment.maintenance({ budgetMs: 45e3 });
+    }
+    assert.equal((await E.read('shipments', 'D1')).state, 'courier_waiting');
+    assert.equal((await fulfillment.transportExceptionAlert()).transportException, 0);
+  } finally {
+    http.postJSON = realPost;
+  }
+});
+test('P2-2 已过期（7）的跑腿单店员点取消：查单抛“无法识别”，运单卡进“取消待确认”，只能店主人工确认', async () => {
+  try {
+    await courierOnDada(7);
+    await assert.rejects(fulfillment.cancelShipment('staff', { id: 'D1' }), /无法识别/);
+    const s = await E.read('shipments', 'D1');
+    assert.equal(s.state, 'cancellation_check');
+    const o = await E.read('orders', 'c1o');
+    assert.equal(o.shipmentId, 'D1'); // 订单仍锁定，不能重新发单
+    await assert.rejects(fulfillment.confirmShipmentCancellation('staff', { id: 'D1', reason: 'x' })); // 店员无权
+  } finally {
+    http.postJSON = realPost;
+  }
+});
+test('P2-2 达达未在白名单的其它状态码（如 6、42）同样在查单层被拒，评审5 的未知码告警/errors 也走不到', async () => {
+  for (const code of [6, 42]) {
+    await E.reset();
+    try {
+      await courierOnDada(code);
+      await fulfillment.maintenance({ budgetMs: 45e3 });
+      const s = await E.read('shipments', 'D1');
+      assert.equal(s.state, 'courier_waiting');
+      assert.equal(s.pollFailures, 1);
+      assert.equal(E.all('errors').filter((r) => r.scope === 'dada-status').length, 0);
+    } finally {
+      http.postJSON = realPost;
+    }
+  }
+});
