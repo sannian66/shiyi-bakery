@@ -225,9 +225,14 @@ async function verificationQrcode(openid, { id }) {
     });
   }
   if (String(code).length > 28) bad('核销码过长，请联系店铺');
+  // 同一核销码只生成一次小程序码并缓存，避免反复请求消耗接口配额和云存储
+  const latest = await getDoc('orders', id);
+  if (latest && latest.verificationQrFile && latest.verificationQrFor === code) return { fileID: latest.verificationQrFile, code, orderId: id };
   const r = await cloud.openapi.wxacode.getUnlimited({ scene: 'v=' + code, page: 'pages/order/order', checkPath: false, envVersion: shop.QRCODE_ENV, width: 600, lineColor: { r: 47, g: 42, b: 38 } });
   if (!r.buffer) bad('生成核销码失败，请确认小程序已发布');
-  const up = await cloud.uploadFile({ cloudPath: 'qrcodes/verify-' + id + '-' + crypto.randomBytes(3).toString('hex') + '.png', fileContent: r.buffer });
+  const tag = crypto.createHash('sha256').update(String(code)).digest('hex').slice(0, 12);
+  const up = await cloud.uploadFile({ cloudPath: 'qrcodes/verify-' + id + '-' + tag + '.png', fileContent: r.buffer });
+  await C('orders').doc(id).update({ data: { verificationQrFile: up.fileID, verificationQrFor: code } });
   return { fileID: up.fileID, code, orderId: id };
 }
 async function extendPickup(openid, { id, until }) {

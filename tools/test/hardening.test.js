@@ -199,3 +199,32 @@ test('编辑商品按打开时库存差值保存，不覆盖期间卖出的数�
   await catalog.restock();
   assert.equal(s.products.p1.skus[0].stock, 8);
 });
+
+test('核销小程序码同一码只生成上传一次', async () => {
+  mock.__reset();
+  mock.__store().orders = { v1: { _id: 'v1', openid: 'c', status: 'paid', source: 'menu', mode: 'takeout', fulfillment: 'pickup', verificationCode: 'abc123', items: [] } };
+  let uploads = 0; const orig = mock.uploadFile;
+  mock.uploadFile = async (x) => { uploads++; return orig(x); };
+  try {
+    const a = await fulfillment.verificationQrcode('c', { id: 'v1' });
+    const b = await fulfillment.verificationQrcode('c', { id: 'v1' });
+    assert.equal(a.fileID, b.fileID); assert.equal(uploads, 1);
+  } finally { mock.uploadFile = orig; }
+});
+
+test('付款回调金额不一致：留档并在后台首页提示资金异常，同时让微信重试', async () => {
+  mock.__reset();
+  const s = mock.__store();
+  s.users = { boss: { _id: 'boss', role: 'admin', owner: true, createdAt: 1 } };
+  s.orders = { m1: { _id: 'm1', orderNo: 'm1', openid: 'c', status: 'unpaid', currentPaymentId: 'm1', total: 500, items: [] } };
+  s.payments = { m1: { _id: 'm1', paymentNo: 'm1', openid: 'c', amount: 500, method: 'wechat', status: 'unpaid', environment: 'live', purpose: 'order', orderId: 'm1' } };
+  mock.__state.paidOrders.add('m1'); mock.__state.paidAmounts.set('m1', 1);
+  await withLivePay(async () => {
+    const r = await callAs('', '__payNotify', { orderNo: 'm1' });
+    assert.equal(r.ok, false);
+    assert.equal(s.payment_alerts.Am1.resolved, false);
+    assert.equal(s.orders.m1.status, 'unpaid');
+    const d = await callAs('boss', 'dashboard');
+    assert.equal(d.data.financeAlerts, 1);
+  });
+});

@@ -7,7 +7,7 @@ const C = (name) => db.collection(name);
 
 const COLLECTIONS = ['users', 'categories', 'products', 'tables', 'groups', 'orders', 'settings', 'counters',
   'payments', 'refunds', 'ledger', 'topups', 'order_changes', 'verifications', 'shipments', 'shipment_batches', 'integration_events', 'shipping_refund_batches',
-  'label_printer_pairs', 'label_printers', 'label_print_jobs'];
+  'label_printer_pairs', 'label_printers', 'label_print_jobs', 'payment_alerts'];
 
 class BizError extends Error {
   constructor(msg, code = 400) { super(msg); this.code = code; }

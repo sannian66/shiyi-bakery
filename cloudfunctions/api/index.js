@@ -175,7 +175,14 @@ exports.main = async (event, context) => {
   // 支付回调转发（来自 payNotify 云函数，云函数互调时没有 OPENID）
   if (event && event.action === '__payNotify') {
     if (openid) return { ok: false, msg: 'forbidden' };
-    return orders.verifyAndMarkPaid(String(event.orderNo || ''));
+    const orderNo = String(event.orderNo || '').slice(0, 64);
+    try { return await orders.verifyAndMarkPaid(orderNo); }
+    catch (e) {
+      // 金额/付款人不一致或入账失败：留档供店主在后台首页看到，同时让微信重试
+      console.error('payNotify', orderNo, e && e.message);
+      try { await ensureCollections(); await C('payment_alerts').doc('A' + orderNo).set({ data: { paymentNo: orderNo, msg: String(e && e.message || e).slice(0, 200), at: now(), resolved: false } }); } catch (_) {}
+      return { ok: false, msg: 'retry' };
+    }
   }
   if (event && ['__logisticsNotify', '__fulfillmentWorker'].includes(event.action)) {
     if (openid) return { ok: false, code: 403, msg: '仅允许云端回调' };
