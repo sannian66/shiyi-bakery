@@ -51,6 +51,8 @@ Page({
       capsuleInset: capsule && capsule.left > 0 && windowWidth ? windowWidth - capsule.left + 12 : 100,
       ...this.datePatch(),
     });
+    // 冷启动登录重试成功后刷新店铺状态（评审6-UI P3-3）：门状态、电话地址不再错到切走再回来
+    if (typeof app.onLogin === 'function') this.stopLoginWatch = app.onLogin(() => this.onLoginDone());
     // 先用上次的首页内容渲染（评审3-UI P2-4）：特色商品和开团不再晚到后把两扇门推下去；随后静默刷新
     const cached = wx.getStorageSync(HOME_CACHE);
     if (cached && typeof cached === 'object') {
@@ -85,6 +87,13 @@ Page({
   },
   onUnload() {
     this.onHide();
+    if (this.stopLoginWatch) this.stopLoginWatch();
+  },
+  onLoginDone() {
+    if (!this.visible) return; // 不在前台：下次 onShow 会读最新设置
+    const s = app.globalData.settings;
+    this.setData({ settings: s, ...this.doorsPatch(s, true) });
+    if (this.data.homeError) this.load();
   },
   stopTimer() {
     clearInterval(this.timer);

@@ -380,3 +380,160 @@ test('P3-2 首页店铺小票：没设定位时地址行不是按钮；有定位
   assert.equal(geo.attrs['hover-class'], 'tap-hover');
   assert.match(wxml.text(geo), /导航 ›$/);
 });
+
+// ───────────── P3-3 ─────────────
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const MP = path.resolve(__dirname, '../../miniprogram');
+/** 在 vm 里加载真实 app.js：前 fails 次登录回“网络超时”，之后正常；定时器手动触发 */
+function loadApp(fails = 1) {
+  const timers = [];
+  let calls = 0;
+  const wx = {
+    cloud: {
+      init() {},
+      callFunction: () =>
+        ++calls <= fails
+          ? Promise.reject(new Error('timeout'))
+          : Promise.resolve({
+              result: { ok: true, data: { isAdmin: true, mockPay: true, settings: { temporarilyClosed: true } } },
+            }),
+    },
+    showToast() {},
+    hideLoading() {},
+    getAppBaseInfo: () => ({ SDKVersion: '3.7.9' }),
+    loadFontFace: () => {},
+    onNeedPrivacyAuthorization() {},
+  };
+  let def = null;
+  const ctx = vm.createContext({
+    wx,
+    console: { ...console, error() {}, warn() {} },
+    App: (d) => (def = d),
+    setTimeout: (fn, ms) => timers.push({ fn, ms }) && timers.length,
+    clearTimeout() {},
+    Promise,
+    Date,
+    Math,
+    JSON,
+    Object,
+    Array,
+    String,
+    Number,
+    Error,
+    RegExp,
+    encodeURIComponent,
+    decodeURIComponent,
+  });
+  const cache = {};
+  const load = (file) => {
+    if (cache[file]) return cache[file].exports;
+    const mod = (cache[file] = { exports: {} });
+    const fn = vm.runInContext('(function(require,module,exports){' + fs.readFileSync(file, 'utf8') + '\n})', ctx);
+    fn((n) => load(path.resolve(path.dirname(file), n) + (n.endsWith('.js') ? '' : '.js')), mod, mod.exports);
+    return mod.exports;
+  };
+  load(path.join(MP, 'app.js'));
+  def.globalData = JSON.parse(JSON.stringify(def.globalData));
+  def.loginListeners = [];
+  return { app: def, timers, calls: () => calls };
+}
+const tick = async () => {
+  for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
+};
+
+test('P3-3 重试排队期间 ensureLogin 等下一次登录结果，不再立即以“未登录”结束；成功时通知订阅者', async () => {
+  const { app, timers, calls } = loadApp(1);
+  const heard = [];
+  const stop = app.onLogin((r) => heard.push(r.mockPay));
+  app.onLaunch();
+  await tick();
+  assert.equal(calls(), 1);
+  assert.equal(timers.length, 1, '已排 1 秒后的自动重试');
+  let got = 'pending';
+  app.ensureLogin().then((v) => (got = v));
+  let got2 = 'pending';
+  app.ensureLogin().then((v) => (got2 = v));
+  await tick();
+  assert.equal(got, 'pending', '不再立即返回已失败的那次');
+  timers[0].fn();
+  await tick();
+  assert.equal(got && got.mockPay, true, '拿到重试成功的结果');
+  assert.equal(got2 && got2.mockPay, true, '同一窗口里多个页面都等到结果');
+  assert.equal(app.globalData.mockPay, true);
+  assert.deepEqual(heard, [true], '登录成功广播一次');
+  stop();
+  assert.equal(app.loginListeners.length, 0, '可取消订阅');
+  assert.equal(await app.ensureLogin(), got, '已登录直接返回');
+});
+
+test('P3-3 排队的那次重试也失败：等待方得到 null（不会一直挂着），之后成功仍会广播', async () => {
+  const { app, timers } = loadApp(2);
+  const heard = [];
+  app.onLogin(() => heard.push(1));
+  app.onLaunch();
+  await tick();
+  let got = 'pending';
+  app.ensureLogin().then((v) => (got = v));
+  timers[0].fn();
+  await tick();
+  assert.equal(got, null);
+  assert.equal(timers.length, 2, '继续排下一次重试');
+  timers[1].fn();
+  await tick();
+  assert.deepEqual(heard, [1]);
+});
+
+function fakeLogin(h) {
+  const listeners = [];
+  h.app.onLogin = (cb) => {
+    listeners.push(cb);
+    return () => listeners.splice(listeners.indexOf(cb), 1);
+  };
+  return {
+    listeners,
+    succeed(patch) {
+      Object.assign(h.app.globalData, patch);
+      listeners.slice().forEach((cb) => cb({}));
+    },
+  };
+}
+
+test('P3-3 首页：先以“未登录”渲染，登录重试成功后门状态立即按最新设置更新；卸载后不再订阅', async () => {
+  const h = harness();
+  const login = fakeLogin(h);
+  h.app.globalData.settings = null;
+  h.app.ensureLogin = () => Promise.resolve(null);
+  h.api(async () => ({ groups: [], featured: [], heroProducts: [] }));
+  const p = h.page('pages/index/index');
+  p.onLoad();
+  await p.onShow();
+  assert.equal(p.data.doors.dinein.open, true);
+  login.succeed({ settings: { temporarilyClosed: true, pauseReason: '今天卖完了' } });
+  await h.advance(10);
+  assert.deepEqual([p.data.doors.dinein.open, p.data.doors.takeout.open], [false, false], '两扇门显示暂停');
+  p.onUnload();
+  assert.equal(login.listeners.length, 0);
+});
+
+test('P3-3 “我的”与测试模式横幅：登录重试成功后显示店员入口与“测试模式”', async () => {
+  const h = harness();
+  const login = fakeLogin(h);
+  Object.assign(h.app.globalData, { isAdmin: false, mockPay: false, settings: null });
+  h.app.ensureLogin = () => Promise.resolve(null);
+  const mine = h.page('pages/mine/mine');
+  mine.onLoad({});
+  await mine.onShow();
+  assert.equal(mine.data.isAdmin, false);
+  const banner = h.page('components/mock-banner/mock-banner');
+  banner.lifetimes.attached.call(banner);
+  assert.equal(banner.data.show, false);
+  login.succeed({ isAdmin: true, mockPay: true, settings: { address: '某路1号' } });
+  assert.equal(mine.data.isAdmin, true);
+  assert.equal(mine.data.settings.address, '某路1号');
+  assert.equal(banner.data.show, true, '测试模式横幅出现');
+  banner.lifetimes.detached.call(banner);
+  mine.onUnload();
+  assert.equal(login.listeners.length, 0);
+});

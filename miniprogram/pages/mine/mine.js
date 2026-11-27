@@ -19,6 +19,14 @@ Page({
   // 店主分享的店员邀请卡片带 ?join=1（RU26）：直接打开店员入口，隐藏手势保留
   onLoad(q) {
     if (q && q.join === '1') this.setData({ joinOpen: true });
+    // 冷启动登录重试成功后刷新店员入口与店铺信息（评审6-UI P3-3）
+    if (typeof app.onLogin === 'function')
+      this.stopLoginWatch = app.onLogin(() =>
+        this.setData({ isAdmin: app.globalData.isAdmin, settings: app.globalData.settings }),
+      );
+  },
+  onUnload() {
+    if (this.stopLoginWatch) this.stopLoginWatch();
   },
 
   async onShow() {

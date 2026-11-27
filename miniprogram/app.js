@@ -35,6 +35,19 @@ App({
 
   loggedIn: false,
   loginRetry: 0,
+  loginListeners: [],
+
+  /**
+   * 登录成功时通知（评审6-UI P3-3）：冷启动登录失败、后台重试成功后，已经显示的页面与测试模式横幅据此刷新。
+   * 返回取消订阅函数；页面/组件卸载时调用。
+   */
+  onLogin(cb) {
+    if (typeof cb === 'function') this.loginListeners = this.loginListeners.concat(cb);
+    return () => this.offLogin(cb);
+  },
+  offLogin(cb) {
+    this.loginListeners = this.loginListeners.filter((x) => x !== cb);
+  },
 
   // 已在后台运行时再次扫桌码，也能拿到桌号
   onShow(opts) {
@@ -66,6 +79,13 @@ App({
       this.loggedIn = true;
       this.loginRetry = 0;
       clearTimeout(this.loginTimer);
+      this.loginListeners.forEach((cb) => {
+        try {
+          cb(r);
+        } catch (e) {
+          console.error('onLogin', e);
+        }
+      });
       return r;
     } catch (e) {
       this.scheduleLoginRetry();
@@ -79,13 +99,21 @@ App({
     this.loginTimer = setTimeout(() => {
       this.loginTimer = null;
       this.loginRetry += 1;
-      this.startLogin();
+      const next = this.startLogin();
+      const waiting = this.nextLoginResolve;
+      this.nextLogin = this.nextLoginResolve = null;
+      if (waiting) next.then(waiting, () => waiting(null));
     }, delays[this.loginRetry]);
   },
 
-  /** 页面 onShow 用：已登录直接返回；之前失败且重试已用完，就再试一次 */
+  /**
+   * 页面 onShow 用：已登录或正在登录返回这次登录；之前失败且重试已用完，就再试一次。
+   * 评审6-UI P3-3：自动重试排队期间不再返回上一次已失败的结果，而是等排队的那次重试有结果再返回。
+   */
   ensureLogin() {
-    if (this.loggedIn || this.loginTimer || this.loginInFlight) return this.ready;
+    if (this.loggedIn || this.loginInFlight) return this.ready;
+    if (this.loginTimer)
+      return this.nextLogin || (this.nextLogin = new Promise((resolve) => (this.nextLoginResolve = resolve)));
     this.loginRetry = 0;
     return this.startLogin();
   },

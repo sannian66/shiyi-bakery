@@ -5,6 +5,12 @@ Component({
   lifetimes: {
     attached() {
       this.refresh();
+      // 冷启动登录失败、重试成功后才知道是测试环境：登录成功时再刷新一次（评审6-UI P3-3）
+      const app = getApp();
+      if (app && typeof app.onLogin === 'function') this.stopLoginWatch = app.onLogin(() => this.refresh());
+    },
+    detached() {
+      if (this.stopLoginWatch) this.stopLoginWatch();
     },
   },
   pageLifetimes: {
