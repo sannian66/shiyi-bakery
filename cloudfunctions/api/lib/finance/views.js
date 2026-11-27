@@ -13,7 +13,22 @@ function publicPayment(p) {
     refundedAmount: p.refundedAmount || 0,
   };
 }
-// 顾客侧只返回白名单字段，不带店员/店主 openid（operator 等）。
+// 评审6-sec P3-1：店主填写的结案说明、调整原因只存流水 internalNote（店主资金页 financeLedger 显示），
+// 顾客侧流水 note 用固定文案；旧数据的 note 可能含店主原文，按类型一律换成固定文案。
+const CUSTOMER_NOTE = Object.freeze({
+  adjustment: '余额调整',
+  payment_resolution: '付款已核实',
+  offline_refund: '线下已退款',
+  late_resolution: '付款已核实入账',
+});
+function publicLedgerNote(r) {
+  if (r.type === 'adjustment') return CUSTOMER_NOTE.adjustment;
+  if (r.type === 'payment_resolution') return CUSTOMER_NOTE.payment_resolution;
+  if (r.offline) return CUSTOMER_NOTE.offline_refund;
+  if (/^店主结案/.test(r.note || '')) return CUSTOMER_NOTE.late_resolution;
+  return r.note || '';
+}
+// 顾客侧只返回白名单字段，不带店员/店主 openid（operator 等）与 internalNote。
 function publicLedgerRow(r) {
   return {
     _id: r._id,
@@ -21,7 +36,7 @@ function publicLedgerRow(r) {
     amount: r.amount || 0,
     walletDelta: r.walletDelta || 0,
     balanceDelta: r.balanceDelta || r.walletDelta || 0,
-    note: r.note || '',
+    note: publicLedgerNote(r),
     createdAt: r.createdAt,
     orderId: r.orderId || '',
     topupId: r.topupId || '',
@@ -97,4 +112,4 @@ async function orderFinance(o) {
   };
 }
 
-module.exports = { publicPayment, publicLedgerRow, publicRefund, publicTopup, orderFinance };
+module.exports = { CUSTOMER_NOTE, publicPayment, publicLedgerRow, publicRefund, publicTopup, orderFinance };

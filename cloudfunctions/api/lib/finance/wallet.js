@@ -111,7 +111,7 @@ async function consumeWallet(tx, u, amount, { includeLegacy = false } = {}) {
   return [...merged].map(([topupId, amount]) => ({ topupId, amount, mock: pay.isMock() }));
 }
 /** RM9：晚到付款按付款方式记账：微信记现金流（模拟单为 0），余额付款记余额扣减；mock 取付款记录自身。 */
-function latePaymentLedger(tx, p, transactionId, note) {
+function latePaymentLedger(tx, p, transactionId, note, internalNote) {
   const wechat = (p.method || 'wechat') === 'wechat';
   return ledger(tx, 'late-payment-' + p._id, {
     type: wechat ? 'payment' : 'balance_consume',
@@ -124,6 +124,7 @@ function latePaymentLedger(tx, p, transactionId, note) {
     cashDelta: wechat && transactionId !== 'MOCK' && !p.mock ? p.amount : 0,
     walletDelta: wechat ? 0 : -p.amount,
     note,
+    ...(internalNote ? { internalNote } : {}),
   });
 }
 async function restoreWallet(tx, payment, amount) {

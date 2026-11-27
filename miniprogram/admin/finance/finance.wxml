@@ -114,6 +114,7 @@
         <text>¥{{f.money(item.amount)}}</text>
       </view>
       <view class="small muted">{{item.timeText}} {{item.note}}</view>
+      <view wx:if="{{item.internalNote}}" class="small muted break-all">店主说明（顾客看不到）：{{item.internalNote}}</view>
       <view wx:if="{{item.walletDelta}}" class="small">余额变动 {{item.walletText}}</view>
       <view wx:if="{{item.orderId}}" class="small muted break-all" data-v="{{item.orderId}}" bindtap="copy" hover-class="tap-dim" aria-role="button" aria-label="订单号{{item.orderId}}，点按复制">订单 {{item.orderId}}（点按复制）</view>
     </view>

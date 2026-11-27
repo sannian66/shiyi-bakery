@@ -244,7 +244,9 @@ test('P2-3 付款人不一致：列表可见；店员不能结案；店主「确
   assert.equal(store().payments[o._id].resolvedBy, 'boss');
   assert.equal(cashOf(o._id), 1200, '入账现金流一次');
   assert.ok(
-    ledgerOf(o._id).some((l) => l.type === 'payment_resolution' && /家人代付/.test(l.note) && l.operator === 'boss'),
+    ledgerOf(o._id).some(
+      (l) => l.type === 'payment_resolution' && /家人代付/.test(l.internalNote) && l.operator === 'boss',
+    ),
   );
   assert.equal((await finance.fundsAlerts()).verifyErrors, 0);
   assert.deepEqual((await issues().paymentIssues('boss')).issues, []);

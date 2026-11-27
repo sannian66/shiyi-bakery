@@ -146,7 +146,8 @@ test('M7：顾客侧钱包流水、订单退款记录和订单详情不返回店
   const w = await finance.wallet('alice');
   assert.equal(w.ledger.length, 1);
   assert.equal(w.ledger[0].walletDelta, 5000);
-  assert.equal(w.ledger[0].note, '补偿');
+  assert.equal(w.ledger[0].note, '余额调整', '评审6-sec P3-1：调整原因不给顾客');
+  assert.ok(!JSON.stringify(w).includes('补偿'));
   assert.ok(!JSON.stringify(w).includes('boss'));
   const o = await pickup(2);
   await finance.payOrder('alice', { id: o._id });

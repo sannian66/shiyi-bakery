@@ -18,6 +18,7 @@ const {
 } = require('./base');
 const { changeConsumption, ledger, restoreWallet, saveUser, userIn } = require('./wallet');
 const { bookWechatSuccess, watchPatch } = require('./orphan-refunds');
+const { CUSTOMER_NOTE } = require('./views');
 async function reserveRefund(tx, spec) {
   const old = await read(tx, 'refunds', spec.id);
   if (old) {
@@ -120,9 +121,10 @@ async function completeAllocation(refundId, index, offline, wx) {
       amount: a.amount,
       cashDelta: live ? -a.amount : 0,
       walletDelta: a.method === 'balance' ? a.amount : 0,
-      ...(offline ? { offline: true, operator: offline.operator } : {}),
+      // 评审6-sec P3-1：店主结案说明只进 internalNote（店主资金页），顾客流水 note 用固定文案。
+      ...(offline ? { offline: true, operator: offline.operator, internalNote: offline.note } : {}),
       mock: !!p.mock || p.transactionId === 'MOCK',
-      note: offline ? '线下已退：' + offline.note : r.reason || (r.purpose === 'topup' ? '充值本金退款' : '订单退款'),
+      note: offline ? CUSTOMER_NOTE.offline_refund : r.reason || (r.purpose === 'topup' ? '充值本金退款' : '订单退款'),
     });
     return '';
   });

@@ -7,6 +7,7 @@ const { C, _, bad, now, txn, getDoc, str } = require('./common');
 const pay = require('./pay');
 const finance = require('./finance');
 const { lateRefundNo } = require('./finance/base');
+const { CUSTOMER_NOTE } = require('./finance/views');
 const { requireOwner } = require('./auth');
 const orders = () => require('./orders');
 const changes = () => require('./changes');
@@ -81,7 +82,9 @@ async function recordResolution(p, { operator, note, resolution, state }) {
       operator,
       mock: false,
       ...(Number.isSafeInteger(p.wxAmount) ? { wxAmount: p.wxAmount } : {}),
-      note:
+      // 评审6-sec P3-1：结案方式、微信状态、金额差异与店主说明都是内部信息，只进 internalNote；顾客流水只见固定文案。
+      note: CUSTOMER_NOTE.payment_resolution,
+      internalNote:
         LABELS[resolution] +
         (state ? '（微信 ' + state + '）' : '') +
         amountNote(p.amount, Number.isSafeInteger(p.wxAmount) ? p.wxAmount : null) +
@@ -146,6 +149,7 @@ async function markLate(p, q, { resolution, note }) {
       tx,
       { ...cur, ...data, amount: wxAmount === null ? cur.amount : wxAmount },
       data.transactionId,
+      CUSTOMER_NOTE.late_resolution,
       '店主结案：' + LABELS[resolution] + amountNote(cur.amount, wxAmount) + '（' + note.slice(0, 60) + '）',
     );
     return { ...cur, ...data };

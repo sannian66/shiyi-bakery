@@ -276,7 +276,8 @@ for (const [label, wx] of [
         .sort((x, y) => x - y);
       assert.deepEqual(cash, [-wx, wx], '现金流水按微信实收进出');
       const res = Object.values(store().ledger).find((l) => l.type === 'payment_resolution' && l.paymentId === b._id);
-      assert.match(res.note, /本地记录 12\.00 元，微信实收 \d+\.00 元/);
+      assert.match(res.internalNote, /本地记录 12\.00 元，微信实收 \d+\.00 元/); // 评审6-sec P3-1：金额差异说明只给店主
+      assert.equal(res.note, '付款已核实');
       assert.equal(res.wxAmount, wx);
       assert.ok(!mock.__state.payCalls.some((c) => c.refund), '线下已处理不向微信退款');
       const recon = await finance.fundsReconcile('boss', { day: Date.now() });

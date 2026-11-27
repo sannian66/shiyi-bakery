@@ -4,6 +4,7 @@ const pay = require('../pay');
 const { requireOwner } = require('../auth');
 const { DAY_MS, operationId, read } = require('./base');
 const { consumeWallet, ledger, memberSummary, saveUser, userIn } = require('./wallet');
+const { CUSTOMER_NOTE } = require('./views');
 const LEDGER_PAGE = 50;
 const LEDGER_MAX_DAYS = 93;
 /** 汇总现金流/余额/商品净销售：生产走聚合一次算出；不支持聚合时分页累加至多 READ_CAP 条并返回 truncated（common.sumFields）。 */
@@ -97,7 +98,9 @@ async function adjustBalance(operator, { openid, delta, reason, requestId }) {
       operator,
       amount: Math.abs(delta),
       walletDelta: delta,
-      note: str(reason, 200),
+      // 评审6-sec P3-1：调整原因是店主内部填写，只进 internalNote；顾客钱包流水显示固定文案。
+      note: CUSTOMER_NOTE.adjustment,
+      internalNote: str(reason, 200),
     });
     return { ok: true };
   });
