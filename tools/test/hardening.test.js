@@ -389,3 +389,21 @@ test('测试选桌仅店员可用；顾客余额明细不含操作店员标识',
   const w = await callAs('cust', 'wallet');
   assert.equal(w.ok, true); assert.equal('operator' in w.data.ledger[0], false);
 });
+
+test('补货后退前一天未制作的单：不把库存加回当天；补货前当天下的单不受影响', async () => {
+  mock.__reset();
+  const s = mock.__store();
+  s.users = { boss: { _id: 'boss', role: 'admin', owner: true, createdAt: 1 } };
+  s.products = { p: { _id: 'p', name: '面包', onSale: true, skus: [{ id: 's', name: '默认', price: 300, stock: 1, dailyStock: 10 }] } };
+  const order = (id, createdAt) => ({ _id: id, orderNo: id, openid: 'c', source: 'menu', mode: 'takeout', fulfillment: 'pickup', status: 'paid', schemaVersion: 3, createdAt, total: 300, goodsAmount: 300, paidAmount: 300, refundAmount: 0, shippingFee: 0, paymentIds: [id], preparationStatus: 'queued', mock: true,
+    items: [{ lineId: 'p:s', productId: 'p', skuId: 's', qty: 1, price: 300, netAmount: 300, inventorySource: 'product' }] });
+  const pay1 = (id) => ({ _id: id, paymentNo: id, openid: 'c', amount: 300, method: 'wechat', status: 'paid', transactionId: 'MOCK', mock: true, purpose: 'order', orderId: id, refundedAmount: 0, reservedRefundAmount: 0 });
+  s.orders = { y1: order('y1', Date.now() - 86400e3) }; s.payments = { y1: pay1('y1') };
+  await catalog.restock();
+  assert.equal(mock.__store().products.p.skus[0].stock, 10);
+  await finance.refundOrder('boss', { id: 'y1', requestId: 'a' });
+  assert.equal(mock.__store().products.p.skus[0].stock, 10, '昨天的单退款不加回今天');
+  const st = mock.__store(); st.orders.t1 = order('t1', Date.now() + 1000); st.payments.t1 = pay1('t1');
+  await finance.refundOrder('boss', { id: 't1', requestId: 'b' });
+  assert.equal(mock.__store().products.p.skus[0].stock, 11, '补货后下的单退款正常返库');
+});

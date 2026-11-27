@@ -145,7 +145,9 @@ async function restock() {
     if (!cur) return 0;
     const next = cur.skus.map((s) => (!s.archived && s.dailyStock != null ? { ...s, stock: Math.max(0, s.dailyStock - (reserved.get(p._id + '|' + s.id) || 0)) } : s));
     // 库存本来就是满的就不用写了
-    if (next.some((s, i) => s.stock !== cur.skus[i].stock)) await tx.collection('products').doc(p._id).update({ data: { skus: next, updatedAt: now() } });
+    // restockedAt：退款返库以此判断——补货前下的单退款时不再把库存加回当天
+    const stamped = next.map((s) => (!s.archived && s.dailyStock != null ? { ...s, restockedAt: now() } : s));
+    await tx.collection('products').doc(p._id).update({ data: { skus: stamped, updatedAt: now() } });
     return next.filter((s) => !s.archived && s.dailyStock != null).length;
   });
   // 云函数有运行时长限制，所以同时处理，每批 10 个

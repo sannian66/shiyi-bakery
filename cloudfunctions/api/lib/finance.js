@@ -479,6 +479,17 @@ function logisticsCatchUp(o) {
   if (o.logisticsStatus === 'in_transit') return { status: 'shipped', shippedAt: o.shippedAt || now() };
   return {};
 }
+/** 按每日数量补过货的规格：补货前下的单退款不再返库（当天库存已重置为出炉数），避免超出当天出炉量 */
+async function sameDayItems(tx, o, items) {
+  if (require('./orders').orderShape(o).source === 'group') return items;
+  const placedAt = o.createdAt || o.paidAt || 0; const out = [];
+  for (const l of items) {
+    const p = await read(tx, 'products', l.productId); const sku = p && (p.skus || []).find((x) => x.id === l.skuId);
+    if (sku && sku.dailyStock != null && sku.restockedAt && sku.restockedAt > placedAt) continue;
+    out.push(l);
+  }
+  return out;
+}
 async function finishRefund(refundId) {
   const s = await getSettings();
   await txn(async (tx) => {
@@ -514,7 +525,8 @@ async function finishRefund(refundId) {
         }
         if (r.items.length && !r.requiresReturn && !o.stockReturned && !o.paidAfterCancel) {
           if (await inventoryReturnAvailable(tx, o, r.items)) {
-            await require('./orders').adjustStock(tx, o, r.items, 'return');
+            const back = await sameDayItems(tx, o, r.items);
+            if (back.length) await require('./orders').adjustStock(tx, o, back, 'return');
             await tx.collection('refunds').doc(refundId).update({ data: { stockReturned: true,
               items: r.items.map((l) => ({ ...l, returnedQty: l.qty })) } });
           } else {
