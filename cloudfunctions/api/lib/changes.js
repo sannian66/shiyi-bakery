@@ -46,17 +46,19 @@ async function previewIn(tx, params) {
     if (delta < 0) returnedItems.push({ ...old, qty: -delta });
   }
   const paid = o.paidAmount || o.total;
-  const difference = nextBill.total - (paid - (o.refundAmount || 0));
+  // 已单独退过的运费视为店铺已免收：改单重算运费时扣掉，避免再向顾客收一次，并在生效后保留已退运费记录
+  const shippingWaived = Math.min(o.shippingRefundedAmount || 0, nextBill.shippingFee || 0);
+  const difference = nextBill.total - shippingWaived - (paid - (o.refundAmount || 0));
   const quoteToken = crypto.createHash('sha256').update(JSON.stringify({ version: o.version || 0, nextBill, nextAddress, remark: params.remark === undefined ? o.remark || '' : str(params.remark, 200) })).digest('hex');
   return { quoteToken, o, selection, nextBill, nextAddress, nextRemark: params.remark === undefined ? o.remark || '' : str(params.remark, 200),
-    difference, reservedItems, returnedItems, oldGoodsNet: o.items.reduce((s, l) => s + (l.netAmount === undefined ? l.price * l.qty : l.netAmount) - (l.refundedAmount || 0), 0) };
+    difference, shippingWaived, reservedItems, returnedItems, oldGoodsNet: o.items.reduce((s, l) => s + (l.netAmount === undefined ? l.price * l.qty : l.netAmount) - (l.refundedAmount || 0), 0) };
 }
 async function previewOrderChange(operator, params) {
   await finance.requireAdmin(operator);
   const p = await txn((tx) => previewIn(tx, params));
   return { orderId: params.id, nextItems: p.nextBill.items, nextAddress: p.nextAddress, nextRemark: p.nextRemark,
     total: p.nextBill.total, difference: p.difference, goodsAmount: p.nextBill.goodsAmount, discountAmount: p.nextBill.discountAmount,
-    shippingFee: p.nextBill.shippingFee, discountLabel: p.nextBill.discountLabel, version: p.o.version || 0, quoteToken: p.quoteToken };
+    shippingFee: p.nextBill.shippingFee, shippingWaived: p.shippingWaived, discountLabel: p.nextBill.discountLabel, version: p.o.version || 0, quoteToken: p.quoteToken };
 }
 async function createOrderChange(operator, params) {
   await finance.requireAdmin(operator);
@@ -73,7 +75,7 @@ async function createOrderChange(operator, params) {
     const status = p.difference > 0 ? 'awaiting_payment' : p.difference < 0 ? 'refunding' : 'ready';
     const data = { orderId: o._id, openid: o.openid, operator, signature, oldVersion: o.version || 0, oldItems: o.items,
       oldGoodsNet: p.oldGoodsNet, nextBill: p.nextBill, nextAddress: p.nextAddress, nextRemark: p.nextRemark,
-      reservedItems: p.reservedItems, returnedItems: p.returnedItems, difference: p.difference, status,
+      reservedItems: p.reservedItems, returnedItems: p.returnedItems, difference: p.difference, shippingWaived: p.shippingWaived || 0, status,
       createdAt: now(), expireAt: now() + shop.UNPAID_TIMEOUT_MIN * 60e3 };
     if (p.difference > 0) {
       const paymentId = finance.newId('P'); data.paymentId = paymentId;
@@ -109,8 +111,15 @@ async function commitChange(id) {
     await finance.ledger(tx, 'change-sales-' + id, { type: 'sale_adjustment', openid: o.openid, orderId: o._id,
       changeId: id, mock: !!o.mock, amount: Math.abs(delta), salesDelta: delta, note: '改单更新商品净消费' });
     const data = { ...c.nextBill, address: c.nextAddress, remark: c.nextRemark, pendingChangeId: '', financialLock: false,
-      version: c.oldVersion + 1, shippingRefundedAmount: 0, lastChangeId: id, changedAt: now() };
-    if (!c.nextBill.items.length) { data.status = 'refunded'; data.finishedAt = now(); }
+      version: c.oldVersion + 1, shippingRefundedAmount: c.shippingWaived || 0, lastChangeId: id, changedAt: now() };
+    if (!c.nextBill.items.length) {
+      data.status = 'refunded'; data.finishedAt = now();
+      if (orders.orderShape(o).source === 'group' && !o.joinReleased) { // 与整单退款一致：参团人数减一
+        const g = await finance.read(tx, 'groups', o.groupId);
+        if (g) await tx.collection('groups').doc(g._id).update({ data: { joined: Math.max(0, (g.joined || 0) - 1) } });
+        data.joinReleased = true;
+      }
+    }
     await tx.collection('orders').doc(o._id).update({ data });
     await tx.collection('order_changes').doc(id).update({ data: { status: 'applied', appliedAt: now() } });
     return true;

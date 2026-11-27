@@ -347,3 +347,25 @@ test('资金锁期间物流已在途：退款完成解锁时订单补为已发�
   const o = mock.__store().orders.k1;
   assert.equal(o.status, 'shipped'); assert.equal(o.financialLock, false); assert.ok(o.shippedAt);
 });
+
+const changesLib = require(path.join(API_DIR, 'lib/changes.js'));
+test('单独退过运费的跑腿单改单：不再重复收运费，生效后保留已退运费记录', async () => {
+  mock.__reset();
+  const shop = require(path.join(API_DIR, 'shop.config.js')); shop.MOCK_PAY = true; shop.MCH_ID = '';
+  const s = mock.__store();
+  s.users = { boss: { _id: 'boss', role: 'admin', owner: true, createdAt: 1 } };
+  const policy = { fullReduceTiers: [], shippingFee: 0, freeShippingOver: 0, latitude: 30, longitude: 120, deliveryTiers: [{ maxM: 5000, fee: 800 }], deliveryMaxM: 5000, deliveryFreeOver: 0, groupFreeShipping: false };
+  s.orders = { w1: { _id: 'w1', orderNo: 'w1', openid: 'c', source: 'menu', mode: 'takeout', fulfillment: 'courier', status: 'paid', schemaVersion: 3, version: 1, mock: true, transactionId: 'MOCK',
+    pricingPolicy: policy, address: { name: '顾客', phone: '13800000000', detail: '1号', lat: 30.001, lng: 120.001 }, preparationStatus: 'queued',
+    goodsAmount: 2400, discountAmount: 0, shippingFee: 800, total: 3200, paidAmount: 3200, refundAmount: 800, shippingRefundedAmount: 800, paymentIds: ['w1'],
+    items: [{ lineId: 'p:s', productId: 'p', skuId: 's', name: '面包', qty: 2, price: 1200, goodsAmount: 2400, discountAmount: 0, netAmount: 2400, inventorySource: 'product' }] } };
+  s.payments = { w1: { _id: 'w1', paymentNo: 'w1', openid: 'c', amount: 3200, method: 'wechat', status: 'paid', transactionId: 'MOCK', mock: true, purpose: 'order', orderId: 'w1', refundedAmount: 800, reservedRefundAmount: 0 } };
+  s.products = { p: { _id: 'p', name: '面包', onSale: true, delivery: true, skus: [{ id: 's', name: '默认', price: 1200, stock: 10 }] } };
+  const preview = await changesLib.previewOrderChange('boss', { id: 'w1', remark: '放门口' });
+  assert.equal(preview.difference, 0, '只改备注不应补收已退运费');
+  const c = await changesLib.createOrderChange('boss', { id: 'w1', remark: '放门口', quoteToken: preview.quoteToken, requestId: 'r' });
+  assert.equal(c.difference, 0);
+  const o = mock.__store().orders.w1;
+  assert.equal(o.shippingRefundedAmount, 800, '保留已退运费记录');
+  assert.equal(o.remark, '放门口');
+});
