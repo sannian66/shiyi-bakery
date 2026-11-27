@@ -228,3 +228,14 @@ test('付款回调金额不一致：留档并在后台首页提示资金异常�
     assert.equal(d.data.financeAlerts, 1);
   });
 });
+
+test('后台兜底维护在事务内抢占，同时打开后台只执行一次', async () => {
+  mock.__reset();
+  mock.__store().users = { a: { _id: 'a', role: 'admin', owner: true, createdAt: 1 }, b: { _id: 'b', role: 'admin', createdAt: 2 } };
+  let runs = 0; const orig = orders.expireJob;
+  orders.expireJob = async () => { runs++; return { cancelled: 0 }; };
+  try {
+    await Promise.all([callAs('a', 'dashboard'), callAs('b', 'dashboard'), callAs('a', 'dashboard')]);
+  } finally { orders.expireJob = orig; }
+  assert.equal(runs, 1);
+});

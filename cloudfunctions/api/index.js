@@ -1,6 +1,6 @@
 // 十一的面包 · 业务云函数入口
 // 小程序端统一调用：wx.cloud.callFunction({ name: 'api', data: { action, ...params } })
-const { cloud, C, now, getDoc, ensureCollections, BizError, getSettings } = require('./lib/common');
+const { cloud, C, now, txn, getDoc, ensureCollections, BizError, getSettings } = require('./lib/common');
 const catalog = require('./lib/catalog');
 const orders = require('./lib/orders');
 const admin = require('./lib/admin');
@@ -119,7 +119,13 @@ async function lazyMaintenance() {
   const [beat, last] = await Promise.all([getDoc('counters', 'timer'), getDoc('counters', 'maintenance')]);
   if (beat && beat.at > now() - 10 * 60e3) return;      // 定时触发器在跑，交给它
   if (last && last.at > now() - 2 * 60e3) return;       // 刚做过
-  await C('counters').doc('maintenance').set({ data: { at: now() } });
+  // 事务内抢占：多个店员同时打开后台时只有一个请求执行维护
+  const claimed = await txn(async (tx) => {
+    const cur = (await tx.collection('counters').doc('maintenance').get().catch(() => ({}))).data;
+    if (cur && cur.at > now() - 2 * 60e3) return false;
+    await tx.collection('counters').doc('maintenance').set({ data: { at: now() } }); return true;
+  }).catch(() => false);
+  if (!claimed) return;
   try { await orders.expireJob(); } catch (e) { console.error('lazy expire', e); }
   try { await catalog.autoRestock(); } catch (e) { console.error('lazy restock', e); }
   try { await finance().maintenance(); } catch (e) { console.error('lazy finance', e.message); }
