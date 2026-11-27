@@ -36,6 +36,12 @@
 - 会员按净商品消费升级，退款减消费但保留已获等级。等额充值，整单余额或整单微信，补款单独选择；不用混合抵扣。充值本金退联系店主。
 - `ledger` 追加记录，余额调整必填原因，每日余额对账。充值及余额消费不能重复计营业额；实际微信结算余额在商户平台。
 
+- 2026-11-27 商业加固（均有 `tools/test/hardening.test.js` 回归）：同一顾客最多3张未付款单；微信 `ORDERNOTEXIST` 视为未付款可关单，模拟环境遗留付款单不查微信；超时单按 `expireAt` 排序、失败退避，5次后 `needsReview`；微信失效时间不少于当前+5.5分钟。
+- 已取消返库的订单收到晚到付款：库存够则事务内重新占用并入账（`revivedAfterCancel`），不够按晚到款原路退。临近超时点付款先查单/关单（`orders.expireOrder`）。
+- 退款：微信 `CHANGE` 转人工（分配 `manual`、`needsManual`），店主 `confirmManualRefund` 填说明结案；不确定结果按 `failCount` 指数退避。付款回调核对失败写 `payment_alerts`，核对成功自动消除；后台首页 `financeAlerts` 汇总，店主 `financeAlerts`/`resolvePaymentAlerts` 查看处理。
+- 定时 `timerJob` 45秒、兜底维护8秒时间预算（`common.budget`），改单撤销最先；履约 `maintenance` 只取待推进任务并按35秒预算，跑腿单另行巡检。余额对账有未定项时至多30分钟一次。
+- 商品编辑带 `stockBase` 按差值在事务内保存；补货扣除未付款单及改单待补款暂占。配送任务进行中的订单禁止手动完成；团购到店单后台完成需在领取窗口内。核销小程序码按码缓存。资金锁解锁时按 `logisticsStatus` 补写订单状态。
+
 ## 设计与前端
 
 参考 `docs/参考风格图.jpg`：米白纸底、深棕钢笔线、天空蓝水彩、面包皮色，保留十一的面包名称与手绘风格。
