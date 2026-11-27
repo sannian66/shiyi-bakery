@@ -35,9 +35,17 @@ async function previewIn(tx, params) {
   lines.forEach((l) => { l.lineId = l.productId + ':' + l.skuId + ':v' + nextVersion; });
   let nextAddress = o.address;
   if (['courier', 'express'].includes(selection.fulfillment)) nextAddress = orders.cleanAddress(params.address === undefined ? o.address : params.address, selection.fulfillment);
-  const nextBill = orders.bill(lines, o.pricingPolicy, selection, nextAddress);
+  let nextBill = orders.bill(lines, o.pricingPolicy, selection, nextAddress);
   if (!lines.length) { nextBill.shippingFee = 0; nextBill.total = 0; }
   const before = new Map(o.items.map((l) => [l.productId + '|' + l.skuId, { ...l, qty: l.qty - (l.refundedQty || 0) }]));
+  // 商品和数量都没变（只改地址/备注）：保留原明细和原实付，只按新地址重算运费；
+  // 否则部分退款后剩余商品不够满减门槛，会凭空多出差价
+  const remaining = [...before.values()].filter((l) => l.qty > 0);
+  const itemsUnchanged = lines.length === remaining.length && lines.every((l) => { const b = before.get(l.productId + '|' + l.skuId); return b && b.qty === l.qty; });
+  if (itemsUnchanged && lines.length) {
+    nextBill = { ...nextBill, items: o.items, goodsAmount: o.goodsAmount, discountAmount: o.discountAmount || 0, discountLabel: o.discountLabel || '',
+      promotion: o.promotion || null, total: o.goodsAmount - (o.discountAmount || 0) + nextBill.shippingFee };
+  }
   const after = new Map(lines.map((l) => [l.productId + '|' + l.skuId, l]));
   const reservedItems = [], returnedItems = [];
   for (const key of new Set([...before.keys(), ...after.keys()])) {
@@ -48,10 +56,13 @@ async function previewIn(tx, params) {
   const paid = o.paidAmount || o.total;
   // 已单独退过的运费视为店铺已免收：改单重算运费时扣掉，避免再向顾客收一次，并在生效后保留已退运费记录
   const shippingWaived = Math.min(o.shippingRefundedAmount || 0, nextBill.shippingFee || 0);
-  const difference = nextBill.total - shippingWaived - (paid - (o.refundAmount || 0));
+  const remainingGoodsNet = o.items.reduce((n, l) => n + (l.netAmount === undefined ? l.price * l.qty - (l.discountAmount || 0) : l.netAmount) - (l.refundedAmount || 0), 0);
+  const difference = itemsUnchanged && lines.length
+    ? remainingGoodsNet + nextBill.shippingFee - shippingWaived - (paid - (o.refundAmount || 0))
+    : nextBill.total - shippingWaived - (paid - (o.refundAmount || 0));
   const quoteToken = crypto.createHash('sha256').update(JSON.stringify({ version: o.version || 0, nextBill, nextAddress, remark: params.remark === undefined ? o.remark || '' : str(params.remark, 200) })).digest('hex');
   return { quoteToken, o, selection, nextBill, nextAddress, nextRemark: params.remark === undefined ? o.remark || '' : str(params.remark, 200),
-    difference, shippingWaived, reservedItems, returnedItems, oldGoodsNet: o.items.reduce((s, l) => s + (l.netAmount === undefined ? l.price * l.qty : l.netAmount) - (l.refundedAmount || 0), 0) };
+    difference, shippingWaived, itemsUnchanged: itemsUnchanged && lines.length > 0, reservedItems, returnedItems, oldGoodsNet: o.items.reduce((s, l) => s + (l.netAmount === undefined ? l.price * l.qty : l.netAmount) - (l.refundedAmount || 0), 0) };
 }
 async function previewOrderChange(operator, params) {
   await finance.requireAdmin(operator);
@@ -75,7 +86,7 @@ async function createOrderChange(operator, params) {
     const status = p.difference > 0 ? 'awaiting_payment' : p.difference < 0 ? 'refunding' : 'ready';
     const data = { orderId: o._id, openid: o.openid, operator, signature, oldVersion: o.version || 0, oldItems: o.items,
       oldGoodsNet: p.oldGoodsNet, nextBill: p.nextBill, nextAddress: p.nextAddress, nextRemark: p.nextRemark,
-      reservedItems: p.reservedItems, returnedItems: p.returnedItems, difference: p.difference, shippingWaived: p.shippingWaived || 0, status,
+      reservedItems: p.reservedItems, returnedItems: p.returnedItems, difference: p.difference, shippingWaived: p.shippingWaived || 0, itemsUnchanged: !!p.itemsUnchanged, status,
       createdAt: now(), expireAt: now() + shop.UNPAID_TIMEOUT_MIN * 60e3 };
     if (p.difference > 0) {
       const paymentId = finance.newId('P'); data.paymentId = paymentId;
@@ -108,7 +119,7 @@ async function commitChange(id) {
     // 与退款一致：补货前下的单减少的商品不再返回当天库存，避免超出每日出炉量
     const back = await finance.sameDayItems(tx, o, c.returnedItems || []);
     if (back.length) await orders.adjustStock(tx, o, back, 'return');
-    const delta = c.nextBill.goodsAmount - c.nextBill.discountAmount - c.oldGoodsNet;
+    const delta = c.itemsUnchanged ? 0 : c.nextBill.goodsAmount - c.nextBill.discountAmount - c.oldGoodsNet; // 商品未变不调整净消费
     await finance.changeConsumption(tx, o.openid, delta, settings.memberLevels, !!o.mock);
     await finance.ledger(tx, 'change-sales-' + id, { type: 'sale_adjustment', openid: o.openid, orderId: o._id,
       changeId: id, mock: !!o.mock, amount: Math.abs(delta), salesDelta: delta, note: '改单更新商品净消费' });

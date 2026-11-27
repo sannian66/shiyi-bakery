@@ -460,3 +460,20 @@ test('余额对账按时间预算分段续跑，最终核完并发现差异', as
   assert.equal(r.done, true); assert.equal(r.checked, 251);
   assert.deepEqual(r.differences.map((d) => d.openid), ['u7']);
 });
+
+test('满减单部分退款后只改备注：不产生差价，保留原明细与已退数量', async () => {
+  mock.__reset();
+  const shop = require(path.join(API_DIR, 'shop.config.js')); shop.MOCK_PAY = true; shop.MCH_ID = '';
+  const s = mock.__store();
+  s.users = { boss: { _id: 'boss', role: 'admin', owner: true, createdAt: 1 } };
+  const policy = { fullReduceTiers: [{ over: 2000, off: 400 }], shippingFee: 0, freeShippingOver: 0, latitude: 0, longitude: 0, deliveryTiers: [], deliveryMaxM: 5000, deliveryFreeOver: 0, groupFreeShipping: false };
+  s.products = { p: { _id: 'p', name: '面包', onSale: true, pickup: true, skus: [{ id: 's', name: '默认', price: 1200, stock: 10 }] } };
+  s.orders = { d1: { _id: 'd1', orderNo: 'd1', openid: 'c', source: 'menu', mode: 'takeout', fulfillment: 'pickup', status: 'paid', schemaVersion: 3, version: 1, mock: true, transactionId: 'MOCK', pricingPolicy: policy, preparationStatus: 'queued',
+    goodsAmount: 2400, discountAmount: 400, shippingFee: 0, total: 2000, paidAmount: 2000, refundAmount: 1000, shippingRefundedAmount: 0, paymentIds: ['d1'],
+    items: [{ lineId: 'p:s', productId: 'p', skuId: 's', name: '面包', qty: 2, price: 1200, goodsAmount: 2400, discountAmount: 400, netAmount: 2000, refundedQty: 1, refundedAmount: 1000, inventorySource: 'product' }] } };
+  const preview = await changesLib.previewOrderChange('boss', { id: 'd1', remark: '晚点来拿' });
+  assert.equal(preview.difference, 0);
+  await changesLib.createOrderChange('boss', { id: 'd1', remark: '晚点来拿', quoteToken: preview.quoteToken, requestId: 'x' });
+  const o = mock.__store().orders.d1;
+  assert.equal(o.remark, '晚点来拿'); assert.equal(o.items[0].refundedQty, 1); assert.equal(o.discountAmount, 400); assert.equal(o.status, 'paid');
+});
