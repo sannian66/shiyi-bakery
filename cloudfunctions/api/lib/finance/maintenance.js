@@ -19,6 +19,7 @@ const {
 const { processRefund, refundLatePayment } = require('./refund-engine');
 const { closeWechatPayment, markPaymentPaid } = require('./payments');
 const { processShippingRefundBatch } = require('./shipping-refunds');
+const { maintainRefundWatch } = require('./orphan-refunds');
 const { fundsReconcile, walletReconcile } = require('./reconcile');
 // ---------- 资金维护 ----------
 /** 资金维护：每项开始前检查剩余时间够不够它的最坏耗时；各队列按 nextCheckAt 退避，失败不占名额，处理不完的留给下一轮。 */
@@ -137,15 +138,20 @@ async function maintainBatches(deadline) {
   }
   return true;
 }
-async function maintenance({ deadline } = {}) {
-  const out = { refundsChecked: 0 };
-  if (!(await maintainRefunds(deadline, out))) return { ...out, partial: true };
-  if (!(await maintainPayments(deadline))) return { ...out, partial: true };
+/** 各资金队列依次处理，任一项时间不够就停下（返回 false），剩下的留给下一轮。 */
+async function maintainQueues(deadline, out) {
+  if (!(await maintainRefunds(deadline, out))) return false;
+  if (!(await maintainPayments(deadline))) return false;
   out.sweptPaid = 0;
   out.sweptClosed = 0;
-  if (!(await sweepExpiredPayments(deadline, out))) return { ...out, partial: true };
-  if (!(await maintainBatches(deadline))) return { ...out, partial: true };
-  if (!timeLeft(deadline)) return { ...out, partial: true };
+  if (!(await sweepExpiredPayments(deadline, out))) return false;
+  if (!(await maintainBatches(deadline))) return false;
+  // 评审5 P3-4：旧退款号与线下已退/撤销结案的退款号低频复查，微信成功即补记并告警双退。
+  return maintainRefundWatch(deadline);
+}
+async function maintenance({ deadline } = {}) {
+  const out = { refundsChecked: 0 };
+  if (!(await maintainQueues(deadline, out)) || !timeLeft(deadline)) return { ...out, partial: true };
   const c = await getDoc('counters', 'wallet-reconcile');
   if (!c || c.day !== cnDate() || !c.done || (c.pending && c.pending.length)) {
     const r = await walletReconcile('', {}, { deadline: deadline || now() + 40e3 });

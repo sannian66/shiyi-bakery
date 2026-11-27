@@ -198,6 +198,8 @@ test('P3-4 失败退款的三种结案并发：最终只有一个结果，最多
     requestId: 'f',
   });
   assert.equal(store().refunds[r._id].status, 'failed');
+  // 评审5 P2-1：结案须距最近一次提交满 10 分钟，把提交时间拨回 11 分钟前
+  for (const a of store().refunds[r._id].allocations) a.lastSubmittedAt = Date.now() - 11 * 60e3;
   optimistic();
   await Promise.allSettled([
     finance.resolveRefund('boss', { id: r._id, resolution: 'offline', note: '线下已转' }),

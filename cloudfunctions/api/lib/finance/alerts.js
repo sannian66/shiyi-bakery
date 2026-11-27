@@ -32,7 +32,10 @@ function alertParts(alerts) {
   if (alerts.unsettledPayments)
     parts.push(alerts.unsettledPayments + ' 笔已发起微信付款超时未核对（可能已收款未入账）');
   if (alerts.orphanRefunds)
-    parts.push(alerts.orphanRefunds + ' 笔已撤销或已结束的退款微信仍显示成功（钱可能已退出），请到商户平台核对');
+    parts.push(
+      alerts.orphanRefunds +
+        ' 笔退款结案后微信仍退款成功（撤销后成功或双退，已自动补记流水与订单退款），请到商户平台核对后在资金页结案',
+    );
   if (alerts.callbackMissing)
     parts.push(
       '近 24 小时 ' +

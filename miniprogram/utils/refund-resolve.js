@@ -42,4 +42,28 @@ async function resolve(refund, resolution) {
   }
   return api.call('resolveRefund', { id: refund._id, resolution, note }, { loading: LABELS[resolution] });
 }
-module.exports = { decorate, resolve, LABELS };
+// 评审5 P2-2：结案后微信仍成功（撤销后成功 / 线下已退后又原路成功 / 换号后旧号成功），后端已补记，店主核对后结案。
+const ORPHAN_KINDS = {
+  after_cancel: '撤销后微信仍退款成功',
+  after_offline: '线下已退后微信又退款',
+  retired_no: '旧退款号也退款成功',
+};
+function orphanText(r) {
+  const kinds = [...new Set((r.extraRefunds || []).map((x) => ORPHAN_KINDS[x.kind] || '微信多退'))];
+  return (kinds.join('、') || '微信多退') + (r.walletRecoverPending ? '（顾客余额不够，未扣回）' : '');
+}
+async function resolveOrphan(refund) {
+  const r = await ask({
+    title: '已核对这笔多退款？',
+    editable: true,
+    placeholderText: '填写核对结果（如已联系顾客退回）',
+  });
+  if (!r.confirm) return null;
+  const note = String(r.content || '').trim();
+  if (note.length < 2) {
+    wx.showToast({ title: '请填写核对说明', icon: 'none' });
+    return null;
+  }
+  return api.call('resolveOrphanRefund', { id: refund._id, note }, { loading: '结案' });
+}
+module.exports = { decorate, resolve, resolveOrphan, orphanText, LABELS };

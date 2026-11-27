@@ -125,6 +125,7 @@ async function refundMergedShipping(operator, { orderIds, expectedShippingAmount
           requiresReturn: false,
           shippingRefundBatchId: id,
           staffCharge: staffCharge && { ...staffCharge, amount },
+          mock: !!o.mock || o.transactionId === 'MOCK', // 评审5 P3-3
           paymentIds: o.paymentIds || [o.orderNo || o._id],
         });
       }

@@ -121,6 +121,18 @@ async function refundIndex(payments) {
   return index;
 }
 
+/** 微信退款账单一行与本地退款分配比对，返回 add 的参数（无差异返回 null，纯函数）。 */
+function refundRowAnomaly(hit, no, amount, state) {
+  if (!hit) return ['wx_refund_missing_local', no, amount];
+  if ((hit.refund.extraRefunds || []).some((x) => x.refundNo === no)) return null; // 评审5：已补记并告警
+  if (hit.previous) return ['wx_refund_on_retired_no', no, amount, hit.refund._id];
+  if (amount !== hit.alloc.amount) return ['wx_refund_amount_mismatch', no, hit.alloc.amount, amount];
+  if (state !== 'SUCCESS' || hit.alloc.status === 'success') return null;
+  // 评审5 P2-1：线下已退又原路成功 = 双退
+  if (hit.alloc.status === 'offline') return ['wx_refund_success_local_offline', no, amount, hit.refund._id];
+  return ['wx_refund_success_local_pending', no, amount, hit.alloc.status];
+}
+
 /** 本地这一天应出现在微信账单里的正式微信收款与原路退款（以微信时间为准，缺失时用本地时间）。 */
 async function localRecords(range) {
   const payWhere = _.and([{ status: 'paid' }, { paidAt: _.gte(range.from) }, { paidAt: _.lt(range.to + 2 * DAY_MS) }]);
@@ -211,12 +223,8 @@ async function reconcileDay(start, prevCarry) {
     const state = String(pick(row, '退款状态') || 'SUCCESS').toUpperCase();
     totals.wxRefund += amount || 0;
     seenRefund.add(no);
-    const hit = index.get(no);
-    if (!hit) add('wx_refund_missing_local', no, amount);
-    else if (hit.previous) add('wx_refund_on_retired_no', no, amount, hit.refund._id);
-    else if (amount !== hit.alloc.amount) add('wx_refund_amount_mismatch', no, hit.alloc.amount, amount);
-    else if (state === 'SUCCESS' && !['success', 'offline'].includes(hit.alloc.status))
-      add('wx_refund_success_local_pending', no, amount, hit.alloc.status);
+    const found = refundRowAnomaly(index.get(no), no, amount, state);
+    if (found) add(...found);
   }
   const earlier = earlierRefundBills(start);
   const { carry, truncated } = await checkLocal(range, seenPay, seenRefund, totals, date, earlier);

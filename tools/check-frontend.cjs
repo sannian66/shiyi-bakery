@@ -5236,7 +5236,7 @@ const defer = () => {
         w.match(/<text wx:if="\{\{item\.orderId\}\}" class="op" [^>]*bindtap="openOrder"[^>]*>查看订单 ›<\/text>/g) ||
         []
       ).length,
-      2,
+      3, // 评审5 P2-2 起：需要处理的退款、结案后微信仍成功、需要核实的付款各一处
     );
     assert.ok(!/ · 查看订单/.test(w));
     const css = normCss(fs.readFileSync(path.join(ROOT, 'admin/admin.wxss'), 'utf8'));
