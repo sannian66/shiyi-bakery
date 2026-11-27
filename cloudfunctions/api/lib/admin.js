@@ -272,14 +272,6 @@ async function stats({ days }) {
 }
 
 // ---------- 订单 ----------
-const ADMIN_TABS = {
-  dinein: { type: _.in(IN_STORE), status: 'paid' },     // 待出餐（堂食 + 到店自取）
-  delivery: { type: 'delivery', status: 'paid' },       // 待配送（同城外卖）
-  ship: { type: _.in(['mail', 'group']), status: 'paid' }, // 待发货
-  shipped: { status: 'shipped' },
-  done: { status: _.in(['completed', 'refunded']) },
-  all: { status: _.neq('unpaid') },
-};
 
 async function adminOrders({ tab = 'dinein', page = 0, groupId, since, includeArchived = false }) {
   const base = includeArchived ? {} : { archived: _.neq(true) };
