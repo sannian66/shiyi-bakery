@@ -11,17 +11,7 @@ const money = (v, allowZero = false) => {
 };
 const operationId = (kind, openid, target, requestId) => requestId
   ? kind + crypto.createHash('sha256').update([openid, target, str(requestId, 100)].join(':')).digest('hex').slice(0, 28) : newId(kind);
-async function requireAdmin(openid) {
-  const u = await getDoc('users', openid);
-  if (!u || u.role !== 'admin') bad('没有管理权限', 403);
-}
-async function requireOwner(openid) {
-  const admin = require('./admin');
-  if (admin.requireOwner) return admin.requireOwner(openid);
-  const list = await getAll(C('users').where({ role: 'admin' }));
-  const owner = list.find((u) => u.owner) || list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))[0];
-  if (!owner || owner._id !== openid) bad('只有店主可以操作资金', 403);
-}
+const { requireAdmin, requireOwner } = require('./auth');
 function publicPayment(p) {
   return { _id: p._id, paymentNo: p.paymentNo, purpose: p.purpose, amount: p.amount, method: p.method,
     status: p.status, paidAt: p.paidAt || 0, refundedAmount: p.refundedAmount || 0 };

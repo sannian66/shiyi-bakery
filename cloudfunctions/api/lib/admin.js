@@ -21,19 +21,7 @@ async function login(openid) {
 // ---------- 店主 ----------
 // 店主是店里唯一能「移除别的店员、看和换邀请码、把店主交给别人」的人，普通店员只能处理日常（商品、订单、设置）。
 // 第一个成为店员的人就是店主；老数据里还没有标记时，最早加入的那位算店主，并顺手补上标记。
-const admins = () => getAll(C('users').where({ role: 'admin' }));
-async function ownerOf(list) {
-  let owner = list.find((u) => u.owner);
-  if (!owner && list.length) {
-    owner = [...list].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))[0];
-    await C('users').doc(owner._id).update({ data: { owner: true } });
-  }
-  return owner || null;
-}
-async function requireOwner(openid) {
-  const owner = await ownerOf(await admins());
-  if (!owner || owner._id !== openid) bad('只有店主可以操作', 403);
-}
+const { admins, ownerOf, isAdmin, requireOwner } = require('./auth');
 
 // ---------- 邀请码 ----------
 // 店员邀请码只存在 settings/secret（顾客读不到）。shop.config.js 里的码只用于“店里还没有任何店员”时
@@ -120,10 +108,6 @@ async function joinAdmin(openid, { code, nickname }) {
   bad(`邀请码不对，还能试 ${r.left} 次`);
 }
 
-async function isAdmin(openid) {
-  const u = await getDoc('users', openid);
-  return !!u && u.role === 'admin';
-}
 
 async function staff(openid) {
   const list = await admins();

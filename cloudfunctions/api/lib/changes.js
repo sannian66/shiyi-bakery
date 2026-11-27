@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 // 单改作为独立申请：原订单、暂占库存、补退款全部完成后再生效。
 const { C, _, bad, now, txn, getDoc, getAll, getSettings, str } = require('./common');
+const { requireAdmin } = require('./auth');
 const finance = require('./finance');
 const orders = require('./orders');
 const pay = require('./pay');
@@ -65,14 +66,14 @@ async function previewIn(tx, params) {
     difference, shippingWaived, itemsUnchanged: itemsUnchanged && lines.length > 0, reservedItems, returnedItems, oldGoodsNet: o.items.reduce((s, l) => s + (l.netAmount === undefined ? l.price * l.qty : l.netAmount) - (l.refundedAmount || 0), 0) };
 }
 async function previewOrderChange(operator, params) {
-  await finance.requireAdmin(operator);
+  await requireAdmin(operator);
   const p = await txn((tx) => previewIn(tx, params));
   return { orderId: params.id, nextItems: p.nextBill.items, nextAddress: p.nextAddress, nextRemark: p.nextRemark,
     total: p.nextBill.total, difference: p.difference, goodsAmount: p.nextBill.goodsAmount, discountAmount: p.nextBill.discountAmount,
     shippingFee: p.nextBill.shippingFee, shippingWaived: p.shippingWaived, discountLabel: p.nextBill.discountLabel, version: p.o.version || 0, quoteToken: p.quoteToken };
 }
 async function createOrderChange(operator, params) {
-  await finance.requireAdmin(operator);
+  await requireAdmin(operator);
   const id = finance.operationId('C', operator, params.id, params.requestId);
   const signature = JSON.stringify({ orderId: params.id, items: params.items, address: params.address, remark: params.remark });
   const c = await txn(async (tx) => {
@@ -152,7 +153,7 @@ async function confirmChange(openid, { id }) {
   return publicChange(await getDoc('order_changes', id));
 }
 async function cancelOrderChange(operator, { id }, system = false) {
-  if (!system) await finance.requireAdmin(operator);
+  if (!system) await requireAdmin(operator);
   const c = await getDoc('order_changes', id);
   if (!c || c.status === 'cancelled') return { ok: true };
   if (c.status !== 'awaiting_payment') bad('补款已完成或退款处理中，不能撤销');

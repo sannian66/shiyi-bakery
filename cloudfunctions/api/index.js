@@ -103,7 +103,7 @@ const ADMIN = {
   confirmShipmentCancellation: (p, u) => fulfillment().confirmShipmentCancellation(u, p),
   integrationSettings: (p, u) => fulfillment().integrationSettings(u),
   saveIntegrationSettings: (p, u) => fulfillment().saveIntegrationSettings(u, p),
-  checkIntegration: async (p, u) => { await admin.requireOwner(u); return fulfillment().availability(); },
+  checkIntegration: async (p, u) => { await require('./lib/auth').requireOwner(u); return fulfillment().availability(); },
   staff: (p, u) => admin.staff(u),
   removeStaff: (p, u) => admin.removeStaff(u, p),
   renameStaff: (p, u) => admin.renameStaff(u, p),
@@ -218,7 +218,7 @@ exports.main = async (event, context) => {
     await ensureCollections();
     let fn = PUBLIC[action];
     if (!fn && ADMIN[action]) {
-      if (!(await admin.isAdmin(openid))) throw new BizError('没有管理权限', 403);
+      if (!(await require('./lib/auth').isAdmin(openid))) throw new BizError('没有管理权限', 403);
       fn = ADMIN[action];
       await lazyMaintenance(); // 店员打开管理页时顺带处理（触发器没上传时的兜底）
     }

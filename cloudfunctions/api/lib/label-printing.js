@@ -1,6 +1,5 @@
 const crypto = require('crypto');
 const { C, _, now, txn, getSettings, bad, str } = require('./common');
-const admin = require('./admin');
 
 const hash = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
 const random = (bytes = 24) => crypto.randomBytes(bytes).toString('hex');
@@ -10,7 +9,7 @@ const queueId = (deviceId) => 'label-queue-' + deviceId;
 const orderLockId = (orderId) => 'label-order-' + hash(orderId).slice(0, 40);
 const locks = (o) => !!(o.financialLock || o.pendingChangeId || o.pendingRefundId || o.changeLock || o.refundLock || o.activeChangeId || o.activeRefundId);
 const statusAllowed = (o) => o && !o.archived && ['paid', 'shipped', 'completed'].includes(o.status) && !locks(o);
-async function requireAdmin(openid) { if (!openid || !await admin.isAdmin(openid)) bad('没有管理权限', 403); }
+const { requireAdmin, requireOwner } = require('./auth');
 async function read(tx, collection, id) { try { return (await tx.collection(collection).doc(id).get()).data; } catch (_) { return null; } }
 async function readQueue(tx, deviceId) {
   const q = await read(tx, 'counters', queueId(deviceId));
@@ -35,7 +34,7 @@ function snapshot(o, shopName) {
 const fingerprint = (payload) => hash(JSON.stringify(payload));
 
 async function createLabelPrinterPair(openid, { name }) {
-  await admin.requireOwner(openid);
+  await requireOwner(openid);
   name = str(name, 40); if (!name) bad('请填写店内电脑名称');
   const code = crypto.randomBytes(5).toString('hex').slice(0, 8).toUpperCase();
   const t = now();
@@ -136,7 +135,7 @@ async function cancelLabelPrintJob(openid, { id }) {
 }
 
 async function revokeLabelPrinter(openid, { deviceId }) {
-  await admin.requireOwner(openid);
+  await requireOwner(openid);
   return txn(async (tx) => {
     const d = await read(tx, 'label_printers', str(deviceId, 60)); if (!d) bad('打印电脑不存在');
     const t = now();
