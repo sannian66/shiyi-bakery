@@ -515,6 +515,45 @@ test('跑腿平台主动取消（如无骑手接单）：订单退回待发货�
   assert.equal(await count(), 0);
 });
 
+test('平台取消遇到退款临时锁不误转异常，下一轮重试；商品已交给骑手时转异常且不能直接确认', async () => {
+  await seedOrder('lock-cancel', { fulfillment: 'courier', readyAt: clock - 1000 });
+  const b = await batch(['lock-cancel'], { kind: 'courier' });
+  await fulfillment.runShipmentBatch('owner', { id: b._id });
+  const sid = b.shipments[0]._id;
+  await db
+    .collection('orders')
+    .doc('lock-cancel')
+    .update({ data: { financialLock: true, pendingRefundId: 'R1' } });
+  dada.query = async () => ({ exists: true, status: 5, provider: { deductFee: 0 } });
+  clock += 1000;
+  await fulfillment.maintenance();
+  assert.equal((await read('shipments', sid)).state, 'courier_waiting', '临时锁时不转异常');
+  await db
+    .collection('orders')
+    .doc('lock-cancel')
+    .update({ data: { financialLock: false, pendingRefundId: '' } });
+  clock += 1000;
+  await fulfillment.maintenance();
+  assert.equal((await read('shipments', sid)).state, 'cancelled', '解锁后下一轮正常取消');
+  // 已交给骑手的单被平台取消
+  await seedOrder('handed', { fulfillment: 'courier', readyAt: clock - 1000 });
+  const b2 = await batch(['handed'], { kind: 'courier', requestId: 'handed-2' });
+  dada.query = async () => ({ exists: true, status: 2, provider: {} });
+  await fulfillment.runShipmentBatch('owner', { id: b2._id });
+  const sid2 = b2.shipments[0]._id;
+  await db
+    .collection('shipments')
+    .doc(sid2)
+    .update({ data: { handedOverAt: clock } });
+  dada.query = async () => ({ exists: true, status: 5, provider: { deductFee: 0 } });
+  clock += 1000;
+  await fulfillment.maintenance();
+  const sh2 = await read('shipments', sid2);
+  assert.equal(sh2.state, 'exception');
+  assert.equal(sh2.platformCancelled, true);
+  await assert.rejects(fulfillment.acknowledgeShipmentCancel('staff', { id: sid2 }), /先联系平台/);
+});
+
 test('待处理批次可以取消并解除全部关联订单的配送锁', async () => {
   await seedOrder('cancel-a');
   await seedOrder('cancel-b');

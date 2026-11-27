@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { cloud, C, _, bad, txn, now, getDoc, getAll, str, int } = require('./common');
+const { cloud, C, _, bad, BizError, txn, now, getDoc, getAll, str, int } = require('./common');
 const notify = require('./notify');
 const kuaidi = require('./integrations/kuaidi100');
 const dada = require('./integrations/dada');
@@ -466,7 +466,14 @@ async function fulfillmentOrders(openid, { status, groupId } = {}) {
   if (groupId) query.groupId = String(groupId);
   const orders = (await getAll(C('orders').where(query).orderBy('paidAt', 'desc'), 2000)).filter((o) => !o.archived);
   const shipmentQuery = groupId ? C('shipments').where({ groupId: String(groupId) }) : C('shipments');
-  const shipments = await getAll(shipmentQuery.orderBy('createdAt', 'desc'), 500);
+  const recent = await getAll(shipmentQuery.orderBy('createdAt', 'desc'), 500);
+  // 未确认的平台取消单不受最近500条限制，保证店员一定能看到并确认
+  const unacked = await getAll(C('shipments').where({ platformCancelled: true, cancelAcknowledged: false }), 200);
+  const seen = new Set(recent.map((x) => x._id));
+  const shipments = [
+    ...unacked.filter((x) => !seen.has(x._id) && (!groupId || x.groupId === String(groupId))),
+    ...recent,
+  ];
   const batchIds = new Set(shipments.map((s) => s.batchId));
   const batches = (await getAll(C('shipment_batches').orderBy('createdAt', 'desc'), 100)).filter(
     (b) => !groupId || batchIds.has(b._id),
@@ -893,11 +900,12 @@ async function releaseCancelledShipment(id, fee = null, by = '', { platform = fa
     if (!s) bad('配送任务不存在');
     if (s.state === 'cancelled') return s;
     if (s.handedOverAt || ['in_transit', 'completed'].includes(s.state))
-      bad('配送期间状态已改变，商品已交付，请联系平台处理售后');
+      throw Object.assign(new BizError('配送期间状态已改变，商品已交付，请联系平台处理售后'), { delivered: true });
     const linkedOrders = await Promise.all(s.orderIds.map((oid) => txDoc(tx, 'orders', oid)));
     for (const o of linkedOrders)
       if (o && o.shipmentId === id) {
-        if (o.shippedAt || ['shipped', 'completed'].includes(o.status)) bad('商品已交寄，请联系平台处理售后');
+        if (o.shippedAt || ['shipped', 'completed'].includes(o.status))
+          throw Object.assign(new BizError('商品已交寄，请联系平台处理售后'), { delivered: true });
         if (hasFinancialLock(o)) bad('订单正在改单或退款，请稍后处理');
       }
     const feeKnown = fee !== null && Number.isSafeInteger(fee) && fee >= 0;
@@ -1027,8 +1035,9 @@ async function confirmShipmentCancellation(openid, { id, reason, cancellationFee
   return { ok: true, shipment: publicShipment(result) };
 }
 async function updateTransport(id, next, fields = {}, eventAt = now()) {
-  const notifications = [];
+  let notifications = [];
   await txn(async (tx) => {
+    notifications = []; // 事务冲突重试会整体重跑，先清空，避免同一条发货通知发两次
     const s = await txDoc(tx, 'shipments', id);
     if (!s) return;
     if (s.state === 'completed' && next !== 'completed') return;
@@ -1070,6 +1079,7 @@ async function acknowledgeShipmentCancel(openid, { id }) {
   await requireAdmin(openid);
   const s = await getDoc('shipments', id);
   if (!s || !s.platformCancelled) bad('这单不是平台取消的配送');
+  if (s.state !== 'cancelled') bad('商品已交给骑手，请先联系平台处理并由店主确认取消');
   await C('shipments')
     .doc(String(id))
     .update({ data: { cancelAcknowledged: true, cancelAcknowledgedBy: openid, cancelAcknowledgedAt: now() } });
@@ -1113,13 +1123,14 @@ async function applyDadaResult(s, r, observedAt) {
   if (next === 'cancelled') {
     // 店里没发起取消、平台却取消了（如无骑手接单）：标记平台取消并提醒店员；
     // 若商品已交给骑手无法自动解锁，转异常让店员联系平台处理
-    const byShop = s.state === 'cancellation_check' || !!s.cancelRequestedAt;
+    const byShop = s.state === 'cancellation_check' || !!s.cancellationRequestedAt;
     try {
       await releaseCancelledShipment(s._id, cancellationFeeOf(r.provider), byShop ? '' : 'platform', {
         platform: !byShop,
       });
     } catch (e) {
-      if (!e.code) throw e;
+      // 只有“商品已交付、无法自动解锁”才转异常；事务冲突、退款/改单临时锁等留给下一轮巡检重试
+      if (!e.delivered) throw e;
       await C('shipments')
         .doc(s._id)
         .update({

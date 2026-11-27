@@ -50,6 +50,10 @@ const budget = (ms) => {
 /** 事务包装：保证事务里抛出的业务错误（如「卖完啦」）原样传回给顾客 */
 const PROGRAM_ERRORS = [TypeError, ReferenceError, SyntaxError, RangeError];
 const TXN_ATTEMPTS = 4;
+const RETRYABLE =
+  /conflict|冲突|transaction|事务|abort|write ?lock|busy|timeout|timed out|ECONNRESET|ETIMEDOUT|-50[0-9]{4}/i;
+const isRetryable = (e) =>
+  RETRYABLE.test(String((e && (e.errCode || e.code)) || '') + ' ' + String((e && (e.errMsg || e.message)) || ''));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /**
  * 事务包装：
@@ -73,7 +77,8 @@ async function txn(fn) {
       });
     } catch (e) {
       if (bizErr) throw bizErr;
-      if (PROGRAM_ERRORS.some((T) => e instanceof T)) throw e;
+      // 只重试写冲突/事务中止/短暂网络类错误；文档不存在、权限等其他错误原样抛出，避免误导排查
+      if (PROGRAM_ERRORS.some((T) => e instanceof T) || !isRetryable(e)) throw e;
       lastErr = e;
       if (attempt < TXN_ATTEMPTS) await sleep(20 * 2 ** attempt + Math.floor(Math.random() * 40));
     }

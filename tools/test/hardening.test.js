@@ -1289,3 +1289,68 @@ test('抢购高峰事务写冲突：自动退避重试成功；持续冲突给�
     db.runTransaction = orig;
   }
 });
+
+test('事务只重试冲突类错误：文档不存在等错误原样抛出不重试；重试不会重复发送发货通知', async () => {
+  const common = require(path.join(API_DIR, 'lib/common.js'));
+  const db = mock.database();
+  const orig = db.runTransaction;
+  let runs = 0;
+  db.runTransaction = function () {
+    runs++;
+    return Promise.reject(new Error('document not exists'));
+  };
+  try {
+    await assert.rejects(
+      common.txn(async () => 1),
+      /document not exists/,
+    );
+    assert.equal(runs, 1);
+  } finally {
+    db.runTransaction = orig;
+  }
+  // 发货通知：第一次事务提交冲突后重跑，通知只发一次
+  mock.__reset();
+  mock.__state.msgCalls = [];
+  const s = mock.__store();
+  s.shipments = {
+    S: { _id: 'S', fulfillment: 'express', state: 'awaiting_pickup', orderIds: ['o'], waybill: 'W', carrier: 'sf' },
+  };
+  s.orders = {
+    o: {
+      _id: 'o',
+      openid: 'c',
+      source: 'group',
+      fulfillment: 'express',
+      status: 'paid',
+      shipmentId: 'S',
+      readyAt: 1,
+      preparationStatus: 'ready',
+      total: 100,
+      paidAmount: 100,
+      paidAt: 1,
+      items: [{ lineId: 'l', productId: 'p', skuId: 's', name: '面包', qty: 1, price: 100 }],
+    },
+  };
+  s.users = { boss: { _id: 'boss', role: 'admin', owner: true, createdAt: 1 } };
+  const shop = require(path.join(API_DIR, 'shop.config.js'));
+  const prevNotify = JSON.parse(JSON.stringify(shop.NOTIFY));
+  shop.NOTIFY.shipped = { id: 'T1', fields: { thing1: 'items' } };
+  let first = true;
+  db.runTransaction = function (fn) {
+    if (first) {
+      first = false;
+      return orig.call(this, async (tx) => {
+        await fn(tx);
+        throw new Error('DATABASE_TRANSACTION_CONFLICT');
+      });
+    }
+    return orig.call(this, fn);
+  };
+  try {
+    await fulfillment.markShipmentHandover('boss', { id: 'S' });
+  } finally {
+    db.runTransaction = orig;
+    shop.NOTIFY = prevNotify;
+  }
+  assert.equal(mock.__state.msgCalls.length, 1, '重试后发货通知只发一次');
+});
