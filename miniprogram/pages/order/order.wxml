@@ -54,7 +54,11 @@
       <text wx:if="{{o.tableName}}" class="stamp blue dyn">{{o.tableName}}</text>
     </view>
     <view class="small">{{shop.address}}</view>
-    <view wx:if="{{o.pickupTimeText || shop.hours || (shop.latitude && shop.longitude)}}" class="small muted">{{o.pickupTimeText || shop.hours || ''}}{{(o.pickupTimeText || shop.hours) && shop.latitude && shop.longitude ? ' · ' : ''}}{{shop.latitude && shop.longitude ? '导航 ›' : ''}}</view>
+    <view wx:if="{{o.pickupTimeText || shop.hours || (shop.latitude && shop.longitude)}}" class="small muted">
+      <text>{{o.pickupTimeText || shop.hours || ''}}</text>
+      <text wx:if="{{(o.pickupTimeText || shop.hours) && shop.latitude && shop.longitude}}"> · </text>
+      <text wx:if="{{shop.latitude && shop.longitude}}">导航 ›</text>
+    </view>
   </view>
   <view wx:if="{{o.inStore && o.status === 'paid' && o.verificationCode && !o.verifiedAt && !o.verificationAt}}" class="card center">
     <view class="card-title">到店取货凭证</view>
