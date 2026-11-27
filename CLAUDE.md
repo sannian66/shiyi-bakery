@@ -6,7 +6,7 @@
 
 - 微信云开发，小程序端 `miniprogram/`，云函数 `cloudfunctions/`，业务入口 `api/index.js` 按 action 分发。
 - `PUBLIC` 为顾客入口；`ADMIN` 先检查 `users.role === 'admin'`。资金流水、充值本金退款、余额调整、会员充值规则、接口密钥、邀请码和店主转交还要 `requireOwner`。
-- 店主为首位加入的店员；旧数据无标记时 `ownerOf` 补最早店员。邀请码失败5次锁1小时，手机更新存 `settings/secret`，不在公共设置返回。
+- 店主为首位加入的店员；旧数据无标记时 `ownerOf` 补最早店员。`shop.config.js` 的码仅为开店码（无任何店员时有效，事务内以 `counters/owner-bootstrap` 互斥），开店后自动生成随机店员码；店员码只存 `settings/secret`，不在公共设置返回，比对用定长哈希。失败5次锁1小时。
 - `lib/catalog.js`：商品、分类、桌台、开团、图文及库存补货；`lib/rules.js`：北京时间营业时段及临时暂停；`lib/pricing.js`：活动分摊与费用。
 - `lib/orders.js`：订单来源/履约兼容、下单与库存、报价、取消；`lib/finance.js`：独立付款、原路退款、储值、追加流水、邮费退款任务及对账；`lib/changes.js`：后台改单、差价及暂占库存。
 - `lib/fulfillment.js`：核销、制作、合包、运单持久任务及物流状态；`lib/integrations/`：快递100、达达及HTTP适配；`lib/admin.js`：后台订单、统计、归档和权限；`lib/notify.js`：订阅通知。

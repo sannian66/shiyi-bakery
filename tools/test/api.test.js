@@ -16,6 +16,8 @@ const api = require(API_DIR);
 const validAddress = { userName: '测试顾客', telNumber: '13800000000', provinceName: '浙江省', cityName: '杭州市', countyName: '西湖区', detailInfo: '测试路1号' };
 
 const as = (openid) => (mock.__state.openid = openid);
+/** 开店后店员邀请码只在 settings/secret（开店时自动生成随机码） */
+const staffCode = () => mock.__store().settings.secret.inviteCode;
 async function call(action, params = {}) { return api.main({ action, ...params }, {}); }
 async function ok(action, params) { const r = await call(action, params); assert.equal(r.ok, true, `${action}: ${r.msg}`); return r.data; }
 async function fail(action, params, re) { const r = await call(action, params); assert.equal(r.ok, false, `${action} 应该失败`); if (re) assert.match(r.msg, re); return r; }
@@ -300,16 +302,17 @@ test('邀请码防猜：连续输错 5 次锁 1 小时，锁定期间输对也�
   await ok('login');
   for (let left = 4; left >= 1; left--) await fail('joinAdmin', { code: 'guess' + left }, new RegExp(`还能试 ${left} 次`));
   await fail('joinAdmin', { code: 'guess0' }, /请 60 分钟后再试/);
-  await fail('joinAdmin', { code: shop.ADMIN_INVITE_CODE }, /分钟后再试/);
+  await fail('joinAdmin', { code: staffCode() }, /分钟后再试/);
   assert.equal((await ok('login')).isAdmin, false, '锁定期间输对也不能成为店员');
   // 别的微信不受影响
   as('newbie');
-  await ok('joinAdmin', { code: shop.ADMIN_INVITE_CODE, nickname: '花花' });
+  await fail('joinAdmin', { code: shop.ADMIN_INVITE_CODE }, /邀请码不对/, '开店后源码中的开店码失效');
+  await ok('joinAdmin', { code: staffCode(), nickname: '花花' });
   // 锁到期后重新计数，输对就能进
   as('thief');
   users().thief.joinLockedUntil = Date.now() - 1;
   await fail('joinAdmin', { code: 'again' }, /还能试 4 次/);
-  await ok('joinAdmin', { code: shop.ADMIN_INVITE_CODE });
+  await ok('joinAdmin', { code: staffCode() });
   assert.equal((await ok('login')).isAdmin, true);
   assert.ok(!users().thief.joinFails, '输对后失败次数清零');
   // 从没打开过小程序（没有档案）的人，输错也会被记下来
@@ -327,15 +330,16 @@ test('邀请码防猜：连续输错 5 次锁 1 小时，锁定期间输对也�
   assert.equal((await ok('login')).isAdmin, true);
   assert.equal(users().boss.nickname, '十一');
   // 邀请码太短时店铺管理首页会提醒；被清空时谁也进不来（不会「空对空」放行）
-  const real = shop.ADMIN_INVITE_CODE;
+  const real = staffCode();
   try {
     assert.equal((await ok('dashboard')).weakInviteCode, false);
-    shop.ADMIN_INVITE_CODE = '1111';
+    mock.__store().settings.secret.inviteCode = '1111';
     assert.equal((await ok('dashboard')).weakInviteCode, true);
-    shop.ADMIN_INVITE_CODE = '';
+    mock.__store().settings.secret.inviteCode = '';
     as('nobody');
     await fail('joinAdmin', { code: '' }, /邀请码不对/);
-  } finally { shop.ADMIN_INVITE_CODE = real; }
+    await fail('joinAdmin', { code: shop.ADMIN_INVITE_CODE }, /邀请码不对/, '已有店员时开店码不能使用');
+  } finally { mock.__store().settings.secret.inviteCode = real; }
 });
 
 test('到店自取：不用桌号和地址、没邮费、和堂食共用取餐号、备好了 → 取走', async () => {
@@ -497,7 +501,7 @@ test('微信通知：配了模板才发，出餐 / 备好 / 发货各发一次�
 
 test('店主和店员：只有店主能移除别人、看和换邀请码、交出店主', async () => {
   await setupShop(); // boss 是第一个店员，所以是店主
-  const join = async (who, nickname) => { as(who); await ok('login'); await ok('joinAdmin', { code: shop.ADMIN_INVITE_CODE, nickname }); };
+  const join = async (who, nickname) => { as(who); await ok('login'); await ok('joinAdmin', { code: staffCode(), nickname }); };
   await join('amy', '花花');
   await join('bob', '小宝');
 
@@ -517,7 +521,9 @@ test('店主和店员：只有店主能移除别人、看和换邀请码、交�
 
   // 店主：看邀请码、换邀请码（旧的立刻失效）
   as('boss');
-  assert.equal((await ok('inviteInfo')).code, shop.ADMIN_INVITE_CODE);
+  const firstCode = staffCode();
+  assert.match(firstCode, /^[A-HJKMNP-Z2-9]{8}$/, '开店时自动生成随机店员码');
+  assert.equal((await ok('inviteInfo')).code, firstCode);
   await fail('setInviteCode', { code: '12345' }, /6 到 32 位/);
   await fail('setInviteCode', { code: 'has space 1' }, /不能有空格/);
   const rnd = (await ok('setInviteCode', { random: true })).code;
@@ -528,6 +534,7 @@ test('店主和店员：只有店主能移除别人、看和换邀请码、交�
   assert.equal((await ok('dashboard')).weakInviteCode, false);
   assert.equal('inviteCode' in (await ok('settings')), false, '邀请码不会出现在顾客能读到的店铺设置里');
   as('carl');
+  await fail('joinAdmin', { code: firstCode }, /邀请码不对/);
   await fail('joinAdmin', { code: shop.ADMIN_INVITE_CODE }, /邀请码不对/);
   await ok('joinAdmin', { code: 'BREAD2026', nickname: '卡尔' });
 
@@ -563,7 +570,7 @@ test('店主和店员：只有店主能移除别人、看和换邀请码、交�
 test('老数据没有店主标记时：最早加入的店员算店主', async () => {
   await setupShop();
   as('amy');
-  await ok('joinAdmin', { code: shop.ADMIN_INVITE_CODE, nickname: '花花' });
+  await ok('joinAdmin', { code: staffCode(), nickname: '花花' });
   const users = mock.__store().users;
   // 模拟这次更新之前的数据：谁都没有店主标记
   delete users.boss.owner; delete users.amy.owner;

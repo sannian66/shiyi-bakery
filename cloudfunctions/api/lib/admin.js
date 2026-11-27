@@ -36,17 +36,26 @@ async function requireOwner(openid) {
 }
 
 // ---------- 邀请码 ----------
-// 店主在手机上换过邀请码的话，以手机上换的为准（存在 settings 集合的 secret 文档里，顾客读不到）；
-// 没换过就用 shop.config.js 里的那个。
+// 店员邀请码只存在 settings/secret（顾客读不到）。shop.config.js 里的码只用于“店里还没有任何店员”时
+// 的首次开店（第一个人成为店主）；开店后源码里的码立即失效，避免随代码分发的码被拿来加入后台。
 async function inviteCode() {
   const doc = await getDoc('settings', 'secret');
-  return String((doc && doc.inviteCode) || shop.ADMIN_INVITE_CODE || '');
+  return String((doc && doc.inviteCode) || '');
 }
-const isWeakCode = (code) => String(code || '').length < 6;
+const sameCode = (a, b) => {
+  const x = crypto.createHash('sha256').update(String(a)).digest(), y = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(x, y);
+};
+const isWeakCode = (code) => !!code && String(code).length < 6; // 空码=暂无人能加入，不算弱码
 
 async function inviteInfo(openid) {
   await requireOwner(openid);
-  return { code: await inviteCode() };
+  let code = await inviteCode();
+  if (!code) { // 老店铺还没有手机上的邀请码：店主第一次查看时自动生成一个随机码
+    code = randomCode();
+    await C('settings').doc('secret').set({ data: { inviteCode: code, updatedAt: now(), updatedBy: openid } });
+  }
+  return { code };
 }
 /** 8 位随机码，去掉了容易看混的 0/O、1/I/L */
 function randomCode() {
@@ -68,22 +77,33 @@ const JOIN_LOCK_MIN = 60;
 
 async function joinAdmin(openid, { code, nickname }) {
   const t = now();
-  const real = await inviteCode();
-  // 店里还一个店员都没有：第一个进来的人就是店主
-  const first = !(await C('users').where({ role: 'admin' }).count()).total;
+  const staffCode = await inviteCode();
+  // 店里还一个店员都没有：第一个用开店码进来的人就是店主
+  const noAdmin = !(await C('users').where({ role: 'admin' }).count()).total;
   // 「查次数 → 比对 → 记一笔」放在同一个事务里：同时发很多次请求也只能一次一次地算，绕不过次数限制。
   // 注意事务里不能直接抛错（会把刚记的失败次数一起回滚），所以先把结果带出来再报错。
   const r = await txn(async (tx) => {
     const ref = tx.collection('users').doc(openid);
     const u = (await ref.get().catch(() => ({}))).data;
     if (u && u.joinLockedUntil > t) return { lockedMin: Math.ceil((u.joinLockedUntil - t) / 60e3) };
-    if (real && str(code, 40) === real) {
+    // 首次开店在事务内用固定文档互斥：并发时只有一人成为店主
+    const boot = noAdmin ? (await tx.collection('counters').doc('owner-bootstrap').get().catch(() => ({}))).data : null;
+    const first = noAdmin && !boot;
+    const input = str(code, 40);
+    const bootCode = first ? String(shop.ADMIN_INVITE_CODE || '') : '';
+    const matched = !!input && (staffCode && sameCode(input, staffCode) || bootCode && sameCode(input, bootCode));
+    if (matched) {
       // 已经是店员的人再输一次：只更新称呼，不动加入时间和店主身份
       const already = !!u && u.role === 'admin';
       const data = { role: 'admin', nickname: str(nickname, 20) || (already && u.nickname) || '店员', joinFails: 0, joinLockedUntil: 0 };
       if (!already) Object.assign(data, { createdAt: t, owner: first });
       if (u) await ref.update({ data });
       else await ref.set({ data });
+      if (first) {
+        await tx.collection('counters').doc('owner-bootstrap').set({ data: { owner: openid, at: t } });
+        // 开店后换成随机店员码，源码中的开店码不再可用
+        if (!staffCode) await tx.collection('settings').doc('secret').set({ data: { inviteCode: randomCode(), updatedAt: t, updatedBy: openid } });
+      }
       return { ok: true };
     }
     // 上一次输错已经是很久以前的事（超过锁定时长）就重新计数，偶尔手滑不会攻成一次锁定

@@ -100,3 +100,20 @@ test('发货维护：大量在途快递单不会把新排队的发单任务挤�
   assert.notEqual(mock.__store().shipments.q.state, 'queued', '排队任务应被处理（本例因订单缺失转为失败待人工）');
   assert.equal(mock.__store().shipments.t0.state, 'in_transit');
 });
+
+const api = require(API_DIR);
+const callAs = (openid, action, params = {}) => { mock.__state.openid = openid; return api.main({ action, ...params }, {}); };
+test('开店码只能首次开店用：并发开店只产生一个店主，老店铺店主查看时自动生成随机店员码', async () => {
+  mock.__reset();
+  const rs = await Promise.all(['a', 'b', 'c'].map((who) => callAs(who, 'joinAdmin', { code: shop.ADMIN_INVITE_CODE, nickname: who })));
+  assert.equal(rs.filter((r) => r.ok).length, 1, '只有一人用开店码成功');
+  const owners = Object.values(mock.__store().users).filter((u) => u.owner);
+  assert.equal(owners.length, 1);
+  // 老店铺：已有店员但还没有手机端邀请码
+  mock.__reset();
+  mock.__store().users = { boss: { _id: 'boss', role: 'admin', owner: true, createdAt: 1 } };
+  assert.equal((await callAs('x', 'joinAdmin', { code: shop.ADMIN_INVITE_CODE })).ok, false);
+  const info = await callAs('boss', 'inviteInfo');
+  assert.equal(info.ok, true); assert.match(info.data.code, /^[A-HJKMNP-Z2-9]{8}$/);
+  assert.equal((await callAs('y', 'joinAdmin', { code: info.data.code, nickname: '新店员' })).ok, true);
+});
