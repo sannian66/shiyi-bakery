@@ -18,6 +18,9 @@ module.exports = {
   // 同一个微信连续输错 5 次会被锁 1 小时。
   ADMIN_INVITE_CODE: 'YZC32FYR',
 
+  // 一张订单最多多少件（所有规格数量合计），防止一单锁光当天库存；同一顾客最多同时保留3张未付款单
+  MAX_ITEMS_PER_ORDER: 100,
+
   // 未付款订单多少分钟后自动取消（释放库存）
   UNPAID_TIMEOUT_MIN: 15,
 

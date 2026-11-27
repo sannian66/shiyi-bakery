@@ -194,17 +194,22 @@ async function createOrder(openid, params) {
     const toM = (v) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
     if (toM(params.pickupTime) < toM(cnHM()) - 10) bad('这个时间已经过了，换个晚一点的时间吧');
   }
-  // 防止单个顾客反复下单不付款把当天库存全部锁住（同一请求号的幂等重试不受影响）
-  const holding = await C('orders').where({ openid, status: 'unpaid', expireAt: _.gt(now()) }).count();
-  if (holding.total >= MAX_UNPAID_PER_USER) {
-    const sameRequest = params.requestId && await getDoc('orders', 'O' + crypto.createHash('sha256').update(openid + ':' + str(params.requestId, 100)).digest('hex').slice(0, 28));
-    if (!sameRequest) bad('你还有未付款的订单，请先去「订单」里付款或取消');
-  }
+  if (requested.reduce((n, l) => n + l.qty, 0) > (shop.MAX_ITEMS_PER_ORDER || 100)) bad(`一单最多 ${shop.MAX_ITEMS_PER_ORDER || 100} 件，量大请联系店家`);
   const orderNo = params.requestId ? 'O' + crypto.createHash('sha256').update(openid + ':' + str(params.requestId, 100)).digest('hex').slice(0, 28) : newOrderNo();
   const signature = JSON.stringify({ selection, requested, addr, tableId: params.tableId, groupId: params.groupId, remark: params.remark });
   return txn(async (tx) => {
     const existing = await require('./finance').read(tx, 'orders', orderNo);
     if (existing) { if (existing.requestSignature !== signature) bad('同一次下单请求内容不一致'); return stripOrder(existing); }
+    // 防囤货：同一顾客未付款单在事务内用固定计数文档互斥检查，并发下单也绕不过上限
+    const holdId = 'unpaid-' + crypto.createHash('sha256').update(openid).digest('hex').slice(0, 24);
+    const hold = await require('./finance').read(tx, 'counters', holdId);
+    const active = [];
+    for (const id of (hold && hold.orders || []).slice(-10)) {
+      const prev = await require('./finance').read(tx, 'orders', id);
+      if (prev && prev.status === 'unpaid' && prev.expireAt > now()) active.push(id);
+    }
+    if (active.length >= MAX_UNPAID_PER_USER) bad('你还有未付款的订单，请先去「订单」里付款或取消');
+    await tx.collection('counters').doc(holdId).set({ data: { orders: [...active, orderNo], at: now() } });
     const group = selection.source === 'group' ? await groupIn(tx, params.groupId) : null;
     if (group && !(group.allowedFulfillments || ['express']).includes(selection.fulfillment)) bad('该团未开放此交付方式');
     if (group && ['pickup', 'dinein'].includes(selection.fulfillment) && (!group.pickupStartAt || !group.pickupEndAt || group.pickupEndAt < now())) bad('该团领取时间尚未配置或已过期');
