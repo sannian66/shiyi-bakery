@@ -552,6 +552,13 @@ test('平台取消遇到退款临时锁不误转异常，下一轮重试；商�
   assert.equal(sh2.state, 'exception');
   assert.equal(sh2.platformCancelled, true);
   await assert.rejects(fulfillment.acknowledgeShipmentCancel('staff', { id: sid2 }), /先联系平台/);
+  await assert.rejects(fulfillment.resolvePlatformCancelException('staff', { id: sid2, note: 'x' }), /店主/);
+  await assert.rejects(fulfillment.resolvePlatformCancelException('owner', { id: sid2, note: '' }), /说明/);
+  await fulfillment.resolvePlatformCancelException('owner', { id: sid2, note: '平台已赔付' });
+  const count = (await db.collection('shipments').where({ platformCancelled: true, cancelAcknowledged: false }).count())
+    .total;
+  assert.equal(count, 0, '结案后提醒消除');
+  assert.equal((await read('orders', 'handed')).status, 'shipped', '原单按已发货处理，可走售后');
 });
 
 test('待处理批次可以取消并解除全部关联订单的配送锁', async () => {

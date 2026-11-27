@@ -1074,6 +1074,34 @@ async function updateTransport(id, next, fields = {}, eventAt = now()) {
   });
   await Promise.all(notifications.map((o) => notify.send('shipped', o)));
 }
+/**
+ * 店主结案：平台在骑手取货后取消（商品已交付，无法自动解锁）。店主与平台核对处理后填写说明结案：
+ * 原单视为已交寄（转“已发货”），之后按售后走退款；提醒消除。
+ */
+async function resolvePlatformCancelException(openid, { id, note }) {
+  await requireOwner(openid);
+  const memo = str(note, 200);
+  if (!memo) bad('请填写与平台核对处理的说明');
+  await txn(async (tx) => {
+    const s = await txDoc(tx, 'shipments', id);
+    if (!s || !s.platformCancelled || s.state !== 'exception') bad('这单不是待结案的平台取消异常');
+    await tx
+      .collection('shipments')
+      .doc(String(id))
+      .update({
+        data: { cancelAcknowledged: true, resolvedBy: openid, resolvedAt: now(), resolution: memo, updatedAt: now() },
+      });
+    for (const oid of s.orderIds) {
+      const o = await txDoc(tx, 'orders', oid);
+      if (o && o.shipmentId === id && o.status === 'paid' && !hasFinancialLock(o))
+        await tx
+          .collection('orders')
+          .doc(oid)
+          .update({ data: { status: 'shipped', shippedAt: o.shippedAt || now() } });
+    }
+  });
+  return { ok: true };
+}
 /** 店员确认已看到平台取消（已重新安排配送或已联系顾客），不再在首页提醒 */
 async function acknowledgeShipmentCancel(openid, { id }) {
   await requireAdmin(openid);
@@ -1321,6 +1349,7 @@ module.exports = {
   confirmShipmentCancellation,
   markShipmentHandover,
   acknowledgeShipmentCancel,
+  resolvePlatformCancelException,
   integrationSettings,
   saveIntegrationSettings,
   providerReady,

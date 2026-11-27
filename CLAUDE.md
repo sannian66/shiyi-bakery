@@ -42,7 +42,7 @@
 - 定时 `timerJob` 45秒、兜底维护8秒时间预算（`common.budget`），改单撤销最先；履约 `maintenance` 只取待推进任务并按35秒预算，跑腿单另行巡检。余额对账有未定项时至多30分钟一次。
 - 未付款单上限在下单事务内用 `counters/unpaid-<hash>` 互斥；单笔件数上限 `MAX_ITEMS_PER_ORDER`。补货快照后统计占用、事务内库存变化即重算；补货写 `restockedAt`，补货前下的单退款/改单减少不返当天库存（`finance.sameDayItems`）。
 - 改单：已退运费计入 `shippingWaived` 不重复收；商品未变（只改地址/备注）保留原明细和原实付（`itemsUnchanged`）。物流平台明确拒绝（有错误码且非不确定）转 `failed` 不自动重试，首页 `shipmentAlerts` 提示。
-- 余额对账按用户分页增量续跑（`counters/wallet-reconcile` 存 skip/done），受时间预算。未发货的配送单不能后台直接完成。截至本轮完整测试 165 项通过（`npm test`）。`common.txn` 仅对写冲突/事务中止/短暂网络类错误自动退避重试4次，仍冲突返回409友好提示；业务、程序、文档不存在等错误原样抛出。事务体只能做 tx 读写，收集的副作用（如通知列表）须在事务体开头清空。跑腿平台主动取消（非店里发起）标 `platformCancelled`，首页 `courierCancelled` 提醒，店员 `acknowledgeShipmentCancel` 确认；仅“商品已交付”转 `exception`（不可直接确认，需店主平台核对）；退款/改单临时锁和冲突留待下一轮巡检。快速改库存传 `physicalStock`（实有数量，后端扣未付款占用）；编辑商品保留 `restockedAt`；顾客侧订单不返回店员标识字段；店铺设置只写改动字段。
+- 余额对账按用户分页增量续跑（`counters/wallet-reconcile` 存 skip/done），受时间预算。未发货的配送单不能后台直接完成。截至本轮完整测试以 `npm test` 实际输出为准（2026-11-27 为 165 项全过）。`common.txn` 仅对写冲突/事务中止/短暂网络类错误自动退避重试4次，仍冲突返回409友好提示；业务、程序、文档不存在等错误原样抛出。事务体只能做 tx 读写，收集的副作用（如通知列表）须在事务体开头清空。跑腿平台主动取消（非店里发起）标 `platformCancelled`，首页 `courierCancelled` 提醒，店员 `acknowledgeShipmentCancel` 确认；仅“商品已交付”转 `exception`，店主与平台核对后 `resolvePlatformCancelException` 填说明结案（原单转已发货走售后）；退款/改单临时锁和冲突留待下一轮巡检。快速改库存传 `physicalStock`（实有数量，后端扣未付款占用）；编辑商品保留 `restockedAt`；顾客侧订单不返回店员标识字段；店铺设置只写改动字段。
 - 商品编辑带 `stockBase` 按差值在事务内保存；补货扣除未付款单及改单待补款暂占。配送任务进行中的订单禁止手动完成；团购到店单后台完成需在领取窗口内。核销小程序码按码缓存。资金锁解锁时按 `logisticsStatus` 补写订单状态。
 
 ## 设计与前端

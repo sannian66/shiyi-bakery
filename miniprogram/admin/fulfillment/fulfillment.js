@@ -240,6 +240,24 @@ Page({
       this.setData({ busy: false });
     }
   },
+  resolveCancel(e) {
+    const id = e.currentTarget.dataset.id;
+    wx.showModal({
+      title: '平台取消结案',
+      editable: true,
+      placeholderText: '填写与平台核对处理的说明',
+      confirmText: '结案',
+      success: async (r) => {
+        if (!r.confirm) return;
+        const note = (r.content || '').trim();
+        if (!note) return wx.showToast({ title: '请填写说明', icon: 'none' });
+        try {
+          await api.call('resolvePlatformCancelException', { id, note }, { loading: true });
+          await this.load();
+        } catch (_) {}
+      },
+    });
+  },
   async ackCancel(e) {
     if (this.data.busy) return;
     this.setData({ busy: true });

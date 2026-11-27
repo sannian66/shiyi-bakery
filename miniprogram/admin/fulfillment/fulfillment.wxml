@@ -74,9 +74,10 @@
     <view wx:if="{{item.riderName}}" class="small">骑手：{{item.riderName}} {{item.riderPhone}}</view>
     <view wx:if="{{item.fulfillment === 'courier' && item.actualFee}}" class="small muted">平台实际费：¥{{item.feeText}}</view>
     <view wx:if="{{item.platformCancelled && !item.cancelAcknowledged && item.state === 'cancelled'}}" class="error small">配送平台已取消这单（可能无骑手接单），原单已退回待发货，请重新安排配送或联系顾客。</view>
-    <view wx:if="{{item.platformCancelled && !item.cancelAcknowledged && item.state !== 'cancelled'}}" class="error small">配送平台已取消，但商品已交给骑手，原单仍锁定，请联系平台处理后由店主确认取消。</view>
+    <view wx:if="{{item.platformCancelled && !item.cancelAcknowledged && item.state !== 'cancelled'}}" class="error small">配送平台已取消，但商品已交给骑手。请联系平台处理售后，再由店主填写说明结案（结案后原单按已发货处理，可走售后退款）。</view>
     <view wx:if="{{item.error}}" class="error small">{{item.error}}</view><view wx:if="{{item.monitoringError}}" class="error small">{{item.monitoringError}}</view>
     <view class="tools">
+      <view wx:if="{{item.platformCancelled && !item.cancelAcknowledged && item.state === 'exception'}}" class="btn small" data-id="{{item._id}}" bindtap="resolveCancel">店主结案</view>
       <view wx:if="{{item.platformCancelled && !item.cancelAcknowledged && item.state === 'cancelled'}}" class="btn small" data-id="{{item._id}}" bindtap="ackCancel">已知晓，已重新安排</view>
       <view wx:if="{{item.state === 'queued' || item.state === 'failed' || item.state === 'reconcile'}}" class="btn small ghost" data-id="{{item.batchId}}" bindtap="retry">查单／继续处理</view>
       <view wx:if="{{item.canReprint}}" class="btn small ghost" data-id="{{item._id}}" bindtap="reprint">复打原面单</view>
