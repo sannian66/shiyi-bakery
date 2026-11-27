@@ -178,3 +178,24 @@ test('配送任务进行中的已付款单不能手动完成', async () => {
   const r2 = await callAs('boss', 'completeOrder', { id: 'd2' });
   assert.equal(r2.ok, true, r2.msg);
 });
+
+const catalog = require(path.join(API_DIR, 'lib/catalog.js'));
+test('编辑商品按打开时库存差值保存，不覆盖期间卖出的数量；补货扣除未付款占用', async () => {
+  mock.__reset();
+  const s = mock.__store();
+  s.products = { p1: { _id: 'p1', name: '面包', onSale: true, skus: [{ id: 's1', name: '默认', price: 100, stock: 7, dailyStock: 10 }] } };
+  // 店员打开时看到 10，期间卖掉 3 → 现在 7。只改价格：库存保持 7
+  await catalog.saveProduct({ product: { _id: 'p1', skus: [{ id: 's1', name: '默认', price: 120, stock: 10, stockBase: 10, dailyStock: 10 }] } });
+  assert.equal(s.products.p1.skus[0].stock, 7); assert.equal(s.products.p1.skus[0].price, 120);
+  assert.equal('stockBase' in s.products.p1.skus[0], false);
+  // 店员把 10 改成 15（+5）：7 + 5 = 12
+  await catalog.saveProduct({ product: { _id: 'p1', skus: [{ id: 's1', name: '默认', price: 120, stock: 15, stockBase: 10, dailyStock: 10 }] } });
+  assert.equal(s.products.p1.skus[0].stock, 12);
+  // 旧客户端不带 stockBase：按原行为直接写入
+  await catalog.saveProduct({ product: { _id: 'p1', skus: [{ id: 's1', name: '默认', price: 120, stock: 4, dailyStock: 10 }] } });
+  assert.equal(s.products.p1.skus[0].stock, 4);
+  // 补货：未付款单占着 2 份 → 补到 8，超时返库后恰好回到 10
+  s.orders = { u1: { _id: 'u1', status: 'unpaid', source: 'menu', items: [{ productId: 'p1', skuId: 's1', qty: 2 }] } };
+  await catalog.restock();
+  assert.equal(s.products.p1.skus[0].stock, 8);
+});

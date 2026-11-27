@@ -34,6 +34,7 @@ Page({
           data.skus = p.skus.map((s) => ({
             id: s.id, name: s.name, price: yuan(s.price),
             stock: s.stock == null ? '' : String(s.stock),
+            stockBase: s.stock == null ? null : s.stock, // 打开编辑页时的库存，保存时按差值调整，避免覆盖期间卖出的数量
             dailyStock: s.dailyStock == null ? '' : String(s.dailyStock),
           }));
           data.multi = p.skus.length > 1 || p.skus[0].name !== '默认';
@@ -125,7 +126,7 @@ Page({
       name: p.name, subtitle: p.subtitle, description: p.description, images: p.images,
       categoryId: catIndex >= 0 ? categories[catIndex]._id : '',
       dinein: p.dinein, pickup: p.pickup, delivery: p.delivery, mail: p.mail, onSale: p.onSale, sort: Number(p.sort) || 0,
-      skus: skus.map((s) => ({ id: s.id, name: multi ? s.name.trim() : '默认', price: fen(s.price), stock: qty(s.stock), dailyStock: qty(s.dailyStock) })),
+      skus: skus.map((s) => ({ id: s.id, name: multi ? s.name.trim() : '默认', price: fen(s.price), stock: qty(s.stock), stockBase: s.stockBase === undefined ? undefined : s.stockBase, dailyStock: qty(s.dailyStock) })),
     };
     this.setData({ saving: true });
     try {

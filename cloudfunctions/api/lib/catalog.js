@@ -108,7 +108,10 @@ function cleanSkus(skus) {
     const stock = s.stock === '' || s.stock == null ? null : Math.max(0, int(s.stock));
     // 每日数量：每天出炉几个。填了的规格，点「一键补货」时库存会恢复成这个数；null = 不参与补货
     const dailyStock = s.dailyStock === '' || s.dailyStock == null ? null : Math.max(0, int(s.dailyStock));
-    return { id, name: str(s.name, 20) || '默认', price, stock, dailyStock };
+    const out = { id, name: str(s.name, 20) || '默认', price, stock, dailyStock };
+    // stockBase：编辑页打开时看到的库存；有它时保存按差值调整（不在库存字段落库）
+    if (s.stockBase === null || Number.isSafeInteger(s.stockBase)) Object.defineProperty(out, 'stockBase', { value: s.stockBase, enumerable: false });
+    return out;
   });
 }
 
@@ -121,11 +124,20 @@ async function adminProducts() {
 /** 一键补货：把填了「每日数量」的规格，库存恢复成每日数量（每天出炉后点一下） */
 async function restock() {
   const prods = (await getAll(C('products'))).filter((p) => !p.archived && (p.skus || []).some((s) => !s.archived && s.dailyStock != null));
+  // 未付款订单占着的数量：它们超时取消时会返库，补货时先扣掉，避免返库后超过每日数量
+  const reserved = new Map();
+  if (prods.length) {
+    const unpaid = await getAll(C('orders').where({ status: 'unpaid' }), 2000);
+    for (const o of unpaid) {
+      if (o.stockReturned || (o.source || (o.type === 'group' ? 'group' : 'menu')) === 'group') continue;
+      for (const l of o.items || []) { const k = l.productId + '|' + l.skuId; reserved.set(k, (reserved.get(k) || 0) + Math.max(0, (l.qty || 0) - (l.refundedQty || 0))); }
+    }
+  }
   // 放进事务里重新读一次，避免和顾客同时下单扣库存互相覆盖
   const one = (p) => txn(async (tx) => {
     const cur = (await tx.collection('products').doc(p._id).get().catch(() => ({}))).data;
     if (!cur) return 0;
-    const next = cur.skus.map((s) => (!s.archived && s.dailyStock != null ? { ...s, stock: s.dailyStock } : s));
+    const next = cur.skus.map((s) => (!s.archived && s.dailyStock != null ? { ...s, stock: Math.max(0, s.dailyStock - (reserved.get(p._id + '|' + s.id) || 0)) } : s));
     // 库存本来就是满的就不用写了
     if (next.some((s, i) => s.stock !== cur.skus[i].stock)) await tx.collection('products').doc(p._id).update({ data: { skus: next, updatedAt: now() } });
     return next.filter((s) => !s.archived && s.dailyStock != null).length;
@@ -172,13 +184,25 @@ async function saveProduct({ product }) {
   data.updatedAt = now();
 
   if (p._id) {
-    const old = await getDoc('products', p._id);
-    if (!old || old.archived) bad('商品不存在');
-    if (data.skus) {
-      const active = new Set(data.skus.map((s) => s.id));
-      data.skus.push(...(old.skus || []).filter((s) => !active.has(s.id)).map((s) => ({ ...s, archived: true })));
-    }
-    await C('products').doc(p._id).update({ data });
+    // 事务内读最新库存再合并：店员编辑期间顾客下单扣掉的库存不会被表单里的旧数覆盖
+    await txn(async (tx) => {
+      const old = (await tx.collection('products').doc(String(p._id)).get().catch(() => ({}))).data;
+      if (!old || old.archived) bad('商品不存在');
+      if (data.skus) {
+        const current = new Map((old.skus || []).map((s) => [s.id, s]));
+        data.skus = data.skus.map((s) => {
+          const cur = current.get(s.id);
+          if (!cur || s.stockBase === undefined) return { ...s };
+          const base = s.stockBase;
+          if (s.stock === base) return { ...s, stock: cur.stock }; // 没改库存：保留最新值
+          if (s.stock != null && base != null && cur.stock != null) return { ...s, stock: Math.max(0, cur.stock + (s.stock - base)) }; // 改了：按差值
+          return { ...s };
+        });
+        const active = new Set(data.skus.map((s) => s.id));
+        data.skus.push(...(old.skus || []).filter((s) => !active.has(s.id)).map((s) => ({ ...s, archived: true })));
+      }
+      await tx.collection('products').doc(String(p._id)).update({ data });
+    });
     return { _id: p._id };
   }
   if (!data.name || !data.skus) bad('请填写商品名称和价格');
