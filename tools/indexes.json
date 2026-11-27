@@ -943,6 +943,32 @@
       ],
       "for": "按单号查支付回调记录（控制台排查、0.01 元演练核对“只靠回调入账”，评审4 P2-1）",
       "source": "code"
+    },
+    {
+      "collection": "errors",
+      "fields": [
+        {
+          "name": "at",
+          "order": "desc"
+        }
+      ],
+      "for": "后台首页近24小时系统异常汇总、维护每天清理30天前记录（system-errors，评审6-code P2-1）",
+      "source": "code"
+    },
+    {
+      "collection": "errors",
+      "fields": [
+        {
+          "name": "scope",
+          "order": "asc"
+        },
+        {
+          "name": "at",
+          "order": "desc"
+        }
+      ],
+      "for": "系统异常每类最近一条（system-errors.systemErrorAlert，评审6-code P2-1）",
+      "source": "code"
     }
   ]
 }
