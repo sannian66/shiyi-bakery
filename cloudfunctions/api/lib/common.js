@@ -287,13 +287,15 @@ async function alertClientWrite(coll, id) {
   const last = clientWriteAlerted.get(k) || 0;
   if (now() - last < CLIENT_WRITE_ALERT_MS) return;
   clientWriteAlerted.set(k, now());
+  // 评审6-sec P3-2：users 文档 id 即 openid，errors 里只留 sha256 前 12 位（与 logError 的 operator/payer 口径一致）。
+  const safeId = coll === 'users' ? 'h:' + hashId(id) : id;
   await logError(
     'client-write',
-    k,
+    coll + '/' + safeId,
     new Error(
       '发现小程序端写入的数据（带 _openid），已按不可信忽略；请检查该集合的数据库权限是否为 read:false / write:false',
     ),
-    { collection: coll, id },
+    { collection: coll, id: safeId },
   );
 }
 /** 事务外读到的文档：客户端写入的告警后返回 null，否则原样返回。 */

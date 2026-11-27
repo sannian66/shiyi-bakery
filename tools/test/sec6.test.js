@@ -86,7 +86,7 @@ test('P2-1：带 _openid 的 users/<自己>（role=admin、owner）不算店员�
     (await auth.admins()).map((u) => u._id),
     ['boss'],
   );
-  assert.ok(errorsOf('client-write').some((e) => e.refId === 'users/attacker'));
+  assert.ok(errorsOf('client-write').some((e) => e.refId === 'users/h:' + common.hashId('attacker'))); // 评审6-sec P3-2：openid 只留散列
 });
 
 test('P2-1：店里只有伪造的 role=admin 文档时仍算“还没有店员”，开店码可用；加入时覆盖掉伪造字段', async () => {
