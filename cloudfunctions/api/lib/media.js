@@ -38,13 +38,15 @@ const currentEnv = () => {
     return '';
   }
 };
+// 评审6-sec 观察项：本环境存储域名形如 <十六进制前缀>-<环境ID>-<AppID数字>.tcb.qcloud.la。
+// 原先“主机名含环境 ID”是子串匹配，别的环境 ID 只要把本环境 ID 夹在中间也能通过；改为整段锚定：
+// 环境 ID 前面最多一段十六进制前缀、后面最多一段纯数字，其余一律不认。
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const envStorageHost = (host) => {
   const env = currentEnv();
-  return (
-    !!env &&
-    host.endsWith(ENV_STORAGE_SUFFIX) &&
-    host.slice(0, -ENV_STORAGE_SUFFIX.length).split(/[.-]/).join('-').includes(env.replace(/\./g, '-'))
-  );
+  if (!env || !host.endsWith(ENV_STORAGE_SUFFIX)) return false;
+  const label = host.slice(0, -ENV_STORAGE_SUFFIX.length).split(/[.-]/).join('-');
+  return new RegExp('^(?:[0-9a-f]+-)?' + escapeRe(env.replace(/\./g, '-')) + '(?:-\\d+)?$').test(label);
 };
 /** 返回规范化后的地址；不合规返回空串。 */
 function allowedRemote(value) {

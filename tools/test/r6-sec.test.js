@@ -154,3 +154,25 @@ test('P3-2 非 users 集合（如 settings/secret）照常记文档 id', async (
   const rows = Object.values(store().errors || {}).filter((e) => e.scope === 'client-write');
   assert.ok(rows.some((e) => e.refId === 'settings/secret'));
 });
+
+test('观察项：本环境存储域名整段锚定，环境 ID 夹在别的环境 ID 中间不再放行', () => {
+  const media = require(path.join(API_DIR, 'lib/media.js'));
+  const ctx = mock.getWXContext;
+  mock.getWXContext = () => ({ ...ctx(), ENV: 'shiyi-prod-7g1x' });
+  try {
+    assert.ok(media.allowedRemote('https://7368-shiyi-prod-7g1x-1300000000.tcb.qcloud.la/products/a.png'));
+    assert.ok(media.allowedRemote('https://shiyi-prod-7g1x-1300000000.tcb.qcloud.la/a.png'));
+    assert.ok(media.allowedRemote('https://shiyi-prod-7g1x.tcb.qcloud.la/a.png'));
+    for (const host of [
+      'evil-shiyi-prod-7g1x-1300000000', // 别人的环境 ID 以本环境 ID 结尾
+      '7368-evil-shiyi-prod-7g1x-1300000000',
+      '7368-shiyi-prod-7g1x-ab12-1300000000', // 以本环境 ID 开头再加后缀
+      '7368-shiyi-prod-7g1x-1234-1300000000',
+      '7368-shiyi-prod-7g1xx-1300000000',
+      '7368-xshiyi-prod-7g1x-1300000000',
+    ])
+      assert.equal(media.allowedRemote('https://' + host + '.tcb.qcloud.la/a.png'), '', host);
+  } finally {
+    mock.getWXContext = ctx;
+  }
+});
