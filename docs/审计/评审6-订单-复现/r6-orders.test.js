@@ -368,3 +368,53 @@ test('P2-3 取号打印成功但物流订阅遇到一次网络错误：之后 wo
     Object.assign(kuaidi, realKuaidi);
   }
 });
+
+// ---------- P3-2 超时改单撤销连续失败：没有失败计数与首页告警（超时取消订单有 expireCheckFails≥3 告警） ----------
+const changes = E.lib('changes');
+test('P3-2 待补款改单到期后撤销一直失败（查单/关单出错）：订单资金锁与暂占库存一直保留，资金告警与首页都不提示', async () => {
+  await E.put('users', 'alice', { role: 'customer' });
+  await E.put('settings', 'shop', { shopName: '十一' });
+  await E.put('products', 'p', {
+    name: '卷',
+    onSale: true,
+    pickup: true,
+    skus: [{ id: 's', name: '单个', price: 1000, stock: 10 }],
+  });
+  const payload = {
+    source: 'menu',
+    mode: 'takeout',
+    fulfillment: 'pickup',
+    items: [{ productId: 'p', skuId: 's', qty: 1 }],
+  };
+  const q = await orders.checkoutQuote('alice', payload);
+  const o = await orders.createOrder('alice', { ...payload, quoteToken: q.quoteToken, requestId: 'r' });
+  await finance.payOrder('alice', { id: o._id });
+  const p = { id: o._id, items: [{ productId: 'p', skuId: 's', qty: 3 }] };
+  const pv = await changes.previewOrderChange('boss', p);
+  const c = await changes.createOrderChange('boss', { ...p, quoteToken: pv.quoteToken, requestId: 'c1' });
+  assert.equal(c.status, 'awaiting_payment');
+  const realClose = finance.closeWechatPayment;
+  finance.closeWechatPayment = async () => {
+    throw new Error('微信查单失败');
+  };
+  try {
+    for (let i = 0; i < 12; i++) {
+      E.env.clock += 20 * 60e3;
+      await changes.maintenance({});
+    }
+    const cur = await E.read('order_changes', c._id);
+    assert.equal(cur.status, 'awaiting_payment');
+    assert.match(cur.cancelError, /查单失败/);
+    assert.equal(cur.cancelFails, undefined); // 没有连续失败计数
+    const order = await E.read('orders', o._id);
+    assert.ok(order.financialLock && order.pendingChangeId); // 4 小时后订单仍锁，不能制作/核销/配送
+    assert.equal((await E.read('products', 'p')).skus[0].stock, 7); // 暂占的 2 份一直不返还
+    const alerts = await finance.fundsAlerts();
+    assert.equal(alerts.stuckChanges, 0);
+    const d = await admin.dashboard('boss');
+    assert.deepEqual(d.awaitingChangePayments, []); // 只列未到期的
+    assert.deepEqual(d.maintenanceAlerts, []); // changes 子任务吞掉了单笔失败，不计维护失败
+  } finally {
+    finance.closeWechatPayment = realClose;
+  }
+});
