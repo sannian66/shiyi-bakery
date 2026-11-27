@@ -88,14 +88,16 @@ async function query(config, shipment) {
     const r = await call(config, '/api/order/status/query', { order_id: shipment.businessId });
     if (r.orderId && String(r.orderId) !== shipment.businessId)
       throw Object.assign(new Error('平台查单编号不一致'), { uncertain: true });
-    if (![1, 2, 3, 4, 5, 8, 9, 10, 100, 1000].includes(Number(r.statusCode)))
-      throw Object.assign(new Error('平台查单状态无法识别'), { uncertain: true });
+    // 评审6-订单 P2-2：接口层只校验状态码是整数，不按白名单拒绝；已过期（7）、6 与未知码原样交给
+    // fulfillment.applyDadaResult 的映射表与 applyUnknownDadaStatus（记运单异常、首页告警、未知码写 errors）。
+    const code = r.statusCode === null || r.statusCode === '' ? NaN : Number(r.statusCode);
+    if (!Number.isSafeInteger(code)) throw Object.assign(new Error('平台查单状态无法识别'), { uncertain: true });
     const actualFee = r.actualFee === undefined || r.actualFee === null ? null : Math.round(Number(r.actualFee) * 100);
     if (actualFee !== null && (!Number.isSafeInteger(actualFee) || actualFee < 0))
       throw Object.assign(new Error('平台实际配送费用无法识别'), { uncertain: true });
     return {
       exists: true,
-      status: Number(r.statusCode),
+      status: code,
       riderName: String(r.transporterName || ''),
       riderPhone: String(r.transporterPhone || ''),
       actualFee,

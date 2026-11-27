@@ -218,8 +218,15 @@ test('达达 query：正常、2005 不存在、编号不符、状态无法识别
   assert.deepEqual(await dada.query(cfg, shipment), { exists: false });
   stubDada(ok({ orderId: 'OTHER', statusCode: 1 }));
   await assert.rejects(dada.query(cfg, shipment), (e) => e.uncertain && /编号不一致/.test(e.message));
+  // 评审6-订单 P2-2：整数状态码（含 7、6 与未知码）原样返回，由 applyDadaResult 统一处理；只有非整数才算无法识别
   stubDada(ok({ statusCode: 77 }));
-  await assert.rejects(dada.query(cfg, shipment), /无法识别/);
+  assert.equal((await dada.query(cfg, shipment)).status, 77);
+  stubDada(ok({ statusCode: '7' }));
+  assert.equal((await dada.query(cfg, shipment)).status, 7);
+  for (const bad of [undefined, null, '', 'abc', 1.5]) {
+    stubDada(ok({ statusCode: bad }));
+    await assert.rejects(dada.query(cfg, shipment), (e) => e.uncertain && /无法识别/.test(e.message));
+  }
   stubDada(ok({ statusCode: 4, actualFee: -2 }));
   await assert.rejects(dada.query(cfg, shipment), /实际配送费用/);
   stubDada({ status: 'fail', code: 9999 });

@@ -91,3 +91,124 @@ test('P1-1 团购自取：未核销的单过窗手工取走仍被拒（窗口约
   E.env.clock = end + 60e3;
   await assert.rejects(admin.serveOrder({ id: o._id }, 'staff'), /超过约定的领取时间/);
 });
+
+// ---------- P2-2 达达查单：接口层不再按白名单拒绝 7/6/未知码（经 http.postJSON 打桩的端到端用例） ----------
+const http = E.lib('integrations/http');
+const realPost = http.postJSON;
+async function courierOnDada(statusCode) {
+  E.shop.MCH_ID = '1900000000';
+  E.shop.MOCK_PAY = false;
+  await E.put('users', 'staff', { role: 'admin', createdAt: 2 });
+  const dadaCfg = {
+    enabled: true,
+    appKey: 'k',
+    appSecret: 's',
+    sourceId: '1',
+    shopNo: 'shop',
+    environment: 'production',
+    callbackUrl: 'https://x.test/dada',
+    defaultWeightKg: 1,
+  };
+  await E.put('settings', 'iv1', { ...E.integ(), dada: dadaCfg });
+  await E.put('settings', 'integrations', { ...E.integ(), dada: dadaCfg });
+  await E.put('orders', 'c1o', {
+    orderNo: 'c1o',
+    openid: 'c1',
+    schemaVersion: 3,
+    source: 'menu',
+    fulfillment: 'courier',
+    mode: 'takeout',
+    status: 'paid',
+    total: 2000,
+    paidAmount: 2000,
+    shippingFee: 500,
+    items: [{ lineId: 'p:s', productId: 'p', skuId: 's', name: '卷', qty: 1, price: 1500, netAmount: 1500 }],
+    address: E.address,
+    paidAt: E.env.clock,
+    readyAt: E.env.clock,
+    transactionId: 'TX',
+    shipmentId: 'D1',
+    fulfillmentLocked: true,
+    logisticsStatus: 'courier_waiting',
+    mock: false,
+  });
+  await E.put('shipments', 'D1', {
+    batchId: 'B',
+    businessId: 'D1',
+    fulfillment: 'courier',
+    carrier: 'dada',
+    orderIds: ['c1o'],
+    state: 'courier_waiting',
+    submittedAt: E.env.clock - 120e3,
+    quoteId: 'Q',
+    quotedFee: 600,
+    totalShipping: 500,
+    leaseUntil: 0,
+    attempts: 1,
+    integrationVersion: 'iv1',
+    nextCheckAt: 0,
+  });
+  const calls = [];
+  http.postJSON = async (url) => {
+    calls.push(url);
+    if (/status\/query/.test(url))
+      return { status: 'success', code: 0, result: { orderId: 'D1', statusCode, actualFee: 6 } };
+    return { status: 'success', code: 0, result: { deduct_fee: 0 } };
+  };
+  return calls;
+}
+test('P2-2 达达真实查单返回 7（已过期）：运单记异常、订单打异常标记、首页“运单异常”告警，不写未知码 errors', async () => {
+  try {
+    const calls = await courierOnDada(7);
+    await fulfillment.maintenance({ budgetMs: 45e3 });
+    assert.ok(calls.some((u) => /status\/query/.test(u)));
+    const s = await E.read('shipments', 'D1');
+    assert.equal(s.state, 'exception');
+    assert.equal(s.providerStatus, 7);
+    assert.match(s.error, /已过期/);
+    assert.ok(!s.pollFailures);
+    assert.ok((await E.read('orders', 'c1o')).logisticsExceptionAt > 0);
+    const d = await admin.dashboard('boss');
+    assert.equal(d.transportException, 1);
+    assert.equal(E.all('errors').filter((r) => r.scope === 'dada-status').length, 0);
+  } finally {
+    http.postJSON = realPost;
+  }
+});
+test('P2-2 已过期（7）的跑腿单店员点取消：不再向平台发取消，按无取消费释放，订单回到待配送可重新发单', async () => {
+  try {
+    const calls = await courierOnDada(7);
+    const r = await fulfillment.cancelShipment('staff', { id: 'D1' });
+    assert.equal(r.shipment.state, 'cancelled');
+    assert.ok(!calls.some((u) => /formalCancel/.test(u)));
+    const o = await E.read('orders', 'c1o');
+    assert.ok(!o.shipmentId && !o.fulfillmentLocked);
+    assert.equal(o.status, 'paid');
+  } finally {
+    http.postJSON = realPost;
+  }
+});
+test('P2-2 达达状态 6 按完成处理；未知码（42）记运单异常并写 errors（scope=dada-status）', async () => {
+  try {
+    await courierOnDada(6);
+    await fulfillment.maintenance({ budgetMs: 45e3 });
+    assert.equal((await E.read('shipments', 'D1')).state, 'completed');
+    await E.reset();
+    await courierOnDada(42);
+    await fulfillment.maintenance({ budgetMs: 45e3 });
+    const s = await E.read('shipments', 'D1');
+    assert.equal(s.state, 'exception');
+    assert.match(s.error, /无法识别的状态（42）/);
+    assert.ok((await E.read('orders', 'c1o')).logisticsExceptionAt > 0);
+    assert.equal(E.all('errors').filter((r) => r.scope === 'dada-status').length, 1);
+    // 非整数状态码仍按查单失败退避，不当作已知状态
+    await E.reset();
+    await courierOnDada('abc');
+    await fulfillment.maintenance({ budgetMs: 45e3 });
+    const s2 = await E.read('shipments', 'D1');
+    assert.equal(s2.state, 'courier_waiting');
+    assert.equal(s2.pollFailures, 1);
+  } finally {
+    http.postJSON = realPost;
+  }
+});
