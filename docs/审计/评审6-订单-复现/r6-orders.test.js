@@ -77,3 +77,91 @@ test('P1-1 团购堂食在领取窗口内到店核销，制作完成时窗口已
   await orders.expireJob({});
   assert.equal((await E.read('orders', o._id)).status, 'paid');
 });
+
+// ---------- P2-1 运单在后台失败/待核对，后台首页没有任何提醒 ----------
+const kuaidi = E.lib('integrations/kuaidi100');
+const realKuaidi = { ...kuaidi };
+async function liveExpressOrder(id, openid) {
+  await E.put('orders', id, {
+    orderNo: id,
+    openid,
+    schemaVersion: 3,
+    source: 'group',
+    groupId: 'g',
+    fulfillment: 'express',
+    mode: 'takeout',
+    status: 'paid',
+    total: 1000,
+    paidAmount: 1000,
+    shippingFee: 0,
+    items: [{ lineId: 'p:s', productId: 'p', skuId: 's', name: '卷', qty: 1, price: 1000, netAmount: 1000 }],
+    address: { ...E.address, name: '顾客' + openid },
+    paidAt: E.env.clock,
+    transactionId: 'TX' + id,
+    mock: false,
+  });
+}
+test('P2-1 快递取号结果未确认（exception）与平台拒绝取号（failed）：订单仍锁在运单上，后台首页无任何告警', async () => {
+  E.shop.MCH_ID = '1900000000';
+  E.shop.MOCK_PAY = false;
+  await E.put('users', 'staff', { role: 'admin', createdAt: 2 });
+  await liveExpressOrder('x1', 'u1');
+  await liveExpressOrder('x2', 'u2');
+  let n = 0;
+  kuaidi.create = async () => {
+    n++;
+    // 第一单：网络超时（结果不确定）；第二单：平台明确拒绝（如余额不足）
+    throw n === 1
+      ? Object.assign(new Error('配送平台请求未确认，请查单确认'), { uncertain: true })
+      : new Error('账户余额不足');
+  };
+  try {
+    const b = await fulfillment.createShipmentBatch('staff', {
+      orderIds: ['x1', 'x2'],
+      carrier: 'shunfeng',
+      requestId: 'b1',
+      kind: 'express',
+    });
+    await fulfillment.runShipmentBatch('staff', { id: b._id }); // 店员点“开始”：只同步处理一单
+    await fulfillment.maintenance({}); // 第二单由 fulfillmentWorker 在后台处理
+    const states = (await Promise.all(b.shipmentIds.map((id) => E.read('shipments', id)))).map((s) => s.state).sort();
+    assert.deepEqual(states, ['exception', 'failed']);
+    for (const id of ['x1', 'x2']) {
+      const o = await E.read('orders', id);
+      assert.equal(o.status, 'paid');
+      assert.ok(o.fulfillmentLocked && o.shipmentId); // 仍锁在失败的运单上，不能改单/退商品/重新安排
+      assert.ok(!o.logisticsExceptionAt); // 订单上没有异常标记
+    }
+    const d = await admin.dashboard('boss');
+    assert.equal(d.transportException, 0);
+    assert.equal(d.courierCancelled, 0);
+    // 首页返回里没有任何与运单失败/待核对相关的字段
+    assert.ok(!Object.keys(d).some((k) => /shipment|worker|waybill/i.test(k)));
+  } finally {
+    Object.assign(kuaidi, realKuaidi);
+  }
+});
+
+test('P2-1 fulfillmentWorker 触发器停摆：排队运单不处理，api 心跳正常时后台首页 timerOk 仍为 true', async () => {
+  E.shop.MCH_ID = '1900000000';
+  E.shop.MOCK_PAY = false;
+  await E.put('users', 'staff', { role: 'admin', createdAt: 2 });
+  await liveExpressOrder('x1', 'u1');
+  await liveExpressOrder('x2', 'u2');
+  const b = await fulfillment.createShipmentBatch('staff', {
+    orderIds: ['x1', 'x2'],
+    carrier: 'shunfeng',
+    requestId: 'b2',
+    kind: 'express',
+  });
+  // 不跑 runShipmentBatch / worker：模拟 fulfillmentWorker 没上传触发器
+  E.env.clock += 3 * H;
+  await E.put('counters', 'timer', { at: E.env.clock }); // api 定时器正常
+  const d = await admin.dashboard('boss');
+  assert.equal(d.timerOk, true);
+  assert.ok(!Object.keys(d).some((k) => /shipment|worker/i.test(k)));
+  // 发货页才有 worker 警告
+  const page = await fulfillment.fulfillmentOrders('staff', {});
+  assert.match(page.worker.warning, /fulfillmentWorker|排队/);
+  assert.equal((await E.read('shipments', b.shipmentIds[0])).state, 'queued');
+});
