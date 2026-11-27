@@ -1,6 +1,6 @@
 // 会员充值：钱包页、创建充值单、充值付款与确认。
 const crypto = require('crypto');
-const { C, bad, now, txn, getDoc, getSettings, int } = require('../common');
+const { C, _, bad, now, txn, getDoc, getSettings, int } = require('../common');
 const pay = require('../pay');
 const shop = require('../../shop.config');
 const { money, operationId, read } = require('./base');
@@ -12,7 +12,12 @@ async function wallet(openid) {
   const [u, s, rows, topups] = await Promise.all([
     getDoc('users', openid),
     getSettings(),
-    C('ledger').where({ openid }).orderBy('createdAt', 'desc').limit(50).get(),
+    // 评审6 P3-2：余额明细只看余额有变动、与当前收款模式一致的流水（与会员页过滤同一口径），微信付款等余额不变的行不再挤掉充值记录。
+    C('ledger')
+      .where({ openid, walletDelta: _.neq(0), mock: pay.isMock() ? true : _.neq(true) })
+      .orderBy('createdAt', 'desc')
+      .limit(50)
+      .get(),
     C('topups').where({ openid }).orderBy('createdAt', 'desc').limit(30).get(),
   ]);
   const summary = walletSummary(u || {});

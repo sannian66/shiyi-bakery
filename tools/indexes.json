@@ -355,8 +355,27 @@
           "order": "desc"
         }
       ],
-      "for": "会员钱包明细、余额对账、资金页按顾客筛选",
+      "for": "余额对账、资金页按顾客筛选",
       "source": "code"
+    },
+    {
+      "collection": "ledger",
+      "fields": [
+        {
+          "name": "openid",
+          "order": "asc"
+        },
+        {
+          "name": "walletDelta",
+          "order": "asc"
+        },
+        {
+          "name": "createdAt",
+          "order": "desc"
+        }
+      ],
+      "for": "会员页余额明细（只查余额有变动的流水，评审6 P3-2）",
+      "source": "money6"
     },
     {
       "collection": "topups",
