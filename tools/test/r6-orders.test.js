@@ -212,3 +212,277 @@ test('P2-2 达达状态 6 按完成处理；未知码（42）记运单异常并�
     http.postJSON = realPost;
   }
 });
+
+// ---------- P2-1 运单在后台失败/卡住、fulfillmentWorker 停摆：后台首页提醒 ----------
+const kuaidi = E.lib('integrations/kuaidi100');
+const realKuaidi = { ...kuaidi };
+async function liveExpressOrder(id, openid) {
+  await E.put('orders', id, {
+    orderNo: id,
+    openid,
+    schemaVersion: 3,
+    source: 'group',
+    groupId: 'g',
+    fulfillment: 'express',
+    mode: 'takeout',
+    status: 'paid',
+    total: 1000,
+    paidAmount: 1000,
+    shippingFee: 0,
+    items: [{ lineId: 'p:s', productId: 'p', skuId: 's', name: '卷', qty: 1, price: 1000, netAmount: 1000 }],
+    address: { ...E.address, name: '顾客' + openid },
+    paidAt: E.env.clock,
+    transactionId: 'TX' + id,
+    mock: false,
+  });
+}
+test('P2-1 快递取号结果未确认（exception）与平台拒绝取号（failed）：首页“运单需处理”逐条列出，取消运单后消失', async () => {
+  E.shop.MCH_ID = '1900000000';
+  E.shop.MOCK_PAY = false;
+  await E.put('users', 'staff', { role: 'admin', createdAt: 2 });
+  await liveExpressOrder('x1', 'u1');
+  await liveExpressOrder('x2', 'u2');
+  let n = 0;
+  kuaidi.create = async () => {
+    n++;
+    throw n === 1
+      ? Object.assign(new Error('配送平台请求未确认，请查单确认'), { uncertain: true })
+      : new Error('账户余额不足');
+  };
+  try {
+    const b = await fulfillment.createShipmentBatch('staff', {
+      orderIds: ['x1', 'x2'],
+      carrier: 'shunfeng',
+      requestId: 'b1',
+      kind: 'express',
+    });
+    await fulfillment.runShipmentBatch('staff', { id: b._id });
+    await fulfillment.maintenance({});
+    const d = await admin.dashboard('staff'); // 店员也能看到（运单由店员处理）
+    assert.equal(d.shipmentAttention, 2);
+    const reasons = d.shipmentAttentionList.map((r) => r.reason).sort();
+    assert.deepEqual(reasons, ['失败', '异常']);
+    const failed = d.shipmentAttentionList.find((r) => r.reason === '失败');
+    assert.match(failed.error, /余额不足/);
+    assert.equal(failed.fulfillment, 'express');
+    assert.ok(['x1', 'x2'].includes(failed.orderNo));
+    assert.equal(d.fulfillmentWorkerOk, null); // 部署级心跳只给店主
+    // 店员取消平台拒绝的运单（未出单）：订单解锁，告警少一条
+    const failedShipment = (await Promise.all(b.shipmentIds.map((id) => E.read('shipments', id)))).find(
+      (s) => s.state === 'failed',
+    );
+    await fulfillment.cancelShipment('staff', { id: failedShipment._id });
+    const d2 = await admin.dashboard('boss');
+    assert.equal(d2.shipmentAttention, 1);
+    assert.equal(d2.shipmentAttentionList[0].reason, '异常');
+  } finally {
+    Object.assign(kuaidi, realKuaidi);
+  }
+});
+test('P2-1 fulfillmentWorker 停摆：排队运单超过10分钟进“运单需处理”，店主首页 fulfillmentWorkerOk=false（与 timerOk 并列）', async () => {
+  E.shop.MCH_ID = '1900000000';
+  E.shop.MOCK_PAY = false;
+  await E.put('users', 'staff', { role: 'admin', createdAt: 2 });
+  // 还没用过配送：没有心跳也不报
+  assert.equal((await admin.dashboard('boss')).fulfillmentWorkerOk, true);
+  await liveExpressOrder('x1', 'u1');
+  const b = await fulfillment.createShipmentBatch('staff', {
+    orderIds: ['x1'],
+    carrier: 'shunfeng',
+    requestId: 'b2',
+    kind: 'express',
+  });
+  // 刚建批次、未到10分钟：worker 没心跳但有待推进运单 → 报停摆；运单本身还不算卡住
+  let d = await admin.dashboard('boss');
+  assert.equal(d.fulfillmentWorkerOk, false);
+  assert.equal(d.shipmentAttention, 0);
+  E.env.clock += 3 * H;
+  await E.put('counters', 'timer', { at: E.env.clock });
+  d = await admin.dashboard('boss');
+  assert.equal(d.timerOk, true);
+  assert.equal(d.fulfillmentWorkerOk, false);
+  assert.equal(d.shipmentAttention, 1);
+  assert.equal(d.shipmentAttentionList[0].reason, '排队超过10分钟');
+  assert.equal(d.shipmentAttentionList[0]._id, b.shipmentIds[0]);
+  // worker 恢复心跳后不再报
+  await E.put('counters', 'fulfillment-worker', { at: E.env.clock });
+  assert.equal((await admin.dashboard('boss')).fulfillmentWorkerOk, true);
+});
+test('P2-1 已记“运单异常”的订单（退签、跑腿已过期）只在运单异常告警里出现，不在“运单需处理”重复', async () => {
+  try {
+    await courierOnDada(7);
+    await fulfillment.maintenance({ budgetMs: 45e3 });
+    const d = await admin.dashboard('boss');
+    assert.equal(d.transportException, 1);
+    assert.equal(d.shipmentAttention, 0);
+  } finally {
+    http.postJSON = realPost;
+  }
+});
+
+// ---------- P2-3 快递100物流订阅：独立重试队列、连续失败告警、订阅成功前不自动确认收货 ----------
+async function trackedExpress() {
+  E.shop.MCH_ID = '1900000000';
+  E.shop.MOCK_PAY = false;
+  await E.put('users', 'staff', { role: 'admin', createdAt: 2 });
+  const cfg = { ...E.integ(), kuaidi100: { ...E.integ().kuaidi100, trackingEnabled: true } };
+  await E.put('settings', 'integrations', cfg);
+  await E.put('settings', 'iv1', cfg);
+  await liveExpressOrder('x1', 'u1');
+  await E.put('orders', 'x1', { ...(await E.read('orders', 'x1')), readyAt: E.env.clock });
+}
+test('P2-3 订阅失败后 worker 按退避重试；连续失败≥3次进首页“运单需处理”；订阅成功前不自动确认收货，补上后恢复', async () => {
+  await trackedExpress();
+  let subscribeCalls = 0,
+    subscribeOk = false;
+  Object.assign(kuaidi, {
+    create: async () => ({ waybill: 'SF1', taskId: 'T1', labelUrl: '', carrierOrderId: '' }),
+    print: async () => ({ accepted: true }),
+    subscribe: async () => {
+      subscribeCalls++;
+      if (!subscribeOk) throw new Error('物流订阅：网络超时');
+    },
+  });
+  try {
+    const b = await fulfillment.createShipmentBatch('staff', {
+      orderIds: ['x1'],
+      carrier: 'shunfeng',
+      requestId: 'b3',
+      kind: 'express',
+    });
+    await fulfillment.runShipmentBatch('staff', { id: b._id });
+    const sid = b.shipmentIds[0];
+    let s = await E.read('shipments', sid);
+    assert.equal(subscribeCalls, 1);
+    assert.match(s.monitoringError, /网络超时/);
+    assert.equal(s.subscribeFails, 1);
+    assert.ok(s.subscribePendingAt > 0 && s.subscribeRetryAt > E.env.clock);
+    assert.equal((await admin.dashboard('boss')).shipmentAttention, 0); // 一两次失败不打扰
+    // 未到重试时间不重试
+    await fulfillment.maintenance({});
+    assert.equal(subscribeCalls, 1);
+    for (let i = 0; i < 4; i++) {
+      E.env.clock += 10 * 60e3;
+      await fulfillment.maintenance({});
+    }
+    s = await E.read('shipments', sid);
+    assert.ok(subscribeCalls >= 3, '应已重试');
+    assert.ok(s.subscribeFails >= 3);
+    let d = await admin.dashboard('boss');
+    assert.equal(d.shipmentAttention, 1);
+    assert.equal(d.shipmentAttentionList[0].reason, '物流订阅失败');
+    assert.match(d.shipmentAttentionList[0].error, /网络超时/);
+    assert.equal(E.all('errors').filter((r) => r.scope === 'kuaidi-subscribe').length, 1);
+    // 交寄后 10 天：订阅仍未成功，不自动确认收货
+    await fulfillment.markShipmentHandover('staff', { id: sid });
+    E.env.clock += 11 * 24 * H;
+    await orders.expireJob({});
+    let o = await E.read('orders', 'x1');
+    assert.equal(o.status, 'shipped');
+    assert.ok(!o.autoCompleted);
+    // 订阅恢复：下一次重试成功，告警消失；之后到期照常自动确认收货
+    subscribeOk = true;
+    await fulfillment.maintenance({});
+    s = await E.read('shipments', sid);
+    assert.ok(s.subscribedAt > 0);
+    assert.equal(s.subscribeRetryAt, 0);
+    assert.equal(s.monitoringError, '');
+    d = await admin.dashboard('boss');
+    assert.equal(d.shipmentAttention, 0);
+    E.env.clock += 24 * H;
+    await orders.expireJob({});
+    o = await E.read('orders', 'x1');
+    assert.equal(o.status, 'completed');
+    assert.equal(o.autoCompleted, true);
+  } finally {
+    Object.assign(kuaidi, realKuaidi);
+  }
+});
+test('P2-3 打印失败走不到订阅这一步：worker 仍按队列补订阅；运单取消后停止重试；关掉物流订阅也停止', async () => {
+  await trackedExpress();
+  let subscribeCalls = 0;
+  Object.assign(kuaidi, {
+    create: async () => ({ waybill: 'SF2', taskId: 'T2', labelUrl: '', carrierOrderId: '' }),
+    print: async () => {
+      throw new Error('打印机离线');
+    },
+    subscribe: async () => {
+      subscribeCalls++;
+    },
+    cancel: async () => ({ cancelled: true }),
+  });
+  try {
+    const b = await fulfillment.createShipmentBatch('staff', {
+      orderIds: ['x1'],
+      carrier: 'shunfeng',
+      requestId: 'b4',
+      kind: 'express',
+    });
+    await fulfillment.runShipmentBatch('staff', { id: b._id });
+    const sid = b.shipmentIds[0];
+    assert.equal((await E.read('shipments', sid)).state, 'print_failed');
+    assert.equal(subscribeCalls, 0);
+    E.env.clock += 3 * 60e3;
+    await fulfillment.maintenance({});
+    assert.equal(subscribeCalls, 1);
+    assert.ok((await E.read('shipments', sid)).subscribedAt > 0);
+
+    // 另一单：订阅一直失败，运单取消后队列清掉
+    await E.reset();
+    await trackedExpress();
+    kuaidi.print = async () => ({ accepted: true });
+    kuaidi.subscribe = async () => {
+      subscribeCalls++;
+      throw new Error('超时');
+    };
+    const b2 = await fulfillment.createShipmentBatch('staff', {
+      orderIds: ['x1'],
+      carrier: 'shunfeng',
+      requestId: 'b5',
+      kind: 'express',
+    });
+    await fulfillment.runShipmentBatch('staff', { id: b2._id });
+    const sid2 = b2.shipmentIds[0];
+    await fulfillment.cancelShipment('staff', { id: sid2 });
+    E.env.clock += H;
+    const before = subscribeCalls;
+    await fulfillment.maintenance({});
+    assert.equal(subscribeCalls, before);
+    assert.equal((await E.read('shipments', sid2)).subscribeRetryAt, 0);
+  } finally {
+    Object.assign(kuaidi, realKuaidi);
+  }
+});
+test('P2-3 没开物流订阅的快递单不登记待订阅，到期照常自动确认收货', async () => {
+  E.shop.MCH_ID = '1900000000';
+  E.shop.MOCK_PAY = false;
+  await E.put('users', 'staff', { role: 'admin', createdAt: 2 });
+  await liveExpressOrder('x1', 'u1');
+  await E.put('orders', 'x1', { ...(await E.read('orders', 'x1')), readyAt: E.env.clock });
+  let subscribeCalls = 0;
+  Object.assign(kuaidi, {
+    create: async () => ({ waybill: 'SF3', taskId: 'T3', labelUrl: '', carrierOrderId: '' }),
+    print: async () => ({ accepted: true }),
+    subscribe: async () => {
+      subscribeCalls++;
+    },
+  });
+  try {
+    const b = await fulfillment.createShipmentBatch('staff', {
+      orderIds: ['x1'],
+      carrier: 'shunfeng',
+      requestId: 'b6',
+      kind: 'express',
+    });
+    await fulfillment.runShipmentBatch('staff', { id: b._id });
+    const s = await E.read('shipments', b.shipmentIds[0]);
+    assert.ok(!s.subscribePendingAt && !s.subscribeRetryAt);
+    assert.equal(subscribeCalls, 0);
+    await fulfillment.markShipmentHandover('staff', { id: s._id });
+    E.env.clock += 11 * 24 * H;
+    await orders.expireJob({});
+    assert.equal((await E.read('orders', 'x1')).status, 'completed');
+  } finally {
+    Object.assign(kuaidi, realKuaidi);
+  }
+});

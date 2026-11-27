@@ -919,7 +919,10 @@ async function autoCompleteJob({ deadline } = {}) {
           return false;
         }
         // P2-1：运单异常（退签/退回/返回中等）的单不自动确认收货，等店员处理（首页有告警）。
-        if (cur.logisticsStatus === 'exception' || cur.logisticsExceptionAt > 0) {
+        // 评审6-订单 P2-3：快递100物流订阅还没成功（收不到退签/拒签），不自动确认收货，等订阅补上或店员手动完成。
+        const s = cur.shipmentId ? await readDoc(tx, 'shipments', cur.shipmentId) : null;
+        const untracked = !!s && s.subscribePendingAt > 0 && !s.subscribedAt;
+        if (cur.logisticsStatus === 'exception' || cur.logisticsExceptionAt > 0 || untracked) {
           await tx
             .collection('orders')
             .doc(o._id)

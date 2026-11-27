@@ -28,6 +28,12 @@ function deployAlertOf(d, isOwner) {
     lines.push('后台定时任务近30分钟没有运行，超时取消和自动补货可能停了（打开后台首页时会临时补做）。');
     details.push('近30分钟未收到定时任务心跳（counters/timer），请检查 api 触发器和云函数日志。');
   }
+  if (d.fulfillmentWorkerOk === false) {
+    lines.push('自动发货任务超过10分钟没有运行，快递取号、跑腿查单和物流订阅可能停了。');
+    details.push(
+      '近10分钟未收到 fulfillmentWorker 心跳（counters/fulfillment-worker），请检查该云函数的定时触发器和日志。',
+    );
+  }
   if (maint.length) {
     lines.push('后台自动维护有项目一直失败。');
     maint.forEach((m) => details.push(m.text));

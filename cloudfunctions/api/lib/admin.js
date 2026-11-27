@@ -464,6 +464,8 @@ async function dashboard(openid) {
     changePayments,
     overdue,
     keyWeak,
+    shipmentAttention,
+    workerOk,
   ] = await Promise.all([
     getAllCapped(
       C('orders')
@@ -499,6 +501,8 @@ async function dashboard(openid) {
     require('./changes').awaitingChangePayments(), // 评审4 P2-3：等顾客补款的改单
     overdueInStore(), // 评审4 P3-9：到店单超过领取时间未核销
     auth.internalKeyWeak(), // 评审4 P3-2
+    require('./fulfillment').shipmentAttentionAlert(), // 评审6-订单 P2-1：运单失败/卡住
+    require('./fulfillment').fulfillmentWorkerOk(), // 评审6-订单 P2-1：fulfillmentWorker 心跳
   ]);
   const owner = await ownerP;
   const todayOrders = today.rows;
@@ -521,10 +525,13 @@ async function dashboard(openid) {
     internalAuthAlerts: owner ? authAlerts : [],
     // 「超时未付款自动取消」「每天自动补货」都靠定时任务；它没在跑时在首页提醒店主（店员不返回，null）
     timerOk: owner ? !!beat && beat.at > now() - TIMER_STALE_MIN * 60e3 : null,
+    // 评审6-订单 P2-1：api 心跳正常不代表运单在推进；fulfillmentWorker 心跳单独看（店员不返回，null）
+    fulfillmentWorkerOk: owner ? workerOk : null,
     // 评审3 P2-9：心跳正常不等于维护成功；某个子任务连续失败达到阈值单独提醒“维护任务异常”
     maintenanceAlerts: owner ? maintenanceAlerts(maintenanceState) : [],
     ...courier, // O4-P2：跑腿被配送平台取消、待重新发单
     ...transport, // O5-P2-1：退签/退回/返回中等运单异常
+    ...shipmentAttention, // 评审6-订单 P2-1：运单需处理（失败、待核对、排队过久、物流订阅失败）
     awaitingChangePayments: changePayments,
     ...overdue,
   };

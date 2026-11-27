@@ -943,6 +943,32 @@
       ],
       "for": "按单号查支付回调记录（控制台排查、0.01 元演练核对“只靠回调入账”，评审4 P2-1）",
       "source": "code"
+    },
+    {
+      "collection": "shipments",
+      "fields": [
+        {
+          "name": "state",
+          "order": "asc"
+        },
+        {
+          "name": "updatedAt",
+          "order": "desc"
+        }
+      ],
+      "for": "后台首页运单需处理：失败/待核对/排队过久的运单（fulfillment.shipmentAttentionAlert，评审6-订单 P2-1）",
+      "source": "code"
+    },
+    {
+      "collection": "shipments",
+      "fields": [
+        {
+          "name": "subscribeRetryAt",
+          "order": "asc"
+        }
+      ],
+      "for": "快递100物流订阅重试队列与连续失败告警（fulfillment.maintenance / shipmentAttentionAlert，评审6-订单 P2-3）",
+      "source": "code"
     }
   ]
 }

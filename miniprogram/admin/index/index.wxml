@@ -27,6 +27,13 @@
     <view><text class="warn-mark">注意</text>{{d.transportException}} 单运单异常（退签、退回、拒签、疑难或骑手返回中），顾客可能没收到货，不会自动确认收货：包裹退回后在发货管理点“包裹已退回，准备重发”再重新发货，或退款、核对后手动完成。点订单查看：</view>
     <view wx:for="{{d.transportExceptionOrders}}" wx:key="_id" hover-class="tap-dim" aria-role="button" data-url="/admin/order/order?id={{item._id}}" bindtap="go">· 订单 {{item.orderNo}}{{item.awaitingReship ? "（已退回，待重新发货）" : ""}} ›</view>
   </view>
+  <view wx:if="{{d.shipmentAttention}}" class="warn small">
+    <view><text class="warn-mark">注意</text>{{d.shipmentAttention}} 个运单需要处理（平台拒单、取号或取消结果待核对、打印失败、排队过久或物流订阅失败）：点订单到发货管理重试、复打或取消运单。</view>
+    <view wx:for="{{d.shipmentAttentionList}}" wx:key="_id" hover-class="tap-dim" aria-role="button" data-url="/admin/fulfillment/fulfillment?kind={{item.fulfillment}}" bindtap="go">
+      · 订单 {{item.orderNo}}{{item.orders > 1 ? "等 " + item.orders + " 单" : ""}}：{{item.reason}}{{item.error ? "（" + item.error + "）" : ""}} ›
+    </view>
+    <view wx:if="{{d.shipmentAttentionTruncated}}">只检查了最近的一部分运单，处理完后刷新再看。</view>
+  </view>
   <view wx:if="{{d.awaitingChangePayments && d.awaitingChangePayments.length}}" class="warn small">
     <view><text class="warn-mark">注意</text>{{d.awaitingChangePayments.length}} 笔改单等顾客补款，超时会自动撤销修改；没收到通知的请联系顾客到订单页补款：</view>
     <view wx:for="{{d.awaitingChangePayments}}" wx:key="_id" hover-class="tap-dim" aria-role="button" data-url="/admin/order/order?id={{item.orderId}}" bindtap="go">

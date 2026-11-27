@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { cloud, C, _, bad, txn, now, getDoc, txGet, str, int, logError } = require('./common');
+const { cloud, C, _, bad, txn, now, getDoc, txGet, str, int, logError, logFail } = require('./common');
 const notify = require('./notify');
 const kuaidi = require('./integrations/kuaidi100');
 const dada = require('./integrations/dada');
@@ -1014,6 +1014,10 @@ async function expressStep(id, s, c, lease) {
     if (!s) return; // 租约已被接手
     s = await saveWaybill(id, await kuaidi.create(c, s), lease);
     await markOrdersWaybill(id, s);
+    // 评审6-订单 P2-3：开了物流订阅的单号先登记“待订阅”并排进订阅重试队列（下面立即试一次；打印失败等
+    // 走不到订阅这一步时由 worker 按 subscribeRetryAt 补订阅）。订阅成功前不自动确认收货（orders.autoCompleteJob）。
+    if (c.trackingEnabled && !s.subscribedAt)
+      s = (await patchShipment(id, { subscribePendingAt: now(), subscribeRetryAt: now() + SUBSCRIBE_RETRY_MS })) || s;
   }
   if (!s.printRequestedAt) {
     s = await patchShipment(
@@ -1024,13 +1028,38 @@ async function expressStep(id, s, c, lease) {
     await kuaidi.print(c, s);
     s = await patchShipment(id, { phase: '', error: '', ...RELEASE }, lease);
   } else s = await patchShipment(id, { state: s.printedAt ? 'awaiting_pickup' : 'printing', ...RELEASE }, lease);
-  if (s && c.trackingEnabled && !s.subscribedAt) {
-    try {
-      await kuaidi.subscribe(c, s);
-      await patchShipment(id, { subscribedAt: now(), monitoringError: '' });
-    } catch (e) {
-      await patchShipment(id, { monitoringError: e.message });
-    }
+  if (s && c.trackingEnabled && !s.subscribedAt) await subscribeTracking(id, c);
+}
+/**
+ * 评审6-订单 P2-3：快递100物流订阅（轨迹推送）。失败不影响取号/打印，按 subscribeRetryAt 指数退避（2 分钟起、最长 6 小时）
+ * 由 worker 的独立小队列继续重试，直到成功或运单结束（取消/退回/完成）、店主关掉物流订阅；连续失败 ≥3 次进后台首页
+ * “运单需处理”。订阅成功前（subscribePendingAt 且无 subscribedAt）不自动确认收货。
+ */
+const SUBSCRIBE_RETRY_MS = 2 * 60e3,
+  SUBSCRIBE_RETRY_MAX_MS = 6 * 3600e3,
+  SUBSCRIBE_ALERT_FAILS = 3;
+const SUBSCRIBE_DONE_STATES = ['cancelled', 'completed', 'returned'];
+async function subscribeTracking(id, c) {
+  const s = await getDoc('shipments', id);
+  if (!s || s.subscribedAt) return false;
+  if (!c || !c.trackingEnabled || !s.waybill || SUBSCRIBE_DONE_STATES.includes(s.state)) {
+    if (s.subscribeRetryAt) await patchShipment(id, { subscribeRetryAt: 0 });
+    return false;
+  }
+  try {
+    await kuaidi.subscribe(c, s);
+    await patchShipment(id, { subscribedAt: now(), monitoringError: '', subscribeRetryAt: 0, subscribeFails: 0 });
+    return true;
+  } catch (e) {
+    const fails = int(s.subscribeFails) + 1;
+    await patchShipment(id, {
+      monitoringError: str((e && e.message) || '物流订阅失败', 200),
+      subscribeFails: fails,
+      subscribePendingAt: s.subscribePendingAt || now(),
+      subscribeRetryAt: now() + Math.min(SUBSCRIBE_RETRY_MAX_MS, SUBSCRIBE_RETRY_MS * 2 ** Math.min(fails - 1, 10)),
+    });
+    if (fails === SUBSCRIBE_ALERT_FAILS) await logError('kuaidi-subscribe', id, e);
+    return false;
   }
 }
 /** 跑腿：已发过单只认证查单；未发单则询价→发单。 */
@@ -1845,7 +1874,7 @@ const dueNow = () => _.or([{ nextCheckAt: _.exists(false) }, { nextCheckAt: _.lt
  */
 async function maintenance({ budgetMs = WORKER_BUDGET_MS } = {}) {
   const start = now();
-  const [work, transport] = await Promise.all([
+  const [work, transport, subscribe] = await Promise.all([
     C('shipments')
       .where(_.and([{ state: _.in(WORK_STATES) }, dueNow()]))
       .orderBy('nextCheckAt', 'asc')
@@ -1868,6 +1897,12 @@ async function maintenance({ budgetMs = WORKER_BUDGET_MS } = {}) {
       .orderBy('nextCheckAt', 'asc')
       .orderBy('updatedAt', 'asc')
       .limit(10)
+      .get(),
+    // 评审6-订单 P2-3：物流订阅重试队列（与取号/打印租约无关，只调订阅接口）
+    C('shipments')
+      .where(_.and([{ subscribeRetryAt: _.gt(0) }, { subscribeRetryAt: _.lte(now()) }]))
+      .orderBy('subscribeRetryAt', 'asc')
+      .limit(5)
       .get(),
   ]);
   let processed = 0,
@@ -1904,6 +1939,22 @@ async function maintenance({ budgetMs = WORKER_BUDGET_MS } = {}) {
         pollFailures: failures + 1,
         nextCheckAt: now() + Math.min(COURIER_POLL_MAX_MS, COURIER_POLL_MS * 2 ** Math.min(failures + 1, 4)),
       });
+    }
+    processed++;
+  }
+  for (const s of subscribe.data) {
+    if (now() - start + http.TIMEOUT_MS + 2000 > budgetMs) {
+      deferred++;
+      continue;
+    }
+    if (s.leaseUntil > now()) continue; // 正在取号/打印的运单由 expressStep 自己订阅
+    try {
+      await subscribeTracking(s._id, (await configFor(s)).kuaidi100);
+    } catch (e) {
+      await logError('kuaidi-subscribe', s._id, e);
+      await patchShipment(s._id, { subscribeRetryAt: now() + SUBSCRIBE_RETRY_MAX_MS }).catch(
+        logFail('kuaidi-subscribe-defer', s._id),
+      );
     }
     processed++;
   }
@@ -1952,8 +2003,94 @@ async function transportExceptionAlert() {
   }));
   return { transportException: total.total, transportExceptionOrders };
 }
+/**
+ * 评审6-订单 P2-1：后台首页「运单需处理」：店员点“开始”后其余运单由 fulfillmentWorker 在后台处理，后台出的失败
+ * （平台拒单 failed、取号结果未确认 exception、打印失败 print_failed、取消待确认 cancellation_check）、排队/待查单超过
+ * 10 分钟没推进、快递100物流订阅连续失败 ≥3 次的运单。只列仍挂着已付款/已发货订单的；已经记了订单“运单异常”
+ * （退签、退回、跑腿已过期等，logisticsExceptionAt）的由 transportExceptionAlert 提醒，这里不重复。最多列 10 条。
+ */
+const ATTENTION_STATES = ['failed', 'exception', 'print_failed', 'cancellation_check'];
+const ATTENTION_SCAN = 30;
+const STALE_WORK_MS = 10 * 60e3;
+function shipmentAttentionReason(s, t) {
+  if (ATTENTION_STATES.includes(s.state)) return STATUS_TEXT[s.state];
+  if (s.subscribeRetryAt > 0 && int(s.subscribeFails) >= SUBSCRIBE_ALERT_FAILS) return '物流订阅失败';
+  if (['queued', 'reconcile'].includes(s.state) && s.updatedAt < t - STALE_WORK_MS)
+    return s.state === 'queued' ? '排队超过10分钟' : '待查单超过10分钟';
+  return '';
+}
+async function shipmentAttentionAlert() {
+  const t = now();
+  const [held, stale, untracked] = await Promise.all([
+    C('shipments')
+      .where({ state: _.in(ATTENTION_STATES) })
+      .orderBy('updatedAt', 'desc')
+      .limit(ATTENTION_SCAN)
+      .get(),
+    C('shipments')
+      .where({ state: _.in(['queued', 'reconcile']), updatedAt: _.lt(t - STALE_WORK_MS) })
+      .orderBy('updatedAt', 'desc')
+      .limit(ATTENTION_SCAN)
+      .get(),
+    C('shipments')
+      .where(_.and([{ subscribeRetryAt: _.gt(0) }, { subscribeFails: _.gte(SUBSCRIBE_ALERT_FAILS) }]))
+      .orderBy('subscribeRetryAt', 'asc')
+      .limit(ATTENTION_SCAN)
+      .get(),
+  ]);
+  const seen = new Map();
+  for (const s of [...held.data, ...stale.data, ...untracked.data]) if (!seen.has(s._id)) seen.set(s._id, s);
+  const rows = [];
+  for (const s of seen.values()) {
+    const reason = shipmentAttentionReason(s, t);
+    if (!reason) continue;
+    const live = (await Promise.all((s.orderIds || []).map((id) => getDoc('orders', id)))).filter(
+      (o) => o && ['paid', 'shipped'].includes(o.status) && o.shipmentId === s._id,
+    );
+    // 已记“运单异常”的订单由首页运单异常告警提醒（物流订阅失败除外）
+    const open = reason === '物流订阅失败' ? live : live.filter((o) => !(o.logisticsExceptionAt > 0));
+    if (!open.length) continue;
+    rows.push({
+      _id: s._id,
+      orderId: open[0]._id || open[0].orderNo,
+      orderNo: open[0].orderNo || open[0]._id,
+      orders: open.length,
+      fulfillment: s.fulfillment || '',
+      reason,
+      error: str(
+        s.state === 'failed' || s.state === 'exception' || reason === '物流订阅失败'
+          ? s.error || s.monitoringError
+          : '',
+        60,
+      ),
+      at: s.updatedAt || 0,
+    });
+  }
+  rows.sort((a, b) => b.at - a.at);
+  const truncated = [held, stale, untracked].some((r) => r.data.length >= ATTENTION_SCAN);
+  return {
+    shipmentAttention: rows.length,
+    shipmentAttentionTruncated: truncated,
+    shipmentAttentionList: rows.slice(0, 10),
+  };
+}
+/**
+ * 评审6-订单 P2-1：fulfillmentWorker 心跳（店主首页，与 api 的 timerOk 并列）。从没跑过且没有待推进/在途的运单时
+ * 不报（还没用配送），其余心跳超过 10 分钟即 false。
+ */
+async function fulfillmentWorkerOk() {
+  const h = await workerHealth();
+  if (h.ok) return true;
+  if (h.lastAt || h.staleQueued) return false;
+  const active = await C('shipments')
+    .where({ state: _.in([...WORK_STATES, 'courier_waiting']) })
+    .count();
+  return !active.total;
+}
 
 module.exports = {
+  shipmentAttentionAlert,
+  fulfillmentWorkerOk,
   courierCancelAlert,
   transportExceptionAlert,
   startPreparation,
