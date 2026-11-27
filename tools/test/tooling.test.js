@@ -65,7 +65,7 @@ test('文档：测试命令写法统一，不写死测试数量', () => {
   }
   for (const f of ['CLAUDE.md', 'README.md']) {
     const doc = read(f);
-    assert.ok(!/Node(\.js)?\s*18\s*或更高/.test(doc), `${f} 的 Node 版本说法与 engines（16.13）不一致`);
+    assert.ok(!/Node(\.js)?\s*18\s*或更高/.test(doc), `${f} 的 Node 版本说法应写 18.18+（开发部署）与 Nodejs16.13（云函数运行时）`);
   }
 });
 

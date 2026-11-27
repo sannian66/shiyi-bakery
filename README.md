@@ -11,7 +11,7 @@
 
 ## 本地检查
 
-Node 版本：云函数线上运行时为 Nodejs16.13（`package.json` 的 `engines` 与 CI 最低版本）；本地开发建议 Node 22（`.nvmrc`）。业务测试和前端检查不依赖任何 npm 包，Node 16.13 以上都能跑；代码规范、循环依赖和格式检查需要先在根目录 `npm ci`（需 Node 18.18+）。
+Node 版本：开发和部署需要 Node 18.18+（根 `package.json` 的 `engines`；ESLint 9 的最低要求），建议 Node 22（`.nvmrc`）；`tools/deploy.sh` 在低于 18.18 时直接提示升级。云函数线上运行时仍为 Nodejs16.13，云函数代码不能用 16.13 没有的语法和全局对象；CI 在 Node 16.13 上不装依赖、只跑业务测试和前端检查，验证云函数代码在线上版本可用。代码规范、循环依赖和格式检查需要先在根目录 `npm ci`。
 
 ```sh
 npm test                 # 业务测试（内存模拟数据库，不产生真实支付或物流费用），等同 node --test tools/test/*.test.js

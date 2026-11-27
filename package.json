@@ -1,10 +1,10 @@
 {
   "name": "shiyi-bakery",
   "private": true,
-  "description": "十一的面包微信小程序：开发与检查工具（只用于本地和 CI，不进入小程序或云函数包）",
+  "description": "十一的面包微信小程序：开发与部署工具（只用于本地和 CI，不进入小程序或云函数包；需要 Node 18.18+，云函数线上运行时仍为 Nodejs16.13）",
   "license": "UNLICENSED",
   "engines": {
-    "node": ">=16.13"
+    "node": ">=18.18"
   },
   "scripts": {
     "test": "node tools/test/run-tests.cjs",

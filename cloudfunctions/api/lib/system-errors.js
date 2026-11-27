@@ -50,7 +50,10 @@ async function countByScope(since) {
     return { groups: (r.list || []).map((g) => ({ scope: String(g._id || ''), count: g.count, lastAt: g.lastAt })) };
   }
   const { rows, truncated } = await getAllCapped(
-    coll.where({ at: _.gte(since) }).orderBy('at', 'desc').orderBy('_id', 'asc'),
+    coll
+      .where({ at: _.gte(since) })
+      .orderBy('at', 'desc')
+      .orderBy('_id', 'asc'),
     FALLBACK_CAP,
   );
   const map = new Map();
@@ -111,7 +114,16 @@ async function systemErrorAlert() {
     const rest = groups.slice(MAX_SCOPES);
     if (rest.length) {
       const n = rest.reduce((s, g) => s + (Number(g.count) || 0), 0);
-      list.push({ scope: '', name: '其他', count: n, lastAt: 0, msg: '', refId: '', top: false, text: '另有 ' + rest.length + ' 类共 ' + n + ' 次' });
+      list.push({
+        scope: '',
+        name: '其他',
+        count: n,
+        lastAt: 0,
+        msg: '',
+        refId: '',
+        top: false,
+        text: '另有 ' + rest.length + ' 类共 ' + n + ' 次',
+      });
     }
     return list;
   } catch (e) {

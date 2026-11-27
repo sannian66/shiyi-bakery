@@ -91,7 +91,8 @@ test('P2-1 没有聚合的 SDK 走分页汇总，结果一致', () =>
     mock.__state.noAggregate = true;
     try {
       const t = Date.now();
-      for (let i = 0; i < 3; i++) await C('errors').add({ data: { scope: 'maintenance', msg: 'm' + i, at: t - i * 1000 } });
+      for (let i = 0; i < 3; i++)
+        await C('errors').add({ data: { scope: 'maintenance', msg: 'm' + i, at: t - i * 1000 } });
       await C('errors').add({ data: { scope: 'client-write', refId: 'admins/x', msg: 'cw', at: t - 5000 } });
       const list = await sysErr.systemErrorAlert();
       assert.deepEqual(
@@ -171,4 +172,94 @@ test('P2-1 服务端读取并清理 errors（不再只有 add）；errors 有 at
   const guide = fs.readFileSync(path.join(ROOT, 'docs/上线指南.md'), 'utf8');
   assert.ok(!/云函数日志中的实际执行情况/.test(guide), '指南不再指向未开启的云函数日志');
   assert.match(guide, /近24小时系统异常/);
+});
+
+// ---------- P3-1 Node 16.13～18.17 的开发环境 ----------
+
+/** 在临时目录写一个预加载脚本，把 process.versions.node 伪装成 16.13.0 并去掉 structuredClone（与真实 Node 16 一致）。 */
+function fakeNode16() {
+  const os = require('os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shiyi-node16-'));
+  const pre = path.join(dir, 'node16.cjs');
+  fs.writeFileSync(
+    pre,
+    "Object.defineProperty(process, 'versions', { value: { ...process.versions, node: '16.13.0' } });\n" +
+      'delete globalThis.structuredClone;\n',
+  );
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(
+    path.join(bin, 'node'),
+    '#!/bin/sh\nexec "' + process.execPath + '" --require "' + pre + '" "$@"\n',
+    {
+      mode: 0o755,
+    },
+  );
+  return { dir, pre, bin };
+}
+
+const hasNodeTest = (() => {
+  try {
+    require('node:test');
+    return Number(process.versions.node.split('.')[0]) >= 18;
+  } catch (e) {
+    return false;
+  }
+})();
+test(
+  'P3-1 Node 低于 18.18 时 lint-rules 用例跳过而不是失败（即使装了 ESLint）',
+  { skip: !hasNodeTest && '真实 Node 16 没有内置 node:test，单独起子进程跑不了（由 CI 16.13 任务直接覆盖）' },
+  () => {
+    const cp = require('child_process');
+    const { dir, pre } = fakeNode16();
+    try {
+      const r = cp.spawnSync(process.execPath, [path.join(ROOT, 'tools/test/lint-rules.test.js')], {
+        cwd: ROOT,
+        encoding: 'utf8',
+        env: { ...process.env, NODE_TEST_CONTEXT: '', NODE_OPTIONS: '--require ' + pre },
+      });
+      const out = r.stdout + r.stderr;
+      assert.equal(r.status, 0, out.slice(-800));
+      assert.doesNotMatch(out, /structuredClone is not defined/);
+      assert.match(out, /# fail 0/);
+      assert.doesNotMatch(out, /# skipped 0/);
+      assert.match(out, /低于 18\.18/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test('P3-1 deploy.sh 在 Node 低于 18.18 时直接说明要升级 Node，不冒充“业务测试未通过”', () => {
+  const cp = require('child_process');
+  const { dir, bin } = fakeNode16();
+  try {
+    const r = cp.spawnSync('sh', [path.join(ROOT, 'tools/deploy.sh'), 'api'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH, WX_CLI: '/bin/true', ENV_ID: 'x' },
+    });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /Node 16\.13\.0 低于 18\.18.*升级到 Node 22/);
+    assert.doesNotMatch(r.stdout + r.stderr, /业务测试|没有安装 ESLint/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('P3-1 根 engines 写开发部署所需的 18.18+，文档写清云函数运行时仍是 16.13', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(pkg.engines.node, '>=18.18');
+  const eslintFile = path.join(ROOT, 'node_modules/eslint/package.json');
+  if (fs.existsSync(eslintFile))
+    assert.match(
+      JSON.parse(fs.readFileSync(eslintFile, 'utf8')).engines.node,
+      /\^18\.18/,
+      'ESLint 要求与根 engines 一致',
+    );
+  for (const f of ['README.md', 'CLAUDE.md']) {
+    const doc = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    assert.match(doc, /开发和部署需要 Node 18\.18\+/, f);
+    assert.match(doc, /Nodejs16\.13/, f);
+  }
 });

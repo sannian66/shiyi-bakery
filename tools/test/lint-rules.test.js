@@ -1,18 +1,23 @@
 // 评审4-code P3-1：结构约束交给 ESLint 规则而不是读源码正则；这里用固定片段验证规则确实会报（换个变量名也绕不过）。
-// Node 16 兼容层不装开发依赖（ESLint 需要 Node 18.18+），此时跳过。
+// ESLint 9 需要 Node 18.18+：没装 ESLint（Node 16 CI 任务不 npm ci），或 Node 低于 18.18（装了也跑不起来，
+// 构造配置即抛 structuredClone is not defined）时跳过，免得 deploy.sh 把它报成“业务测试未通过”（评审6-code P3-1）。
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '../..');
+const [major, minor] = process.versions.node.split('.').map(Number);
+const nodeOk = major > 18 || (major === 18 && minor >= 18);
 let ESLint = null;
-try {
-  ({ ESLint } = require(require.resolve('eslint', { paths: [ROOT] })));
-} catch (e) {
-  ESLint = null; // 未安装 ESLint（Node 16 CI 任务）：跳过
+if (nodeOk) {
+  try {
+    ({ ESLint } = require(require.resolve('eslint', { paths: [ROOT] })));
+  } catch (e) {
+    ESLint = null; // 未安装 ESLint：跳过
+  }
 }
-const skip = ESLint ? false : '未安装 ESLint';
+const skip = !nodeOk ? 'Node ' + process.versions.node + ' 低于 18.18，ESLint 不可用' : ESLint ? false : '未安装 ESLint';
 
 async function rulesHit(code, file = 'cloudfunctions/api/lib/__probe__.js') {
   const eslint = new ESLint({ cwd: ROOT });

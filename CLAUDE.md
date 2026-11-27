@@ -77,7 +77,7 @@ node tools/build-assets.mjs                # 会重新生成其他插画，需�
 - 页面显示类回归用 `tools/test/wxml-render.js`（按页面数据展开 WXML，读出实际显示的文字与属性）配合 `mp-harness.js` 断言行为，不对 WXML 源码做正则（评审5-UI）。
 - 只跑部分测试：`node tools/test/run-tests.cjs fulfillment.test.js`（按完整文件名精确匹配，可省略 `.test.js`）。
 - 内存SDK（`tools/test/mock-sdk.js`）的事务只暴露 `collection(n).doc(id)`，事务内 where/orderBy/get/count/add、集合级 update/remove、空 id 直接抛错；默认与云数据库一致（评审4-code P2-2）：乐观快照隔离、写先缓冲、事务内读到自己的写，写集文档在事务开始后被任何人（含事务外写接口）改过就冲突（-502001），按 `txRetries`（默认2，同 SDK 回调式事务自动重跑）重跑，失败只丢弃本事务写集；只读文档不参与冲突判断（要防写偏斜须把守卫文档写进写集）。`txConflicts` 注入冲突、`txYield`（默认开）交错执行；`txMode='serial'` 只给需要确定顺序的用例显式打开，`SHIYI_TX=serial` 全量对照；并发用例见 `tx-concurrency.test.js`、`code4-tx.test.js`。
-- Node 版本：云函数线上运行时为 Nodejs16.13（`package.json` 的 `engines` 与 CI 最低版本），云函数代码不得用 16.13 没有的语法和全局对象（ESLint 已拦截 `structuredClone`、`fetch`）；本地开发建议 Node 22（`.nvmrc`）。Node 16 没有 `node:test`，`npm test` 自动改用 `tools/test/run-tests.cjs` 的逐文件兼容层；CI 在 16.13/18/22 上跑，并核对 16.13 与 22 的用例总数一致。lint、循环依赖检查需要 Node 18.18+。
+- Node 版本：云函数线上运行时为 Nodejs16.13（CI 最低版本），云函数代码不得用 16.13 没有的语法和全局对象（ESLint 已拦截 `structuredClone`、`fetch`）；开发和部署需要 Node 18.18+（根 `package.json` 的 `engines`，lint、循环依赖检查要用；`deploy.sh` 低于 18.18 直接拒绝并提示升级，评审6-code P3-1），建议 Node 22（`.nvmrc`）。Node 16 没有 `node:test`，`npm test` 自动改用 `tools/test/run-tests.cjs` 的逐文件兼容层；`lint-rules.test.js` 在没装 ESLint 或 Node 低于 18.18 时跳过；CI 在 16.13/18/22 上跑，并核对 16.13 与 22 的用例总数一致。
 - 门禁只许变严：消掉 warning 后运行 `node tools/check-lint.cjs --update` 收紧基线；消掉循环后从 `tools/check-cycles.cjs` 的 `BASELINE` 删除。不要为让 CI 通过而提高基线或登记新循环。
 
 改业务后运行对应测试并检查页面路由、事件、JS/JSON与云函数接口契约；收尾运行完整测试。没有微信开发者工具或真实设备时，不能声称真机、微信支付、地图扫码、通知或打印已验证。改云函数后提醒用户上传部署。线上日志服务未开启，资金与履约失败要写入数据库记录（如 refund 的错误字段、`logFail`），不要只 `console.log` 或吞掉错误。

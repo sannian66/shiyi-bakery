@@ -14,7 +14,7 @@
 #
 # 部署前会（评审2 P3-13）：先确认当前在 main 分支且整个仓库没有未提交改动（否则默认拒绝，需显式 --force）；
 # 再运行全部业务测试、前端检查、lint、循环依赖检查，Node 22.8+ 上另跑云函数覆盖率门槛（任何一项失败就停止；
-# 没有 npm ci 装好检查工具时默认拒绝，需 --force）；显示目标环境和收款配置，要求输入 yes 确认。
+# Node 低于 18.18 或没有 npm ci 装好检查工具时默认拒绝，需 --force）；显示目标环境和收款配置，要求输入 yes 确认。
 # --force 与 --yes 不能同时使用（除非 SHIYI_DEPLOY_ALLOW_DIRTY=1）。
 # 脚本只上传代码，不上传触发器，也不会修改云函数超时时间。
 set -eu
@@ -46,7 +46,16 @@ for arg in "$@"; do
 done
 NAMES="$(printf '%s' "${NAMES:-$ALL_FUNCTIONS}" | sed 's/^ *//')"
 
-command -v node >/dev/null 2>&1 || die "没找到 node，请先安装 Node.js（16.13 或更高，建议 22：https://nodejs.org）"
+command -v node >/dev/null 2>&1 || die "没找到 node，请先安装 Node.js（18.18 或更高，建议 22：https://nodejs.org）"
+# 评审6-code P3-1：部署前的 lint、循环依赖检查（ESLint 9、madge）需要 Node 18.18+。云函数线上运行时仍是 Nodejs16.13，
+# 与这里无关；低版本先在这里说清楚，不让它在后面冒充“业务测试未通过”或“没有安装 ESLint”，也不必用 --force 绕过门禁。
+NODE_VER="$(node -p 'process.versions.node')"
+NODE_LINT_OK=1
+node -e "const [a,b]=process.versions.node.split('.').map(Number);process.exit(a>18||a===18&&b>=18?0:1)" || NODE_LINT_OK=0
+if [ "$NODE_LINT_OK" -eq 0 ]; then
+  [ "$FORCE" -eq 1 ] || die "当前 Node $NODE_VER 低于 18.18：部署前的代码规范和循环依赖检查跑不起来。请升级到 Node 22（仓库 .nvmrc，https://nodejs.org）后重新 npm ci 再部署；紧急情况可加 --force 跳过这两项（仍需输入 yes）"
+  say "  ⚠ 当前 Node $NODE_VER 低于 18.18，--force 将跳过 lint 与循环依赖检查"
+fi
 
 # ---------- 0. 代码版本：默认只允许从干净的 main 部署 ----------
 GIT_INFO="（不是 git 仓库，无法确认代码版本）"
@@ -131,7 +140,7 @@ say "  ✓ 业务测试通过"
 say "▶ 运行前端检查…"
 node tools/check-frontend.cjs >${TMPDIR:-/tmp}/shiyi-deploy-frontend.log 2>&1 || { tail -40 ${TMPDIR:-/tmp}/shiyi-deploy-frontend.log; die "前端检查未通过，已停止部署。完整日志：${TMPDIR:-/tmp}/shiyi-deploy-frontend.log"; }
 say "  ✓ 前端检查通过"
-if [ -d node_modules/eslint ] && [ -d node_modules/madge ]; then
+if [ "$NODE_LINT_OK" -eq 1 ] && [ -d node_modules/eslint ] && [ -d node_modules/madge ]; then
   say "▶ 运行代码规范检查（lint）…"
   node tools/check-lint.cjs >${TMPDIR:-/tmp}/shiyi-deploy-lint.log 2>&1 || { tail -40 ${TMPDIR:-/tmp}/shiyi-deploy-lint.log; die "lint 未通过，已停止部署。完整日志：${TMPDIR:-/tmp}/shiyi-deploy-lint.log"; }
   say "  ✓ lint 通过"
@@ -139,7 +148,7 @@ if [ -d node_modules/eslint ] && [ -d node_modules/madge ]; then
   node tools/check-cycles.cjs >${TMPDIR:-/tmp}/shiyi-deploy-cycles.log 2>&1 || { tail -40 ${TMPDIR:-/tmp}/shiyi-deploy-cycles.log; die "出现新的循环依赖，已停止部署。完整日志：${TMPDIR:-/tmp}/shiyi-deploy-cycles.log"; }
   say "  ✓ 循环依赖检查通过"
 elif [ "$FORCE" -eq 1 ]; then
-  say "  ⚠ 没有安装 ESLint / madge（根目录未 npm ci），--force 跳过 lint 与循环依赖检查"
+  say "  ⚠ Node 低于 18.18 或没有安装 ESLint / madge（根目录未 npm ci），--force 跳过 lint 与循环依赖检查"
 else
   die "没有安装 ESLint / madge：请先在仓库根目录运行 npm ci 再部署（紧急情况可加 --force 跳过）"
 fi
