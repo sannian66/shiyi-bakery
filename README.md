@@ -8,7 +8,7 @@
 - 开发说明：[CLAUDE.md](CLAUDE.md)
 
 ```sh
-node --test tools/test/
+npm test   # 或 node --test tools/test/*.test.js
 node tools/check-frontend.cjs
 node tools/build-assets.mjs --fonts-only
 ```

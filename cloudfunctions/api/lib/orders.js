@@ -307,8 +307,16 @@ async function expireJob() {
     } catch (e) { /* 保留原库存占用，等待下一次查单。 */ }
   }
   const shipped = await C('orders').where({ status: 'shipped', shippedAt: _.lt(now() - 10 * 24 * 3600e3) }).limit(100).get(); let autoCompleted = 0;
-  for (const o of shipped.data) if (!o.pendingChangeId && !o.pendingRefundId) {
-    await C('orders').doc(o._id).update({ data: { status: 'completed', finishedAt: now(), autoCompleted: true } }); autoCompleted++;
+  for (const o of shipped.data) {
+    // 事务内重读：避免与改单、退款或财务锁并发时把订单改成已完成。
+    try {
+      const done = await txn(async (tx) => {
+        const cur = await require('./finance').read(tx, 'orders', o._id);
+        if (!cur || cur.status !== 'shipped' || cur.pendingChangeId || cur.pendingRefundId || cur.financialLock) return false;
+        await tx.collection('orders').doc(o._id).update({ data: { status: 'completed', finishedAt: now(), autoCompleted: true } }); return true;
+      });
+      if (done) autoCompleted++;
+    } catch (e) { console.error('autoComplete', o._id, e.message); }
   }
   return { cancelled, autoCompleted };
 }

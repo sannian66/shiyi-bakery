@@ -52,7 +52,7 @@
 ## 验证与文档
 
 ```sh
-node --test tools/test/                    # 内存SDK业务测试，不产生真实支付或物流费用
+node --test tools/test/*.test.js           # 内存SDK业务测试（Node 22 需写通配符；也可 npm test）
 node tools/check-frontend.cjs              # 页面交互、路由、事件及静态检查
 node tools/build-assets.mjs --fonts-only   # 刷新固定文案字体
 node tools/build-assets.mjs                # 会重新生成其他插画，需确有素材变更再运行

@@ -1,0 +1,11 @@
+{
+  "name": "shiyi-bakery",
+  "private": true,
+  "description": "十一的面包 微信小程序：本地校验脚本（不含小程序运行时依赖）",
+  "scripts": {
+    "test": "node --test tools/test/*.test.js",
+    "check:frontend": "node tools/check-frontend.cjs",
+    "verify": "npm test && npm run check:frontend"
+  },
+  "engines": { "node": ">=18" }
+}

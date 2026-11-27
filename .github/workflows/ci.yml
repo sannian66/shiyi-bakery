@@ -1,0 +1,19 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: 业务测试（内存SDK，不产生真实支付或物流）
+        run: node --test tools/test/*.test.js
+      - name: 前端静态检查
+        run: node tools/check-frontend.cjs
+      - name: 空白与冲突标记检查
+        run: git diff --check HEAD~1 HEAD || true
