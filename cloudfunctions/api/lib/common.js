@@ -48,20 +48,38 @@ const budget = (ms) => {
 };
 
 /** 事务包装：保证事务里抛出的业务错误（如「卖完啦」）原样传回给顾客 */
+const PROGRAM_ERRORS = [TypeError, ReferenceError, SyntaxError, RangeError];
+const TXN_ATTEMPTS = 4;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/**
+ * 事务包装：
+ * - 事务里抛出的业务错误（如「卖完啦」）原样传回给顾客，不重试；
+ * - 开团抢购等高峰时多个事务同时写同一文档（团购库存/参团人数、当日取餐号计数）会发生写冲突，
+ *   数据库回滚后这里自动退避重试（事务体只做数据库读写，整体重跑是安全的）；
+ * - 重试用尽仍冲突时，给顾客友好提示而不是“服务开小差”。
+ */
 async function txn(fn) {
-  let bizErr = null;
-  try {
-    return await db.runTransaction(async (tx) => {
-      try {
-        return await fn(tx);
-      } catch (e) {
-        if (e instanceof BizError) bizErr = e;
-        throw e;
-      }
-    });
-  } catch (e) {
-    throw bizErr || e;
+  let lastErr;
+  for (let attempt = 1; attempt <= TXN_ATTEMPTS; attempt++) {
+    let bizErr = null;
+    try {
+      return await db.runTransaction(async (tx) => {
+        try {
+          return await fn(tx);
+        } catch (e) {
+          if (e instanceof BizError) bizErr = e;
+          throw e;
+        }
+      });
+    } catch (e) {
+      if (bizErr) throw bizErr;
+      if (PROGRAM_ERRORS.some((T) => e instanceof T)) throw e;
+      lastErr = e;
+      if (attempt < TXN_ATTEMPTS) await sleep(20 * 2 ** attempt + Math.floor(Math.random() * 40));
+    }
   }
+  console.error('txn conflict', lastErr && lastErr.message);
+  throw new BizError('现在下单的人有点多，请稍等几秒再试', 409);
 }
 
 /** 北京时间日期串 YYYYMMDD（云函数运行在 UTC） */

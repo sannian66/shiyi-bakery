@@ -1253,3 +1253,39 @@ test('补货后编辑商品保留补货标记；快速改库存按实有数量�
   });
   assert.equal('readyBy' in o || 'verificationBy' in o || 'preparingBy' in o, false);
 });
+
+test('抢购高峰事务写冲突：自动退避重试成功；持续冲突给顾客友好提示；业务错误不重试', async () => {
+  mock.__reset();
+  const common = require(path.join(API_DIR, 'lib/common.js'));
+  const db = mock.database();
+  const orig = db.runTransaction;
+  let fails = 2,
+    runs = 0;
+  db.runTransaction = function (fn) {
+    runs++;
+    if (fails-- > 0) return Promise.reject(new Error('DATABASE_TRANSACTION_CONFLICT'));
+    return orig.call(this, fn);
+  };
+  try {
+    assert.equal(await common.txn(async () => 'ok'), 'ok');
+    assert.equal(runs, 3);
+    fails = 99;
+    runs = 0;
+    await assert.rejects(
+      common.txn(async () => 'x'),
+      (e) => e.code === 409 && /人有点多/.test(e.message),
+    );
+    assert.equal(runs, 4);
+    fails = 0;
+    runs = 0;
+    await assert.rejects(
+      common.txn(async () => {
+        throw new common.BizError('卖完啦');
+      }),
+      /卖完啦/,
+    );
+    assert.equal(runs, 1);
+  } finally {
+    db.runTransaction = orig;
+  }
+});
