@@ -239,3 +239,15 @@ test('后台兜底维护在事务内抢占，同时打开后台只执行一次',
   } finally { orders.expireJob = orig; }
   assert.equal(runs, 1);
 });
+
+test('资金异常：店主可查看明细并标记付款告警已核对；店员不能', async () => {
+  mock.__reset();
+  const s = mock.__store();
+  s.users = { boss: { _id: 'boss', role: 'admin', owner: true, createdAt: 1 }, st: { _id: 'st', role: 'admin', createdAt: 2 } };
+  s.payment_alerts = { Ax: { _id: 'Ax', paymentNo: 'x', msg: '金额不一致', resolved: false } };
+  assert.equal((await callAs('st', 'financeAlerts')).ok, false);
+  const r = await callAs('boss', 'financeAlerts');
+  assert.equal(r.data.items.length, 1);
+  assert.equal((await callAs('boss', 'resolvePaymentAlerts', {})).data.resolved, 1);
+  assert.equal((await callAs('boss', 'dashboard')).data.financeAlerts, 0);
+});

@@ -212,7 +212,9 @@ async function verifyPayment(paymentNo) {
   if (p.environment === 'mock') bad('模拟付款不能用于正式微信查单');
   const q = await pay.query(paymentNo); if (!q.paid) return { ok: false, state: q.state };
   if (!Number.isSafeInteger(q.amount) || q.amount !== p.amount || q.paymentNo !== p.paymentNo || q.openid && q.openid !== p.openid) bad('微信付款金额或归属不一致，请核对');
-  await markPaymentPaid(paymentNo, q.transactionId, q); return { ok: true };
+  await markPaymentPaid(paymentNo, q.transactionId, q);
+  await C('payment_alerts').doc('A' + paymentNo).update({ data: { resolved: true, resolvedAt: now() } }).catch(() => {});
+  return { ok: true };
 }
 async function switchPayment(openid, p, method) {
   if (p.purpose === 'topup') bad('充值只能使用微信付款');
@@ -565,6 +567,26 @@ async function processRefund(refundId) {
     });
   }
 }
+/** 资金异常明细（店主）：超时单查单失败、微信退款异常、付款回调核对失败 */
+async function financeAlerts(operator) {
+  await requireOwner(operator);
+  const [orders, refunds, alerts] = await Promise.all([
+    C('orders').where({ status: 'unpaid', needsReview: true }).limit(20).get(),
+    C('refunds').where({ status: 'processing', needsManual: true }).limit(20).get(),
+    C('payment_alerts').where({ resolved: false }).limit(20).get()]);
+  return { items: [
+    ...orders.data.map((o) => ({ kind: 'order', id: o._id, text: '超时单' + o._id + '查单失败：' + (o.expireError || '') })),
+    ...refunds.data.map((r) => ({ kind: 'refund', id: r._id, orderId: r.orderId, text: '订单' + (r.orderId || '') + '退款异常：' + (r.error || '') })),
+    ...alerts.data.map((a) => ({ kind: 'payment', id: a._id, text: '付款' + a.paymentNo + '核对失败：' + a.msg })) ] };
+}
+/** 店主在商户平台核对后，将付款回调告警标记为已处理 */
+async function resolvePaymentAlerts(operator, { note }) {
+  await requireOwner(operator);
+  const memo = str(note, 200) || '店主已核对';
+  const list = await C('payment_alerts').where({ resolved: false }).limit(100).get();
+  for (const a of list.data) await C('payment_alerts').doc(a._id).update({ data: { resolved: true, resolvedAt: now(), resolvedBy: operator, note: memo } });
+  return { resolved: list.data.length };
+}
 /** 店主确认：微信退款异常已在商户平台线下处理完毕（如转账退回），本系统按已退款结案。 */
 async function confirmManualRefund(operator, { id, note }) {
   await requireOwner(operator);
@@ -780,5 +802,5 @@ async function maintenance() {
 }
 module.exports = { newId, read, money, operationId, requireAdmin, requireOwner, ledger, userIn, saveUser,
   changeConsumption, ensurePayment, ensureLegacyPayment, markPaymentPaid, verifyPayment, payRecord, payOrder,
-  wallet, createTopup, payTopup, confirmTopup, reserveRefund, processRefund, refundOrder, returnRefundStock, confirmManualRefund,
+  wallet, createTopup, payTopup, confirmTopup, reserveRefund, processRefund, refundOrder, returnRefundStock, confirmManualRefund, financeAlerts, resolvePaymentAlerts,
   refundTopup, financeLedger, adjustBalance, walletReconcile, orderFinance, maintenance, hasStarted, publicPayment, refundMergedShipping, shippingRefundBatch, processShippingRefundBatch };

@@ -77,6 +77,8 @@ const ADMIN = {
   cancelOrderChange: (p, u) => changes().cancelOrderChange(u, p),
   returnRefundStock: (p, u) => finance().returnRefundStock(u, p),
   confirmManualRefund: (p, u) => finance().confirmManualRefund(u, p),
+  financeAlerts: (p, u) => finance().financeAlerts(u),
+  resolvePaymentAlerts: (p, u) => finance().resolvePaymentAlerts(u, p),
   refundMergedShipping: (p, u) => finance().refundMergedShipping(u, p),
   shippingRefundBatch: (p, u) => finance().shippingRefundBatch(u, p),
   financeLedger: (p, u) => finance().financeLedger(u, p),
@@ -182,7 +184,11 @@ exports.main = async (event, context) => {
   if (event && event.action === '__payNotify') {
     if (openid) return { ok: false, msg: 'forbidden' };
     const orderNo = String(event.orderNo || '').slice(0, 64);
-    try { return await orders.verifyAndMarkPaid(orderNo); }
+    try {
+      const r = await orders.verifyAndMarkPaid(orderNo);
+      if (r && r.ok) await C('payment_alerts').doc('A' + orderNo).update({ data: { resolved: true, resolvedAt: now() } }).catch(() => {});
+      return r;
+    }
     catch (e) {
       // 金额/付款人不一致或入账失败：留档供店主在后台首页看到，同时让微信重试
       console.error('payNotify', orderNo, e && e.message);

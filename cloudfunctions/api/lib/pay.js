@@ -5,6 +5,8 @@ const shop = require('../shop.config');
 const nonce = () => crypto.randomBytes(16).toString('hex');
 const isMock = () => !shop.MCH_ID && !!shop.MOCK_PAY;
 const unavailable = () => !shop.MCH_ID && !shop.MOCK_PAY;
+// 微信统一下单要求失效时间距当前不少于5分钟；本地订单仍按原超时由定时任务查单、关单后取消。
+const MIN_EXPIRE_MS = 5 * 60e3 + 30e3;
 const wxTime = (ts) => new Date(ts + 8 * 3600e3).toISOString().replace(/\D/g, '').slice(0, 14);
 const errCode = (r) => String(r && (r.errCode || r.err_code) || '').toUpperCase();
 const notExist = (r) => errCode(r) === 'ORDERNOTEXIST';
@@ -16,7 +18,7 @@ async function unifiedPayment(p, openid, ctx) {
     body: String(p.title || '十一的面包订单').slice(0, 40), outTradeNo: p.paymentNo || p._id,
     spbillCreateIp: ctx && ctx.CLIENTIP || '127.0.0.1', subMchId: shop.MCH_ID, totalFee: p.amount,
     envId: cloud.getWXContext().ENV, functionName: 'payNotify', nonceStr: nonce(), tradeType: 'JSAPI',
-    openid, timeExpire: wxTime(p.expireAt),
+    openid, timeExpire: wxTime(Math.max(p.expireAt || 0, Date.now() + MIN_EXPIRE_MS)),
   });
   if (!success(r) || !r.payment) bad('发起支付失败：' + (r.errCodeDes || r.err_code_des || r.returnMsg || '请稍后再试'));
   return r.payment;
