@@ -444,8 +444,10 @@ async function overdueInStore() {
     })),
   };
 }
-async function dashboard() {
+async function dashboard(openid) {
   const start = cnDayStart();
+  // 评审5-UI P3-13：部署级告警（内部密钥、内部调用被拒、定时心跳、维护失败）只返回给店主，店员处理不了
+  const ownerP = openid ? auth.isOwner(openid) : Promise.resolve(true);
   const [
     today,
     pendingDinein,
@@ -499,6 +501,7 @@ async function dashboard() {
     overdueInStore(), // 评审4 P3-9：到店单超过领取时间未核销
     auth.internalKeyWeak(), // 评审4 P3-2
   ]);
+  const owner = await ownerP;
   const todayOrders = today.rows;
   const income = todayOrders.reduce((s, o) => s + netReceived(o), 0);
   const invite = inviteState(secret, now(), await configInviteAllowed());
@@ -514,13 +517,13 @@ async function dashboard() {
     mockPay: pay.isMock(),
     // 只在有一个还能用的弱邀请码时提醒（一次性邀请码平时没有可用码是正常状态）
     weakInviteCode: invite.active && isWeakCode(invite.code),
-    internalKeyMissing: keyMissing,
-    internalKeyWeak: keyWeak,
-    internalAuthAlerts: authAlerts,
-    // 「超时未付款自动取消」「每天自动补货」都靠定时任务；它没在跑时在首页提醒店主
-    timerOk: !!beat && beat.at > now() - TIMER_STALE_MIN * 60e3,
+    internalKeyMissing: owner ? keyMissing : false,
+    internalKeyWeak: owner ? keyWeak : false,
+    internalAuthAlerts: owner ? authAlerts : [],
+    // 「超时未付款自动取消」「每天自动补货」都靠定时任务；它没在跑时在首页提醒店主（店员不返回，null）
+    timerOk: owner ? !!beat && beat.at > now() - TIMER_STALE_MIN * 60e3 : null,
     // 评审3 P2-9：心跳正常不等于维护成功；某个子任务连续失败达到阈值单独提醒“维护任务异常”
-    maintenanceAlerts: maintenanceAlerts(maintenanceState),
+    maintenanceAlerts: owner ? maintenanceAlerts(maintenanceState) : [],
     ...courier, // O4-P2：跑腿被配送平台取消、待重新发单
     ...transport, // O5-P2-1：退签/退回/返回中等运单异常
     awaitingChangePayments: changePayments,

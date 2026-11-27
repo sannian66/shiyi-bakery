@@ -2103,7 +2103,7 @@ const defer = () => {
       '逐条列出，旧后端只有 text 时兜底',
     );
   });
-  await test('评审3 P2-2 后台首页逐条提醒内部调用被拒（来源云函数 + 原因），店员和店主都能看到', async () => {
+  await test('评审3 P2-2 / P2-9 → 评审5-UI P3-13 部署级告警（内部调用被拒、心跳、维护失败）只给店主，大白话 + 技术细节逐条', async () => {
     for (const owner of [true, false]) {
       const h = harness(),
         p = h.page('admin/index/index');
@@ -2112,32 +2112,24 @@ const defer = () => {
         { source: 'payNotify', reason: 'mismatch', text: 'payNotify 的 INTERNAL_KEY 与 api 不一致' },
         { source: 'fulfillmentWorker', reason: 'missing', text: 'fulfillmentWorker 没带内部密钥' },
       ];
-      h.api((action) => (action === 'dashboard' ? { internalAuthAlerts: alerts } : {}));
+      const maint = [{ task: 'finance', fails: 3, text: '退款核对与资金对账连续失败 3 轮：boom' }];
+      h.api((action) =>
+        action === 'dashboard' ? { internalAuthAlerts: alerts, timerOk: false, maintenanceAlerts: maint } : {},
+      );
       await p.load();
-      eq(p.data.d.internalAuthAlerts, alerts);
+      if (!owner) {
+        eq(p.data.deployAlert, null);
+        continue;
+      }
+      const a = p.data.deployAlert;
+      assert.ok(/云端配置有问题/.test(a.head) && a.rest.length === 2, '心跳与维护失败各一行，互不替代');
+      assert.ok(!/INTERNAL_KEY|errors|scope/.test(a.head + a.rest.join('')), '正文不用技术术语');
+      for (const t of [...alerts.map((x) => x.text), maint[0].text])
+        assert.ok(
+          a.details.some((d) => d.includes(t)),
+          t,
+        );
     }
-    const tpl = fs.readFileSync(path.join(ROOT, 'admin/index/index.wxml'), 'utf8');
-    assert.ok(
-      tpl.includes('wx:if="{{d.internalAuthAlerts && d.internalAuthAlerts.length}}"') &&
-        tpl.includes('wx:for="{{d.internalAuthAlerts}}" wx:key="source"') &&
-        tpl.includes('{{item.text}}'),
-      '逐条列出',
-    );
-  });
-  await test('评审3 P2-9 后台首页在 timerOk 之外单独提醒“维护任务异常”，逐条列出子任务', async () => {
-    const h = harness(),
-      p = h.page('admin/index/index');
-    const alerts = [{ task: 'finance', fails: 3, text: '退款核对与资金对账连续失败 3 轮：boom' }];
-    h.api((action) => (action === 'dashboard' ? { timerOk: true, maintenanceAlerts: alerts } : {}));
-    await p.load();
-    eq(p.data.d.maintenanceAlerts, alerts);
-    const tpl = fs.readFileSync(path.join(ROOT, 'admin/index/index.wxml'), 'utf8');
-    assert.ok(
-      tpl.includes('wx:if="{{d.maintenanceAlerts && d.maintenanceAlerts.length}}"') &&
-        tpl.includes('维护任务异常') &&
-        tpl.includes('wx:for="{{d.maintenanceAlerts}}" wx:key="task"'),
-    );
-    assert.ok(tpl.indexOf('d.timerOk === false') < tpl.indexOf('d.maintenanceAlerts'), '与心跳提醒并列、互不替代');
   });
   await test('R2 P2-2 资金页核对微信对账单：一致、差异与下载失败分别提示', async () => {
     const h = harness(),
@@ -5260,10 +5252,13 @@ const defer = () => {
       ),
     );
     assert.ok(
-      fs.existsSync(path.join(ROOT, 'images/story-750.jpg')) &&
+      fs.existsSync(path.join(ROOT, 'images/story-1080.jpg')) &&
         fs.existsSync(path.join(ROOT, 'admin/images/stats.png')) &&
         fs.existsSync(path.join(ROOT, 'admin/images/upload.png')),
     );
+  });
+  await test('评审5-UI P3-10 包内 PNG 图标像素不超过最大显示尺寸的 3 倍屏（ICON_MAX_PX）', () => {
+    assert.deepEqual(gates.oversizedIcons(), [], '图标过大，按显示尺寸 ×3 导出');
   });
   /* UI6_TESTS_END */
   /* UI5_TESTS_END */

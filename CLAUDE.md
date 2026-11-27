@@ -56,7 +56,7 @@
 - 无底栏页（结算、订单、团购、所有后台及新增会员/故事）放 `<home-btn />`；托盘明细用drawer弹层，保留底栏。
 - `.hand` 是龙藏体固定文案子集，动态商品名不使用。新增文案后运行 `node tools/build-assets.mjs --fonts-only`，只更新字体，保留店主素材；收字口径（wxml/js 去注释后的全角字符）在 `tools/frontend-gates.cjs`，`check-frontend` 发现子集缺字即失败（评审4-UI P3-9）。字体子集写入 `styles/hand-font.js`，由 `utils/font.js` 启动时 `wx.loadFontFace` 全局加载一次（可选 `config.HAND_FONT_URL` https 优先，包内 Data URL 需基础库 3.7.9+，否则楷体回退），不内联进 app.wxss。
 - `hero.png`、`story.jpg` 与 `tools/logo-src/` 是已有素材；不要通过素材生成工具覆盖。其他SVG/PNG由 `tools/art/*.mjs` 生成。
-- 包体（评审4-UI P3-11）：品牌故事页默认图用 `node tools/build-story-image.mjs` 从 `story.jpg` 派生的 `/images/story-750.jpg`（原图不改，在 packOptions.ignore 中排除；云端默认值 `/images/story.jpg` 在前端映射过去）；只给后台用的 `stats.png`、`upload.png` 在 `admin/images/`。`check-frontend` 有包体预算（主包1.2MB、分包0.5MB、包内单图100KB，`tools/frontend-gates.cjs` 的 `BUDGET`，只许收紧）。
+- 包体（评审4-UI P3-11）：品牌故事页默认图用 `node tools/build-story-image.mjs` 从 `story.jpg` 派生的 `/images/story-1080.jpg`（评审5-UI P3-11 由 750 提到 1080px 宽；原图不改，在 packOptions.ignore 中排除；云端默认值 `/images/story.jpg` 在前端映射过去）；只给后台用的 `stats.png`、`upload.png` 在 `admin/images/`。`check-frontend` 有包体预算（主包1.2MB、分包0.5MB、包内单图100KB，`tools/frontend-gates.cjs` 的 `BUDGET`，只许收紧）；包内 PNG 图标按最大显示尺寸×3 导出（图标180px），像素上限 `ICON_MAX_PX` 同样只许收紧（评审5-UI P3-10）。
 
 ## 验证与文档
 
@@ -74,6 +74,7 @@ node tools/build-assets.mjs                # 会重新生成其他插画，需�
 ```
 
 - 测试命令只用 `npm test` 或 `node --test tools/test/*.test.js`（必须带 `*.test.js`：只写目录在 Node 22 上会报 Cannot find module）。测试和检查的数量不要写进文档，以 `npm test` / `check-frontend` 的输出为准。
+- 页面显示类回归用 `tools/test/wxml-render.js`（按页面数据展开 WXML，读出实际显示的文字与属性）配合 `mp-harness.js` 断言行为，不对 WXML 源码做正则（评审5-UI）。
 - 只跑部分测试：`node tools/test/run-tests.cjs fulfillment.test.js`（按完整文件名精确匹配，可省略 `.test.js`）。
 - 内存SDK（`tools/test/mock-sdk.js`）的事务只暴露 `collection(n).doc(id)`，事务内 where/orderBy/get/count/add、集合级 update/remove、空 id 直接抛错；默认与云数据库一致（评审4-code P2-2）：乐观快照隔离、写先缓冲、事务内读到自己的写，写集文档在事务开始后被任何人（含事务外写接口）改过就冲突（-502001），按 `txRetries`（默认2，同 SDK 回调式事务自动重跑）重跑，失败只丢弃本事务写集；只读文档不参与冲突判断（要防写偏斜须把守卫文档写进写集）。`txConflicts` 注入冲突、`txYield`（默认开）交错执行；`txMode='serial'` 只给需要确定顺序的用例显式打开，`SHIYI_TX=serial` 全量对照；并发用例见 `tx-concurrency.test.js`、`code4-tx.test.js`。
 - Node 版本：云函数线上运行时为 Nodejs16.13（`package.json` 的 `engines` 与 CI 最低版本），云函数代码不得用 16.13 没有的语法和全局对象（ESLint 已拦截 `structuredClone`、`fetch`）；本地开发建议 Node 22（`.nvmrc`）。Node 16 没有 `node:test`，`npm test` 自动改用 `tools/test/run-tests.cjs` 的逐文件兼容层；CI 在 16.13/18/22 上跑，并核对 16.13 与 22 的用例总数一致。lint、循环依赖检查需要 Node 18.18+。

@@ -148,7 +148,7 @@
       <text class="field-label">实际取消费用（元，未知可留空）</text>
       <input class="field-input" type="digit" value="{{manualFee}}" data-field="manualFee" bindinput="manualInput" placeholder="确认没有取消费请填写0" />
     </view>
-    <view class="btn block" bindtap="saveManualCancel" hover-class="btn-hover" aria-role="button">确认已取消并解锁原单</view>
+    <view class="btn block {{busy ? 'disabled' : ''}}" aria-role="button" aria-disabled="{{busy}}" hover-class="{{busy ? 'none' : 'btn-hover'}}" bindtap="saveManualCancel">{{busy ? '处理中…' : '确认已取消并解锁原单'}}</view>
   </view>
   <view wx:if="{{returnId}}" class="card manual">
     <view class="between"><text class="hand">登记包裹已退回</text><text class="op" bindtap="closeReturn" hover-class="tap-dim" aria-role="button">收起</text></view>
@@ -157,7 +157,7 @@
       <text class="field-label">核对说明</text>
       <textarea class="field-input" value="{{returnReason}}" bindinput="returnInput" maxlength="200" placeholder="例如：顾客拒收，包裹已退回店里" />
     </view>
-    <view class="btn block" bindtap="saveReturn" hover-class="btn-hover" aria-role="button">登记退回，订单回到待发货</view>
+    <view class="btn block {{busy ? 'disabled' : ''}}" aria-role="button" aria-disabled="{{busy}}" hover-class="{{busy ? 'none' : 'btn-hover'}}" bindtap="saveReturn">{{busy ? '处理中…' : '登记退回，订单回到待发货'}}</view>
   </view>
   <view class="between select-bar">
     <text class="op" bindtap="selectAll" hover-class="tap-dim" aria-role="button">{{selectedCount === groups.length && groups.length ? '取消全选' : '全选'}}（已选{{selectedCount}}组）</text>

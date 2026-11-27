@@ -10,10 +10,10 @@
       bindtap="preview"
       show-menu-by-longpress
       aria-role="{{canPreview ? 'button' : 'img'}}"
-      aria-label="品牌故事长图：十一的面包，因为给家人，所以选择最好{{canPreview ? '，点按查看大图' : ''}}"
+      aria-label="品牌故事长图，图上文字见下方{{canPreview ? '，点按查看大图' : ''}}"
     />
-    <!-- 长图的文字替代（评审2-UI #22）：读屏可读，视觉上隐藏 -->
-    <view class="sr-only">十一的面包的品牌故事：因为给家人，所以选择最好。每天只烤一炉，卖完就收工。详细内容请联系店家了解。</view>
+    <!-- 长图的文字替代：读屏可读，视觉上隐藏；默认图为图上文字的逐句转写（评审5-UI P2-3） -->
+    <view class="sr-only"><text wx:for="{{transcript}}" wx:key="*this">{{item}}</text></view>
   </block>
   <view class="spacer-100"></view>
 </view>

@@ -1,4 +1,26 @@
+const privacy = require('./privacy');
+
 const pad = (n) => String(n).padStart(2, '0');
+
+/**
+ * 拨号（评审5-UI P3-6，顾客端首页、联系店家、后台订单共用）：拨号失败（不是用户取消，如平板/PC 微信、模拟器）时
+ * 复制号码并提示“没能拨号，号码已复制”，不再毫无反应
+ */
+function dial(phone) {
+  const phoneNumber = String(phone || '');
+  if (!phoneNumber) return;
+  wx.makePhoneCall({
+    phoneNumber,
+    fail: (err) => {
+      if (/cancel/.test((err && err.errMsg) || '')) return;
+      wx.setClipboardData({
+        data: phoneNumber,
+        success: () => wx.showToast({ title: '没能拨号，号码已复制', icon: 'none' }),
+        fail: (e) => privacy.explainFail(e, '复制号码'),
+      });
+    },
+  });
+}
 
 function money(fen) {
   const y = (fen || 0) / 100;
@@ -157,8 +179,13 @@ const timesChangedText = (o) =>
   o.groupTimesChangedAt && ['unpaid', 'paid'].includes(o.status)
     ? '店铺在 ' + time(o.groupTimesChangedAt) + ' 调整了领取/发货时间，请以上面的新时间为准'
     : '';
+/**
+ * 小票商品行金额（评审5-UI P2-1）：统一显示原价小计（单价×数量），满减等优惠在下方单列“优惠”一行，
+ * 逐行相加 = 当前订单金额；顾客端和后台订单详情同一口径。分摊后的实付（netAmount）只在退款时用。
+ */
+const lineAmountOf = (i) => (i.goodsAmount != null ? i.goodsAmount : (i.price || 0) * (i.qty || 0));
 function decorateOrder(o) {
-  const items = o.items || [];
+  const items = (o.items || []).map((i) => ({ ...i, lineAmount: lineAmountOf(i) }));
   const fulfillment = fulfillmentOf(o);
   const count = items.reduce((n, i) => n + Math.max(0, i.qty - (i.refundedQty || 0)), 0);
   const source = o.source || (o.type === 'group' ? 'group' : 'menu');
@@ -261,6 +288,7 @@ function back(fallback) {
 }
 
 module.exports = {
+  dial,
   back,
   cnParts,
   cnDate,

@@ -37,7 +37,7 @@
           aria-label="改库存，当前{{item.soldOut ? '已售罄' : item.stockText}}"
           catchtap="quickStock"
           data-id="{{item._id}}"
-        >{{item.soldOut ? '已售罄' : item.stockText}} ✎</text>
+        >{{item.soldOut ? '已售罄' : item.stockText}} · 改</text>
       </view>
     </view>
     <text

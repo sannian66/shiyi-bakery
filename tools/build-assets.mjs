@@ -25,10 +25,13 @@ if (!fontsOnly) {
 const run = (script, out) =>
   execFileSync(process.execPath, [path.join(here, 'art', script), out], { stdio: 'inherit' });
 
-// 1. SVG → PNG（@2x/@3x 足够清晰；砍掉透明边）
+// 1. SVG → PNG（砍掉透明边）。宽度按最大显示尺寸 ×3 屏导出（评审5-UI P3-10）：图标显示 ≤110rpx ≈ 60pt → 180px，
+//    “我的”页 logo 130rpx → 220px；bread（商品占位、详情大图兜底）与 empty（空态 240rpx）保留 320px。
+//    上限由 tools/frontend-gates.cjs 的 ICON_MAX_PX 门禁校验
+const ICON_PX = 180;
 const jobs = [
-  ['logo.mjs', 'logo', 200 * 2],
-  ['tray.mjs', 'tray', 160 * 2],
+  ['logo.mjs', 'logo', 220],
+  ['tray.mjs', 'tray', ICON_PX],
 ];
 for (const [script, name, width] of fontsOnly ? [] : jobs) {
   const f = path.join(tmp, name + '.svg');
@@ -56,7 +59,11 @@ for (const name of fontsOnly
     ]) {
   // 只给后台用的图放进 admin 分包（评审4-UI P3-11），不占主包
   const dir = ADMIN_ONLY.includes(name) ? adminImg : img;
-  await png(path.join(tmp, name + '.svg'), path.join(dir, name + '.png'), 160 * 2);
+  await png(
+    path.join(tmp, name + '.svg'),
+    path.join(dir, name + '.png'),
+    ['empty', 'bread'].includes(name) ? 320 : ICON_PX,
+  );
 }
 
 async function png(src, out, width) {
@@ -91,7 +98,10 @@ if (!fs.existsSync(fontSrc)) {
       `/* eslint-disable max-len -- 生成的字体数据，单行 base64 */\n` +
       `module.exports =\n  'data:font/woff2;base64,${b64}';\n`,
   );
-  console.log(`字体子集：${chars.size} 字，${(woff2.length / 1024).toFixed(1)} KB`);
+  // 同一份子集另存为 woff2 文件（评审5-UI P3-10），供店主上传云存储后填 config.HAND_FONT_URL；outputs/ 不入库
+  fs.mkdirSync(path.join(root, 'outputs'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'outputs/hand-font.woff2'), woff2);
+  console.log(`字体子集：${chars.size} 字，${(woff2.length / 1024).toFixed(1)} KB（另存 outputs/hand-font.woff2）`);
 }
 
 const total = fs.readdirSync(img).reduce((s, f) => s + fs.statSync(path.join(img, f)).size, 0);

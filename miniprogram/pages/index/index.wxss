@@ -167,6 +167,10 @@
 .door-t {
   font-size: var(--fs-h2);
   line-height: 1.2;
+  /* 手写字体异步加载前先用楷体：不换行、行高固定，替换字体时门的高度不跳（评审5-UI P3-8） */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .door-closed {
   position: absolute;

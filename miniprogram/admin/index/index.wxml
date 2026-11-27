@@ -1,5 +1,6 @@
 <wxs src="/utils/fmt.wxs" module="f" />
 <wxs src="/utils/theme.wxs" module="ui" />
+<mock-banner />
 <view class="page">
   <view wx:if="{{d.mockPay}}" class="warn small"><text class="warn-mark">注意</text>当前是「模拟支付」测试模式，顾客付款不会真的扣钱。正式营业前请按部署指南开通微信支付。</view>
 
@@ -11,7 +12,7 @@
     <view wx:if="{{!fundsAlert.items}}">{{fundsAlert.text}}</view>
   </view>
   <view wx:if="{{isOwner && alertSubscribable}}" class="small muted" hover-class="tap-dim" aria-role="button" bindtap="subscribeFundsAlert">
-    <text>🔔 资金异常微信提醒：点此允许（每允许一次可收一条）</text>
+    <text class="warn-mark">提醒</text><text>资金异常微信提醒：点此允许（每允许一次可收一条）</text>
     <text wx:if="{{fundsAlert.push.lastPush && fundsAlert.push.lastPush.status === 'failed'}}"> · 上次推送失败，请再点允许</text>
   </view>
   <view wx:if="{{isOwner && fundsAlert && fundsAlert.notices && fundsAlert.notices.length}}" class="small muted">
@@ -38,18 +39,15 @@
       · 订单 {{item.orderNo}}{{item.pickupNo ? "（取餐号 " + item.pickupNo + "）" : ""}} ›
     </view>
   </view>
-  <view wx:if="{{d.internalKeyMissing}}" class="warn small"><text class="warn-mark">注意</text>云函数环境变量 INTERNAL_KEY 没有配置：支付回调、物流回调和打印电脑会被拒绝。请按上线指南给5个云函数配置同一个值。</view>
-  <view wx:if="{{d.internalKeyWeak}}" class="warn small"><text class="warn-mark">注意</text>云函数环境变量 INTERNAL_KEY 太弱（不足32位或字符太单调）：支付回调、物流回调和打印电脑会被拒绝。请按上线指南重新生成一个，给5个云函数配置同一个值。</view>
-  <view wx:if="{{d.internalAuthAlerts && d.internalAuthAlerts.length}}" class="warn small">
-    <view><text class="warn-mark">注意</text>近24小时有云函数内部调用被拒绝，支付回调、运单推进或打印可能停摆：</view>
-    <view wx:for="{{d.internalAuthAlerts}}" wx:key="source">· {{item.text}}</view>
-    <view>请按上线指南给5个云函数配置同一个 INTERNAL_KEY 并重新部署。</view>
-  </view>
-  <view wx:if="{{d && d.timerOk === false}}" class="warn small"><text class="warn-mark">注意</text>近30分钟未收到定时任务心跳，请检查api触发器和云函数日志。当前打开后台时会兜底执行订单维护与自动补货。</view>
-  <view wx:if="{{d.maintenanceAlerts && d.maintenanceAlerts.length}}" class="warn small">
-    <view><text class="warn-mark">注意</text>维护任务异常（定时任务在跑，但下面的子任务一直失败）：</view>
-    <view wx:for="{{d.maintenanceAlerts}}" wx:key="task">· {{item.text}}</view>
-    <view>详细错误已记入数据库 errors 集合（scope=maintenance），请把截图发给开发处理。</view>
+  <!-- 部署级告警只给店主、用大白话，技术细节可展开（评审5-UI P3-13） -->
+  <view wx:if="{{deployAlert}}" class="warn small">
+    <view><text class="warn-mark">注意</text>{{deployAlert.head}}</view>
+    <view wx:for="{{deployAlert.rest}}" wx:key="*this">{{item}}</view>
+    <view>请联系开发者处理（截图本条发过去）。</view>
+    <view class="op deploy-toggle" hover-class="tap-dim" aria-role="button" aria-expanded="{{deployDetailOpen}}" bindtap="toggleDeployDetail">{{deployDetailOpen ? '收起技术细节' : '查看技术细节'}}</view>
+    <view wx:if="{{deployDetailOpen}}" class="muted deploy-detail">
+      <view wx:for="{{deployAlert.details}}" wx:key="*this">· {{item}}</view>
+    </view>
   </view>
 
   <!-- 数据到达前不显示 ¥0 / 0 单 / 全部“关”的假状态（RU2）：骨架 → 数据 / 错误 + 重试 -->

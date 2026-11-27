@@ -37,7 +37,7 @@
     <view wx:for="{{o.items}}" wx:key="lineId" class="it">
       <view class="flex1">{{item.name}}<view class="muted small">{{item.skuName === '默认' ? '' : item.skuName}}<text wx:if="{{item.refundedQty}}"> · 已退 {{item.refundedQty}}份</text></view></view>
       <text class="num">×{{item.qty}}</text>
-      <text class="amt">¥{{f.money(item.netAmount == null ? item.price * item.qty : item.netAmount)}}</text>
+      <text class="amt">¥{{f.money(item.lineAmount)}}</text>
     </view>
     <view class="dash"></view>
     <view wx:if="{{!o.inStore}}" class="between small">
@@ -112,7 +112,7 @@
       <view class="between"><text class="small muted">按优惠后的实付退，未制作商品自动返库</text><text class="op" hover-class="tap-dim" bindtap="selectAllRefund" aria-role="button">全选</text></view>
       <!-- 数量用 stepper，自动夹在 0..可退数量（RU15） -->
       <view wx:for="{{refundLines}}" wx:key="lineId" class="field">
-        <view class="flex1">{{item.name}}<view class="small muted">{{item.skuName}} · 最多{{item.maxQty}}份</view></view>
+        <view class="flex1">{{item.name}}<view class="small muted">{{item.skuName}} · 最多{{item.maxQty}}份<text wx:if="{{item.discountAmount}}"> · 优惠后实付 ¥{{f.money(item.netAmount)}}</text></view></view>
         <stepper value="{{item.selectedQty}}" min="0" max="{{item.maxQty}}" disabled="{{!item.maxQty}}" label="退{{item.name}}" data-i="{{index}}" bind:change="refundQty" />
       </view>
       <view class="field">

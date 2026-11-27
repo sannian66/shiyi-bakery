@@ -112,7 +112,7 @@ test('P3-11 品牌故事默认图换成包内压缩图，云端默认值/旧设�
   h.app.refreshSettings = async () => ({ brandStoryImage: '/images/story.jpg' });
   const p = h.page('pages/story/story');
   await p.onLoad();
-  assert.equal(p.data.image, '/images/story-750.jpg');
+  assert.equal(p.data.image, '/images/story-1080.jpg');
   assert.equal(p.data.canPreview, false);
   h.app.refreshSettings = async () => ({ brandStoryImage: 'cloud://env/s.jpg' });
   await p.onLoad();

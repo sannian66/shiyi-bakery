@@ -25,7 +25,11 @@ function change(scope, line, delta) {
   Object.assign(l, { price: line.price, name: line.name, skuName: line.skuName, image: line.image, max: line.max });
   const next = l.qty + delta;
   if (delta > 0 && l.max != null && next > l.max) {
-    wx.showToast({ title: l.max > 0 ? `最多还能买 ${l.max} 份` : '卖完啦', icon: 'none' });
+    // 评审5-UI P3-1：提示扣掉托盘里已有的份数，说的是“还能再加几份”
+    const room = l.max - l.qty;
+    const title = l.max <= 0 ? '卖完啦' : room > 0 ? `最多还能再加 ${room} 份` : '托盘里已是全部库存';
+    if (!l.qty) carts[scope] = list.filter((x) => x.qty > 0);
+    wx.showToast({ title, icon: 'none' });
     return false;
   }
   l.qty = Math.max(0, next);
@@ -110,4 +114,10 @@ function trayCount(mode) {
   return summary(['pickup', 'delivery', 'mail', 'takeout'].includes(mode) ? 'takeout' : 'dinein').count;
 }
 
-module.exports = { lines, change, clear, summary, sync, syncNotice, notifyChange, trayCount };
+/** 某规格托盘里已有的份数 */
+function qtyOf(scope, productId, skuId) {
+  const l = lines(scope).find((x) => x.productId === productId && x.skuId === skuId);
+  return l ? l.qty : 0;
+}
+
+module.exports = { lines, qtyOf, change, clear, summary, sync, syncNotice, notifyChange, trayCount };

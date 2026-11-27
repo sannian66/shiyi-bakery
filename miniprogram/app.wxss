@@ -98,6 +98,11 @@ page {
 .num {
   font-family: 'ShiyiHand', 'Kaiti SC', 'STKaiti', 'Noto Serif CJK SC', 'Source Han Serif SC', serif;
 }
+/* 手写子集里没有的符号（· → › « »）单独包一层用系统字体，不让 .hand 文本里混进楷体字形（评审5-UI P3-8） */
+.sym {
+  font-family: -apple-system, 'PingFang SC', 'Helvetica Neue', sans-serif;
+  letter-spacing: 0;
+}
 /* 动态名字（桌名、昵称、状态）不用手写子集字体（U19） */
 .dyn-name {
   font-weight: 600;
