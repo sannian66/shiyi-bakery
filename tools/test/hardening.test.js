@@ -407,3 +407,28 @@ test('补货后退前一天未制作的单：不把库存加回当天；补货�
   await finance.refundOrder('boss', { id: 't1', requestId: 'b' });
   assert.equal(mock.__store().products.p.skus[0].stock, 11, '补货后下的单退款正常返库');
 });
+
+test('补货期间有人下单：检测到库存变化后重新统计占用，不会多卖', async () => {
+  mock.__reset();
+  const s = mock.__store();
+  s.products = { p1: { _id: 'p1', name: '面包', onSale: true, skus: [{ id: 's1', name: '默认', price: 100, stock: 6, dailyStock: 10 }] } };
+  s.orders = {};
+  // 在补货统计占用之后、写入之前插入一张未付款单（扣2份）
+  let injected = false;
+  const db = mock.database(); const origRun = db.runTransaction;
+  db.runTransaction = function (fn) {
+    if (!injected) { injected = true; const st = mock.__store(); st.orders.n1 = { _id: 'n1', status: 'unpaid', source: 'menu', items: [{ productId: 'p1', skuId: 's1', qty: 2 }] }; st.products.p1.skus[0].stock -= 2; }
+    return origRun.call(this, fn);
+  };
+  try { await catalog.restock(); } finally { db.runTransaction = origRun; }
+  assert.equal(mock.__store().products.p1.skus[0].stock, 8, '每日10份减去新下单占用2份');
+});
+
+test('改单减少补货前下单的商品：不返回当天库存', async () => {
+  mock.__reset();
+  const st = mock.__store();
+  st.products = { p: { _id: 'p', name: '面包', onSale: true, skus: [{ id: 's', name: '默认', price: 300, stock: 10, dailyStock: 10, restockedAt: Date.now() }] } };
+  const o = { _id: 'q1', createdAt: Date.now() - 86400e3, source: 'menu', items: [] };
+  const back = await mock.database().runTransaction((tx) => finance.sameDayItems(tx, o, [{ productId: 'p', skuId: 's', qty: 3 }]));
+  assert.equal(back.length, 0);
+});

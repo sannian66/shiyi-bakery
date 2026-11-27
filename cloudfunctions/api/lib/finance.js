@@ -869,5 +869,5 @@ async function maintenance(hasTime = () => true) {
 }
 module.exports = { newId, read, money, operationId, requireAdmin, requireOwner, ledger, userIn, saveUser,
   changeConsumption, ensurePayment, ensureLegacyPayment, markPaymentPaid, verifyPayment, payRecord, payOrder,
-  wallet, createTopup, payTopup, confirmTopup, reserveRefund, processRefund, refundOrder, returnRefundStock, confirmManualRefund, financeAlerts, resolvePaymentAlerts,
+  wallet, createTopup, payTopup, confirmTopup, reserveRefund, processRefund, refundOrder, returnRefundStock, confirmManualRefund, sameDayItems, financeAlerts, resolvePaymentAlerts,
   refundTopup, financeLedger, adjustBalance, walletReconcile, orderFinance, maintenance, hasStarted, publicPayment, refundMergedShipping, shippingRefundBatch, processShippingRefundBatch };

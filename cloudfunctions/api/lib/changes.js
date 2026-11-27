@@ -105,7 +105,9 @@ async function commitChange(id) {
     } else if (!['ready', 'paid'].includes(c.status)) return false;
     const o = await finance.read(tx, 'orders', c.orderId);
     if (!o || o.pendingChangeId !== id || (o.version || 0) !== c.oldVersion) bad('改单版本不一致，请保持暂停并核对');
-    await orders.adjustStock(tx, o, c.returnedItems, 'return');
+    // 与退款一致：补货前下的单减少的商品不再返回当天库存，避免超出每日出炉量
+    const back = await finance.sameDayItems(tx, o, c.returnedItems || []);
+    if (back.length) await orders.adjustStock(tx, o, back, 'return');
     const delta = c.nextBill.goodsAmount - c.nextBill.discountAmount - c.oldGoodsNet;
     await finance.changeConsumption(tx, o.openid, delta, settings.memberLevels, !!o.mock);
     await finance.ledger(tx, 'change-sales-' + id, { type: 'sale_adjustment', openid: o.openid, orderId: o._id,

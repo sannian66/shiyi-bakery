@@ -124,32 +124,42 @@ async function adminProducts() {
 /** 一键补货：把填了「每日数量」的规格，库存恢复成每日数量（每天出炉后点一下） */
 async function restock() {
   const prods = (await getAll(C('products'))).filter((p) => !p.archived && (p.skus || []).some((s) => !s.archived && s.dailyStock != null));
-  // 未付款订单占着的数量：它们超时取消时会返库，补货时先扣掉，避免返库后超过每日数量
-  const reserved = new Map();
-  if (prods.length) {
+  // 未付款订单及改单待补款占着的数量：它们超时取消时会返库，补货时先扣掉，避免返库后超过每日数量
+  const countReserved = async () => {
+    const reserved = new Map();
     const unpaid = await getAll(C('orders').where({ status: 'unpaid' }), 2000);
     for (const o of unpaid) {
       if (o.stockReturned || (o.source || (o.type === 'group' ? 'group' : 'menu')) === 'group') continue;
       for (const l of o.items || []) { const k = l.productId + '|' + l.skuId; reserved.set(k, (reserved.get(k) || 0) + Math.max(0, (l.qty || 0) - (l.refundedQty || 0))); }
     }
-    // 后台改单待补款时暂占的新增库存，撤销时同样会返库
     const pendingChanges = await getAll(C('order_changes').where({ status: 'awaiting_payment' }), 500);
     for (const c of pendingChanges) for (const l of c.reservedItems || []) {
       if (l.inventorySource === 'group') continue;
       const k = l.productId + '|' + l.skuId; reserved.set(k, (reserved.get(k) || 0) + Math.max(0, l.qty || 0));
     }
-  }
-  // 放进事务里重新读一次，避免和顾客同时下单扣库存互相覆盖
-  const one = (p) => txn(async (tx) => {
-    const cur = (await tx.collection('products').doc(p._id).get().catch(() => ({}))).data;
-    if (!cur) return 0;
-    const next = cur.skus.map((s) => (!s.archived && s.dailyStock != null ? { ...s, stock: Math.max(0, s.dailyStock - (reserved.get(p._id + '|' + s.id) || 0)) } : s));
-    // 库存本来就是满的就不用写了
-    // restockedAt：退款返库以此判断——补货前下的单退款时不再把库存加回当天
-    const stamped = next.map((s) => (!s.archived && s.dailyStock != null ? { ...s, restockedAt: now() } : s));
-    await tx.collection('products').doc(p._id).update({ data: { skus: stamped, updatedAt: now() } });
-    return next.filter((s) => !s.archived && s.dailyStock != null).length;
-  });
+    return reserved;
+  };
+  // 先记库存快照再统计占用；事务内库存与快照不同说明期间有下单/取消，重新统计后再补，避免并发多卖
+  const firstReserved = prods.length ? await countReserved() : new Map(); // prods 已在统计前读取，作为第一次快照
+  const one = async (p) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const snap = attempt ? (await C('products').doc(p._id).get().catch(() => ({}))).data : p;
+      if (!snap) return 0;
+      const reserved = attempt ? await countReserved() : firstReserved;
+      const r = await txn(async (tx) => {
+        const cur = (await tx.collection('products').doc(p._id).get().catch(() => ({}))).data;
+        if (!cur) return 0;
+        if (JSON.stringify(cur.skus.map((s) => s.stock)) !== JSON.stringify(snap.skus.map((s) => s.stock))) return -1;
+        const next = cur.skus.map((s) => (!s.archived && s.dailyStock != null ? { ...s, stock: Math.max(0, s.dailyStock - (reserved.get(p._id + '|' + s.id) || 0)) } : s));
+        // restockedAt：退款返库以此判断——补货前下的单退款时不再把库存加回当天
+        const stamped = next.map((s) => (!s.archived && s.dailyStock != null ? { ...s, restockedAt: now() } : s));
+        await tx.collection('products').doc(p._id).update({ data: { skus: stamped, updatedAt: now() } });
+        return next.filter((s) => !s.archived && s.dailyStock != null).length;
+      });
+      if (r !== -1) return r;
+    }
+    return 0; // 连续变化：本次跳过，下次补货或店员手动补货时再处理
+  };
   // 云函数有运行时长限制，所以同时处理，每批 10 个
   let products = 0, skus = 0;
   for (let i = 0; i < prods.length; i += 10) {
