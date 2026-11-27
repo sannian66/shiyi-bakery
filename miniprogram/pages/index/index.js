@@ -19,7 +19,8 @@ Page({
 
   onLoad() {
     const { statusBarHeight, windowWidth } = wx.getWindowInfo();
-    const capsule = typeof wx.getMenuButtonBoundingClientRect === 'function' ? wx.getMenuButtonBoundingClientRect() : null;
+    const capsule =
+      typeof wx.getMenuButtonBoundingClientRect === 'function' ? wx.getMenuButtonBoundingClientRect() : null;
     const d = new Date();
     this.setData({
       statusBar: statusBarHeight,
@@ -35,8 +36,12 @@ Page({
     this.load();
     this.timer = setInterval(() => this.tick(), 1000);
   },
-  onHide() { clearInterval(this.timer); },
-  onUnload() { clearInterval(this.timer); },
+  onHide() {
+    clearInterval(this.timer);
+  },
+  onUnload() {
+    clearInterval(this.timer);
+  },
 
   async onPullDownRefresh() {
     await Promise.all([this.load(), app.refreshSettings().then((s) => this.setData({ settings: s }))]);
@@ -49,16 +54,41 @@ Page({
       this.groupsRaw = r.groups || [];
       const featured = r.featured || [];
       const candidates = Array.isArray(r.heroProducts) ? r.heroProducts : [r.heroProduct].concat(featured);
-      const seen = new Set(), heroProducts = [];
+      const seen = new Set(),
+        heroProducts = [];
       candidates.forEach((p) => {
-        if (!p || !p._id || seen.has(p._id) || p.archived || p.deleted || p.onSale === false || !(p.dinein || p.pickup || p.delivery)) return;
-        const skus = (p.skus || []).filter((s) => !s.archived && (s.stock == null || s.stock > 0) && Number.isFinite(Number(s.price)) && Number(s.price) >= 0);
+        if (
+          !p ||
+          !p._id ||
+          seen.has(p._id) ||
+          p.archived ||
+          p.deleted ||
+          p.onSale === false ||
+          !(p.dinein || p.pickup || p.delivery)
+        )
+          return;
+        const skus = (p.skus || []).filter(
+          (s) =>
+            !s.archived && (s.stock == null || s.stock > 0) && Number.isFinite(Number(s.price)) && Number(s.price) >= 0,
+        );
         if (!skus.length) return;
         seen.add(p._id);
-        heroProducts.push({ ...p, heroImage: (p.images || [])[0] || '', displayPrice: skus.reduce((price, s) => Math.min(price, Number(s.price)), Infinity), priceFrom: skus.length > 1 });
+        heroProducts.push({
+          ...p,
+          heroImage: (p.images || [])[0] || '',
+          displayPrice: skus.reduce((price, s) => Math.min(price, Number(s.price)), Infinity),
+          priceFrom: skus.length > 1,
+        });
       });
       const currentId = (this.data.heroProducts[this.data.heroIndex] || {})._id;
-      this.setData({ featured, heroProducts, heroIndex: Math.max(0, heroProducts.findIndex((p) => p._id === currentId)) });
+      this.setData({
+        featured,
+        heroProducts,
+        heroIndex: Math.max(
+          0,
+          heroProducts.findIndex((p) => p._id === currentId),
+        ),
+      });
       this.tick();
     } catch (e) {}
   },
@@ -79,9 +109,15 @@ Page({
     app.globalData.menuMode = e.currentTarget.dataset.mode;
     wx.switchTab({ url: '/pages/menu/menu' });
   },
-  goGroups() { wx.navigateTo({ url: '/pages/groups/groups' }); },
-  goGroup(e) { wx.navigateTo({ url: '/pages/group/group?id=' + e.currentTarget.dataset.id }); },
-  onHeroChange(e) { this.setData({ heroIndex: Number(e.detail.current) || 0 }); },
+  goGroups() {
+    wx.navigateTo({ url: '/pages/groups/groups' });
+  },
+  goGroup(e) {
+    wx.navigateTo({ url: '/pages/group/group?id=' + e.currentTarget.dataset.id });
+  },
+  onHeroChange(e) {
+    this.setData({ heroIndex: Number(e.detail.current) || 0 });
+  },
   goProduct(e) {
     const products = e.currentTarget.dataset.shelf === 'hero' ? this.data.heroProducts : this.data.featured;
     const p = products[e.currentTarget.dataset.i];
@@ -91,11 +127,18 @@ Page({
   },
   openMap() {
     const s = this.data.settings;
-    if (s && s.latitude) wx.openLocation({ latitude: s.latitude, longitude: s.longitude, name: s.shopName, address: s.address });
+    if (s && s.latitude)
+      wx.openLocation({ latitude: s.latitude, longitude: s.longitude, name: s.shopName, address: s.address });
   },
-  call() { this.setData({ contactOpen: true }); },
-  closeContact() { this.setData({ contactOpen: false }); },
-  goStory() { wx.navigateTo({ url: '/pages/story/story' }); },
+  call() {
+    this.setData({ contactOpen: true });
+  },
+  closeContact() {
+    this.setData({ contactOpen: false });
+  },
+  goStory() {
+    wx.navigateTo({ url: '/pages/story/story' });
+  },
 
   onShareAppMessage() {
     return { title: '十一的面包 · 每天只烤一炉', path: '/pages/index/index' };

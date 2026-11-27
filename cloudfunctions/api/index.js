@@ -83,7 +83,10 @@ const ADMIN = {
   refundMergedShipping: (p, u) => finance().refundMergedShipping(u, p),
   shippingRefundBatch: (p, u) => finance().shippingRefundBatch(u, p),
   financeLedger: (p, u) => finance().financeLedger(u, p),
-  memberAccounts: (p, u) => finance().financeLedger(u, p).then(({ users, topups }) => ({ users, topups })),
+  memberAccounts: (p, u) =>
+    finance()
+      .financeLedger(u, p)
+      .then(({ users, topups }) => ({ users, topups })),
   refundTopup: (p, u) => finance().refundTopup(u, p),
   adjustBalance: (p, u) => finance().adjustBalance(u, p),
   walletReconcile: (p, u) => finance().walletReconcile(u, p),
@@ -103,7 +106,10 @@ const ADMIN = {
   confirmShipmentCancellation: (p, u) => fulfillment().confirmShipmentCancellation(u, p),
   integrationSettings: (p, u) => fulfillment().integrationSettings(u),
   saveIntegrationSettings: (p, u) => fulfillment().saveIntegrationSettings(u, p),
-  checkIntegration: async (p, u) => { await require('./lib/auth').requireOwner(u); return fulfillment().availability(); },
+  checkIntegration: async (p, u) => {
+    await require('./lib/auth').requireOwner(u);
+    return fulfillment().availability();
+  },
   staff: (p, u) => admin.staff(u),
   removeStaff: (p, u) => admin.removeStaff(u, p),
   renameStaff: (p, u) => admin.renameStaff(u, p),
@@ -120,21 +126,47 @@ const ADMIN = {
  */
 async function lazyMaintenance() {
   const [beat, last] = await Promise.all([getDoc('counters', 'timer'), getDoc('counters', 'maintenance')]);
-  if (beat && beat.at > now() - 10 * 60e3) return;      // 定时触发器在跑，交给它
-  if (last && last.at > now() - 2 * 60e3) return;       // 刚做过
+  if (beat && beat.at > now() - 10 * 60e3) return; // 定时触发器在跑，交给它
+  if (last && last.at > now() - 2 * 60e3) return; // 刚做过
   // 事务内抢占：多个店员同时打开后台时只有一个请求执行维护
   const claimed = await txn(async (tx) => {
-    const cur = (await tx.collection('counters').doc('maintenance').get().catch(() => ({}))).data;
+    const cur = (
+      await tx
+        .collection('counters')
+        .doc('maintenance')
+        .get()
+        .catch(() => ({}))
+    ).data;
     if (cur && cur.at > now() - 2 * 60e3) return false;
-    await tx.collection('counters').doc('maintenance').set({ data: { at: now() } }); return true;
+    await tx
+      .collection('counters')
+      .doc('maintenance')
+      .set({ data: { at: now() } });
+    return true;
   }).catch(() => false);
   if (!claimed) return;
   // 兜底维护排在店员请求之前同步执行，只给少量时间，避免拖慢或拖垮后台操作
   const hasTime = budget(8e3);
-  try { await changes().maintenance(hasTime); } catch (e) { console.error('lazy changes', e.message); }
-  try { if (hasTime()) await orders.expireJob(hasTime); } catch (e) { console.error('lazy expire', e); }
-  try { if (hasTime()) await catalog.autoRestock(); } catch (e) { console.error('lazy restock', e); }
-  try { if (hasTime()) await finance().maintenance(hasTime); } catch (e) { console.error('lazy finance', e.message); }
+  try {
+    await changes().maintenance(hasTime);
+  } catch (e) {
+    console.error('lazy changes', e.message);
+  }
+  try {
+    if (hasTime()) await orders.expireJob(hasTime);
+  } catch (e) {
+    console.error('lazy expire', e);
+  }
+  try {
+    if (hasTime()) await catalog.autoRestock();
+  } catch (e) {
+    console.error('lazy restock', e);
+  }
+  try {
+    if (hasTime()) await finance().maintenance(hasTime);
+  } catch (e) {
+    console.error('lazy finance', e.message);
+  }
 }
 
 /** 定时任务（每 2 分钟一次）：取消超时未付款的订单、到点自动补货。各做各的，一个出错不连累另一个 */
@@ -142,14 +174,42 @@ async function timerJob({ source = '', eventType = '' } = {}) {
   const out = { cancelled: 0, autoCompleted: 0, restocked: null };
   // 心跳最先写（就一次写）：店铺管理首页靠它判断定时任务有没有在运行。
   // 云函数默认只给 3 秒，建表检查之类的慢活儿放到后面，别耽误心跳
-  try { await C('counters').doc('timer').set({ data: { at: now(), source: typeof source === 'string' ? source.slice(0, 128) : '', eventType: typeof eventType === 'string' ? eventType.slice(0, 64) : '' } }); } catch (e) { console.error('timer heartbeat', e); }
+  try {
+    await C('counters')
+      .doc('timer')
+      .set({
+        data: {
+          at: now(),
+          source: typeof source === 'string' ? source.slice(0, 128) : '',
+          eventType: typeof eventType === 'string' ? eventType.slice(0, 64) : '',
+        },
+      });
+  } catch (e) {
+    console.error('timer heartbeat', e);
+  }
   // 云函数最长60秒：整轮按时间预算执行，到点停手，剩余的下一轮（2分钟后）接着做；
   // 改单撤销有15分钟时限且开销小，放在最前面，避免被慢任务挤掉。
   const hasTime = budget(45e3);
-  try { out.changes = await changes().maintenance(hasTime); } catch (e) { console.error('changes maintenance', e.message); }
-  try { if (hasTime()) Object.assign(out, await orders.expireJob(hasTime)); } catch (e) { console.error('expireJob', e); }
-  try { if (hasTime()) out.restocked = await catalog.autoRestock(); } catch (e) { console.error('autoRestock', e); }
-  try { if (hasTime()) out.finance = await finance().maintenance(hasTime); } catch (e) { console.error('finance maintenance', e.message); }
+  try {
+    out.changes = await changes().maintenance(hasTime);
+  } catch (e) {
+    console.error('changes maintenance', e.message);
+  }
+  try {
+    if (hasTime()) Object.assign(out, await orders.expireJob(hasTime));
+  } catch (e) {
+    console.error('expireJob', e);
+  }
+  try {
+    if (hasTime()) out.restocked = await catalog.autoRestock();
+  } catch (e) {
+    console.error('autoRestock', e);
+  }
+  try {
+    if (hasTime()) out.finance = await finance().maintenance(hasTime);
+  } catch (e) {
+    console.error('finance maintenance', e.message);
+  }
   out.timeLeft = hasTime();
   return out;
 }
@@ -162,12 +222,26 @@ async function recordTimerDiagnostic(event, ctx) {
     const objectEvent = event !== null && typeof event === 'object';
     const type = objectEvent ? event.Type : undefined;
     const eventType = typeof type === 'string' ? type.slice(0, 64) : type === undefined ? '' : typeof type;
-    const eventKeys = objectEvent ? ['Type', 'type', 'TriggerName', 'Time', 'Message', 'action', 'data', 'body', 'event', 'payload'].filter((key) => Object.prototype.hasOwnProperty.call(event, key)) : [];
-    await C('counters').doc('timer-diagnostic-api').set({ data: {
-      at: now(), source, eventType, eventKind: event === null ? 'null' : Array.isArray(event) ? 'array' : typeof event,
-      hasOpenid: !!ctx.OPENID, eventKeys,
-    } });
-  } catch (_) { console.error('timer diagnostic api write failed'); }
+    const eventKeys = objectEvent
+      ? ['Type', 'type', 'TriggerName', 'Time', 'Message', 'action', 'data', 'body', 'event', 'payload'].filter((key) =>
+          Object.prototype.hasOwnProperty.call(event, key),
+        )
+      : [];
+    await C('counters')
+      .doc('timer-diagnostic-api')
+      .set({
+        data: {
+          at: now(),
+          source,
+          eventType,
+          eventKind: event === null ? 'null' : Array.isArray(event) ? 'array' : typeof event,
+          hasOpenid: !!ctx.OPENID,
+          eventKeys,
+        },
+      });
+  } catch (_) {
+    console.error('timer diagnostic api write failed');
+  }
 }
 
 exports.main = async (event, context) => {
@@ -179,10 +253,12 @@ exports.main = async (event, context) => {
     try {
       await ensureCollections();
       return { ok: true, data: await labelPrinting().bridge(event.request || {}, event.clientIp) };
-    } catch (e) { return { ok: false, code: e.code || 500, msg: e.code ? e.message : '打印服务暂时不可用' }; }
+    } catch (e) {
+      return { ok: false, code: e.code || 500, msg: e.code ? e.message : '打印服务暂时不可用' };
+    }
   }
   const trustedTimerSource = typeof ctx.SOURCE === 'string' && ctx.SOURCE.split(',')[0] === 'wx_trigger';
-  if (event && (event.Type === 'Timer' || event.Type === 'timer' && trustedTimerSource)) {
+  if (event && (event.Type === 'Timer' || (event.Type === 'timer' && trustedTimerSource))) {
     if (openid) return { ok: false, code: 403, msg: '定时维护只能由云端触发' };
     return timerJob({ source: ctx.SOURCE, eventType: event.Type });
   }
@@ -193,13 +269,23 @@ exports.main = async (event, context) => {
     const orderNo = String(event.orderNo || '').slice(0, 64);
     try {
       const r = await orders.verifyAndMarkPaid(orderNo);
-      if (r && r.ok) await C('payment_alerts').doc('A' + orderNo).update({ data: { resolved: true, resolvedAt: now() } }).catch(() => {});
+      if (r && r.ok)
+        await C('payment_alerts')
+          .doc('A' + orderNo)
+          .update({ data: { resolved: true, resolvedAt: now() } })
+          .catch(() => {});
       return r;
-    }
-    catch (e) {
+    } catch (e) {
       // 金额/付款人不一致或入账失败：留档供店主在后台首页看到，同时让微信重试
       console.error('payNotify', orderNo, e && e.message);
-      try { await ensureCollections(); await C('payment_alerts').doc('A' + orderNo).set({ data: { paymentNo: orderNo, msg: String(e && e.message || e).slice(0, 200), at: now(), resolved: false } }); } catch (_) {}
+      try {
+        await ensureCollections();
+        await C('payment_alerts')
+          .doc('A' + orderNo)
+          .set({
+            data: { paymentNo: orderNo, msg: String((e && e.message) || e).slice(0, 200), at: now(), resolved: false },
+          });
+      } catch (_) {}
       return { ok: false, msg: 'retry' };
     }
   }
@@ -207,10 +293,14 @@ exports.main = async (event, context) => {
     if (openid) return { ok: false, code: 403, msg: '仅允许云端回调' };
     try {
       await ensureCollections();
-      const data = event.action === '__logisticsNotify' ? await fulfillment().handleCallback(event)
-        : await fulfillment().maintenance();
+      const data =
+        event.action === '__logisticsNotify'
+          ? await fulfillment().handleCallback(event)
+          : await fulfillment().maintenance();
       return { ok: true, data };
-    } catch (e) { return { ok: false, code: e.code || 500, msg: e.code ? e.message : '履约任务处理失败' }; }
+    } catch (e) {
+      return { ok: false, code: e.code || 500, msg: e.code ? e.message : '履约任务处理失败' };
+    }
   }
   const { action, ...params } = event || {};
   try {

@@ -3,12 +3,24 @@ const { countdown, time } = require('../../utils/util');
 
 Page({
   data: { list: [], loaded: false },
-  onShow() { this.load(); this.timer = setInterval(() => this.tick(), 1000); },
-  onHide() { clearInterval(this.timer); },
-  onUnload() { clearInterval(this.timer); },
-  onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()); },
+  onShow() {
+    this.load();
+    this.timer = setInterval(() => this.tick(), 1000);
+  },
+  onHide() {
+    clearInterval(this.timer);
+  },
+  onUnload() {
+    clearInterval(this.timer);
+  },
+  onPullDownRefresh() {
+    this.load().then(() => wx.stopPullDownRefresh());
+  },
   async load() {
-    try { this.raw = await api.call('groups'); this.tick(); } catch (e) {}
+    try {
+      this.raw = await api.call('groups');
+      this.tick();
+    } catch (e) {}
     this.setData({ loaded: true });
   },
   tick() {
@@ -23,6 +35,10 @@ Page({
       })),
     });
   },
-  open(e) { wx.navigateTo({ url: '/pages/group/group?id=' + e.currentTarget.dataset.id }); },
-  onShareAppMessage() { return { title: '十一的面包 · 开团啦', path: '/pages/groups/groups' }; },
+  open(e) {
+    wx.navigateTo({ url: '/pages/group/group?id=' + e.currentTarget.dataset.id });
+  },
+  onShareAppMessage() {
+    return { title: '十一的面包 · 开团啦', path: '/pages/groups/groups' };
+  },
 });

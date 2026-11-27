@@ -15,13 +15,13 @@ Page({
     settings: null,
     loading: true,
     categories: [],
-    sections: [],      // [{ cat, products }]
+    sections: [], // [{ cat, products }]
     activeCat: 0,
     scrollInto: '',
     sum: { count: 0, total: 0, lines: [], byProduct: {}, bySku: {} },
     cartOpen: false,
-    trayLift: false,   // 托盘条临时浮在抽屉上面（展开 / 收起动画期间）
-    detail: null,      // 当前打开的商品
+    trayLift: false, // 托盘条临时浮在抽屉上面（展开 / 收起动画期间）
+    detail: null, // 当前打开的商品
     detailSku: 0,
     detailQty: 1,
   },
@@ -48,8 +48,12 @@ Page({
     clearTimeout(this.liftTimer);
     if (this.data.cartOpen || this.data.trayLift) this.setData({ cartOpen: false, trayLift: false });
   },
-  onUnload() { clearTimeout(this.liftTimer); },
-  onPullDownRefresh() { this.loadMenu().then(() => wx.stopPullDownRefresh()); },
+  onUnload() {
+    clearTimeout(this.liftTimer);
+  },
+  onPullDownRefresh() {
+    this.loadMenu().then(() => wx.stopPullDownRefresh());
+  },
 
   async loadTable(id) {
     try {
@@ -64,13 +68,21 @@ Page({
   },
 
   async loadMenu() {
-    const mode = this.data.mode, seq = this.menuSeq = (this.menuSeq || 0) + 1;
+    const mode = this.data.mode,
+      seq = (this.menuSeq = (this.menuSeq || 0) + 1);
     this.loaded = true;
     this.setData({ loading: true });
     try {
       const { categories, products } = await api.call('menu', { mode });
       if (seq !== this.menuSeq || mode !== this.data.mode) return;
-      const sections = categories.map((c) => ({ cat: c, products: products.filter((p) => (p.categoryId || '') === c._id || (!c._id && !categories.find((x) => x._id && x._id === p.categoryId))) }))
+      const sections = categories
+        .map((c) => ({
+          cat: c,
+          products: products.filter(
+            (p) =>
+              (p.categoryId || '') === c._id || (!c._id && !categories.find((x) => x._id && x._id === p.categoryId)),
+          ),
+        }))
         .filter((s) => s.products.length);
       this.products = products;
       cart.sync(mode, products);
@@ -84,18 +96,26 @@ Page({
 
   // 记录每个分类区块的位置，用于右侧滚动时联动左侧
   measure() {
-    wx.createSelectorQuery().in(this).selectAll('.section').boundingClientRect().select('.goods').boundingClientRect().exec((r) => {
-      if (!r || !r[0] || !r[1]) return;
-      const base = r[1].top;
-      this.tops = r[0].map((x) => x.top - base);
-    });
+    wx.createSelectorQuery()
+      .in(this)
+      .selectAll('.section')
+      .boundingClientRect()
+      .select('.goods')
+      .boundingClientRect()
+      .exec((r) => {
+        if (!r || !r[0] || !r[1]) return;
+        const base = r[1].top;
+        this.tops = r[0].map((x) => x.top - base);
+      });
   },
 
   onGoodsScroll(e) {
     if (!this.tops || this.lockScroll) return;
     const y = e.detail.scrollTop + 10;
     let i = 0;
-    this.tops.forEach((t, k) => { if (y >= t) i = k; });
+    this.tops.forEach((t, k) => {
+      if (y >= t) i = k;
+    });
     if (i !== this.data.activeCat) this.setData({ activeCat: i });
   },
 
@@ -118,17 +138,20 @@ Page({
     // 开发版 / 体验版：桌码要发布后才能生成，这里允许直接选桌号来测试
     const env = wx.getAccountInfoSync().miniProgram.envVersion;
     if (env !== 'release') {
-      api.call('tableList').then((list) => {
-        if (!list.length) return wx.showToast({ title: '先在店铺管理里添加桌台', icon: 'none' });
-        wx.showActionSheet({
-          itemList: list.map((t) => '[测试] ' + t.name).slice(0, 6),
-          success: ({ tapIndex }) => {
-            const t = list[tapIndex];
-            Object.assign(app.globalData, { tableId: t._id, tableName: t.name });
-            this.setData({ tableId: t._id, tableName: t.name });
-          },
-        });
-      }).catch(() => wx.showToast({ title: '测试选桌仅店员可用，请扫桌码', icon: 'none' }));
+      api
+        .call('tableList')
+        .then((list) => {
+          if (!list.length) return wx.showToast({ title: '先在店铺管理里添加桌台', icon: 'none' });
+          wx.showActionSheet({
+            itemList: list.map((t) => '[测试] ' + t.name).slice(0, 6),
+            success: ({ tapIndex }) => {
+              const t = list[tapIndex];
+              Object.assign(app.globalData, { tableId: t._id, tableName: t.name });
+              this.setData({ tableId: t._id, tableName: t.name });
+            },
+          });
+        })
+        .catch(() => wx.showToast({ title: '测试选桌仅店员可用，请扫桌码', icon: 'none' }));
       return;
     }
     wx.scanCode({
@@ -137,7 +160,10 @@ Page({
         const path = res.path || '';
         const m = path.match(/scene=([^&]+)/);
         const s = m ? parseScene(m[1]) : {};
-        if (!s.t) { wx.showToast({ title: '这不是本店的桌码哦', icon: 'none' }); return; }
+        if (!s.t) {
+          wx.showToast({ title: '这不是本店的桌码哦', icon: 'none' });
+          return;
+        }
         app.globalData.tableId = s.t;
         app.globalData.tableName = '';
         this.setData({ tableId: s.t });
@@ -156,10 +182,20 @@ Page({
   },
 
   lineOf(p, sku) {
-    return { productId: p._id, skuId: sku.id, name: p.name, skuName: sku.name, price: sku.price, image: p.images[0] || '', max: sku.stock };
+    return {
+      productId: p._id,
+      skuId: sku.id,
+      name: p.name,
+      skuName: sku.name,
+      price: sku.price,
+      image: p.images[0] || '',
+      max: sku.stock,
+    };
   },
 
-  findProduct(id) { return this.products.find((p) => p._id === id); },
+  findProduct(id) {
+    return this.products.find((p) => p._id === id);
+  },
 
   // 列表上的 +/-：单规格直接加，多规格打开详情选规格
   quickChange(e) {
@@ -195,20 +231,36 @@ Page({
   },
   clearCart() {
     wx.showModal({
-      title: '清空托盘？', confirmText: '清空', confirmColor: '#c9573d',
-      success: (r) => { if (r.confirm) { cart.clear(this.data.mode); this.refreshCart(); } },
+      title: '清空托盘？',
+      confirmText: '清空',
+      confirmColor: '#c9573d',
+      success: (r) => {
+        if (r.confirm) {
+          cart.clear(this.data.mode);
+          this.refreshCart();
+        }
+      },
     });
   },
 
   // ---------- 商品详情 ----------
   openDetail(e) {
     const p = this.findProduct(e.currentTarget.dataset.id);
-    const i = Math.max(0, p.skus.findIndex((s) => s.stock == null || s.stock > 0));
+    const i = Math.max(
+      0,
+      p.skus.findIndex((s) => s.stock == null || s.stock > 0),
+    );
     this.setData({ detail: p, detailSku: i, detailQty: 1 });
   },
-  closeDetail() { this.setData({ detail: null }); },
-  pickSku(e) { this.setData({ detailSku: e.currentTarget.dataset.i, detailQty: 1 }); },
-  detailQtyChange(e) { this.setData({ detailQty: e.detail.value }); },
+  closeDetail() {
+    this.setData({ detail: null });
+  },
+  pickSku(e) {
+    this.setData({ detailSku: e.currentTarget.dataset.i, detailQty: 1 });
+  },
+  detailQtyChange(e) {
+    this.setData({ detailQty: e.detail.value });
+  },
   previewImg(e) {
     wx.previewImage({ current: e.currentTarget.dataset.src, urls: this.data.detail.images });
   },
@@ -226,7 +278,12 @@ Page({
     const { mode, sum, tableId } = this.data;
     if (!sum.count) return;
     if (mode === 'dinein' && !tableId) {
-      wx.showModal({ title: '先扫一下桌码', content: '扫码后我们才知道把餐点送到哪张桌子', confirmText: '去扫码', success: (r) => r.confirm && this.scanTable() });
+      wx.showModal({
+        title: '先扫一下桌码',
+        content: '扫码后我们才知道把餐点送到哪张桌子',
+        confirmText: '去扫码',
+        success: (r) => r.confirm && this.scanTable(),
+      });
       return;
     }
     this.setData({ cartOpen: false });

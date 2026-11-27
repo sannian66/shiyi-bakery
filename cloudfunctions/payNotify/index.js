@@ -10,5 +10,7 @@ exports.main = async (event) => {
     const r = await cloud.callFunction({ name: 'api', data: { action: '__payNotify', orderNo } });
     if (!r.result || r.result.ok !== true) return { errcode: 1, errmsg: 'retry' };
     return { errcode: 0, errmsg: '' };
-  } catch (e) { return { errcode: 1, errmsg: 'retry' }; }
+  } catch (e) {
+    return { errcode: 1, errmsg: 'retry' };
+  }
 };

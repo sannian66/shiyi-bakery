@@ -2,7 +2,10 @@
 function chooseImages(count = 9) {
   return new Promise((resolve, reject) => {
     wx.chooseMedia({
-      count, mediaType: ['image'], sourceType: ['album', 'camera'], sizeType: ['compressed'],
+      count,
+      mediaType: ['image'],
+      sourceType: ['album', 'camera'],
+      sizeType: ['compressed'],
       success: (r) => resolve(r.tempFiles.map((f) => f.tempFilePath)),
       fail: reject,
     });
@@ -11,7 +14,13 @@ function chooseImages(count = 9) {
 
 function compress(src) {
   return new Promise((resolve) => {
-    wx.compressImage({ src, quality: 80, compressedWidth: 1280, success: (r) => resolve(r.tempFilePath), fail: () => resolve(src) });
+    wx.compressImage({
+      src,
+      quality: 80,
+      compressedWidth: 1280,
+      success: (r) => resolve(r.tempFilePath),
+      fail: () => resolve(src),
+    });
   });
 }
 

@@ -8,7 +8,10 @@ Component({
   },
   observers: {
     'value, origin'(v, o) {
-      const fmt = (f) => { const y = (f || 0) / 100; return Number.isInteger(y) ? String(y) : y.toFixed(2).replace(/0$/, ''); };
+      const fmt = (f) => {
+        const y = (f || 0) / 100;
+        return Number.isInteger(y) ? String(y) : y.toFixed(2).replace(/0$/, '');
+      };
       this.setData({ text: fmt(v), originText: o > v ? fmt(o) : '' });
     },
   },

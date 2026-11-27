@@ -15,8 +15,12 @@ Page({
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 2 });
     this.reload();
   },
-  onPullDownRefresh() { this.reload().then(() => wx.stopPullDownRefresh()); },
-  onReachBottom() { if (!this.data.noMore && !this.data.loading) this.fetch(); },
+  onPullDownRefresh() {
+    this.reload().then(() => wx.stopPullDownRefresh());
+  },
+  onReachBottom() {
+    if (!this.data.noMore && !this.data.loading) this.fetch();
+  },
 
   switchTab(e) {
     this.setData({ tab: e.currentTarget.dataset.k });
@@ -39,6 +43,10 @@ Page({
     this.setData({ loading: false });
   },
 
-  open(e) { wx.navigateTo({ url: '/pages/order/order?id=' + e.currentTarget.dataset.id }); },
-  goMenu() { wx.switchTab({ url: '/pages/menu/menu' }); },
+  open(e) {
+    wx.navigateTo({ url: '/pages/order/order?id=' + e.currentTarget.dataset.id });
+  },
+  goMenu() {
+    wx.switchTab({ url: '/pages/menu/menu' });
+  },
 });

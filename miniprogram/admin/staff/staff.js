@@ -6,7 +6,9 @@ const ask = (opts) => new Promise((res) => wx.showModal({ ...opts, success: res 
 Page({
   // isOwner：我是不是店主。只有店主能移除别的店员、看和换邀请码、把店主交给别人
   data: { list: [], isOwner: false, code: '', loaded: false },
-  onShow() { this.load(); },
+  onShow() {
+    this.load();
+  },
 
   async load() {
     try {
@@ -21,19 +23,37 @@ Page({
   async rename() {
     const r = await ask({ title: '我的称呼', editable: true });
     if (!r.confirm) return;
-    try { await api.call('renameStaff', { nickname: r.content }); this.load(); } catch (e) {}
+    try {
+      await api.call('renameStaff', { nickname: r.content });
+      this.load();
+    } catch (e) {}
   },
 
   // 店主移除别人；普通店员只能自己退出
   async remove(e) {
     const u = this.data.list[e.currentTarget.dataset.i];
-    const r = await ask(u.me
-      ? { title: '退出店员？', content: '退出后你将不能再管理店铺，想回来要重新输入邀请码', confirmText: '退出', confirmColor: '#c9573d' }
-      : { title: `移除「${u.nickname}」？`, content: '对方将不能再管理店铺。如果不想让对方再加回来，记得顺手换一个邀请码', confirmText: '移除', confirmColor: '#c9573d' });
+    const r = await ask(
+      u.me
+        ? {
+            title: '退出店员？',
+            content: '退出后你将不能再管理店铺，想回来要重新输入邀请码',
+            confirmText: '退出',
+            confirmColor: '#c9573d',
+          }
+        : {
+            title: `移除「${u.nickname}」？`,
+            content: '对方将不能再管理店铺。如果不想让对方再加回来，记得顺手换一个邀请码',
+            confirmText: '移除',
+            confirmColor: '#c9573d',
+          },
+    );
     if (!r.confirm) return;
     try {
       await api.call('removeStaff', { id: u._id }, { loading: true });
-      if (u.me) { getApp().globalData.isAdmin = false; wx.reLaunch({ url: '/pages/mine/mine' }); } else this.load();
+      if (u.me) {
+        getApp().globalData.isAdmin = false;
+        wx.reLaunch({ url: '/pages/mine/mine' });
+      } else this.load();
     } catch (err) {}
   },
 
@@ -42,7 +62,8 @@ Page({
     const r = await ask({
       title: `把店主交给「${u.nickname}」？`,
       content: '交出去之后你会变成普通店员：不能再移除店员，也看不到邀请码；对方可以把你移除。',
-      confirmText: '交出去', confirmColor: '#c9573d',
+      confirmText: '交出去',
+      confirmColor: '#c9573d',
     });
     if (!r.confirm) return;
     try {
@@ -54,16 +75,26 @@ Page({
   },
 
   // ---- 邀请码（只有店主能看到这一块） ----
-  copyCode() { if (this.data.code) wx.setClipboardData({ data: this.data.code }); },
+  copyCode() {
+    if (this.data.code) wx.setClipboardData({ data: this.data.code });
+  },
 
   async randomCode() {
-    const r = await ask({ title: '换一个新的邀请码？', content: '旧的邀请码会立刻失效；已经加入的店员不受影响。', confirmText: '换一个' });
+    const r = await ask({
+      title: '换一个新的邀请码？',
+      content: '旧的邀请码会立刻失效；已经加入的店员不受影响。',
+      confirmText: '换一个',
+    });
     if (!r.confirm) return;
     this.setCode({ random: true });
   },
 
   async customCode() {
-    const r = await ask({ title: '自己定一个邀请码', editable: true, placeholderText: '6 到 32 位，别用生日、电话这类好猜的' });
+    const r = await ask({
+      title: '自己定一个邀请码',
+      editable: true,
+      placeholderText: '6 到 32 位，别用生日、电话这类好猜的',
+    });
     if (!r.confirm) return;
     const code = (r.content || '').trim();
     if (!/^\S{6,32}$/.test(code)) return wx.showToast({ title: '要 6 到 32 位，中间不能有空格', icon: 'none' });

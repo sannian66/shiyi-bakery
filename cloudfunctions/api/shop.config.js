@@ -35,7 +35,7 @@ module.exports = {
   //   shipped（已发货）：items 商品、expressCompany 快递公司、expressNo 快递单号、receiver 收件人、
   //                      address 收货地址、tip 提示语、orderNo 订单号、amount 金额、time 发货时间
   NOTIFY: {
-    ready: { id: '', fields: {} },   // 例：{ character_string1: 'pickupNo', thing2: 'shop', thing3: 'tip' }
+    ready: { id: '', fields: {} }, // 例：{ character_string1: 'pickupNo', thing2: 'shop', thing3: 'tip' }
     shipped: { id: '', fields: {} }, // 例：{ thing1: 'items', thing2: 'expressCompany', character_string3: 'expressNo' }
   },
 };

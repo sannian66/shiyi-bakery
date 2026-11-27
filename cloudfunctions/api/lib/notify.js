@@ -6,7 +6,16 @@ const shop = require('../shop.config');
 
 const STATE = { release: 'formal', trial: 'trial', develop: 'developer' };
 // 微信对每种字段的长度限制（超了整条消息会被拒）
-const LIMIT = { thing: 20, character_string: 32, phrase: 5, name: 10, number: 32, letter: 32, phone_number: 17, amount: 12 };
+const LIMIT = {
+  thing: 20,
+  character_string: 32,
+  phrase: 5,
+  name: 10,
+  number: 32,
+  letter: 32,
+  phone_number: 17,
+  amount: 12,
+};
 const TYPE_NAME = { dinein: '堂食', pickup: '自取', mail: '邮寄', group: '团购' };
 
 const conf = (kind) => (shop.NOTIFY && shop.NOTIFY[kind]) || {};

@@ -5,7 +5,7 @@
 ## 架构与权限
 
 - 微信云开发，小程序端 `miniprogram/`，云函数 `cloudfunctions/`，业务入口 `api/index.js` 按 action 分发。
-- `PUBLIC` 为顾客入口；`ADMIN` 先检查 `users.role === 'admin'`。资金流水、充值本金退款、余额调整、会员充值规则、接口密钥、邀请码和店主转交还要 `requireOwner`。
+- `PUBLIC` 为顾客入口；`ADMIN` 先检查 `users.role === 'admin'`。权限校验唯一实现在 `lib/auth.js`（isAdmin/requireAdmin/requireOwner/ownerOf），其他模块只引用不重写。资金流水、充值本金退款、余额调整、会员充值规则、接口密钥、邀请码和店主转交还要 `requireOwner`。
 - 店主为首位加入的店员；旧数据无标记时 `ownerOf` 补最早店员。`shop.config.js` 的码仅为开店码（无任何店员时有效，事务内以 `counters/owner-bootstrap` 互斥），开店后自动生成随机店员码；店员码只存 `settings/secret`，不在公共设置返回，比对用定长哈希。失败5次锁1小时。
 - `lib/catalog.js`：商品、分类、桌台、开团、图文及库存补货；`lib/rules.js`：北京时间营业时段及临时暂停；`lib/pricing.js`：活动分摊与费用。
 - `lib/orders.js`：订单来源/履约兼容、下单与库存、报价、取消；`lib/finance.js`：独立付款、原路退款、储值、追加流水、邮费退款任务及对账；`lib/changes.js`：后台改单、差价及暂占库存。
@@ -63,6 +63,7 @@
 ```sh
 node --test tools/test/*.test.js           # 内存SDK业务测试（Node 22 需写通配符；也可 npm test）
 node tools/check-frontend.cjs              # 页面交互、路由、事件及静态检查
+npm run format                             # Prettier 统一格式（120字宽），提交前运行；CI 用 format:check
 node tools/build-assets.mjs --fonts-only   # 刷新固定文案字体
 node tools/build-assets.mjs                # 会重新生成其他插画，需确有素材变更再运行
 ```

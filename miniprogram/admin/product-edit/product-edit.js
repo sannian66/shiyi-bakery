@@ -10,7 +10,19 @@ const qty = (v) => (v === '' || v == null ? null : Math.max(0, parseInt(v, 10) |
 Page({
   data: {
     id: '',
-    p: { name: '', subtitle: '', description: '', images: [], categoryId: '', dinein: true, pickup: true, delivery: true, mail: false, onSale: true, sort: 0 },
+    p: {
+      name: '',
+      subtitle: '',
+      description: '',
+      images: [],
+      categoryId: '',
+      dinein: true,
+      pickup: true,
+      delivery: true,
+      mail: false,
+      onSale: true,
+      sort: 0,
+    },
     skus: [newSku()],
     multi: false,
     categories: [],
@@ -32,7 +44,9 @@ Page({
         if (p) {
           data.p = p;
           data.skus = p.skus.map((s) => ({
-            id: s.id, name: s.name, price: yuan(s.price),
+            id: s.id,
+            name: s.name,
+            price: yuan(s.price),
             stock: s.stock == null ? '' : String(s.stock),
             stockBase: s.stock == null ? null : s.stock, // 打开编辑页时的库存，保存时按差值调整，避免覆盖期间卖出的数量
             dailyStock: s.dailyStock == null ? '' : String(s.dailyStock),
@@ -52,7 +66,11 @@ Page({
     const left = 9 - this.data.p.images.length;
     if (left <= 0) return;
     let paths;
-    try { paths = await chooseImages(left); } catch (e) { return; }
+    try {
+      paths = await chooseImages(left);
+    } catch (e) {
+      return;
+    }
     this.setData({ uploading: true });
     wx.showLoading({ title: '上传中', mask: true });
     try {
@@ -72,18 +90,33 @@ Page({
       success: ({ tapIndex }) => {
         const act = i === 0 ? ['view', 'del'][tapIndex] : ['view', 'cover', 'del'][tapIndex];
         if (act === 'view') wx.previewImage({ current: imgs[i], urls: imgs });
-        if (act === 'cover') { const [x] = imgs.splice(i, 1); imgs.unshift(x); this.setData({ 'p.images': imgs }); }
-        if (act === 'del') { imgs.splice(i, 1); this.setData({ 'p.images': imgs }); }
+        if (act === 'cover') {
+          const [x] = imgs.splice(i, 1);
+          imgs.unshift(x);
+          this.setData({ 'p.images': imgs });
+        }
+        if (act === 'del') {
+          imgs.splice(i, 1);
+          this.setData({ 'p.images': imgs });
+        }
       },
     });
   },
 
   // ---- 基本字段 ----
-  onInput(e) { this.setData({ ['p.' + e.currentTarget.dataset.k]: e.detail.value }); },
-  onSwitch(e) { this.setData({ ['p.' + e.currentTarget.dataset.k]: e.detail.value }); },
-  onCat(e) { this.setData({ catIndex: Number(e.detail.value) }); },
+  onInput(e) {
+    this.setData({ ['p.' + e.currentTarget.dataset.k]: e.detail.value });
+  },
+  onSwitch(e) {
+    this.setData({ ['p.' + e.currentTarget.dataset.k]: e.detail.value });
+  },
+  onCat(e) {
+    this.setData({ catIndex: Number(e.detail.value) });
+  },
   async newCategory() {
-    const r = await new Promise((res) => wx.showModal({ title: '新建分类', editable: true, placeholderText: '比如：欧包 / 甜品 / 吐司', success: res }));
+    const r = await new Promise((res) =>
+      wx.showModal({ title: '新建分类', editable: true, placeholderText: '比如：欧包 / 甜品 / 吐司', success: res }),
+    );
     if (!r.confirm || !r.content.trim()) return;
     try {
       const { _id } = await api.call('saveCategory', { category: { name: r.content.trim() } });
@@ -104,7 +137,9 @@ Page({
     const { i, k } = e.currentTarget.dataset;
     this.setData({ [`skus[${i}].${k}`]: e.detail.value });
   },
-  addSku() { this.setData({ skus: this.data.skus.concat(newSku('')) }); },
+  addSku() {
+    this.setData({ skus: this.data.skus.concat(newSku('')) });
+  },
   delSku(e) {
     const skus = this.data.skus.slice();
     skus.splice(e.currentTarget.dataset.i, 1);
@@ -116,17 +151,34 @@ Page({
     const { p, skus, multi, categories, catIndex, id, uploading } = this.data;
     if (uploading) return wx.showToast({ title: '图片还在上传', icon: 'none' });
     if (!p.name.trim()) return wx.showToast({ title: '给面包起个名字吧', icon: 'none' });
-    if (!p.dinein && !p.pickup && !p.delivery && !p.mail) return wx.showToast({ title: '堂食、自取、外卖、邮寄至少开一个', icon: 'none' });
+    if (!p.dinein && !p.pickup && !p.delivery && !p.mail)
+      return wx.showToast({ title: '堂食、自取、外卖、邮寄至少开一个', icon: 'none' });
     for (const s of skus) {
       if (multi && !s.name.trim()) return wx.showToast({ title: '规格名不能为空', icon: 'none' });
-      if (!(parseFloat(s.price) > 0)) return wx.showToast({ title: `请填写${multi ? '「' + s.name + '」的' : ''}价格`, icon: 'none' });
+      if (!(parseFloat(s.price) > 0))
+        return wx.showToast({ title: `请填写${multi ? '「' + s.name + '」的' : ''}价格`, icon: 'none' });
     }
     const product = {
       _id: id || undefined,
-      name: p.name, subtitle: p.subtitle, description: p.description, images: p.images,
+      name: p.name,
+      subtitle: p.subtitle,
+      description: p.description,
+      images: p.images,
       categoryId: catIndex >= 0 ? categories[catIndex]._id : '',
-      dinein: p.dinein, pickup: p.pickup, delivery: p.delivery, mail: p.mail, onSale: p.onSale, sort: Number(p.sort) || 0,
-      skus: skus.map((s) => ({ id: s.id, name: multi ? s.name.trim() : '默认', price: fen(s.price), stock: qty(s.stock), stockBase: s.stockBase === undefined ? undefined : s.stockBase, dailyStock: qty(s.dailyStock) })),
+      dinein: p.dinein,
+      pickup: p.pickup,
+      delivery: p.delivery,
+      mail: p.mail,
+      onSale: p.onSale,
+      sort: Number(p.sort) || 0,
+      skus: skus.map((s) => ({
+        id: s.id,
+        name: multi ? s.name.trim() : '默认',
+        price: fen(s.price),
+        stock: qty(s.stock),
+        stockBase: s.stockBase === undefined ? undefined : s.stockBase,
+        dailyStock: qty(s.dailyStock),
+      })),
     };
     this.setData({ saving: true });
     try {
@@ -139,7 +191,10 @@ Page({
 
   remove() {
     wx.showModal({
-      title: '归档这个商品？', content: '商品将从售卖列表移除，历史订单和统计保留。暂时不卖也可以关掉「上架」。', confirmText: '归档', confirmColor: '#c9573d',
+      title: '归档这个商品？',
+      content: '商品将从售卖列表移除，历史订单和统计保留。暂时不卖也可以关掉「上架」。',
+      confirmText: '归档',
+      confirmColor: '#c9573d',
       success: async (r) => {
         if (!r.confirm) return;
         try {

@@ -5,18 +5,47 @@ const db = cloud.database();
 const _ = db.command;
 const C = (name) => db.collection(name);
 
-const COLLECTIONS = ['users', 'categories', 'products', 'tables', 'groups', 'orders', 'settings', 'counters',
-  'payments', 'refunds', 'ledger', 'topups', 'order_changes', 'verifications', 'shipments', 'shipment_batches', 'integration_events', 'shipping_refund_batches',
-  'label_printer_pairs', 'label_printers', 'label_print_jobs', 'payment_alerts'];
+const COLLECTIONS = [
+  'users',
+  'categories',
+  'products',
+  'tables',
+  'groups',
+  'orders',
+  'settings',
+  'counters',
+  'payments',
+  'refunds',
+  'ledger',
+  'topups',
+  'order_changes',
+  'verifications',
+  'shipments',
+  'shipment_batches',
+  'integration_events',
+  'shipping_refund_batches',
+  'label_printer_pairs',
+  'label_printers',
+  'label_print_jobs',
+  'payment_alerts',
+];
 
 class BizError extends Error {
-  constructor(msg, code = 400) { super(msg); this.code = code; }
+  constructor(msg, code = 400) {
+    super(msg);
+    this.code = code;
+  }
 }
-const bad = (msg, code) => { throw new BizError(msg, code); };
+const bad = (msg, code) => {
+  throw new BizError(msg, code);
+};
 
 const now = () => Date.now();
 /** 时间预算：返回一个函数，预算内为 true（定时任务在60秒上限内分段执行） */
-const budget = (ms) => { const end = Date.now() + ms; return () => Date.now() < end; };
+const budget = (ms) => {
+  const end = Date.now() + ms;
+  return () => Date.now() < end;
+};
 
 /** 事务包装：保证事务里抛出的业务错误（如「卖完啦」）原样传回给顾客 */
 async function txn(fn) {
@@ -92,47 +121,48 @@ const DEFAULT_SETTINGS = {
   phone: '',
   hours: '10:00 – 19:00',
   dineinOpen: true,
-  pickupOpen: true,         // 到店自取：先下单，晚点来店里拿
+  pickupOpen: true, // 到店自取：先下单，晚点来店里拿
   mailOpen: true,
-  shippingFee: 1200,        // 固定邮费（分）
-  freeShippingOver: 12800,  // 满多少包邮（分），0 = 不包邮
+  shippingFee: 1200, // 固定邮费（分）
+  freeShippingOver: 12800, // 满多少包邮（分），0 = 不包邮
   mailNote: '顺丰冷链，下单后 2–3 天内烤好发出',
-  autoRestockTime: '',      // 每天几点自动补货（HH:mm），空 = 不自动，要手动点「一键补货」
+  autoRestockTime: '', // 每天几点自动补货（HH:mm），空 = 不自动，要手动点「一键补货」
 
   // ---------- 满减 ----------
   // 每张订单单独判断：满 over 减 off（分）。一单只取最高的一档，不叠加；只算商品金额，不含运费
   fullReduceTiers: [],
 
   // ---------- 同城配送（外卖） ----------
-  deliveryOpen: true,       // 外卖接单开关
+  deliveryOpen: true, // 外卖接单开关
   // 按直线距离分档：maxM = 这一档最远多少米（含），fee = 这一档配送费（分）
   deliveryTiers: [],
-  deliveryMaxM: 5000,       // 跑腿最远距离；普通点单超范围不允许邮寄
-  deliveryFreeOver: 0,      // 商品满多少免配送费（分），0 = 不免
+  deliveryMaxM: 5000, // 跑腿最远距离；普通点单超范围不允许邮寄
+  deliveryFreeOver: 0, // 商品满多少免配送费（分），0 = 不免
   deliveryNote: '同城配送，按距离收配送费',
 
   // ---------- 联系店家 ----------
-  contactPhone: '',         // 顾客「联系店家」拨打的电话，空 = 用上面的电话
-  contactQrcode: '',        // 企业微信二维码（云存储 fileID）
+  contactPhone: '', // 顾客「联系店家」拨打的电话，空 = 用上面的电话
+  contactQrcode: '', // 企业微信二维码（云存储 fileID）
   heroProductId: '',
-  heroProductIds: [],       // 首页特色商品轮播，按店铺设置中的顺序
+  heroProductIds: [], // 首页特色商品轮播，按店铺设置中的顺序
   brandStoryImage: '/images/story.jpg',
   brandStoryBlocks: [],
   scheduleEnabled: false,
-  openingHours: [],         // [{ day: 0..6, slots: [{ start: '10:00', end: '19:00' }] }]
+  openingHours: [], // [{ day: 0..6, slots: [{ start: '10:00', end: '19:00' }] }]
   temporarilyClosed: false,
-  pauseUntil: 0,            // 0 = 手动恢复；到期后暂停自动失效
+  pauseUntil: 0, // 0 = 手动恢复；到期后暂停自动失效
   pauseReason: '',
   rechargeOpen: false,
-  topupTiers: [],           // 分；等额充值，不送余额
-  memberLevels: [],         // [{ id, name, threshold: 分 }]
+  topupTiers: [], // 分；等额充值，不送余额
+  memberLevels: [], // [{ id, name, threshold: 分 }]
 };
 
 async function getSettings() {
   const doc = await getDoc('settings', 'shop');
   // 深拷贝：设置里有数组（满减档位、配送阶梯），直接共用默认值会被后续修改带跑
   const s = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
-  if (doc) for (const k of Object.keys(DEFAULT_SETTINGS)) if (doc[k] !== undefined) s[k] = JSON.parse(JSON.stringify(doc[k]));
+  if (doc)
+    for (const k of Object.keys(DEFAULT_SETTINGS)) if (doc[k] !== undefined) s[k] = JSON.parse(JSON.stringify(doc[k]));
   if (doc && doc.heroProductIds === undefined && doc.heroProductId) s.heroProductIds = [doc.heroProductId];
   s.heroProductId = s.heroProductIds[0] || '';
   return s;
@@ -145,48 +175,55 @@ function cleanContentBlocks(list) {
   if (!Array.isArray(list)) return [];
   if (list.length > 60) bad('图文内容最多60块');
   const seen = new Set();
-  return list.map((b, i) => {
-    const type = ['heading', 'paragraph', 'image'].includes(b && b.type) ? b.type : 'paragraph';
-    const id = str(b && b.id, 40) || 'block-' + i;
-    if (seen.has(id)) bad('图文内容标识重复');
-    seen.add(id);
-    if (type === 'image') {
-      const image = str(b.image || b.src, 500);
-      if (image && !/^(cloud:\/\/|https:\/\/|\/images\/)/.test(image)) bad('请上传有效图片');
-      return { id, type, image };
-    }
-    return { id, type, text: str(b && b.text, 4000), bold: !!(b && b.bold) };
-  }).filter((b) => b.type === 'image' ? b.image : b.text);
+  return list
+    .map((b, i) => {
+      const type = ['heading', 'paragraph', 'image'].includes(b && b.type) ? b.type : 'paragraph';
+      const id = str(b && b.id, 40) || 'block-' + i;
+      if (seen.has(id)) bad('图文内容标识重复');
+      seen.add(id);
+      if (type === 'image') {
+        const image = str(b.image || b.src, 500);
+        if (image && !/^(cloud:\/\/|https:\/\/|\/images\/)/.test(image)) bad('请上传有效图片');
+        return { id, type, image };
+      }
+      return { id, type, text: str(b && b.text, 4000), bold: !!(b && b.bold) };
+    })
+    .filter((b) => (b.type === 'image' ? b.image : b.text));
 }
 
 function cleanOpeningHours(list) {
   if (!Array.isArray(list)) return [];
   const days = new Set();
-  return list.map((d) => {
-    const day = Number(d && d.day);
-    if (!Number.isInteger(day) || day < 0 || day > 6 || days.has(day)) bad('每周营业日期无效或重复');
-    days.add(day);
-    const slots = (Array.isArray(d.slots) ? d.slots : []).map((s) => {
-      if (!s || !isHM(s.start) || !isHM(s.end) || s.start === s.end) bad('请填写有效的营业起止时间');
-      return { start: String(s.start), end: String(s.end) };
-    });
-    if (slots.length > 4) bad('每天最多设置4段营业时间');
-    return { day, slots };
-  }).sort((a, b) => a.day - b.day);
+  return list
+    .map((d) => {
+      const day = Number(d && d.day);
+      if (!Number.isInteger(day) || day < 0 || day > 6 || days.has(day)) bad('每周营业日期无效或重复');
+      days.add(day);
+      const slots = (Array.isArray(d.slots) ? d.slots : []).map((s) => {
+        if (!s || !isHM(s.start) || !isHM(s.end) || s.start === s.end) bad('请填写有效的营业起止时间');
+        return { start: String(s.start), end: String(s.end) };
+      });
+      if (slots.length > 4) bad('每天最多设置4段营业时间');
+      return { day, slots };
+    })
+    .sort((a, b) => a.day - b.day);
 }
 
 function cleanMemberLevels(list) {
   if (!Array.isArray(list)) return [];
   const ids = new Set();
   if (list.length > 20) bad('会员等级最多20级');
-  return list.map((l, i) => {
-    const id = str(l && l.id, 40) || 'level-' + i;
-    const name = str(l && l.name, 30);
-    const threshold = Number(l && l.threshold);
-    if (!name || !Number.isSafeInteger(threshold) || threshold < 0 || ids.has(id)) bad('请填写有效的会员名称、门槛和独立标识');
-    ids.add(id);
-    return { id, name, threshold };
-  }).sort((a, b) => a.threshold - b.threshold);
+  return list
+    .map((l, i) => {
+      const id = str(l && l.id, 40) || 'level-' + i;
+      const name = str(l && l.name, 30);
+      const threshold = Number(l && l.threshold);
+      if (!name || !Number.isSafeInteger(threshold) || threshold < 0 || ids.has(id))
+        bad('请填写有效的会员名称、门槛和独立标识');
+      ids.add(id);
+      return { id, name, threshold };
+    })
+    .sort((a, b) => a.threshold - b.threshold);
 }
 
 /** 满减档位：只保留 0 < 减免 < 门槛 的档，按门槛从低到高 */
@@ -214,20 +251,40 @@ function cleanSettings(patch) {
   for (const [k, def] of Object.entries(DEFAULT_SETTINGS)) {
     if (!(k in patch)) continue;
     const v = patch[k];
-    if (k === 'fullReduceTiers') { out[k] = cleanFullReduce(v); continue; }
-    if (k === 'deliveryTiers') { out[k] = cleanDeliveryTiers(v); continue; }
-    if (k === 'openingHours') { out[k] = cleanOpeningHours(v); continue; }
-    if (k === 'brandStoryBlocks') { out[k] = cleanContentBlocks(v); continue; }
-    if (k === 'memberLevels') { out[k] = cleanMemberLevels(v); continue; }
+    if (k === 'fullReduceTiers') {
+      out[k] = cleanFullReduce(v);
+      continue;
+    }
+    if (k === 'deliveryTiers') {
+      out[k] = cleanDeliveryTiers(v);
+      continue;
+    }
+    if (k === 'openingHours') {
+      out[k] = cleanOpeningHours(v);
+      continue;
+    }
+    if (k === 'brandStoryBlocks') {
+      out[k] = cleanContentBlocks(v);
+      continue;
+    }
+    if (k === 'memberLevels') {
+      out[k] = cleanMemberLevels(v);
+      continue;
+    }
     if (k === 'heroProductIds') {
-      if (!Array.isArray(v) || v.length > 10 || v.some((id) => typeof id !== 'string' || !id.trim() || id.length > 100)) bad('特色商品最多选择10个有效商品');
-      out[k] = [...new Set(v.map((id) => id.trim()))]; continue;
+      if (!Array.isArray(v) || v.length > 10 || v.some((id) => typeof id !== 'string' || !id.trim() || id.length > 100))
+        bad('特色商品最多选择10个有效商品');
+      out[k] = [...new Set(v.map((id) => id.trim()))];
+      continue;
     }
     if (k === 'topupTiers') {
-      if (!Array.isArray(v) || v.length > 20 || v.some((n) => !Number.isSafeInteger(Number(n)) || Number(n) <= 0)) bad('请填写有效充值档位');
-      out[k] = [...new Set(v.map(Number))].sort((a, b) => a - b); continue;
+      if (!Array.isArray(v) || v.length > 20 || v.some((n) => !Number.isSafeInteger(Number(n)) || Number(n) <= 0))
+        bad('请填写有效充值档位');
+      out[k] = [...new Set(v.map(Number))].sort((a, b) => a - b);
+      continue;
     }
-    if (typeof def === 'number') out[k] = k === 'latitude' || k === 'longitude' ? Number(v) || 0 : Math.max(0, Math.round(Number(v) || 0));
+    if (typeof def === 'number')
+      out[k] = k === 'latitude' || k === 'longitude' ? Number(v) || 0 : Math.max(0, Math.round(Number(v) || 0));
     else if (typeof def === 'boolean') out[k] = !!v;
     else if (k === 'autoRestockTime') out[k] = isHM(v) ? String(v) : '';
     else out[k] = String(v == null ? '' : v).slice(0, 500);
@@ -237,11 +294,35 @@ function cleanSettings(patch) {
   return out;
 }
 
-const str = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);
+const str = (v, max = 200) =>
+  String(v == null ? '' : v)
+    .trim()
+    .slice(0, max);
 const int = (v, d = 0) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : d);
 
 module.exports = {
-  cloud, db, _, C, BizError, bad, now, budget, txn, cnDate, cnHM, isHM, cnDayStart, getDoc, getAll,
-  ensureCollections, getSettings, cleanSettings, DEFAULT_SETTINGS, str, int,
-  cleanContentBlocks, cleanOpeningHours, cleanMemberLevels,
+  cloud,
+  db,
+  _,
+  C,
+  BizError,
+  bad,
+  now,
+  budget,
+  txn,
+  cnDate,
+  cnHM,
+  isHM,
+  cnDayStart,
+  getDoc,
+  getAll,
+  ensureCollections,
+  getSettings,
+  cleanSettings,
+  DEFAULT_SETTINGS,
+  str,
+  int,
+  cleanContentBlocks,
+  cleanOpeningHours,
+  cleanMemberLevels,
 };

@@ -12,7 +12,9 @@ async function ownerOf(list) {
   let owner = list.find((u) => u.owner);
   if (!owner && list.length) {
     owner = [...list].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))[0];
-    await C('users').doc(owner._id).update({ data: { owner: true } });
+    await C('users')
+      .doc(owner._id)
+      .update({ data: { owner: true } });
   }
   return owner || null;
 }

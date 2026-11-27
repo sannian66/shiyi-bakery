@@ -5,7 +5,11 @@
   "scripts": {
     "test": "node --test tools/test/*.test.js",
     "check:frontend": "node tools/check-frontend.cjs",
-    "verify": "npm test && npm run check:frontend"
+    "verify": "npm test && npm run check:frontend",
+    "format": "npx -y prettier@3 --write \"cloudfunctions/**/*.js\" \"miniprogram/**/*.js\" \"tools/test/*.js\"",
+    "format:check": "npx -y prettier@3 --check \"cloudfunctions/**/*.js\" \"miniprogram/**/*.js\" \"tools/test/*.js\""
   },
-  "engines": { "node": ">=18" }
+  "engines": {
+    "node": ">=18"
+  }
 }
