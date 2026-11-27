@@ -182,3 +182,98 @@ test('P2-1 服务端已答复（未建单）后改了任何提交字段：换新
   assert.equal(ids[0], ids[1], '内容不变沿用原号');
   assert.equal(new Set(ids.slice(1)).size, 5, '备注、方式与地址、门牌、再换回自取各自换了新号');
 });
+
+// ───────────── P2-2 ─────────────
+const row = (i, extra = {}) => ({
+  _id: 'o' + i,
+  orderNo: 'o' + i,
+  status: 'paid',
+  source: 'menu',
+  fulfillment: 'dinein',
+  items: [],
+  total: 1000,
+  paidAt: 1000 + i,
+  createdAt: 1000 + i,
+  ...extra,
+});
+
+test('P2-2 后台：翻页请求被 onHide 作废后，loading 复位，新单轮询照常提醒，触底能继续加载', async () => {
+  const h = harness();
+  let release;
+  const pending = new Promise((r) => (release = r));
+  let fresh = false;
+  h.api(async (action, p) => {
+    if (action !== 'adminOrders') return {};
+    if (p.since) return fresh ? [row(999, { paidAt: 99999 })] : [];
+    if (p.page === 2 && !release.done) return pending;
+    const base = fresh && p.page === 0 ? [row(999, { paidAt: 99999 })] : [];
+    return base.concat(Array.from({ length: 20 }, (_, i) => row(p.page * 20 + i))).slice(0, 20);
+  });
+  let rang = 0;
+  h.wx.vibrateLong = () => rang++;
+  const p = h.page('admin/orders/orders');
+  p.onLoad({ tab: 'dinein' });
+  p.onShow();
+  await h.advance(10);
+  p.onReachBottom();
+  await h.advance(10);
+  assert.equal(p.data.list.length, 40);
+  p.onReachBottom(); // 第 3 页在路上
+  await h.advance(10);
+  assert.equal(p.data.loading, true);
+  p.onHide(); // 店员点进一张订单
+  assert.equal(p.data.loading, false, '作废时放下 loading');
+  release.done = true;
+  release(Array.from({ length: 20 }, (_, i) => row(40 + i)));
+  await h.advance(10);
+  p.onShow();
+  await h.advance(10);
+  assert.equal(p.data.loading, false);
+
+  const before = h.calls.filter((c) => c.action === 'adminOrders').length;
+  fresh = true;
+  await h.advance(21000);
+  assert.ok(h.calls.filter((c) => c.action === 'adminOrders').length > before, '20 秒轮询照常发出');
+  assert.ok(
+    p.data.list.some((o) => o._id === 'o999'),
+    '新单出现在列表',
+  );
+  assert.ok(rang > 0, '新单有震动提醒');
+  const n = h.calls.length;
+  p.onReachBottom();
+  await h.advance(10);
+  assert.ok(h.calls.length > n, '触底继续加载');
+  assert.ok(p.data.list.length > 41);
+});
+
+test('P2-2 顾客端“我的订单”：翻页请求未回时进详情再返回，loading 复位，触底能继续翻', async () => {
+  const h = harness();
+  let release;
+  const pending = new Promise((r) => (release = r));
+  h.api(async (action, p) => {
+    if (action !== 'myOrders') return {};
+    if (p.page === 2 && !release.done) return pending;
+    return Array.from({ length: p.page === 3 ? 5 : 20 }, (_, i) => row(p.page * 20 + i));
+  });
+  const p = h.page('pages/orders/orders');
+  p.onShow();
+  await h.advance(10);
+  p.onReachBottom();
+  await h.advance(10);
+  p.onReachBottom(); // 第 3 页在路上（弱网）
+  await h.advance(10);
+  p.open(ev({ id: 'o1' }));
+  p.onShow();
+  await h.advance(10);
+  release.done = true;
+  release(Array.from({ length: 20 }, (_, i) => row(40 + i)));
+  await h.advance(10);
+  assert.equal(p.data.loading, false, 'loading 已复位');
+  p.onReachBottom();
+  await h.advance(10);
+  assert.equal(p.data.list.length, 60, '重新拿到第 3 页');
+  p.onReachBottom();
+  await h.advance(10);
+  assert.equal(p.data.list.length, 65);
+  assert.equal(p.data.noMore, true, '翻到底显示“没有更多了”');
+});

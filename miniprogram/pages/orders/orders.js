@@ -21,7 +21,7 @@ Page({
   },
   /** 按已加载的页数重新拉取并整体替换（状态更新），保留分页位置 */
   async refreshLoaded() {
-    const seq = (this.fetchSeq = (this.fetchSeq || 0) + 1),
+    const seq = this.invalidate(),
       tab = this.data.tab,
       pages = this.page;
     try {
@@ -30,10 +30,21 @@ Page({
       );
       if (seq !== this.fetchSeq || tab !== this.data.tab) return;
       const last = all[all.length - 1] || [];
-      this.setData({ list: [].concat(...all).map(decorateOrder), noMore: last.length < 20, loadError: '' });
+      this.setData({
+        list: [].concat(...all).map(decorateOrder),
+        noMore: last.length < 20,
+        stale: false,
+        loadError: '',
+      });
     } catch (e) {
       if (seq === this.fetchSeq) this.setData({ loadError: (e && e.message) || '网络不太好' }); // 保留旧列表，显示可点的失败条
     }
+  },
+  /** 作废进行中的翻页请求时一并放下 loading（评审6-UI P2-2），否则触底加载永远等一个被丢弃的结果 */
+  invalidate() {
+    this.fetchSeq = (this.fetchSeq || 0) + 1;
+    if (this.data.loading) this.setData({ loading: false });
+    return this.fetchSeq;
   },
   onPullDownRefresh() {
     this.reload().then(() => wx.stopPullDownRefresh());

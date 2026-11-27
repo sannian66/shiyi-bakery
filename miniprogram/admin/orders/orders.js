@@ -47,7 +47,16 @@ Page({
   onHide() {
     clearInterval(this.timer);
     this.timer = null;
+    this.invalidate();
+  },
+  /**
+   * 作废进行中的列表请求（离开页面、整体刷新、切条件）。评审6-UI P2-2：被作废的请求不会再复位 loading，
+   * 这里同时把 loading 放下，否则触底加载与新单轮询都会永远等它。返回新的请求序号。
+   */
+  invalidate() {
     this.fetchSeq = (this.fetchSeq || 0) + 1;
+    if (this.data.loading) this.setData({ loading: false });
+    return this.fetchSeq;
   },
   onUnload() {
     this.onHide();
@@ -79,6 +88,7 @@ Page({
       includeArchived = this.data.includeArchived,
       page = reset ? 0 : this.page;
     this.setData({ loading: true });
+    this.inflight = (this.inflight || 0) + 1;
     try {
       const r = await api.call('adminOrders', { tab, page, includeArchived });
       if (seq !== this.fetchSeq || tab !== this.data.tab || includeArchived !== this.data.includeArchived) return;
@@ -111,13 +121,16 @@ Page({
           ? { list: [], loading: false, stale: false, loadError }
           : { loading: false, stale: false, loadError },
       );
+    } finally {
+      this.inflight--;
     }
   },
   async refreshLoaded() {
-    const seq = (this.fetchSeq = (this.fetchSeq || 0) + 1),
+    const seq = this.invalidate(),
       tab = this.data.tab,
       includeArchived = this.data.includeArchived,
       pages = this.page;
+    this.inflight = (this.inflight || 0) + 1;
     try {
       const all = await Promise.all(
         Array.from({ length: pages }, (_, page) =>
@@ -127,9 +140,16 @@ Page({
       if (seq !== this.fetchSeq || tab !== this.data.tab || includeArchived !== this.data.includeArchived) return;
       const last = all[all.length - 1] || [];
       this.notePaidAt([].concat(...all));
-      this.setData({ list: [].concat(...all).map(decorateOrder), noMore: last.length < 20, loadError: '' });
+      this.setData({
+        list: [].concat(...all).map(decorateOrder),
+        noMore: last.length < 20,
+        stale: false,
+        loadError: '',
+      });
     } catch (e) {
       if (seq === this.fetchSeq) this.setData({ loadError: (e && e.message) || '网络不太好' }); // 保留旧列表，显示失败条
+    } finally {
+      this.inflight--;
     }
   },
   retry() {
@@ -161,7 +181,8 @@ Page({
   // 评审4-UI P3-13：轮询不再把列表截回第 1 页。按已加载页数（最多 POLL_PAGES 页）重读，合并别的店员改过的状态；
   // 再用 since（付款时间晚于已见最新一单）查有没有排在后面页的新单。只提交变化的行，结构变了才整表替换。
   async checkNew() {
-    if (this.data.loading || this.polling) return;
+    // 评审6-UI P2-2：看真实在途的列表请求数，不看 data.loading（作废的请求不会再管它）
+    if (this.inflight > 0 || this.polling) return;
     const seq = this.fetchSeq,
       tab = this.data.tab,
       includeArchived = this.data.includeArchived,
