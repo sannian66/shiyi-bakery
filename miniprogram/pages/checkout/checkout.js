@@ -299,6 +299,7 @@ Page({
       (chosen ? chosen.available !== false : !options.length && quote.available !== false) && fulfillmentOk;
     this.setData({
       quote,
+      ...this.linesAtQuote(quote),
       options: options.length ? options : this.data.options,
       quoteReady,
       quoteError:
@@ -311,6 +312,26 @@ Page({
     });
     this.updateHint();
     return quoteReady;
+  },
+  /**
+   * 评审6-UI P3-1：小票商品行用报价里的当前单价（与“商品/合计”同一份数据），并回写托盘价格；
+   * 报价没带明细（旧云端）或明细对不上当前托盘时沿用托盘价。
+   */
+  linesAtQuote(quote) {
+    const items = (quote && quote.items) || [];
+    if (!items.length) return {};
+    const byKey = {};
+    items.forEach((it) => (byKey[it.productId + '|' + it.skuId] = it));
+    let changed = false;
+    const lines = this.data.lines.map((l) => {
+      const it = byKey[l.productId + '|' + l.skuId];
+      if (!it || it.qty !== l.qty || it.price == null || it.price === l.price) return l;
+      changed = true;
+      return { ...l, price: it.price };
+    });
+    if (!changed) return {};
+    cart.reprice(this.scope, items);
+    return { lines, goods: lines.reduce((n, l) => n + l.price * l.qty, 0) };
   },
   scheduleQuote() {
     this.setData({ quoteReady: false });

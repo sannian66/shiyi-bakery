@@ -90,6 +90,29 @@ function sync(scope, products) {
   return changes;
 }
 
+/**
+ * 结算报价带回各行当前单价（评审6-UI P3-1）：按 productId+skuId 回写托盘价格，只改价格、不动数量与其他字段。
+ * 返回是否有价格变化。
+ */
+function reprice(scope, items) {
+  const list = load()[scope];
+  if (!list || !Array.isArray(items)) return false;
+  const price = {};
+  items.forEach((it) => {
+    if (it && it.price != null) price[it.productId + '|' + it.skuId] = it.price;
+  });
+  let changed = false;
+  list.forEach((l) => {
+    const p = price[l.productId + '|' + l.skuId];
+    if (p != null && p !== l.price) {
+      l.price = p;
+      changed = true;
+    }
+  });
+  if (changed) save();
+  return changed;
+}
+
 /** 托盘变更摘要的提示文案；没有变化返回空串 */
 function syncNotice(changes) {
   if (!changes) return '';
@@ -120,4 +143,4 @@ function qtyOf(scope, productId, skuId) {
   return l ? l.qty : 0;
 }
 
-module.exports = { lines, qtyOf, change, clear, summary, sync, syncNotice, notifyChange, trayCount };
+module.exports = { lines, qtyOf, change, clear, summary, sync, reprice, syncNotice, notifyChange, trayCount };

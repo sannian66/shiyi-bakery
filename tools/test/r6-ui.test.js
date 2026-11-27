@@ -277,3 +277,38 @@ test('P2-2 顾客端“我的订单”：翻页请求未回时进详情再返回
   assert.equal(p.data.list.length, 65);
   assert.equal(p.data.noMore, true, '翻到底显示“没有更多了”');
 });
+
+// ───────────── P3-1 ─────────────
+const receiptOf = (p) => {
+  const { render, findAll, find, text, hasClass } = wxml;
+  const root = render('pages/checkout/checkout.wxml', p.data);
+  const receipt = find(root, (n) => hasClass(n, 'receipt'));
+  return {
+    lines: findAll(receipt, (n) => hasClass(n, 'line')).map((n) => text(n.children[n.children.length - 1])),
+    goods: findAll(receipt, (n) => hasClass(n, 'sum-row')).map(text)[0],
+  };
+};
+
+test('P3-1 店员改价后回到结算页：小票行改用报价单价，与商品小计一致，托盘价格同步', async () => {
+  const { h, p } = await openCheckout();
+  await C('products')
+    .doc('p')
+    .update({ data: { skus: [{ id: 's', name: '默认', price: 1500, stock: 30 }] } });
+  p.onShow();
+  await settle(h);
+  assert.equal(p.data.quote.goodsAmount, 1500);
+  assert.deepEqual(receiptOf(p), { lines: ['¥15'], goods: '商品¥15' });
+  assert.equal(h.storage.get('cart_v1').takeout[0].price, 1500, '托盘回写新单价');
+});
+
+test('P3-1 下单时 QUOTE_CHANGED 返回的新报价：小票行同样用新单价', async () => {
+  const { h, p } = await openCheckout();
+  await C('products')
+    .doc('p')
+    .update({ data: { skus: [{ id: 's', name: '默认', price: 1500, stock: 30 }] } });
+  modalAnswer(h, 'cancel'); // 看到“费用有更新”先“再看看”
+  await p.submit();
+  await settle(h);
+  assert.equal(p.data.quote.total, 1500);
+  assert.deepEqual(receiptOf(p), { lines: ['¥15'], goods: '商品¥15' });
+});
