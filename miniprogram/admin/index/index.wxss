@@ -83,3 +83,9 @@
   padding: var(--sp-2) 0;
   border-radius: var(--r-sm);
 }
+
+/* 系统异常：权限没关、建集合失败置顶标红（评审6-code P2-1） */
+.sys-top {
+  color: var(--stamp-ink);
+  font-weight: 600;
+}

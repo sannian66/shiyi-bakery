@@ -523,6 +523,7 @@ async function dashboard(openid) {
     timerOk: owner ? !!beat && beat.at > now() - TIMER_STALE_MIN * 60e3 : null,
     // 评审3 P2-9：心跳正常不等于维护成功；某个子任务连续失败达到阈值单独提醒“维护任务异常”
     maintenanceAlerts: owner ? maintenanceAlerts(maintenanceState) : [],
+    systemErrors: owner ? await require('./system-errors').systemErrorAlert() : [], // 评审6-code P2-1：近24小时 errors 按 scope 汇总
     ...courier, // O4-P2：跑腿被配送平台取消、待重新发单
     ...transport, // O5-P2-1：退签/退回/返回中等运单异常
     awaitingChangePayments: changePayments,
@@ -537,6 +538,7 @@ const MAINTENANCE_NAMES = {
   restock: '每日自动补货',
   finance: '退款核对与资金对账',
   labels: '打印任务超时处理',
+  errors: '清理30天前的异常记录',
 };
 /** 维护子任务连续失败 ≥3 轮：逐条给出任务名、次数与最近错误（截断），详细记录在 errors（scope=maintenance）。 */
 function maintenanceAlerts(state) {

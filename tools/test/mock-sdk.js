@@ -89,7 +89,7 @@ const command = {
   remove: () => cmd('remove'),
   push: (v) => cmd('push', v),
   // 聚合操作符（只实现 ledger / 资金流水汇总用到的 $sum，评审5 P2-1）
-  aggregate: { sum: (f) => ({ $sum: f }) },
+  aggregate: { sum: (f) => ({ $sum: f }), max: (f) => ({ $max: f }) },
 };
 function matchVal(val, cond) {
   if (cond && cond[CMD]) {
@@ -167,7 +167,8 @@ function compareField(a, b) {
   return a > b ? 1 : a < b ? -1 : 0;
 }
 /**
- * 聚合（评审5 P2-1）：只实现 match → group({ _id: null, 字段: $.sum('$字段' | 数字) }) → end()，够资金流水汇总用；
+ * 聚合（评审5 P2-1）：只实现 match → group({ _id: null | '$字段', 字段: $.sum('$字段' | 数字) | $.max('$字段') }) → end()，
+ * 够资金流水汇总与 errors 按 scope 汇总（评审6-code P2-1）用；
  * 其他阶段或分组键直接抛错，免得测试比真实库宽松。与 MongoDB 一致：非数字值不计入 $sum，没有匹配文档时 list 为空。
  */
 function aggregate(name) {
@@ -180,10 +181,11 @@ function aggregate(name) {
       return chain;
     },
     group(g) {
-      if (!g || g._id !== null) throw new Error('模拟聚合的 group 只支持 _id: null');
+      if (!g || !(g._id === null || (typeof g._id === 'string' && /^\$[\w.]+$/.test(g._id))))
+        throw new Error('模拟聚合的 group 只支持 _id: null 或 "$字段"');
       for (const [k, v] of Object.entries(g))
-        if (k !== '_id' && !(v && Object.keys(v).length === 1 && '$sum' in v))
-          throw new Error('模拟聚合的 group 只支持 $sum（' + k + '）');
+        if (k !== '_id' && !(v && Object.keys(v).length === 1 && ('$sum' in v || '$max' in v)))
+          throw new Error('模拟聚合的 group 只支持 $sum / $max（' + k + '）');
       groupSpec = g;
       return chain;
     },
@@ -192,22 +194,38 @@ function aggregate(name) {
       const rows = Object.values(coll(name)).filter((d) => match(d, where));
       if (!groupSpec) return { list: clone(rows) };
       if (!rows.length) return { list: [] };
-      const out = { _id: null };
-      for (const [k, v] of Object.entries(groupSpec)) {
-        if (k === '_id') continue;
-        const src = v.$sum;
-        out[k] = rows.reduce((sum, d) => {
-          const x =
-            typeof src === 'string' && src[0] === '$'
-              ? src
-                  .slice(1)
-                  .split('.')
-                  .reduce((o, p) => o && o[p], d)
-              : src;
-          return typeof x === 'number' ? sum + x : sum;
-        }, 0);
+      const pick = (d, src) =>
+        typeof src === 'string' && src[0] === '$'
+          ? src
+              .slice(1)
+              .split('.')
+              .reduce((o, p) => o && o[p], d)
+          : src;
+      // 分组键：_id: null 全部一组；_id: '$字段' 按字段值分组（缺字段归 null 一组，与 MongoDB 一致）
+      const buckets = new Map();
+      for (const d of rows) {
+        const key = groupSpec._id === null ? null : (pick(d, groupSpec._id) ?? null);
+        if (!buckets.has(key)) buckets.set(key, []);
+        buckets.get(key).push(d);
       }
-      return { list: [out] };
+      const list = [...buckets].map(([key, docs]) => {
+        const out = { _id: key };
+        for (const [k, v] of Object.entries(groupSpec)) {
+          if (k === '_id') continue;
+          if ('$max' in v) {
+            // 与 MongoDB 一致：只比较有值的字段，全都没有时为 null
+            const vals = docs.map((d) => pick(d, v.$max)).filter((x) => x !== undefined && x !== null);
+            out[k] = vals.length ? vals.reduce((m, x) => (compareField(x, m) > 0 ? x : m)) : null;
+            continue;
+          }
+          out[k] = docs.reduce((sum, d) => {
+            const x = pick(d, v.$sum);
+            return typeof x === 'number' ? sum + x : sum;
+          }, 0);
+        }
+        return out;
+      });
+      return { list };
     },
   };
   return chain;

@@ -23,6 +23,7 @@ const labelPrinting = () => require('./lib/label-printing');
 const media = () => require('./lib/media');
 const paymentIssues = () => require('./lib/payment-issues');
 const fundsNotify = () => require('./lib/funds-notify');
+const systemErrors = () => require('./lib/system-errors');
 
 // 分发表只认自有属性（评审3 P2-1）：无原型对象 + 冻结，constructor / toString / __proto__ 等原型链键一律当未知操作。
 const routeTable = (routes) => Object.freeze(Object.assign(Object.create(null), routes));
@@ -184,7 +185,8 @@ const LAZY_MAINTENANCE_ACTIONS = new Set(['dashboard']); // 评审3 P3-17：兜�
 const LAZY_BUDGET_MS = 20e3; // 管理页兜底只占用很短时间，不拖慢店员操作；至少容得下一笔查单+关单（2×8 秒，R2 P3-6）
 // 先释放超时单和超时改单的库存，再按每日数量补货（与原顺序一致），资金维护与对账最后。
 // alerts：资金异常有新增时推给店主（评审3 P2-2），排在资金维护之后。
-const MAINTENANCE_TASKS = ['changes', 'expire', 'restock', 'finance', 'alerts', 'labels'];
+// errors：每天清理一次 30 天前的异常记录（评审6-code P2-1）。
+const MAINTENANCE_TASKS = ['changes', 'expire', 'restock', 'finance', 'alerts', 'labels', 'errors'];
 const runTask = {
   restock: async (deadline) => {
     const auto = await catalog.autoRestock({ deadline });
@@ -200,6 +202,7 @@ const runTask = {
   finance: (deadline) => finance().maintenance({ deadline }),
   alerts: () => fundsNotify().maintain(),
   labels: () => labelPrinting().expireLeases(), // 打印租约超时改待核对（P3-15：不在读接口里写）
+  errors: (deadline) => systemErrors().pruneErrors({ deadline }),
 };
 async function runMaintenance(budgetMs) {
   const start = now();

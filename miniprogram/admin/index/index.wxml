@@ -50,6 +50,12 @@
     </view>
   </view>
 
+  <!-- 系统异常只给店主（云函数对店员返回空）：errors 集合近24小时按类别汇总，权限没关/建集合失败置顶标红（评审6-code P2-1） -->
+  <view wx:if="{{d.systemErrors && d.systemErrors.length}}" class="warn small sys-errors">
+    <view><text class="warn-mark">注意</text>近24小时系统异常（请截图发给开发者）：</view>
+    <view wx:for="{{d.systemErrors}}" wx:key="scope" class="{{item.top ? 'sys-top' : ''}}">· {{item.text}}</view>
+  </view>
+
   <!-- 数据到达前不显示 ¥0 / 0 单 / 全部“关”的假状态（RU2）：骨架 → 数据 / 错误 + 重试 -->
   <view wx:if="{{!d && !loadError}}" class="state-loading">
     <view class="skel skel-card short"></view>
