@@ -87,6 +87,11 @@ Page({
       await notify.ask(kind);
       const order = await api.call('createOrder', { ...this.payload(), requestId: this.token }, { loading: '下单中' });
       cart.clear(this.scope); wx.setStorageSync('pickup_phone', this.data.pickupPhone);
+      // 下单时后端按最新价格/运费重算；与页面报价不一致时先让顾客确认再付款（订单已创建，可在订单页继续付款或取消）
+      if (this.data.quote && order.total !== this.data.quote.total) {
+        const ok = await new Promise((resolve) => wx.showModal({ title: '金额有变化', content: `价格或运费刚刚更新，实付 ¥${(order.total / 100).toFixed(2)}，是否继续付款？`, confirmText: '继续付款', cancelText: '稍后再说', success: (r) => resolve(r.confirm), fail: () => resolve(false) }));
+        if (!ok) { wx.redirectTo({ url: '/pages/order/order?id=' + (order._id || order.id || order.orderNo) }); return; }
+      }
       await pay.payOrder(order._id || order.id || order.orderNo, this.data.method);
       wx.redirectTo({ url: '/pages/order/order?id=' + (order._id || order.id || order.orderNo) + '&fresh=1' });
     } catch (e) {} finally { this.setData({ submitting: false }); }
