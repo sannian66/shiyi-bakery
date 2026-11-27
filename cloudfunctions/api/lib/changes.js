@@ -433,7 +433,7 @@ async function confirmChange(openid, { id }) {
   if (!c || c.openid !== openid) bad('补款单不存在');
   if (c.status === 'awaiting_payment') {
     const p = await getDoc('payments', c.paymentId);
-    if (finance.paymentMayExist(p)) await finance.verifyPayment(c.paymentId);
+    if (finance.paymentMayExist(p)) await finance.verifyPaymentForClient(c.paymentId); // 评审5 P3-5：顾客查单节流
   }
   if (c.status === 'paid' || c.status === 'ready') await commitChange(id);
   return publicChange(await getDoc('order_changes', id));

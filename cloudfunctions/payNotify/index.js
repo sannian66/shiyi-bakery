@@ -1,4 +1,5 @@
 // 收到回调后交给 api 查单核实；未核实成功需让微信重试。
+const crypto = require('crypto');
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const NAME = 'payNotify';
@@ -8,14 +9,38 @@ const internalKey = shared.internalKeyReader(NAME);
 const logError = shared.errorLogger(cloud, NAME);
 // 评审4 P2-1：识别回调以平台上下文 SOURCE 为准。官方 getWXContext 文档：SOURCE 为调用来源（逗号分隔的调用链），
 // 「wx_paycallback」= 微信支付回调；小程序端调用为 wx_client。平台可能把付款人注入成 OPENID，所以带 OPENID 的真实回调不能拒。
-// 兼容旧判定：没有 OPENID、来源也不是小程序端（wx_client）的调用，仍按回调处理（SOURCE 缺失或形态与文档不同时不至于全部拒收）。
+// 兼容旧判定（评审5 P3-2 收紧）：没有 OPENID、来源也不是小程序端（wx_client）的调用，必须在事件里带与本云函数
+// INTERNAL_KEY 一致的 internalKey（运维手工补发、同环境其他云函数转发），否则拒绝；api 侧也不再用它的 time_end、不写送达标记。
 // 其余（非回调来源且带 OPENID，例如顾客在小程序里直接 callFunction('payNotify')）一律拒绝。
 const firstSource = (s) => (typeof s === 'string' ? s.split(',')[0].trim() : '');
-function callbackVia(ctx) {
+const digest = (s) => crypto.createHash('sha256').update(String(s)).digest();
+function keyMatches(event) {
+  const given = event && typeof event === 'object' ? event.internalKey : '';
+  const key = process.env.INTERNAL_KEY || '';
+  return typeof given === 'string' && !!given && !!key && crypto.timingSafeEqual(digest(given), digest(key));
+}
+function callbackVia(ctx, event) {
   const first = firstSource(ctx.SOURCE);
   if (first === 'wx_paycallback') return 'source';
-  if (!ctx.OPENID && first !== 'wx_client') return 'legacy';
+  if (!ctx.OPENID && first !== 'wx_client' && keyMatches(event)) return 'legacy';
   return '';
+}
+// 评审5 P3-2：payment_callbacks 每小时最多写 CALLBACK_HOURLY_CAP 条，超出只覆盖固定文档 counters/pay-callbacks-overflow，
+// 计数在 counters/pay-callbacks-window（非事务的近似计数，够防刷库）。
+const CALLBACK_HOURLY_CAP = 300;
+async function underCap(db, at) {
+  const ref = db.collection('counters').doc('pay-callbacks-window');
+  let w = null;
+  try {
+    w = (await ref.get()).data;
+  } catch (_) {
+    w = null;
+  }
+  const fresh = !w || !(Number(w.windowAt) > at - 3600e3);
+  const n = fresh ? 0 : Number(w.n) || 0;
+  if (n >= CALLBACK_HOURLY_CAP) return false;
+  await ref.set({ data: { windowAt: fresh ? at : w.windowAt, n: n + 1 } });
+  return true;
 }
 // 每次回调落库 payment_callbacks（被拒的调用见下方 counters/pay-notify-rejected；只记排障需要的：时间、来源、结果、单号、回调里的字段名与状态字段；不记 openid、签名等）。
 // 写库失败不影响应答微信；集合由 api 首次调用时自动创建。
@@ -34,6 +59,11 @@ const STATUS_FIELDS = [
   'time_end',
 ];
 const SECRET = /openid|sign|nonce|key|appid|mch/i;
+const ROW_KEYS = (e) =>
+  Object.keys(e)
+    .filter((k) => !SECRET.test(k))
+    .slice(0, 60)
+    .join(',');
 async function record(event, ctx, via, result) {
   const e = event && typeof event === 'object' ? event : {};
   const fields = {};
@@ -46,24 +76,22 @@ async function record(event, ctx, via, result) {
     via: via || 'rejected',
     source: typeof ctx.SOURCE === 'string' ? ctx.SOURCE.slice(0, 128) : '',
     hasOpenid: !!ctx.OPENID,
-    eventKeys: Object.keys(e)
-      .filter((k) => !SECRET.test(k))
-      .slice(0, 60)
-      .join(','),
+    eventKeys: ROW_KEYS(e),
     fields,
   };
   try {
+    const db = cloud.database();
     // 被拒的调用只覆盖固定文档 counters/pay-notify-rejected（最近一次），顾客反复直接调用也不会刷出大量记录。
-    if (result === 'rejected')
-      await cloud.database().collection('counters').doc('pay-notify-rejected').set({ data: row });
-    else await cloud.database().collection('payment_callbacks').add({ data: row });
+    if (result === 'rejected') await db.collection('counters').doc('pay-notify-rejected').set({ data: row });
+    else if (await underCap(db, row.at)) await db.collection('payment_callbacks').add({ data: row });
+    else await db.collection('counters').doc('pay-callbacks-overflow').set({ data: row });
   } catch (err) {
     console.error('[%s] 回调记录写入失败', NAME, err && err.message);
   }
 }
 exports.main = async (event) => {
   const ctx = cloud.getWXContext();
-  const via = callbackVia(ctx);
+  const via = callbackVia(ctx, event);
   if (!via) {
     await record(event, ctx, '', 'rejected');
     return { errcode: 403, errmsg: 'forbidden' };

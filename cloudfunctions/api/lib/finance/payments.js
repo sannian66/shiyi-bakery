@@ -561,9 +561,25 @@ async function payOrder(openid, { id, method = 'wechat' }, ctx) {
   return payRecord(openid, o.currentPaymentId || p._id, method, ctx);
 }
 
+// 评审5 P3-5：顾客页面触发的查单（confirmPay / confirmTopup / confirmChange）同一付款单 CLIENT_QUERY_GAP_MS 内只查一次微信，
+// 其余直接返回当前状态，免得反复点击耗商户号查单频率；时间记在付款单 clientQueryAt。回调、维护、店主结案不受限。
+const CLIENT_QUERY_GAP_MS = 8e3;
+async function verifyPaymentForClient(paymentId) {
+  const p = await getDoc('payments', paymentId);
+  const t = now();
+  if (p && p.clientQueryAt > t - CLIENT_QUERY_GAP_MS && p.clientQueryAt <= t) return { ok: false, throttled: true };
+  if (p)
+    await C('payments')
+      .doc(paymentId)
+      .update({ data: { clientQueryAt: t } })
+      .catch(logFail('payment', paymentId, { action: 'clientQueryAt' }));
+  return verifyPayment(paymentId);
+}
 module.exports = {
   markPaymentPaid,
   verifyPayment,
+  verifyPaymentForClient,
+  CLIENT_QUERY_GAP_MS,
   closeWechatPayment,
   settleUnpaidOrder,
   expireUnpaidOrders,

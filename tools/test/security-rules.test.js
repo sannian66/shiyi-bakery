@@ -128,10 +128,16 @@ test('小程序端自检工具的集合清单与云函数一致；能读到的�
           throw { errCode: -502003, errMsg: 'database permission denied' };
         },
       }),
+      doc: () => ({
+        set: async () => {
+          throw { errCode: -502003, errMsg: 'database permission denied' };
+        },
+        remove: async () => ({}),
+      }),
     }),
   });
   const r = await check.checkDirectAccess(fakeDb);
-  assert.deepEqual(r, { open: ['orders', 'users'], unknown: ['ledger'] });
+  assert.deepEqual(r, { open: ['orders', 'users'], writable: [], unknown: ['ledger'] });
   assert.match(check.summary(r), /2 个集合.*orders、users/);
   assert.match(check.summary({ open: [], unknown: ['ledger'] }), /没能确认/);
   assert.match(check.summary({ open: [], unknown: [] }), /设置正确/);

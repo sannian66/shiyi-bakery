@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { C, _, now, txn, txGet, getSettings, bad, str } = require('./common');
+const { C, _, now, txn, txGet, getSettings, bad, str, trustedDoc, logError } = require('./common');
 const { requireAdmin, requireOwner } = require('./auth'); // 店员/店主判断统一在 lib/auth.js（评审2 P2-8）
 
 const hash = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
@@ -11,6 +11,8 @@ const orderLockId = (orderId) => 'label-order-' + hash(orderId).slice(0, 40);
 const { hasFinancialLock: locks } = require('./order-model'); // 资金锁判断统一在 order-model（RC5）
 const statusAllowed = (o) => o && !o.archived && ['paid', 'shipped', 'completed'].includes(o.status) && !locks(o);
 const read = txGet; // 只有「不存在」当 null，其余异常让事务失败（C12）
+/** 评审5 P2-1：配对/鉴权时读店主文档，小程序端写入的（带 _openid）不认。 */
+const readOwner = async (tx, id) => trustedDoc(await read(tx, 'users', id));
 async function readQueue(tx, deviceId) {
   const q = await read(tx, 'counters', queueId(deviceId));
   return { jobIds: q && Array.isArray(q.jobIds) ? q.jobIds : [], activeJobId: (q && q.activeJobId) || '' };
@@ -83,21 +85,27 @@ async function createLabelPrinterPair(openid, { name }) {
 // 别人输错把桶锁住，店主重新生成一次配对码即可配对。配对码 32 位随机、5 分钟过期，限流只防滥用，不是唯一防线。
 const LIMITER_SHARDS = 64;
 const PAIR_LOCK_MS = 15 * 60e3;
-const limiterIdOf = (clientIp) =>
-  'label-pair-ip-' + (parseInt(hash(clientIp || 'unknown').slice(0, 8), 16) % LIMITER_SHARDS);
+// 评审5 P3-3：取不到平台 IP（printBridge 没拿到 CLIENTIP / 来源头，或未核对密钥的测试环境）时不再全部挤进同一个桶
+// （否则任何人连输 5 次就能把店主锁住）：改按“当前这一代配对码”计数（counters/label-pair-noip，店主生成新码即清零），
+// 不锁人、输对的配对码照常通过；同一代输错达到 NOIP_ALERT_FAILS 次写一次 errors 告警（scope=label-pair）。
+// 配对码 32 位随机、5 分钟过期、一次性，猜中概率可忽略，不靠锁兜底。
+const NOIP_ID = 'label-pair-noip';
+const NOIP_ALERT_FAILS = 20;
+const knownIp = (ip) => typeof ip === 'string' && !!ip && ip !== 'unknown' && ip !== 'untrusted';
+const limiterIdOf = (clientIp) => 'label-pair-ip-' + (parseInt(hash(clientIp).slice(0, 8), 16) % LIMITER_SHARDS);
 async function pairDevice({ code }, clientIp) {
   const t = now(),
-    limiterId = limiterIdOf(clientIp);
+    limiterId = knownIp(clientIp) ? limiterIdOf(clientIp) : NOIP_ID;
   const deviceId = 'LP' + random(12),
     token = random(32);
   const result = await txn(async (tx) => {
     const lastPair = await read(tx, 'counters', 'label-pair-owner');
     const stored = await read(tx, 'counters', limiterId);
     const previous = stored && !(lastPair && lastPair.at > stored.at) ? stored : null; // 店主新生成配对码后旧失败作废
-    if (previous && previous.lockedUntil > t)
+    if (limiterId !== NOIP_ID && previous && previous.lockedUntil > t)
       return { error: '配对失败次数过多，请15分钟后重试，或让店主重新生成配对码' };
     const pair = await read(tx, 'label_printer_pairs', hash(str(code, 16).toUpperCase()));
-    const owner = pair && (await read(tx, 'users', pair.ownerId));
+    const owner = pair && (await readOwner(tx, pair.ownerId));
     const registry = (await read(tx, 'settings', 'label-printers')) || { deviceIds: [] };
     if (
       !pair ||
@@ -109,6 +117,13 @@ async function pairDevice({ code }, clientIp) {
       registry.deviceIds.length >= 5
     ) {
       const fails = previous && previous.at > t - 60 * 60e3 ? previous.fails + 1 : 1;
+      if (limiterId === NOIP_ID) {
+        await tx
+          .collection('counters')
+          .doc(NOIP_ID)
+          .set({ data: { at: t, fails, lockedUntil: 0 } });
+        return { error: '配对码无效、已使用或已过期', noipAlert: fails === NOIP_ALERT_FAILS };
+      }
       await tx
         .collection('counters')
         .doc(limiterId)
@@ -146,6 +161,15 @@ async function pairDevice({ code }, clientIp) {
       .set({ data: { at: t, fails: 0, lockedUntil: 0 } });
     return { deviceId, token };
   });
+  if (result.noipAlert)
+    await logError(
+      'label-pair',
+      NOIP_ID,
+      new Error('取不到来访 IP 时配对码输错已达 ' + NOIP_ALERT_FAILS + ' 次，可能有人在乱试'),
+      {
+        action: 'labelPair',
+      },
+    );
   if (result.error) bad(result.error, 403);
   return result;
 }
@@ -155,7 +179,7 @@ async function authenticateDevice(tx, deviceId, token) {
   const supplied = hash(str(token, 100));
   if (!d || d.revokedAt || !d.tokenHash || !crypto.timingSafeEqual(Buffer.from(d.tokenHash), Buffer.from(supplied)))
     bad('打印电脑尚未配对或已被移除', 403);
-  const owner = await read(tx, 'users', d.ownerId);
+  const owner = await readOwner(tx, d.ownerId);
   if (!owner || owner.role !== 'admin' || !owner.owner) bad('打印电脑授权已失效，请店主重新配对', 403);
   return d;
 }
@@ -201,7 +225,7 @@ async function createLabelPrintJob(openid, { orderId, deviceId, requestId }) {
     }
     const d = await read(tx, 'label_printers', deviceId);
     if (!d || d.revokedAt) bad('打印电脑尚未配对或已被移除');
-    const owner = await read(tx, 'users', d.ownerId);
+    const owner = await readOwner(tx, d.ownerId);
     if (!owner || owner.role !== 'admin' || !owner.owner) bad('打印电脑授权已失效');
     const o = await read(tx, 'orders', orderId),
       payload = snapshot(o, settings.shopName);

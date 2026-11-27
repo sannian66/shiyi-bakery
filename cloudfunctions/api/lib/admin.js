@@ -13,6 +13,8 @@ const {
   cnDayStart,
   getDoc,
   txGet,
+  trustedDoc,
+  getServerDoc,
   getAllCapped,
   sumFields,
   getSettings,
@@ -108,7 +110,7 @@ function inviteState(secret, t = now(), configOk = false) {
 
 async function inviteInfo(openid) {
   await requireOwner(openid);
-  const [secret, global] = await Promise.all([getDoc('settings', 'secret'), getDoc('counters', GLOBAL_ID)]);
+  const [secret, global] = await Promise.all([getServerDoc('settings', 'secret'), getDoc('counters', GLOBAL_ID)]);
   const t = now();
   const st = inviteState(secret, t, await configInviteAllowed());
   let usedBy = '';
@@ -149,7 +151,8 @@ async function setInviteCode(openid, { code, random }) {
   };
   // P3-3：只改邀请码字段，保留开店码使用记录等其他字段。
   await txn(async (tx) => {
-    const cur = await txGet(tx, 'settings', 'secret');
+    // 评审5 P2-1：客户端写入的 secret 不可信，整文档覆盖（服务端 set 不带 _openid）
+    const cur = trustedDoc(await txGet(tx, 'settings', 'secret'));
     if (cur) await tx.collection('settings').doc('secret').update({ data });
     else await tx.collection('settings').doc('secret').set({ data });
     // 评审3 P3-3：店主换了新码，之前别人乱试攒下的全店计数/锁作废（与打印配对一致），新店员不必等一小时。
@@ -175,7 +178,8 @@ const GLOBAL_ID = 'join-fails-global';
 
 /** 在事务里判断这次输入的码：开店码（店里还没有店员时）或店主的一次性邀请码。 */
 async function matchJoinCode(tx, { first, input, t, configOk }) {
-  const secret = await txGet(tx, 'settings', 'secret');
+  // 评审5 P2-1：带 _openid 的 secret 是小程序端写入的，里面的开店码 / 邀请码一律不认（告警在 joinAdmin 事务外补记）
+  const secret = trustedDoc(await txGet(tx, 'settings', 'secret'));
   if (first) {
     const bootstrap = String(
       (secret && secret.bootstrapCode) ||
@@ -227,13 +231,16 @@ async function joinAdmin(openid, { code, nickname }) {
   const input = str(code, 40);
   // 店里还一个店员都没有：只能用一次性开店码（settings/secret.bootstrapCode，或云函数环境变量 ADMIN_BOOTSTRAP_CODE）成为店主，
   // 普通邀请码在首位店主出现前不生效；开店码、邀请码都在下面的事务里核销，并发也只有一个人成功。
-  const first = !(await C('users').where({ role: 'admin' }).count()).total;
+  // 评审5 P2-1：只数服务端写入的店员（客户端自写的 role=admin 不算）；顺带对可疑的 secret 告警
+  const first = !(await admins()).length;
+  await getServerDoc('settings', 'secret');
   const configOk = first ? false : await configInviteAllowed();
   // 「查次数 → 比对 → 记一笔」放在同一个事务里：同时发很多次请求也只能一次一次地算，绕不过次数限制。
   // 注意事务里不能直接抛错（会把刚记的失败次数一起回滚），所以先把结果带出来再报错。
   const r = await txn(async (tx) => {
     const ref = tx.collection('users').doc(openid);
-    const u = await txGet(tx, 'users', openid);
+    // 评审5 P2-1：自己从小程序端写的 users 文档按不存在处理，下面 set 整文档覆盖掉伪造字段
+    const u = trustedDoc(await txGet(tx, 'users', openid));
     if (u && u.joinLockedUntil > t) return { lockedMin: Math.ceil((u.joinLockedUntil - t) / 60e3) };
     const global = await txGet(tx, 'counters', GLOBAL_ID);
     // 评审3 P3-3：全店计数只管店员邀请码；店里还没有店员时（开店码）不受影响，否则任何顾客都能让店开不起来。
@@ -473,7 +480,7 @@ async function dashboard() {
     C('orders').where(pendingWhere('courier')).count(),
     C('orders').where(pendingWhere('express')).count(),
     C('orders').where({ status: 'unpaid' }).count(),
-    getDoc('settings', 'secret'),
+    getServerDoc('settings', 'secret'),
     getDoc('counters', 'timer'),
     C('orders')
       .where(
@@ -966,8 +973,8 @@ async function saveSettings({ settings }, openid) {
   const data = cleanSettings(settings || {}, storedImages(IMAGE_KEYS.map((k) => old[k])));
   // 店主专属（评审2 P2-3）：联系方式、地址、运费满减、充值会员等，店员原样提交（值没变）不拦，改了才要店主。
   const changed = OWNER_SETTINGS.filter((k) => k in data && JSON.stringify(data[k]) !== JSON.stringify(old[k]));
-  if (changed.length && !(await auth.isOwner(openid)))
-    bad('联系电话、二维码、地址、运费满减、充值会员等设置只有店主可以修改', 403);
+  const ownerAtStart = await auth.isOwner(openid);
+  if (changed.length && !ownerAtStart) bad('联系电话、二维码、地址、运费满减、充值会员等设置只有店主可以修改', 403);
   const next = { ...old, ...data };
   if (next.rechargeOpen && !next.topupTiers.length) bad('开启充值前请先设置充值档位');
   if (next.scheduleEnabled && !next.openingHours.some((d) => d.slots.length)) bad('开启自动营业接单前请先设置营业时段');
@@ -981,18 +988,33 @@ async function saveSettings({ settings }, openid) {
     if (products.some((p) => !p || p.archived || !p.onSale)) bad('特色商品必须是正在售卖的商品');
   }
   // 评审3 P3-11：只写这次提交的项（事务内按当前文档 update），并发保存不同项不会用旧值互相覆盖。
+  // 评审5 P3-1：店主字段的检查与写入放在同一事务：事务内重读设置和本人身份，店员只写自己可改的字段，
+  // 原样带回的店主字段直接丢掉，不会把店主刚改的新值覆盖回旧值；期间店主已转交给别人也按店员处理。
   await txn(async (tx) => {
     const cur = await txGet(tx, 'settings', 'shop');
+    const me = trustedDoc(await txGet(tx, 'users', openid));
+    const ownerNow = ownerAtStart && !!me && me.role === 'admin' && me.owner !== false;
+    const write = { ...data };
+    if (!ownerNow) {
+      const base = { ...old, ...(cur || {}) };
+      for (const k of OWNER_SETTINGS) {
+        if (!(k in write)) continue;
+        const same = (v) => JSON.stringify(write[k]) === JSON.stringify(v);
+        if (!same(old[k]) && !same(base[k]))
+          bad('联系电话、二维码、地址、运费满减、充值会员等设置只有店主可以修改', 403);
+        delete write[k];
+      }
+    }
     if (cur)
       await tx
         .collection('settings')
         .doc('shop')
-        .update({ data: { ...data, updatedAt: now() } });
+        .update({ data: { ...write, updatedAt: now() } });
     else
       await tx
         .collection('settings')
         .doc('shop')
-        .set({ data: { ...old, ...data, updatedAt: now() } });
+        .set({ data: { ...old, ...write, updatedAt: now() } });
   });
   // 新设的自动补货时间如果今天已经过了，就从明天开始：不然一保存就会立刻补一次，把今天卖掉的库存又加回来
   const at = data.autoRestockTime;

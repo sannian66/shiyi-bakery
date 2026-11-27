@@ -354,7 +354,16 @@ test('M8：payNotify 拒绝小程序端调用；api 内部回调异常不抛出'
   assert.equal(mock.__state.functionCalls.length, 0);
   mock.__state.openid = '';
   mock.__state.functionHandler = async () => ({ result: { ok: true } });
-  assert.equal((await payNotify.main({ outTradeNo: 'X' })).errcode, 0);
+  // 评审5 P3-2：无 OPENID 的旧形态必须带内部密钥
+  assert.equal((await payNotify.main({ outTradeNo: 'X' })).errcode, 403);
+  const savedKey = process.env.INTERNAL_KEY;
+  process.env.INTERNAL_KEY = 'm8-internal-key-0123456789abcdefXYZ';
+  try {
+    assert.equal((await payNotify.main({ outTradeNo: 'X', internalKey: process.env.INTERNAL_KEY })).errcode, 0);
+  } finally {
+    if (savedKey === undefined) delete process.env.INTERNAL_KEY;
+    else process.env.INTERNAL_KEY = savedKey;
+  }
   live();
   const o = await create();
   await finance.payOrder('alice', { id: o._id });

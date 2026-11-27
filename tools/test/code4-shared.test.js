@@ -153,7 +153,8 @@ for (const copy of sync.FUNCTIONS) {
 // ---------- P3-6：转发云函数调用 api 失败落库 ----------
 const KEY = 'k-forward-0123456789';
 for (const [name, event, expectedResp] of [
-  ['payNotify', { outTradeNo: 'O-F1' }, { errcode: 1, errmsg: 'retry' }],
+  // 评审5 P3-2：非 wx_paycallback 来源的旧形态须带内部密钥才转发
+  ['payNotify', { outTradeNo: 'O-F1', internalKey: KEY }, { errcode: 1, errmsg: 'retry' }],
   ['logisticsNotify', { body: '{}' }, null],
   ['printBridge', { httpMethod: 'POST', body: JSON.stringify({ action: 'claim' }) }, null],
   ['fulfillmentWorker', { Type: 'Timer' }, 'throws'],

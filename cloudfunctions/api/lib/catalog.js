@@ -76,7 +76,9 @@ async function menu({ mode }) {
     getAll(C('categories').orderBy('_id', 'asc')),
     getAll(C('products').where({ onSale: true }).orderBy('_id', 'asc')),
   ]);
-  const pick = mode === 'mail' ? CHANNEL.takeout : CHANNEL[mode] || CHANNEL.dinein;
+  // 评审5 P3-6：只认 CHANNEL 自己的键，toString / __proto__ 等原型链键一律按堂食
+  const own = typeof mode === 'string' && Object.prototype.hasOwnProperty.call(CHANNEL, mode);
+  const pick = mode === 'mail' ? CHANNEL.takeout : own ? CHANNEL[mode] : CHANNEL.dinein;
   const list = prods
     .filter((p) => !p.archived && pick(p))
     .sort(byWeight)

@@ -533,15 +533,20 @@ test('P2-1 真实回调：SOURCE=wx_paycallback 且平台注入了付款人 OPEN
   assert.equal(callbacks().length, 2);
 });
 
-test('P2-1 兼容旧判定：没有 OPENID、来源不是小程序端的回调照常处理（via=legacy）；api 侧没透传 OPENID 也通过', async () => {
+test('P2-1/评审5 P3-2 旧形态：没有 OPENID、来源不是小程序端的调用须带内部密钥；带了才转发查单（via=legacy），不写送达标记', async () => {
   const o = await unpaidLive();
   routeToApi({ chain: 'scf', passOpenid: false });
   mock.__state.source = '';
   mock.__state.openid = '';
-  assert.equal((await payNotify.main(wxEvent(o._id))).errcode, 0);
-  assert.equal(store().orders[o._id].status, 'paid');
-  assert.equal(store().payments[o._id].notifyVia, 'legacy');
+  assert.equal((await payNotify.main(wxEvent(o._id))).errcode, 403, '没带密钥拒绝');
+  assert.equal(store().orders[o._id].status, 'unpaid');
+  assert.equal(callbacks().length, 0);
+  const KEY = process.env.INTERNAL_KEY;
+  assert.equal((await payNotify.main({ ...wxEvent(o._id), internalKey: KEY })).errcode, 0);
+  assert.equal(store().orders[o._id].status, 'paid', '以查单为准入账');
+  assert.equal(store().payments[o._id].notifyVia, undefined, '旧形态不算收到回调');
   assert.equal(callbacks()[0].via, 'legacy');
+  assert.ok(!JSON.stringify(callbacks()).includes(KEY), '回调记录不含密钥');
 });
 
 test('P2-1 伪造：小程序端（wx_client）带 OPENID 直接调 payNotify → 403，不转发；只覆盖固定文档记最近一次，不刷集合', async () => {
@@ -652,5 +657,9 @@ test('P2-1 回调送达标记：早期订单没有付款记录不算失败；付
   await api.main({ action: '__payNotify', orderNo: 'LEGACY-NO-PAYMENT', internalKey: KEY, callbackVia: 'bogus' });
   assert.equal(Object.values(store().errors || {}).filter((e) => e.scope === 'pay-notify').length, 1);
   assert.ok(Object.values(store().errors || {}).length >= before);
-  assert.equal(store().counters['pay-notify'].via, 'unknown', '识别方式只认 source/legacy');
+  assert.equal(
+    store().counters['pay-notify'].via,
+    'source',
+    '评审5 P3-2：识别方式按平台调用链，不信事件里的 callbackVia',
+  );
 });

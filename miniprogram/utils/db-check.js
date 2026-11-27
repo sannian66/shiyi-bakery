@@ -31,36 +31,50 @@ const COLLECTIONS = [
 const DENIED = /permission|denied|-502003|-501007|权限|not authorized|unauthorized/i;
 const MISSING = /not exist|-502005|不存在/i;
 
-/** 返回 { open: [能被小程序直接读到的集合], unknown: [网络等原因没能确认的集合] }。 */
+// 评审5 P2-1：只验“读”不够（读关了、写开着也能伪造身份文档），再对每个集合试写一个探测文档，期望被拒；
+// 写成功就列入 writable 并尽量删掉探测文档。探测文档固定 id，不影响业务数据（服务端也不认带 _openid 的文档）。
+const PROBE_ID = '__db_check_probe__';
+const errText = (e) => String((e && (e.errMsg || e.message || e.errCode)) || '') + ' ' + String((e && e.errCode) || '');
+/** 一次尝试：返回 'open'（成功）/'closed'（被拒或集合不存在）/'unknown'（网络等原因没能确认）。 */
+async function attempt(fn) {
+  try {
+    await fn();
+    return 'open';
+  } catch (e) {
+    const msg = errText(e);
+    return DENIED.test(msg) || MISSING.test(msg) ? 'closed' : 'unknown';
+  }
+}
+
+/** 返回 { open: [能被小程序直接读到的集合], writable: [能被小程序直接写入的集合], unknown: [没能确认的集合] }。 */
 async function checkDirectAccess(database = () => wx.cloud.database()) {
   const db = database();
   const open = [],
+    writable = [],
     unknown = [];
   await Promise.all(
     COLLECTIONS.map(async (name) => {
-      try {
-        await db.collection(name).limit(1).get();
-        open.push(name);
-      } catch (e) {
-        const msg = String((e && (e.errMsg || e.message || e.errCode)) || '') + ' ' + String((e && e.errCode) || '');
-        if (!DENIED.test(msg) && !MISSING.test(msg)) unknown.push(name);
+      const col = db.collection(name);
+      const read = await attempt(() => col.limit(1).get());
+      const write = await attempt(() => col.doc(PROBE_ID).set({ data: { probe: true, at: Date.now() } }));
+      if (read === 'open') open.push(name);
+      if (write === 'open') {
+        writable.push(name);
+        await attempt(() => col.doc(PROBE_ID).remove());
       }
+      if ((read === 'unknown' || write === 'unknown') && read !== 'open' && write !== 'open') unknown.push(name);
     }),
   );
-  return { open: open.sort(), unknown: unknown.sort() };
+  return { open: open.sort(), writable: writable.sort(), unknown: unknown.sort() };
 }
-function summary({ open, unknown }) {
-  if (open.length)
-    return (
-      '有 ' +
-      open.length +
-      ' 个集合能被小程序直接读到：' +
-      open.join('、') +
-      '。请按上线指南把它们的权限改成 read:false / write:false。'
-    );
+function summary({ open, writable = [], unknown }) {
+  const lines = [];
+  if (open.length) lines.push('有 ' + open.length + ' 个集合能被小程序直接读到：' + open.join('、') + '。');
+  if (writable.length) lines.push('有 ' + writable.length + ' 个集合能被小程序直接写入：' + writable.join('、') + '。');
+  if (lines.length) return lines.join('') + '请按上线指南把它们的权限改成 read:false / write:false。';
   if (unknown.length)
-    return '没发现能直接读到的集合，但 ' + unknown.join('、') + ' 因网络等原因没能确认，请稍后再查一次。';
-  return '全部集合都拒绝了小程序直接读取，数据库权限设置正确。';
+    return '没发现能直接读写的集合，但 ' + unknown.join('、') + ' 因网络等原因没能确认，请稍后再查一次。';
+  return '全部集合都拒绝了小程序直接读取和写入，数据库权限设置正确。';
 }
 
 module.exports = { COLLECTIONS, checkDirectAccess, summary };

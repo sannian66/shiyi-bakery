@@ -27,7 +27,25 @@ function sniff(buf) {
 // 评审4 P3-6（防 SSRF）：服务端只下载 wx.cloud.CDN 临时文件所在的腾讯域名，不再请求店员传来的任意 https 地址。
 // 规则：https、默认 443 端口、不带账号密码、主机名不是 IP 字面量且以下列后缀结尾；DNS 解析结果是内网/回环/链路本地地址也拒绝（防解析到内网）。
 // 如果真机上临时 CDN 换了域名导致传图失败，把新域名后缀加到这里（只加腾讯/微信自己的域名）。
-const CDN_HOST_SUFFIXES = ['.qq.com', '.qcloud.la', '.myqcloud.com', '.tencentcos.cn', '.qpic.cn'];
+// 评审5 P3-8：收窄到 wx.cloud.CDN 临时文件域名（*.vweixinf.tc.qq.com），以及“本环境”的云存储下载域名
+// （*.tcb.qcloud.la 且主机名含当前云环境 ID）；任何人都能开的 *.myqcloud.com / *.tencentcos.cn 桶域名与泛 *.qq.com 不再放行。
+const CDN_HOST_SUFFIXES = ['.vweixinf.tc.qq.com'];
+const ENV_STORAGE_SUFFIX = '.tcb.qcloud.la';
+const currentEnv = () => {
+  try {
+    return String(cloud.getWXContext().ENV || '').toLowerCase();
+  } catch (_) {
+    return '';
+  }
+};
+const envStorageHost = (host) => {
+  const env = currentEnv();
+  return (
+    !!env &&
+    host.endsWith(ENV_STORAGE_SUFFIX) &&
+    host.slice(0, -ENV_STORAGE_SUFFIX.length).split(/[.-]/).join('-').includes(env.replace(/\./g, '-'))
+  );
+};
 /** 返回规范化后的地址；不合规返回空串。 */
 function allowedRemote(value) {
   let u;
@@ -39,28 +57,35 @@ function allowedRemote(value) {
   if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443')) return '';
   const host = u.hostname.toLowerCase();
   if (!host || net.isIP(host) || host.startsWith('[')) return '';
-  return CDN_HOST_SUFFIXES.some((s) => host.endsWith(s)) ? u.href : '';
+  return CDN_HOST_SUFFIXES.some((s) => host.endsWith(s)) || envStorageHost(host) ? u.href : '';
 }
-/** 内网、回环、链路本地、运营商 NAT、组播等不可作为下载目标的地址。 */
+/**
+ * 内网、回环、链路本地、运营商 NAT、组播等不可作为下载目标的地址（按网段表判断）。
+ * 评审5 P3-8：另加腾讯云内部常用段 9/11/30.0.0.0/8 与 IPv6 NAT64 前缀 64:ff9b::/96。
+ */
+const PRIVATE_V4 = [
+  [0, 0, 255],
+  [9, 0, 255],
+  [10, 0, 255],
+  [11, 0, 255],
+  [30, 0, 255],
+  [100, 64, 127],
+  [127, 0, 255],
+  [169, 254, 254],
+  [172, 16, 31],
+  [192, 168, 168],
+  [198, 18, 19],
+];
+const PRIVATE_V6 = [/^::1?$/, /^f[cd]/, /^fe[89ab]/, /^ff/, /^64:ff9b:/];
 function privateAddress(ip) {
   const v = String(ip || '')
     .toLowerCase()
     .replace(/^::ffff:/, '');
   if (net.isIPv4(v)) {
     const [a, b] = v.split('.').map(Number);
-    return (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      a >= 224 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 198 && (b === 18 || b === 19))
-    );
+    return a >= 224 || PRIVATE_V4.some(([x, lo, hi]) => a === x && b >= lo && b <= hi);
   }
-  if (net.isIPv6(v)) return v === '::' || v === '::1' || /^f[cd]/.test(v) || /^fe[89ab]/.test(v) || /^ff/.test(v);
+  if (net.isIPv6(v)) return PRIVATE_V6.some((re) => re.test(v));
   return true;
 }
 /** https.get 的 lookup：解析到内网地址时报错，不发起连接（兼容 Node16 单地址与 Node20+ all:true 两种回调形态）。 */

@@ -254,7 +254,12 @@ async function logError(scope, refId, e, extra) {
     msg: String((e && (e.message || e.errMsg)) || e || '').slice(0, 300),
     at: now(),
   };
-  const safe = (k, v) => (/openid|secret|token|sign|key/i.test(k) ? undefined : v);
+  // 评审5 P3-9：操作者（operator / xxxBy / payer）可能是 openid，只留 sha256 前 12 位，便于同一人归并又不留原文。
+  const safe = (k, v) => {
+    if (/openid|secret|token|sign|key/i.test(k)) return undefined;
+    if (/^operator$|By$|^payer$/i.test(k) && v) return 'h:' + hashId(v);
+    return v;
+  };
   if (extra && typeof extra === 'object') row.extra = String(JSON.stringify(extra, safe) || '').slice(0, 1000);
   if (extra && typeof extra.action === 'string') row.action = extra.action.slice(0, 60); // 评审3 P2-9：维护子任务 / 意外 500 带上 action，便于在 errors 里筛
   console.error('[' + row.scope + ']', row.refId, row.code, row.msg);
@@ -265,6 +270,41 @@ async function logError(scope, refId, e, extra) {
   }
   return row;
 }
+/** openid 等标识的短散列（sha256 前 12 位十六进制），日志里代替原文。 */
+const hashId = (v) => crypto.createHash('sha256').update(String(v)).digest('hex').slice(0, 12);
+
+// ---------- 小程序端写入的文档（评审5 P2-1） ----------
+// 云函数写入的文档不带 _openid；只有小程序端 wx.cloud.database() 直写才会被平台自动加上 _openid。
+// 所有集合客户端本应 write=false，出现带 _openid 的身份 / 密钥文档说明某个集合权限没关、有人从小程序端伪造了数据：
+// 服务端一律当作不存在（不信任），并写 errors 告警（scope=client-write，同一文档每个实例10分钟内只记一次）。
+const clientWritten = (doc) => !!doc && typeof doc === 'object' && Object.prototype.hasOwnProperty.call(doc, '_openid');
+/** 同步过滤：客户端写入的文档返回 null（事务内用，告警由调用方在事务外 serverDoc 补记）。 */
+const trustedDoc = (doc) => (clientWritten(doc) ? null : doc);
+const CLIENT_WRITE_ALERT_MS = 10 * 60e3;
+const clientWriteAlerted = new Map();
+async function alertClientWrite(coll, id) {
+  const k = coll + '/' + id;
+  const last = clientWriteAlerted.get(k) || 0;
+  if (now() - last < CLIENT_WRITE_ALERT_MS) return;
+  clientWriteAlerted.set(k, now());
+  await logError(
+    'client-write',
+    k,
+    new Error(
+      '发现小程序端写入的数据（带 _openid），已按不可信忽略；请检查该集合的数据库权限是否为 read:false / write:false',
+    ),
+    { collection: coll, id },
+  );
+}
+/** 事务外读到的文档：客户端写入的告警后返回 null，否则原样返回。 */
+async function serverDoc(coll, id, doc) {
+  if (!clientWritten(doc)) return doc;
+  await alertClientWrite(coll, id);
+  return null;
+}
+/** getDoc 的可信版：身份、密钥文档用它读。 */
+const getServerDoc = async (coll, id) => serverDoc(coll, id, await getDoc(coll, id));
+
 /** 便于 promise.catch(logFail('refund', id)) 的写法 */
 const logFail = (scope, refId, extra) => (e) => logError(scope, refId, e, extra);
 
@@ -279,14 +319,35 @@ function withTimeout(promise, ms, label = '外部接口') {
 
 // ---------- 服务端密钥（报价签名） ----------
 // 密钥存 settings/secret.quoteSecret（顾客读不到），首次使用时事务内自动生成；也可用云函数环境变量 QUOTE_SECRET 覆盖。
+// 评审5 P3-7：环境变量 QUOTE_SECRET 与 INTERNAL_KEY 同一强度要求（至少 32 位、不同字符不少于 10 个），
+// 太弱一律忽略、改用 settings/secret 里自动生成的密钥，并写 errors 告警（scope=quote-secret，每个实例只记一次，不记密钥内容）。
+const SECRET_MIN_LEN = 32;
+const SECRET_MIN_DISTINCT = 10;
+const weakSecret = (k) => String(k).length < SECRET_MIN_LEN || new Set(String(k)).size < SECRET_MIN_DISTINCT;
 let quoteSecretCache = '';
+let weakQuoteWarned = false;
+/** 环境变量 QUOTE_SECRET 配了但太弱（后台首页提醒用）。 */
+const quoteSecretEnvWeak = () => !!process.env.QUOTE_SECRET && weakSecret(process.env.QUOTE_SECRET);
 async function quoteSecret() {
-  if (process.env.QUOTE_SECRET) return process.env.QUOTE_SECRET;
+  const env = process.env.QUOTE_SECRET;
+  if (env && !weakSecret(env)) return env;
+  if (env && !weakQuoteWarned) {
+    weakQuoteWarned = true;
+    await logError(
+      'quote-secret',
+      'QUOTE_SECRET',
+      new Error('环境变量 QUOTE_SECRET 太弱，已忽略并改用自动生成的密钥'),
+      {
+        length: String(env).length,
+      },
+    );
+  }
   if (quoteSecretCache) return quoteSecretCache;
-  const doc = await getDoc('settings', 'secret');
+  // 评审5 P2-1：小程序端写入的 settings/secret（带 _openid）不可信，里面的 quoteSecret 不用，重新生成并整文档覆盖。
+  const doc = await serverDoc('settings', 'secret', await getDoc('settings', 'secret'));
   if (doc && doc.quoteSecret) return (quoteSecretCache = doc.quoteSecret);
   quoteSecretCache = await txn(async (tx) => {
-    const cur = await txGet(tx, 'settings', 'secret');
+    const cur = trustedDoc(await txGet(tx, 'settings', 'secret'));
     if (cur && cur.quoteSecret) return cur.quoteSecret;
     const secret = crypto.randomBytes(32).toString('hex');
     if (cur)
@@ -320,6 +381,8 @@ async function quoteVerify(data, sig) {
 /** 测试用：清掉进程内密钥缓存（内存数据库重置后） */
 const resetSecretCache = () => {
   quoteSecretCache = '';
+  weakQuoteWarned = false;
+  clientWriteAlerted.clear();
   ensured = false;
   schemaFailedAt = 0;
 };
@@ -562,6 +625,13 @@ module.exports = {
   isAlreadyExists,
   logError,
   logFail,
+  hashId,
+  clientWritten,
+  trustedDoc,
+  serverDoc,
+  getServerDoc,
+  weakSecret,
+  quoteSecretEnvWeak,
   withTimeout,
   quoteSecret,
   quoteSign,

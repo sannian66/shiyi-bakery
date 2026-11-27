@@ -1,11 +1,30 @@
 // 身份与内部调用鉴权（评审2 P2-1、P2-8）：店员/店主判断和内部入口共享密钥都只在这里实现一份。
 // 只依赖 common 和 pay（模拟环境判断），不依赖任何业务模块，admin / finance / fulfillment / label-printing 都从这里取。
 const crypto = require('crypto');
-const { C, bad, now, getDoc, getAll, txn, txGet, cnHM, logError } = require('./common');
+const {
+  C,
+  bad,
+  now,
+  getDoc,
+  getAll,
+  txn,
+  txGet,
+  cnHM,
+  logError,
+  clientWritten,
+  getServerDoc,
+  serverDoc,
+} = require('./common');
 const pay = require('./pay');
 
 // ---------- 店员 / 店主 ----------
-const admins = () => getAll(C('users').where({ role: 'admin' }).orderBy('_id', 'asc'));
+// 评审5 P2-1：小程序端写入的 users 文档（带 _openid）不算店员，告警后剔除，免得自写 role/owner 冒充店员或店主。
+async function admins() {
+  const list = await getAll(C('users').where({ role: 'admin' }).orderBy('_id', 'asc'));
+  const kept = [];
+  for (const u of list) if (await serverDoc('users', u._id, u)) kept.push(u);
+  return kept;
+}
 /** 店主：带 owner 标记的店员；旧数据没有标记时按最早加入的店员算（只读，不在读路径里写库）。 */
 function ownerIn(list) {
   return list.find((u) => u.owner) || [...list].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))[0] || null;
@@ -20,10 +39,10 @@ async function ensureOwnerMark(list) {
   return owner;
 }
 /** 已读到的用户文档是不是店员：店员判断只在这里写（评审4-code P3-3）。 */
-const isAdminUser = (u) => !!u && u.role === 'admin';
+const isAdminUser = (u) => !!u && u.role === 'admin' && !clientWritten(u);
 async function isAdmin(openid) {
   if (!openid) return false;
-  return isAdminUser(await getDoc('users', openid));
+  return isAdminUser(await getServerDoc('users', openid));
 }
 async function requireAdmin(openid) {
   if (!(await isAdmin(openid))) bad('没有管理权限', 403);

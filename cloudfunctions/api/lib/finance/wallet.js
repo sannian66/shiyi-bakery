@@ -1,5 +1,5 @@
 // 储值余额：用户钱包读写、追加流水 ledger、净消费与会员等级、余额扣款/原路退回、钱包摘要。
-const { bad, now } = require('../common');
+const { bad, now, trustedDoc } = require('../common');
 const pay = require('../pay');
 const { read } = require('./base');
 const WALLET_FIELDS = [
@@ -14,7 +14,8 @@ const WALLET_FIELDS = [
   'walletVersion',
 ];
 async function userIn(tx, openid) {
-  const found = await read(tx, 'users', openid);
+  // 评审5 P2-1：小程序端自写的 users 文档（带 _openid，可能伪造余额）按不存在处理，saveUser 会整文档覆盖
+  const found = trustedDoc(await read(tx, 'users', openid));
   const u = found || { _id: openid, role: 'customer', createdAt: now() };
   Object.defineProperty(u, 'existing', { value: !!found, enumerable: false });
   u.balance = Number(u.balance) || 0;

@@ -297,7 +297,9 @@ test('核销码需唯一，顾客不能生成其他人的小程序核销码或�
   const o = await seedOrder('qr-order', { fulfillment: 'pickup', readyAt: clock - 1000 });
   const r = await fulfillment.verificationQrcode('customer', { id: o._id });
   assert.match(r.image, /^data:image\/png;base64,/);
-  await assert.rejects(fulfillment.verificationQrcode('other', { id: o._id }), /权限/);
+  // 评审5 P3-4：别人的订单与不存在同一提示
+  await assert.rejects(fulfillment.verificationQrcode('other', { id: o._id }), /订单不存在/);
+  await assert.rejects(fulfillment.verificationQrcode('other', { id: 'no-such-order' }), /订单不存在/);
   await assert.rejects(fulfillment.verificationPreview('customer', { code: o.verificationCode }), /权限/);
   await put('orders', 'duplicate', order('duplicate', { verificationCode: o.verificationCode }));
   await assert.rejects(fulfillment.verificationPreview('staff', { code: o.verificationCode }), /唯一/);
@@ -330,7 +332,7 @@ test('P3-5：核销小程序码按核销码+版本缓存，重复请求不再调
     shop.QRCODE_ENV = shop.QRCODE_ENV === 'trial' ? 'release' : 'trial';
     await fulfillment.verificationQrcode('customer', { id: o._id });
     assert.equal(gen, 2, '换版本重新生成');
-    await assert.rejects(fulfillment.verificationQrcode('other', { id: o._id }), /权限/, '缓存不绕过归属检查');
+    await assert.rejects(fulfillment.verificationQrcode('other', { id: o._id }), /订单不存在/, '缓存不绕过归属检查');
   } finally {
     mock.openapi.wxacode.getUnlimited = raw;
     mock.uploadFile = rawUp;
