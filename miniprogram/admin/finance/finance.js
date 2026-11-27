@@ -55,6 +55,7 @@ Page({
     issues: [],
     payIssues: [],
     orphans: [],
+    stuckChanges: [],
     funds: null,
     wxBill: null,
   },
@@ -103,7 +104,7 @@ Page({
             timeText: time(x.wechatSuccessAfterClose, true),
           })),
         });
-      if (!this.target) await this.loadPayIssues();
+      if (!this.target) await Promise.all([this.loadPayIssues(), this.loadStuckChanges()]);
       const users = [{ _id: '', label: '全部顾客' }].concat(
         (r.users || []).map((u, i) => ({
           ...u,
@@ -341,6 +342,51 @@ Page({
         wx.showToast({ title: paymentResolve.RESULT_TEXT[done.result] || '已处理', icon: 'none' });
         await this.load();
       }
+    } catch (err) {
+    } finally {
+      this.setData({ busy: false });
+    }
+  },
+  // 评审6 P2-1：钱已动完却生效失败的改单（如报价后补记了撤销后微信仍成功的退款），读取失败不影响流水
+  async loadStuckChanges() {
+    try {
+      const r = await api.call('stuckChanges', {}, { silent: true });
+      this.setData({
+        stuckChanges: (r.changes || []).map((c) => ({
+          ...c,
+          timeText: time(c.createdAt, true),
+          stateText:
+            c.status === 'paid'
+              ? `补款 ¥${money(c.difference)} 已付`
+              : c.difference < 0
+                ? `差价 ¥${money(-c.difference)} 已退`
+                : '无差价',
+          reasonText: c.staleReason || c.commitError || '',
+        })),
+      });
+    } catch (e) {
+      this.setData({ stuckChanges: [] });
+    }
+  },
+  async resolveStuck(e) {
+    if (this.data.busy) return;
+    const { id, resolution } = e.currentTarget.dataset;
+    const c = (this.data.stuckChanges || []).find((x) => x.id === id);
+    if (!c) return;
+    const cancel = resolution === 'cancel';
+    const r = await ask({
+      title: cancel ? '撤销这次改单？' : '按原报价让改单生效？',
+      editable: true,
+      placeholderText: cancel ? '填写原因（补款会原路退回顾客）' : '填写核对结果（之后的退款补记不再重算差价）',
+    });
+    if (!r.confirm) return;
+    const note = String(r.content || '').trim();
+    if (note.length < 2) return wx.showToast({ title: '请填写核对说明', icon: 'none' });
+    this.setData({ busy: true });
+    try {
+      await api.call('resolveStuckChange', { id, resolution, note }, { loading: cancel ? '撤销改单' : '改单生效' });
+      wx.showToast({ title: cancel ? '已撤销，可重新改单' : '改单已生效', icon: 'none' });
+      await this.load();
     } catch (err) {
     } finally {
       this.setData({ busy: false });

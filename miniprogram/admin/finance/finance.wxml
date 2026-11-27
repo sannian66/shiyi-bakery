@@ -48,6 +48,19 @@
       </view>
     </view>
   </view>
+  <view wx:if="{{stuckChanges.length}}" class="card">
+    <view class="card-title">未生效的改单</view>
+    <view class="small muted">改单的钱已经处理（补款已付、无差价或差价已退），但改单一直没能生效，订单仍被锁定。可撤销改单（补款原路退回顾客、暂占库存放回，之后可按新金额重新改单），或核对后按原报价生效。</view>
+    <view wx:for="{{stuckChanges}}" wx:key="id" class="record">
+      <view class="between"><text>{{item.stateText}}</text><text>改后 ¥{{f.money(item.total)}}</text></view>
+      <view class="small muted">{{item.timeText}}<text wx:if="{{item.orderId}}" class="op" data-id="{{item.orderId}}" hover-class="tap-dim" bindtap="openOrder" aria-role="button">查看订单 ›</text></view>
+      <view wx:if="{{item.reasonText}}" class="small warn-text">{{item.reasonText}}</view>
+      <view class="resolve-row">
+        <text wx:if="{{item.canCancel}}" class="op danger" hover-class="tap-dim" data-id="{{item.id}}" data-resolution="cancel" bindtap="resolveStuck" aria-role="button">撤销改单</text>
+        <text wx:if="{{item.canApply}}" class="op" hover-class="tap-dim" data-id="{{item.id}}" data-resolution="apply" bindtap="resolveStuck" aria-role="button">按原报价生效</text>
+      </view>
+    </view>
+  </view>
   <view wx:if="{{payIssues.length}}" class="card">
     <view class="card-title">需要核实的付款</view>
     <view class="small muted">微信已收款但核验不一致、超时取消多次失败或付款人待核实。结案前会先向微信查单，按微信状态只允许对应的处理方式。</view>

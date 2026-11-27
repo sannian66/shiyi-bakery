@@ -25,10 +25,27 @@ const KIND_NOTE = {
   after_offline: '已按线下已退结案，微信又原路退款成功（双退），补记微信退款',
   retired_no: '换号重试后旧退款号也成功（双退），补记微信退款',
 };
+/** 补记打断进行中改单时写在改单上的说明。 */
+const STALE_CHANGE_REASON = '改单报价后补记了一笔结案后微信仍成功的退款，原报价已过时';
+/**
+ * 评审6 P2-1：补记会给订单 version +1（这是防止按过时报价生效的守卫：报价按补记前的已退金额与剩余件数算，
+ * 照原报价生效会覆盖补记重新占用的退款额度，所以不能只记钱不改 version）。订单上有进行中的改单时，同一事务里给改单标 staleAt：
+ * 还在等补款的立即到期（顾客不能再付，维护下一轮查单关单后撤销、返库解锁，店主按新金额重新改单）；
+ * 已付/无差价/退差价的进入「未生效的改单」由店主用 resolveStuckChange 结案（撤销并原路退补款，或按原报价生效）。
+ */
+async function markPendingChangeStale(tx, o) {
+  if (!o.pendingChangeId) return;
+  const c = await read(tx, 'order_changes', o.pendingChangeId);
+  if (!c || ['applied', 'cancelled'].includes(c.status) || c.staleAt) return;
+  const data = { staleAt: now(), staleReason: STALE_CHANGE_REASON };
+  if (c.status === 'awaiting_payment' && c.expireAt > now()) data.expireAt = now();
+  await tx.collection('order_changes').doc(c._id).update({ data });
+}
 /** 撤销后补记：重新占用订单商品/运费退款额度（每笔退款只占一次），会员消费同步减少。 */
 async function bookOrderAfterCancel(tx, r, amount, levels) {
   const o = await read(tx, 'orders', r.orderId);
   if (!o) return 0;
+  await markPendingChangeStale(tx, o);
   const data = { refundAmount: (o.refundAmount || 0) + amount, version: (o.version || 0) + 1 };
   if (r.purpose === 'order' && !r.afterCloseItemsBooked) {
     const items = o.items.map((l) => {
@@ -242,6 +259,7 @@ async function resolveOrphanRefund(operator, { id, note } = {}) {
 
 module.exports = {
   WATCH_STEPS_MS,
+  STALE_CHANGE_REASON,
   watchPatch,
   successKind,
   bookWechatSuccess,

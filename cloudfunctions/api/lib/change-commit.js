@@ -34,17 +34,26 @@ function publicChange(c) {
  * 旧数据 refunding 且退款已成功的同样可以生效（O4-P1：退款成功后生效失败不再永久锁单）。
  */
 const COMMITTABLE = ['ready', 'paid', 'refunded'];
-async function commitChange(id) {
+/** 改单的钱已经动完、可以生效（纯读，事务内）：ready/paid/refunded，或旧数据 refunding 且退款已成功。 */
+async function committableIn(tx, c) {
+  if (!c) return false;
+  if (c.status !== 'refunding') return COMMITTABLE.includes(c.status);
+  const r = await read(tx, 'refunds', c.refundId);
+  return !!r && r.status === 'success';
+}
+/**
+ * 改单生效。opts.force（评审6 P2-1，只给店主结案 resolveStuckChange 用）：订单版本已被后来的补记推进时，
+ * 按店主确认仍以原报价生效，不再要求版本一致（仍要求订单挂着这张改单），生效后版本在当前版本上 +1，并记下店主说明。
+ */
+async function commitChange(id, opts = {}) {
   const settings = await getSettings();
   return txn(async (tx) => {
     const c = await read(tx, 'order_changes', id);
     if (!c || c.status === 'applied') return false;
-    if (c.status === 'refunding') {
-      const r = await read(tx, 'refunds', c.refundId);
-      if (!r || r.status !== 'success') return false;
-    } else if (!COMMITTABLE.includes(c.status)) return false;
+    if (!(await committableIn(tx, c))) return false;
     const o = await read(tx, 'orders', c.orderId);
-    if (!o || o.pendingChangeId !== id || (o.version || 0) !== c.oldVersion) bad('改单版本不一致，请保持暂停并核对');
+    if (!o || o.pendingChangeId !== id || (!opts.force && (o.version || 0) !== c.oldVersion))
+      bad('改单版本不一致，请保持暂停并核对');
     // O5-P3-1：改单后还有商品（如团购 A→B 换品）订单仍有效，返还原商品不减参团人数；改成空单才算退团。
     await stock.adjustStock(tx, o, c.returnedItems, 'return', { leave: !c.nextBill.items.length });
     const delta = c.nextBill.goodsAmount - c.nextBill.discountAmount - c.oldGoodsNet;
@@ -65,7 +74,7 @@ async function commitChange(id) {
       remark: c.nextRemark,
       pendingChangeId: '',
       financialLock: false,
-      version: c.oldVersion + 1,
+      version: (opts.force ? o.version || 0 : c.oldVersion) + 1,
       shippingRefundedAmount: c.shippingWaived || 0,
       lastChangeId: id,
       changedAt: now(),
@@ -80,7 +89,7 @@ async function commitChange(id) {
     await tx
       .collection('order_changes')
       .doc(id)
-      .update({ data: { status: 'applied', appliedAt: now() } });
+      .update({ data: { status: 'applied', appliedAt: now(), ...(opts.force ? opts.forceData : {}) } });
     return true;
   });
 }
@@ -130,6 +139,7 @@ async function markRefundedIn(tx, changeId, refundId) {
 module.exports = {
   publicChange,
   COMMITTABLE,
+  committableIn,
   commitChange,
   CHANGE_RETRY_MS,
   CHANGE_RETRY_MAX_MS,

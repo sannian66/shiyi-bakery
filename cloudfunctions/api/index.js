@@ -22,6 +22,7 @@ const fulfillment = () => require('./lib/fulfillment');
 const labelPrinting = () => require('./lib/label-printing');
 const media = () => require('./lib/media');
 const paymentIssues = () => require('./lib/payment-issues');
+const changeResolve = () => require('./lib/change-resolve');
 const fundsNotify = () => require('./lib/funds-notify');
 
 // 分发表只认自有属性（评审3 P2-1）：无原型对象 + 冻结，constructor / toString / __proto__ 等原型链键一律当未知操作。
@@ -120,6 +121,9 @@ const ADMIN = routeTable({
   // 评审3 P2-3：卡住的付款（核验不一致、超时取消多次失败、付款人待核实）列表与店主结案（确认入账/原路退回/线下已处理）。
   paymentIssues: (p, u) => paymentIssues().paymentIssues(u, p),
   resolvePaymentIssue: (p, u) => paymentIssues().resolvePaymentIssue(u, p),
+  // 评审6 P2-1：钱已动完却生效失败的改单（如报价后补记了撤销后成功的退款）列表与店主结案（撤销并原路退补款 / 按原报价生效）。
+  stuckChanges: (p, u) => changeResolve().stuckChanges(u, p),
+  resolveStuckChange: (p, u) => changeResolve().resolveStuckChange(u, p),
   startPreparation: (p, u) => fulfillment().startPreparation(u, p),
   verifyOrder: (p, u) => fulfillment().verifyOrder(u, p),
   verificationPreview: (p, u) => fulfillment().verificationPreview(u, p),
@@ -167,6 +171,8 @@ const OWNER_ONLY = new Set([
   'fundsAlerts',
   'paymentIssues',
   'resolvePaymentIssue',
+  'stuckChanges',
+  'resolveStuckChange',
   'confirmShipmentCancellation',
   'integrationSettings',
   'saveIntegrationSettings',
