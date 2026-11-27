@@ -185,9 +185,8 @@ async function removeStaff(openid, { id }) {
 }
 /** 把店主交给另一位店员（自己变回普通店员） */
 async function transferOwner(openid, { id }) {
+  await requireOwner(openid);
   const list = await admins();
-  const owner = await ownerOf(list);
-  if (!owner || owner._id !== openid) bad('只有店主可以操作');
   if (id === openid || !list.some((u) => u._id === id)) bad('只能交给店里的其他店员');
   // 同一事务内交接：中途失败不会出现两个店主或没有店主
   await txn(async (tx) => {
