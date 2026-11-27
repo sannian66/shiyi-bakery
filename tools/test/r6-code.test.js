@@ -263,3 +263,84 @@ test('P3-1 根 engines 写开发部署所需的 18.18+，文档写清云函数�
     assert.match(doc, /Nodejs16\.13/, f);
   }
 });
+
+// ---------- P3-2 HTTP 适配器与图片下载的总时长上限（本机真实慢速 TCP 服务） ----------
+
+test('P3-2 平台/图片源慢速吐数据时，总时长到 8 秒即按超时拒绝（不再只是空闲超时）', async () => {
+  const httpMod = require('http');
+  const https = require('https');
+  const client = require('../../cloudfunctions/api/lib/integrations/http');
+  const media = require('../../cloudfunctions/api/lib/media');
+  // 每 1 秒吐一个字节，共 15 秒：空闲超时永远不触发，只有总时长计时器能截断
+  const timers = new Set();
+  const server = httpMod.createServer((req, res) => {
+    req.resume();
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    let i = 0;
+    const tick = () => {
+      if (res.destroyed || res.writableEnded) return;
+      if (i++ < 15) {
+        res.write(' ');
+        const t = setTimeout(tick, 1000);
+        timers.add(t);
+      } else res.end('{}');
+    };
+    tick();
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = 'https://127.0.0.1:' + server.address().port;
+  const realRequest = https.request;
+  const realGet = https.get;
+  https.request = (url, opts, cb) => httpMod.request(String(url).replace(/^https:/, 'http:'), opts, cb);
+  https.get = (url, opts, cb) => httpMod.get(String(url).replace(/^https:/, 'http:'), opts, cb);
+  const timed = async (p) => {
+    const t0 = Date.now();
+    try {
+      await p;
+      return { ok: true, ms: Date.now() - t0 };
+    } catch (e) {
+      return { ok: false, ms: Date.now() - t0, e };
+    }
+  };
+  try {
+    const [a, b] = await Promise.all([
+      timed(client.postJSON(base + '/x', {})),
+      timed(media.fetchRemote(base + '/img')),
+    ]);
+    assert.equal(a.ok, false, '配送平台请求应超时');
+    assert.equal(a.e.uncertain, true);
+    assert.match(a.e.message, /请求超时，请查单确认/);
+    assert.ok(a.ms >= client.TIMEOUT_MS - 50 && a.ms < client.TIMEOUT_MS + 1500, 'http 耗时 ' + a.ms);
+    assert.equal(b.ok, false, '图片下载应超时');
+    assert.match(b.e.message, /图片读取超时/);
+    assert.ok(b.ms >= media.FETCH_TIMEOUT_MS - 50 && b.ms < media.FETCH_TIMEOUT_MS + 1500, 'media 耗时 ' + b.ms);
+  } finally {
+    https.request = realRequest;
+    https.get = realGet;
+    for (const t of timers) clearTimeout(t);
+    server.closeAllConnections && server.closeAllConnections();
+    server.close();
+  }
+});
+
+test('P3-2 正常的快速响应不受总时长计时器影响，结束后计时器已清掉', async () => {
+  const httpMod = require('http');
+  const https = require('https');
+  const client = require('../../cloudfunctions/api/lib/integrations/http');
+  const server = httpMod.createServer((req, res) => {
+    req.resume();
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('{"a":1}');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const realRequest = https.request;
+  https.request = (url, opts, cb) => httpMod.request(String(url).replace(/^https:/, 'http:'), opts, cb);
+  try {
+    const t0 = Date.now();
+    assert.deepEqual(await client.postJSON('https://127.0.0.1:' + server.address().port + '/x', {}), { a: 1 });
+    assert.ok(Date.now() - t0 < 2000);
+  } finally {
+    https.request = realRequest;
+    server.close();
+  }
+});

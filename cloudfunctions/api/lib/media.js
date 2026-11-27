@@ -104,18 +104,22 @@ function safeLookup(hostname, options, callback) {
 
 /**
  * 小程序端用 wx.cloud.CDN 标记临时文件，云函数收到的是临时 CDN 的 https 地址：只取 https、不跟随跳转、
- * 限时限大小（超限同时销毁请求和响应并立即 reject，不挂到云函数超时）。
+ * 限时（总时长与空闲各 FETCH_TIMEOUT_MS）限大小（超限同时销毁请求和响应并立即 reject，不挂到云函数超时）。
  */
 function fetchRemote(url) {
   return new Promise((resolve, reject) => {
     let done = false;
+    let total = null;
+    let res0 = null;
     const finish = (fn, v) => {
       if (!done) {
         done = true;
+        clearTimeout(total);
         fn(v);
       }
     };
     const req = https.get(url, { lookup: safeLookup }, (res) => {
+      res0 = res;
       if (res.statusCode !== 200) {
         res.resume();
         return finish(reject, new Error('图片读取失败（' + res.statusCode + '）'));
@@ -133,6 +137,12 @@ function fetchRemote(url) {
       res.on('end', () => finish(resolve, Buffer.concat(chunks)));
       res.on('error', (e) => finish(reject, e));
     });
+    // 评审6-code P3-2：setTimeout 只是套接字空闲超时，慢速吐数据可以拖到云函数超时；另设总时长计时器，结束时清掉。
+    total = setTimeout(() => {
+      if (res0 && typeof res0.destroy === 'function') res0.destroy();
+      req.destroy();
+      finish(reject, new Error('图片读取超时'));
+    }, FETCH_TIMEOUT_MS);
     req.setTimeout(FETCH_TIMEOUT_MS, () => {
       req.destroy();
       finish(reject, new Error('图片读取超时'));
@@ -212,6 +222,7 @@ async function uploadImage(operator, { dir, file, thumb, medium } = {}) {
 }
 
 module.exports = {
+  FETCH_TIMEOUT_MS,
   UPLOAD_DIRS,
   THUMB_DIRS,
   COVER_DIRS,
