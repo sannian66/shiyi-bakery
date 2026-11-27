@@ -60,7 +60,6 @@ async function requireOwner(openid) {
 // payNotify / logisticsNotify / printBridge / fulfillmentWorker 调 api 时带上同一个云函数环境变量 INTERNAL_KEY。
 // api 先校验密钥再处理内部 action；不再只凭“没有 OPENID”就相信调用方（HTTP 访问、匿名访问也没有 OPENID）。
 const INTERNAL_KEY_ENV = 'INTERNAL_KEY';
-const INTERNAL_ACTIONS = ['__payNotify', '__logisticsNotify', '__fulfillmentWorker', '__labelPrinterBridge'];
 const internalKey = () => String(process.env[INTERNAL_KEY_ENV] || '');
 const digest = (s) => crypto.createHash('sha256').update(String(s)).digest();
 const sameSecret = (a, b) => crypto.timingSafeEqual(digest(a), digest(b));
@@ -72,6 +71,7 @@ const weakKey = (k) => k.length < INTERNAL_KEY_MIN_LEN || new Set(k).size < INTE
 const mockOk = async () => pay.isMock() && (await pay.mockConfirmed());
 
 // 内部 action → 发起调用的云函数（评审3 P2-2：告警写明是哪个云函数被拒，店主知道该去改哪个的环境变量）。
+// 内部入口的唯一清单是 index.js 的 INTERNAL 路由表；这里的键必须与它一致（permission-matrix.test.js 断言，评审6-code P3-3）。
 const INTERNAL_SOURCE = {
   __payNotify: 'payNotify',
   __logisticsNotify: 'logisticsNotify',
@@ -212,7 +212,6 @@ module.exports = {
   isOwner,
   requireOwner,
   INTERNAL_KEY_ENV,
-  INTERNAL_ACTIONS,
   INTERNAL_SOURCE,
   checkInternalCall,
   isPayCallbackChain,

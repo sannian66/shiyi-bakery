@@ -611,7 +611,6 @@ async function placeOrder(
     return customerOrder({ _id: orderNo, ...doc });
   });
 }
-const verifyAndMarkPaid = (id) => finance().verifyPayment(id);
 const payOrder = (openid, params, ctx) => finance().payOrder(openid, params, ctx);
 async function confirmPay(openid, { id }) {
   const o = await getDoc('orders', id);
@@ -961,7 +960,6 @@ module.exports = {
   quoteSend,
   cancelUnpaid,
   releaseStock,
-  verifyAndMarkPaid,
   payOrder,
   confirmPay,
   cancelOrder,

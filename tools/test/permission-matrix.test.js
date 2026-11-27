@@ -75,6 +75,12 @@ test('权限矩阵与 index.js 路由完全一致（每个 action 恰好一行�
   assert.deepEqual(byRole('店员', '店员*', '店主'), sorted(routes.ADMIN), '店员/店员*/店主 = ADMIN');
   assert.deepEqual(byRole('店主'), sorted(routes.OWNER_ONLY), '店主 = 入口 OWNER_ONLY');
   assert.deepEqual(byRole('内部'), sorted(routes.INTERNAL), '内部 = INTERNAL');
+  // 评审6-code P3-3：告警来源表 auth.INTERNAL_SOURCE 与路由表 INTERNAL 一一对应，新增内部入口漏改时告警不会记成 unknown
+  assert.deepEqual(
+    sorted(Object.keys(require('../../cloudfunctions/api/lib/auth').INTERNAL_SOURCE)),
+    sorted(routes.INTERNAL),
+    'INTERNAL_SOURCE = INTERNAL',
+  );
   assert.ok(
     MATRIX.every((r) => r.note.trim().length > 0),
     '每行都有说明',

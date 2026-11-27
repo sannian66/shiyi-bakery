@@ -344,3 +344,13 @@ test('P3-2 正常的快速响应不受总时长计时器影响，结束后计时
     server.close();
   }
 });
+
+// ---------- P3-3 死导出 ----------
+
+test('P3-3 删除死导出 auth.INTERNAL_ACTIONS 与 orders.verifyAndMarkPaid；INTERNAL_SOURCE 与路由表一致', () => {
+  const auth = require('../../cloudfunctions/api/lib/auth');
+  const orders = require('../../cloudfunctions/api/lib/orders');
+  assert.equal(auth.INTERNAL_ACTIONS, undefined);
+  assert.equal(orders.verifyAndMarkPaid, undefined);
+  assert.deepEqual(Object.keys(auth.INTERNAL_SOURCE).sort(), [...api.__routes.INTERNAL].sort());
+});
