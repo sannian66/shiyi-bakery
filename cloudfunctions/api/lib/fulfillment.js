@@ -9,7 +9,7 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 const hash = (x) => crypto.createHash('sha256').update(String(x)).digest('hex');
 const idOf = (prefix, value) => prefix + hash(value).slice(0, 28);
 const text = (x) => str(x, 500).normalize('NFKC').replace(/\s+/g, '');
-const fulfillmentOf = (o) => ({ mail: 'express', delivery: 'courier' }[o.fulfillment || o.type] || (o.type === 'group' && !o.fulfillment ? 'express' : o.fulfillment || o.type));
+const fulfillmentOf = (o) => require('./orders').orderShape(o).fulfillment; // 统一以 orders.orderShape 为准
 const sourceOf = (o) => o.source || (o.type === 'group' ? 'group' : 'menu');
 const remaining = (o) => (o.items || []).map((i) => ({ ...i, qty: Math.max(0, int(i.qty) - int(i.refundedQty)) })).filter((i) => i.qty > 0);
 const hasFinancialLock = (o) => !!(o.financialLock || o.pendingChangeId || o.pendingRefundId || o.changeLock || o.refundLock);

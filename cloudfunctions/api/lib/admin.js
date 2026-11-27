@@ -168,7 +168,7 @@ async function renameStaff(openid, { nickname }) {
 
 // 在店里交付的订单（有取餐号、不用快递）：堂食、到店自取
 const IN_STORE = ['dinein', 'pickup'];
-const fulfillmentOf = (o) => ({ delivery: 'courier', mail: 'express', group: 'express' })[o.fulfillment || o.type] || o.fulfillment || o.type;
+const fulfillmentOf = (o) => require('./orders').orderShape(o).fulfillment; // 统一以 orders.orderShape 为准
 const sourceOf = (o) => o.source || (o.groupId || o.type === 'group' ? 'group' : 'menu');
 const netReceived = (o) => Math.max(0, (o.paidAmount == null ? o.total || 0 : o.paidAmount) - (o.refundAmount || 0));
 const netQty = (o, i) => o.status === 'refunded' ? 0 : Math.max(0, i.qty - (i.refundedQty || 0));

@@ -248,11 +248,6 @@ async function cancelUnpaid(orderNo, reason, expectedPaymentId) {
     if (p) await tx.collection('payments').doc(p._id).update({ data: { status: 'cancelled' } }); return true;
   });
 }
-async function markPaid(orderNo, transactionId) {
-  const o = await getDoc('orders', orderNo); if (!o) return false;
-  const p = await txn((tx) => require('./finance').ensureLegacyPayment(tx, o));
-  return require('./finance').markPaymentPaid(o.currentPaymentId || p._id, transactionId || 'MOCK');
-}
 /** 只对真实微信付款单查单；模拟环境遗留的付款单不能去微信查。 */
 function needsWechatCheck(p) {
   if (pay.isMock()) return false;
@@ -350,6 +345,6 @@ async function expireJob(hasTime = () => true) {
   return { cancelled, autoCompleted, expireFailed: failed };
 }
 module.exports = { PAID_STATES, LABELS, orderShape, selectionOf, cleanAddress, normalizeItems, pricingPolicy, bill,
-  snapshotLines, groupIn, adjustStock, createOrder, checkoutQuote, quoteSend, cancelUnpaid, releaseStock, markPaid,
+  snapshotLines, groupIn, adjustStock, createOrder, checkoutQuote, quoteSend, cancelUnpaid, releaseStock,
   verifyAndMarkPaid, payOrder, confirmPay, cancelOrder, confirmReceive, myOrders, orderDetail, stripOrder, enrichOrder,
   expireJob, expireOrder, shippingFeeOf, cnDayStart, getAll };
