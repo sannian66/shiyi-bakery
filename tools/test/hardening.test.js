@@ -251,3 +251,16 @@ test('资金异常：店主可查看明细并标记付款告警已核对；店�
   assert.equal((await callAs('boss', 'resolvePaymentAlerts', {})).data.resolved, 1);
   assert.equal((await callAs('boss', 'dashboard')).data.financeAlerts, 0);
 });
+
+test('同一顾客最多保留3张未付款单，防止锁光当天库存；同请求号重试不受限', async () => {
+  mock.__reset();
+  const s = mock.__store();
+  s.products = { p1: { _id: 'p1', name: '面包', onSale: true, dinein: true, pickup: true, skus: [{ id: 's1', name: '默认', price: 100, stock: 50 }] } };
+  const shop = require(path.join(API_DIR, 'shop.config.js')); shop.MOCK_PAY = true; shop.MCH_ID = '';
+  const make = (rid) => callAs('greedy', 'createOrder', { type: 'pickup', requestId: rid, items: [{ productId: 'p1', skuId: 's1', qty: 1 }] });
+  for (const rid of ['r1', 'r2', 'r3']) assert.equal((await make(rid)).ok, true);
+  const blocked = await make('r4');
+  assert.equal(blocked.ok, false); assert.match(blocked.msg, /未付款的订单/);
+  assert.equal((await make('r3')).ok, true, '同一请求号重试返回原单');
+  assert.equal((await callAs('other', 'createOrder', { type: 'pickup', items: [{ productId: 'p1', skuId: 's1', qty: 1 }] })).ok, true);
+});

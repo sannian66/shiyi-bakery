@@ -787,8 +787,8 @@ test('自取时间：不能选已经过去的时间（刚过几分钟的不算�
     await fail('createOrder', at('10:00'), /已经过了/);
     await fail('createOrder', at('14:49'), /已经过了/);
     assert.equal((await ok('createOrder', at('14:55'))).pickupTime, '14:55', '选好时间到付款之间过了几分钟，不拦');
-    assert.equal((await ok('createOrder', at('15:00'))).pickupTime, '15:00');
-    assert.equal((await ok('createOrder', at('18:30'))).pickupTime, '18:30');
+    as('cust2'); assert.equal((await ok('createOrder', at('15:00'))).pickupTime, '15:00');
+    as('cust3'); assert.equal((await ok('createOrder', at('18:30'))).pickupTime, '18:30');
     assert.equal((await ok('createOrder', at(''))).pickupTime, '', '不选时间 = 尽快');
     // 被拦住的单不会扣库存
     as('boss');
@@ -807,7 +807,7 @@ test('满减：每单独立、只取最高一档、不含运费、接龙也参�
   as('cust');
   const addr = { ...validAddress, userName: '小明' };
 
-  const a = await ok('createOrder', { type: 'group', groupId: post._id, address: addr, items: [{ productId: s.p1, skuId: s.sku(s.p1, 0), qty: 5 }] });
+  as('buyer1'); const a = await ok('createOrder', { type: 'group', groupId: post._id, address: addr, items: [{ productId: s.p1, skuId: s.sku(s.p1, 0), qty: 5 }] });
   assert.equal(a.goodsAmount, 6000);
   assert.equal(a.discountAmount, 500, '满 50 减 5');
   assert.equal(a.discountLabel, '满 50 减 5');
@@ -818,14 +818,14 @@ test('满减：每单独立、只取最高一档、不含运费、接龙也参�
   assert.equal(a.items.reduce((n, i) => n + i.discountAmount, 0), a.discountAmount, '行分摊合计等于整单优惠');
   assert.equal(a.items[0].netAmount, a.items[0].goodsAmount - a.items[0].discountAmount);
 
-  const b = await ok('createOrder', { type: 'group', groupId: post._id, address: addr, items: [{ productId: s.p1, skuId: s.sku(s.p1, 1), qty: 3 }] });
+  as('buyer2'); const b = await ok('createOrder', { type: 'group', groupId: post._id, address: addr, items: [{ productId: s.p1, skuId: s.sku(s.p1, 1), qty: 3 }] });
   assert.equal(b.goodsAmount, 12600);
   assert.equal(b.discountAmount, 1200, '只取最高一档，不叠加');
   assert.equal(b.total, 12600 - 1200 + 1500);
 
   // 两张单各 42 元：不凑单、不累计
-  const c = await ok('createOrder', { type: 'group', groupId: post._id, address: addr, items: [{ productId: s.p1, skuId: s.sku(s.p1, 1), qty: 1 }] });
-  const d = await ok('createOrder', { type: 'group', groupId: post._id, address: addr, items: [{ productId: s.p1, skuId: s.sku(s.p1, 1), qty: 1 }] });
+  as('buyer3'); const c = await ok('createOrder', { type: 'group', groupId: post._id, address: addr, items: [{ productId: s.p1, skuId: s.sku(s.p1, 1), qty: 1 }] });
+  as('buyer4'); const d = await ok('createOrder', { type: 'group', groupId: post._id, address: addr, items: [{ productId: s.p1, skuId: s.sku(s.p1, 1), qty: 1 }] });
   assert.equal(c.discountAmount, 0);
   assert.equal(d.discountAmount, 0);
 
@@ -834,7 +834,7 @@ test('满减：每单独立、只取最高一档、不含运费、接龙也参�
   const t = Date.now();
   const g = await ok('saveGroup', { group: { title: '满减团', startAt: t - 1000, endAt: t + 3600e3, freeShipping: true, items: [{ productId: s.p1, skuId: s.sku(s.p1, 1), price: 3800 }] } });
   as('cust');
-  const go = await ok('createOrder', { type: 'group', groupId: g._id, address: addr, items: [{ productId: s.p1, skuId: s.sku(s.p1, 1), qty: 2 }] });
+  as('buyer5'); const go = await ok('createOrder', { type: 'group', groupId: g._id, address: addr, items: [{ productId: s.p1, skuId: s.sku(s.p1, 1), qty: 2 }] });
   assert.equal(go.goodsAmount, 7600);
   assert.equal(go.discountAmount, 500);
   assert.equal(go.total, 7100);

@@ -7,6 +7,7 @@ const pay = require('./pay');
 const rules = require('./rules');
 const shop = require('../shop.config');
 const PAID_STATES = ['paid', 'shipped', 'completed'];
+const MAX_UNPAID_PER_USER = 3;
 const newOrderNo = () => new Date(now() + 8 * 3600e3).toISOString().replace(/\D/g, '').slice(2, 14) + crypto.randomInt(100000, 999999);
 const LABELS = { dinein: '堂食', pickup: '到店自取', courier: '跑腿配送', express: '快递邮寄' };
 function orderShape(o) {
@@ -192,6 +193,12 @@ async function createOrder(openid, params) {
   if (selection.source === 'menu' && selection.fulfillment === 'pickup' && isHM(params.pickupTime)) {
     const toM = (v) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
     if (toM(params.pickupTime) < toM(cnHM()) - 10) bad('这个时间已经过了，换个晚一点的时间吧');
+  }
+  // 防止单个顾客反复下单不付款把当天库存全部锁住（同一请求号的幂等重试不受影响）
+  const holding = await C('orders').where({ openid, status: 'unpaid', expireAt: _.gt(now()) }).count();
+  if (holding.total >= MAX_UNPAID_PER_USER) {
+    const sameRequest = params.requestId && await getDoc('orders', 'O' + crypto.createHash('sha256').update(openid + ':' + str(params.requestId, 100)).digest('hex').slice(0, 28));
+    if (!sameRequest) bad('你还有未付款的订单，请先去「订单」里付款或取消');
   }
   const orderNo = params.requestId ? 'O' + crypto.createHash('sha256').update(openid + ':' + str(params.requestId, 100)).digest('hex').slice(0, 28) : newOrderNo();
   const signature = JSON.stringify({ selection, requested, addr, tableId: params.tableId, groupId: params.groupId, remark: params.remark });
