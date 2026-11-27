@@ -887,7 +887,7 @@ async function reprintShipment(openid, { id, requestId }) {
   return { ok: true, shipment: publicShipment(await getDoc('shipments', id)) };
 }
 
-async function releaseCancelledShipment(id, fee = null, by = '') {
+async function releaseCancelledShipment(id, fee = null, by = '', { platform = false } = {}) {
   return txn(async (tx) => {
     const s = await txDoc(tx, 'shipments', id);
     if (!s) bad('配送任务不存在');
@@ -906,6 +906,9 @@ async function releaseCancelledShipment(id, fee = null, by = '') {
       state: 'cancelled',
       cancelledAt: now(),
       cancelledBy: by,
+      // 平台主动取消（不是店里取消的）：需要店员看到并重新安排配送，确认前一直在后台首页提醒
+      platformCancelled: !!platform,
+      cancelAcknowledged: !platform,
       cancellationFee: feeKnown ? fee : null,
       cancellationFeeKnown: feeKnown,
       leaseUntil: 0,
@@ -1062,6 +1065,16 @@ async function updateTransport(id, next, fields = {}, eventAt = now()) {
   });
   await Promise.all(notifications.map((o) => notify.send('shipped', o)));
 }
+/** 店员确认已看到平台取消（已重新安排配送或已联系顾客），不再在首页提醒 */
+async function acknowledgeShipmentCancel(openid, { id }) {
+  await requireAdmin(openid);
+  const s = await getDoc('shipments', id);
+  if (!s || !s.platformCancelled) bad('这单不是平台取消的配送');
+  await C('shipments')
+    .doc(String(id))
+    .update({ data: { cancelAcknowledged: true, cancelAcknowledgedBy: openid, cancelAcknowledgedAt: now() } });
+  return { ok: true };
+}
 async function markShipmentHandover(openid, { id }) {
   await requireAdmin(openid);
   const s = await getDoc('shipments', id);
@@ -1098,7 +1111,27 @@ async function applyDadaResult(s, r, observedAt) {
   const next = states[r.status];
   if (!next) throw Object.assign(new Error('骑手平台状态无法识别，请核对'), { uncertain: true });
   if (next === 'cancelled') {
-    await releaseCancelledShipment(s._id, cancellationFeeOf(r.provider));
+    // 店里没发起取消、平台却取消了（如无骑手接单）：标记平台取消并提醒店员；
+    // 若商品已交给骑手无法自动解锁，转异常让店员联系平台处理
+    const byShop = s.state === 'cancellation_check' || !!s.cancelRequestedAt;
+    try {
+      await releaseCancelledShipment(s._id, cancellationFeeOf(r.provider), byShop ? '' : 'platform', {
+        platform: !byShop,
+      });
+    } catch (e) {
+      if (!e.code) throw e;
+      await C('shipments')
+        .doc(s._id)
+        .update({
+          data: {
+            state: 'exception',
+            platformCancelled: true,
+            cancelAcknowledged: false,
+            error: str('骑手平台已取消配送：' + e.message, 200),
+            updatedAt: now(),
+          },
+        });
+    }
     return;
   }
   const actualFee =
@@ -1276,6 +1309,7 @@ module.exports = {
   cancelShipment,
   confirmShipmentCancellation,
   markShipmentHandover,
+  acknowledgeShipmentCancel,
   integrationSettings,
   saveIntegrationSettings,
   providerReady,

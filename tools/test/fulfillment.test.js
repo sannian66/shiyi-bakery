@@ -494,6 +494,27 @@ test('跑腿平台费用与顾客配送费差额由店铺承担，回调状态�
   assert.equal((await read('orders', 'courier-order')).deliveryCostIncurred, true);
 });
 
+test('跑腿平台主动取消（如无骑手接单）：订单退回待发货，后台首页提醒店员直到确认', async () => {
+  await seedOrder('plat-cancel', { fulfillment: 'courier', readyAt: clock - 1000 });
+  const b = await batch(['plat-cancel'], { kind: 'courier' });
+  await fulfillment.runShipmentBatch('owner', { id: b._id });
+  const sid = b.shipments[0]._id;
+  dada.query = async () => ({ exists: true, status: 5, provider: { deductFee: 0 } });
+  clock += 1000;
+  await fulfillment.maintenance();
+  const sh = await read('shipments', sid);
+  assert.equal(sh.state, 'cancelled');
+  assert.equal(sh.platformCancelled, true);
+  assert.equal(sh.cancelAcknowledged, false);
+  assert.ok(!(await read('orders', 'plat-cancel')).shipmentId, '订单退回待发货');
+  const count = async () =>
+    (await db.collection('shipments').where({ platformCancelled: true, cancelAcknowledged: false }).count()).total;
+  assert.equal(await count(), 1);
+  await assert.rejects(fulfillment.acknowledgeShipmentCancel('customer', { id: sid }), /没有管理权限/);
+  await fulfillment.acknowledgeShipmentCancel('staff', { id: sid });
+  assert.equal(await count(), 0);
+});
+
 test('待处理批次可以取消并解除全部关联订单的配送锁', async () => {
   await seedOrder('cancel-a');
   await seedOrder('cancel-b');

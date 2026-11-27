@@ -240,6 +240,17 @@ Page({
       this.setData({ busy: false });
     }
   },
+  async ackCancel(e) {
+    if (this.data.busy) return;
+    this.setData({ busy: true });
+    try {
+      await api.call('acknowledgeShipmentCancel', { id: e.currentTarget.dataset.id }, { loading: true });
+      await this.load();
+    } catch (_) {
+    } finally {
+      this.setData({ busy: false });
+    }
+  },
   async cancel(e) {
     if (this.data.busy || !(await ask('取消配送任务', '只有平台确认取消后才会解锁关联订单。跑腿取消可能产生费用。')))
       return;

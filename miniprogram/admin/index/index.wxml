@@ -6,6 +6,8 @@
 
   <view wx:if="{{d.financeAlerts}}" class="warn small" bindtap="showAlerts">⚠ 有 {{d.financeAlerts}} 项资金异常需要核对（超时单查单失败、微信退款异常或付款回调不一致），点此查看。</view>
 
+  <view wx:if="{{d.courierCancelled}}" class="warn small" data-url="/admin/fulfillment/fulfillment" bindtap="go">🛵 有 {{d.courierCancelled}} 单跑腿被配送平台取消了，订单已退回待发货，请尽快重新安排配送或联系顾客。</view>
+
   <view wx:if="{{d.shipmentAlerts}}" class="warn small" data-url="/admin/fulfillment/fulfillment" bindtap="go">⚠ 有 {{d.shipmentAlerts}} 个运单发单失败或打印失败，请到发货管理核对信息后重试。</view>
 
   <view wx:if="{{d && d.timerOk === false}}" class="warn small">⚠ 近30分钟未收到定时任务心跳，请检查api触发器和云函数日志。当前打开后台时会兜底执行订单维护与自动补货。</view>

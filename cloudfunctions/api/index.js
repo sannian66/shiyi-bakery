@@ -103,6 +103,7 @@ const ADMIN = {
   reprintShipment: (p, u) => fulfillment().reprintShipment(u, p),
   cancelShipment: (p, u) => fulfillment().cancelShipment(u, p),
   markShipmentHandover: (p, u) => fulfillment().markShipmentHandover(u, p),
+  acknowledgeShipmentCancel: (p, u) => fulfillment().acknowledgeShipmentCancel(u, p),
   confirmShipmentCancellation: (p, u) => fulfillment().confirmShipmentCancellation(u, p),
   integrationSettings: (p, u) => fulfillment().integrationSettings(u),
   saveIntegrationSettings: (p, u) => fulfillment().saveIntegrationSettings(u, p),
