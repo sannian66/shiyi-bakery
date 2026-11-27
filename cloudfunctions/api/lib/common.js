@@ -143,6 +143,45 @@ async function getAllCapped(query, max = 1000) {
   const more = await query.skip(cap).limit(1).get();
   return { rows: out, truncated: more.data.length > 0 };
 }
+/** 按 _id 批量读（每批 100 个 _.in），返回 Map(_id → 文档)；不存在的 id 不在 Map 里（评审5 P3-6：原 wxbill、reconcile 各一份）。 */
+async function docsByIds(coll, ids) {
+  const map = new Map();
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    (
+      await C(coll)
+        .where({ _id: _.in(chunk) })
+        .limit(chunk.length)
+        .get()
+    ).data.forEach((d) => map.set(d._id, d));
+  }
+  return map;
+}
+/**
+ * 按条件求和（评审5 P2-1 / P3-6：原 admin.cashFlowSince 与 ledger.sumLedger 各一份）。fields 形如
+ * { 输出名: '字段' | ['字段', '旧字段'] }。生产走聚合 match → group(_id:null, $sum) 一次算出（聚合只认第一个字段名）；
+ * SDK 没有聚合时按 createdAt+_id 分页累加（取第一个非 0 的字段），读到 READ_CAP 上限时 truncated=true 交给前端提示。
+ */
+async function sumFields(collName, where, fields) {
+  const coll = C(collName);
+  const names = Object.keys(fields);
+  const keys = (k) => [].concat(fields[k]);
+  const zero = () => names.reduce((o, k) => ({ ...o, [k]: 0 }), {});
+  if (typeof coll.aggregate === 'function') {
+    const group = { _id: null };
+    for (const k of names) group[k] = _.aggregate.sum('$' + keys(k)[0]);
+    const r = await coll.aggregate().match(where).group(group).end();
+    const x = (r.list && r.list[0]) || {};
+    return names.reduce((o, k) => ({ ...o, [k]: x[k] || 0 }), { truncated: false });
+  }
+  const { rows, truncated } = await getAllCapped(
+    coll.where(where).orderBy('createdAt', 'asc').orderBy('_id', 'asc'),
+    READ_CAP,
+  );
+  const sum = zero();
+  for (const row of rows) for (const k of names) sum[k] += keys(k).reduce((v, f) => v || row[f] || 0, 0);
+  return { ...sum, truncated };
+}
 
 /**
  * 首次运行自动建集合：冷启动先读 counters/schema 标记，版本一致就不再调用 createCollection；
@@ -516,6 +555,8 @@ module.exports = {
   isNotFound,
   getAll,
   getAllCapped,
+  docsByIds,
+  sumFields,
   READ_CAP,
   ensureCollections,
   isAlreadyExists,

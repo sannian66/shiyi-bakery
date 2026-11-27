@@ -602,6 +602,11 @@ test('P3-8 余额对账一批流水超过读取上限（截断）时逐人汇总
     .doc('bob')
     .update({ data: { balance: 5100 } });
   delete store_.counters['wallet-reconcile'];
+  // 生产 SDK 有聚合：单人汇总一次算出，不会截断，5100 条也能核对一致（评审5 P2-1）。
+  assert.equal((await finance.walletReconcile('boss', {})).differences.length, 0);
+  // 没有聚合的降级路径：单人仍截断则标为未能核对。
+  mock.__state.noAggregate = true;
+  delete store_.counters['wallet-reconcile'];
   const r2 = await finance.walletReconcile('boss', {});
   assert.deepEqual(
     r2.differences.map((d) => [d.openid, !!d.unchecked]),

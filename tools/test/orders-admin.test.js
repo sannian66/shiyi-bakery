@@ -132,6 +132,7 @@ test('C17 统计页资金流水优先用聚合一次求和，不可用时分页�
 });
 
 test('评审4-code P3-5 资金流水分页读到上限时标 cashFlowTruncated，不悄悄少算', async () => {
+  mock.__state.noAggregate = true; // 降级路径：SDK 没有聚合时分页累加
   const start = cnDayStart();
   const s = mock.__store();
   s.ledger = {};

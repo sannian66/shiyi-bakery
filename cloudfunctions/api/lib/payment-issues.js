@@ -3,10 +3,10 @@
 // 2) 超时取消一直失败——常见原因是店主已在商户平台手工退款（trade_state=REFUND）或微信侧状态与本地不一致。
 // 结案前先向微信查单，按真实状态只允许对应的处理方式，全程写 ledger（操作人、说明），按需取消订单返库。
 // 只依赖 common / pay / auth / finance / orders / changes，不被它们反向依赖（不新增循环）。
-const crypto = require('crypto');
 const { C, _, bad, now, txn, getDoc, str } = require('./common');
 const pay = require('./pay');
 const finance = require('./finance');
+const { lateRefundNo } = require('./finance/base');
 const { requireOwner } = require('./auth');
 const orders = () => require('./orders');
 const changes = () => require('./changes');
@@ -22,7 +22,6 @@ const LABELS = {
 const DAY_MS = 24 * 3600e3;
 const ISSUE_LIMIT = 50;
 const EXPIRE_STUCK_FAILS = 3;
-const lateRefundId = (paymentId) => 'L' + crypto.createHash('sha256').update(paymentId).digest('hex').slice(0, 28);
 const isWechat = (p) => (p.method || 'wechat') === 'wechat';
 
 function publicIssue(p, extra = {}) {
@@ -155,7 +154,7 @@ async function markLate(p, q, { resolution, note }) {
 
 /** 线下已处理：建一笔晚到退款并立即按「线下已退」落账（现金流 −金额，标 offline）；租约与远期核对时间防止维护任务向微信再提交。 */
 async function offlineLateRefund(p, operator, note) {
-  const id = lateRefundId(p._id);
+  const id = lateRefundNo(p._id);
   const token = finance.newId('pi');
   // 评审4 P3-4：线下退出的也是微信实收金额（金额不一致结案时 markLate 记下的 wxAmount）。
   const amount = Number.isSafeInteger(p.wxAmount) ? p.wxAmount : p.amount;

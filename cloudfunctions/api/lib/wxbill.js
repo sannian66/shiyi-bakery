@@ -2,9 +2,10 @@
 // 按商户订单号 / 商户退款单号与本地 payments、refunds 逐笔比对金额和状态，差异写 counters/wechat-bill 并进首页告警。
 // 下载不了（云支付没有该接口、微信报错、超时）就降级：记录原因、按退避重试，同时首页告警提醒店主到商户平台手工核对。
 // 只依赖 common 与 pay，不反向依赖 finance（避免循环）。
-const crypto = require('crypto');
-const { C, _, now, cnDate, cnDayStart, cnHM, getDoc, getAllCapped, logError } = require('./common');
+const { C, _, now, cnDate, cnDayStart, cnHM, getDoc, getAllCapped, docsByIds, logError } = require('./common');
 const pay = require('./pay');
+// 正式付款判断与晚到退款单号同 finance/base 一个口径（评审5 P2-3 / P3-6）；base 只依赖 common、pay，不成环。
+const { isLivePayment: isLive, lateRefundNo } = require('./finance/base');
 const shop = require('../shop.config');
 
 const DAY_MS = 24 * 3600e3;
@@ -80,22 +81,6 @@ const pick = (row, ...names) => {
   return '';
 };
 const billDate = (start) => cnDate(start);
-const lateRefundId = (paymentId) => 'L' + crypto.createHash('sha256').update(paymentId).digest('hex').slice(0, 28);
-const isLive = (x) => !!x && !x.mock && x.transactionId !== 'MOCK' && x.environment !== 'mock';
-
-async function docsByIds(coll, ids) {
-  const map = new Map();
-  for (let i = 0; i < ids.length; i += 100) {
-    const chunk = ids.slice(i, i + 100);
-    (
-      await C(coll)
-        .where({ _id: _.in(chunk) })
-        .limit(chunk.length)
-        .get()
-    ).data.forEach((d) => map.set(d._id, d));
-  }
-  return map;
-}
 async function whereIn(coll, field, values) {
   const out = [];
   for (let i = 0; i < values.length; i += 100) {
@@ -121,7 +106,7 @@ async function refundIndex(payments) {
   for (const r of await whereIn('refunds', 'topupId', topupIds)) refunds.set(r._id, r);
   for (const [id, r] of await docsByIds(
     'refunds',
-    list.map((p) => lateRefundId(p._id)),
+    list.map((p) => lateRefundNo(p._id)),
   ))
     refunds.set(id, r);
   const index = new Map();

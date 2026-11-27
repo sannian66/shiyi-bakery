@@ -39,6 +39,9 @@ const state = {
   // txStats 若由用例设为对象，则同时累计 commits/conflicts/retries（money4 用例用）；__txStats() 返回全局计数。
   ...TX_DEFAULTS(),
   txStats: null,
+  // 聚合（评审5 P2-1）：默认与真实 SDK 一样有 aggregate；noAggregate=true 时集合不带 aggregate，走调用方的分页降级；aggregateCalls 计数。
+  noAggregate: false,
+  aggregateCalls: 0,
 };
 // SHIYI_TX=serial 时全量按旧的串行语义跑（只用于对照排查，CI 以默认乐观语义为准）。
 function TX_DEFAULTS() {
@@ -83,6 +86,8 @@ const command = {
   inc: (v) => cmd('inc', v),
   remove: () => cmd('remove'),
   push: (v) => cmd('push', v),
+  // 聚合操作符（只实现 ledger / 资金流水汇总用到的 $sum，评审5 P2-1）
+  aggregate: { sum: (f) => ({ $sum: f }) },
 };
 function matchVal(val, cond) {
   if (cond && cond[CMD]) {
@@ -133,18 +138,87 @@ function patchDoc(doc, data) {
   }
 }
 
+// 评审5 P3-11：与服务端 SDK 一致，单次 get 默认 100 条、limit 最多 1000 条，超出直接抛错（不再比真实库宽松）。
+const MAX_LIMIT = 1000;
+function checkLimit(n) {
+  if (!Number.isInteger(n) || n < 1 || n > MAX_LIMIT)
+    throw new Error('limit 必须是 1~' + MAX_LIMIT + ' 的整数（实际 ' + n + '）');
+  return n;
+}
+// 排序口径与云数据库（MongoDB）一致：缺失字段与 null 排在数字之前（升序），再是字符串、对象、布尔；
+// 以前把缺失当 0，遇到负数或字符串字段会与真实库顺序不同（评审5 P3-11）。
+const typeRank = (v) =>
+  v === undefined || v === null
+    ? 0
+    : typeof v === 'number'
+      ? 1
+      : typeof v === 'string'
+        ? 2
+        : typeof v === 'boolean'
+          ? 4
+          : 3;
+function compareField(a, b) {
+  const ra = typeRank(a),
+    rb = typeRank(b);
+  if (ra !== rb) return ra < rb ? -1 : 1;
+  if (ra === 0 || ra === 3) return 0;
+  return a > b ? 1 : a < b ? -1 : 0;
+}
+/**
+ * 聚合（评审5 P2-1）：只实现 match → group({ _id: null, 字段: $.sum('$字段' | 数字) }) → end()，够资金流水汇总用；
+ * 其他阶段或分组键直接抛错，免得测试比真实库宽松。与 MongoDB 一致：非数字值不计入 $sum，没有匹配文档时 list 为空。
+ */
+function aggregate(name) {
+  let where = null;
+  let groupSpec = null;
+  const chain = {
+    match(w) {
+      if (groupSpec) throw new Error('模拟聚合只支持先 match 再 group');
+      where = w;
+      return chain;
+    },
+    group(g) {
+      if (!g || g._id !== null) throw new Error('模拟聚合的 group 只支持 _id: null');
+      for (const [k, v] of Object.entries(g))
+        if (k !== '_id' && !(v && Object.keys(v).length === 1 && '$sum' in v))
+          throw new Error('模拟聚合的 group 只支持 $sum（' + k + '）');
+      groupSpec = g;
+      return chain;
+    },
+    async end() {
+      state.aggregateCalls++;
+      const rows = Object.values(coll(name)).filter((d) => match(d, where));
+      if (!groupSpec) return { list: clone(rows) };
+      if (!rows.length) return { list: [] };
+      const out = { _id: null };
+      for (const [k, v] of Object.entries(groupSpec)) {
+        if (k === '_id') continue;
+        const src = v.$sum;
+        out[k] = rows.reduce((sum, d) => {
+          const x =
+            typeof src === 'string' && src[0] === '$'
+              ? src
+                  .slice(1)
+                  .split('.')
+                  .reduce((o, p) => o && o[p], d)
+              : src;
+          return typeof x === 'number' ? sum + x : sum;
+        }, 0);
+      }
+      return { list: [out] };
+    },
+  };
+  return chain;
+}
 function query(name, q = null, ord = [], sk = 0, lim = 100) {
   const self = {
     where: (w) => query(name, w, ord, sk, lim),
     orderBy: (f, d) => query(name, q, [...ord, [f, d]], sk, lim),
     skip: (n) => query(name, q, ord, n, lim),
-    limit: (n) => query(name, q, ord, sk, n),
+    limit: (n) => query(name, q, ord, sk, checkLimit(n)),
     _list() {
       let l = Object.values(coll(name)).filter((d) => match(d, q));
-      for (const [f, d] of [...ord].reverse())
-        l.sort(
-          (a, b) => ((a[f] ?? 0) > (b[f] ?? 0) ? 1 : (a[f] ?? 0) < (b[f] ?? 0) ? -1 : 0) * (d === 'desc' ? -1 : 1),
-        );
+      for (const [f, d] of [...ord].reverse()) l.sort((a, b) => compareField(a[f], b[f]) * (d === 'desc' ? -1 : 1));
       return l;
     },
     async get() {
@@ -170,6 +244,7 @@ function query(name, q = null, ord = [], sk = 0, lim = 100) {
       return { stats: { removed: l.length } };
     },
     doc: (id) => docRef(name, id),
+    ...(state.noAggregate ? {} : { aggregate: () => aggregate(name) }),
     async add({ data }) {
       const id = 'id' + idSeq++;
       coll(name)[id] = { _id: id, ...clone(data) };
@@ -531,6 +606,8 @@ module.exports = {
     state.paidTimes = new Map();
     state.deleteCalls = [];
     state.deleteHook = null;
+    state.noAggregate = false;
+    state.aggregateCalls = 0;
     Object.assign(state, TX_DEFAULTS());
     state.txStats = null;
     versions = new Map();

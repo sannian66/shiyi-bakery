@@ -38,6 +38,12 @@ const operationId = (kind, openid, target, requestId) =>
     : newId(kind);
 const yuan = (fen) => '¥' + fen / 100;
 /**
+ * 晚到付款原路退回的退款单号（资金幂等键，评审5 P2-3）：'L' + sha256(付款记录 _id) 前 28 位十六进制。
+ * refund-engine 用它建退款单，maintenance、payment-issues、wxbill 用它查找与对账；只能在这里改，改了旧单就查不到。
+ */
+const lateRefundNo = (paymentId) =>
+  'L' + crypto.createHash('sha256').update(String(paymentId)).digest('hex').slice(0, 28);
+/**
  * 评审3 P2-4：付款人核对。返回 ''（一致）、false（明确不一致：sub_openid 与下单人不同）或待核实原因（字符串）：
  * 查单没有付款人，或只有 openid 且对不上（服务商模式下可能是服务商 appid 的 openid）。
  */
@@ -80,6 +86,7 @@ module.exports = {
   money,
   operationId,
   yuan,
+  lateRefundNo,
   payerReview,
   cashAmount,
   allocDone,

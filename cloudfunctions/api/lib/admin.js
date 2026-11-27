@@ -14,6 +14,7 @@ const {
   getDoc,
   txGet,
   getAllCapped,
+  sumFields,
   getSettings,
   cleanSettings,
   storedImages,
@@ -512,21 +513,12 @@ function maintenanceAlerts(state) {
  * 不能悄悄少算（评审4-code P3-5）。
  */
 async function cashFlowSince(start) {
-  const where = { createdAt: _.gte(start), mock: _.neq(true) };
-  const coll = C('ledger');
-  if (typeof coll.aggregate === 'function') {
-    const r = await coll
-      .aggregate()
-      .match(where)
-      .group({ _id: null, sum: db.command.aggregate.sum('$cashDelta') })
-      .end();
-    return { sum: (r.list && r.list[0] && r.list[0].sum) || 0, truncated: false };
-  }
-  const { rows, truncated } = await getAllCapped(
-    coll.where(where).orderBy('createdAt', 'asc').orderBy('_id', 'asc'),
-    Infinity,
+  const { sum, truncated } = await sumFields(
+    'ledger',
+    { createdAt: _.gte(start), mock: _.neq(true) },
+    { sum: 'cashDelta' },
   );
-  return { sum: rows.reduce((s, l) => s + (l.cashDelta || 0), 0), truncated };
+  return { sum, truncated };
 }
 
 /** 营业数据：最近 N 天每天的收入和单数（按付款时间、北京时间算天），以及卖得最好的面包 */
