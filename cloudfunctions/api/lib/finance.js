@@ -490,6 +490,14 @@ async function finishRefund(refundId) {
   const r = await getDoc('refunds', refundId);
   if (r && r.status === 'success' && r.purpose === 'change') await require('./changes').commitChange(r.changeId);
 }
+async function markManualAllocation(refundId, i) {
+  await txn(async (tx) => {
+    const current = await read(tx, 'refunds', refundId); if (!current || current.allocations[i].status === 'success') return;
+    await tx.collection('refunds').doc(refundId).update({ data: { needsManual: true, status: 'processing', nextCheckAt: now() + 6 * 3600e3,
+      error: '微信退款异常（原支付卡可能已失效），请在微信支付商户平台处理后，由店主在订单页确认结案',
+      allocations: current.allocations.map((x, j) => j === i ? { ...x, status: 'manual' } : x) } });
+  });
+}
 async function processRefund(refundId) {
   const token = newId('lease');
   const claimed = await txn(async (tx) => {
@@ -506,6 +514,12 @@ async function processRefund(refundId) {
       if (a.method === 'balance' || p.transactionId === 'MOCK') { await completeAllocation(refundId, i); r = await getDoc('refunds', refundId); continue; }
       try {
         let q = a.submittedAt ? await pay.queryRefund(a.refundNo) : { status: 'NOT_FOUND' };
+        // 微信退款异常（CHANGE，如原卡已注销）：同号重发不会成功，转人工，在商户平台处理后低频复查或由店主确认结案。
+        if (q.status === 'CHANGE' || a.status === 'manual') {
+          if (q.status === 'SUCCESS') { await completeAllocation(refundId, i); r = await getDoc('refunds', refundId); continue; }
+          await markManualAllocation(refundId, i);
+          r = await getDoc('refunds', refundId); continue;
+        }
         if (q.status === 'REFUNDCLOSE' || q.status === 'CLOSED') {
           // 微信已确认原退款关闭，才能换子退款号；不确定/处理中仍沿用原号。
           a = await txn(async (tx) => {
@@ -532,6 +546,7 @@ async function processRefund(refundId) {
           q = await pay.queryRefund(a.refundNo);
         }
         if (q.status === 'SUCCESS') await completeAllocation(refundId, i);
+        else if (q.status === 'CHANGE') await markManualAllocation(refundId, i);
         else await C('refunds').doc(refundId).update({ data: { error: q.status === 'PROCESSING' ? '微信退款处理中' : '微信退款待核对', status: 'processing' } });
       } catch (e) {
         await C('refunds').doc(refundId).update({ data: { error: '退款待核对，请稍后查询', status: 'processing' } });
@@ -545,6 +560,26 @@ async function processRefund(refundId) {
       if (r && r.processingToken === token) await tx.collection('refunds').doc(refundId).update({ data: { processingUntil: 0 } });
     });
   }
+}
+/** 店主确认：微信退款异常已在商户平台线下处理完毕（如转账退回），本系统按已退款结案。 */
+async function confirmManualRefund(operator, { id, note }) {
+  await requireOwner(operator);
+  const memo = str(note, 200); if (!memo) bad('请填写线下处理说明，如商户平台处理单号');
+  const r0 = await getDoc('refunds', id);
+  if (!r0 || r0.status === 'success') bad('退款不存在或已完成');
+  const indexes = r0.allocations.map((a, i) => a.status === 'manual' ? i : -1).filter((i) => i >= 0);
+  if (!indexes.length) bad('这笔退款没有待人工处理的部分');
+  for (const i of indexes) {
+    await txn(async (tx) => {
+      const r = await read(tx, 'refunds', id); const a = r && r.allocations[i];
+      if (!a || a.status !== 'manual') return;
+      await tx.collection('refunds').doc(id).update({ data: { allocations: r.allocations.map((x, j) => j === i ? { ...x, manualConfirmedBy: operator, manualConfirmedAt: now(), manualNote: memo } : x) } });
+    });
+    await completeAllocation(id, i);
+  }
+  await C('refunds').doc(id).update({ data: { needsManual: false, nextCheckAt: 0, error: '' } });
+  await finishRefund(id);
+  const out = await getDoc('refunds', id); return { status: out.status };
 }
 async function returnRefundStock(operator, { id, refundId, items }) {
   await requireAdmin(operator); id = refundId || id;
@@ -723,7 +758,10 @@ async function shippingRefundBatch(operator, { id }) {
   if (!b) bad('合并邮费任务不存在'); return publicShippingRefundBatch(b);
 }
 async function maintenance() {
-  const pending = await C('refunds').where({ status: 'processing' }).limit(20).get();
+  const t = now();
+  // 按创建先后处理；转人工的退款按 nextCheckAt 低频复查，不占满每轮批次。
+  const pending = await C('refunds').where(_.or([{ status: 'processing', nextCheckAt: _.exists(false) }, { status: 'processing', nextCheckAt: _.lt(t) }]))
+    .orderBy('createdAt', 'asc').limit(20).get();
   for (const r of pending.data) await processRefund(r._id).catch(() => {});
   // 余额已扣但生效事务中断时，完成原付款，不再扣第二次。
   const held = await C('payments').where({ status: 'balance_reserved' }).limit(20).get();
@@ -738,5 +776,5 @@ async function maintenance() {
 }
 module.exports = { newId, read, money, operationId, requireAdmin, requireOwner, ledger, userIn, saveUser,
   changeConsumption, ensurePayment, ensureLegacyPayment, markPaymentPaid, verifyPayment, payRecord, payOrder,
-  wallet, createTopup, payTopup, confirmTopup, reserveRefund, processRefund, refundOrder, returnRefundStock,
+  wallet, createTopup, payTopup, confirmTopup, reserveRefund, processRefund, refundOrder, returnRefundStock, confirmManualRefund,
   refundTopup, financeLedger, adjustBalance, walletReconcile, orderFinance, maintenance, hasStarted, publicPayment, refundMergedShipping, shippingRefundBatch, processShippingRefundBatch };

@@ -76,6 +76,7 @@ const ADMIN = {
   createOrderChange: (p, u) => changes().createOrderChange(u, p),
   cancelOrderChange: (p, u) => changes().cancelOrderChange(u, p),
   returnRefundStock: (p, u) => finance().returnRefundStock(u, p),
+  confirmManualRefund: (p, u) => finance().confirmManualRefund(u, p),
   refundMergedShipping: (p, u) => finance().refundMergedShipping(u, p),
   shippingRefundBatch: (p, u) => finance().shippingRefundBatch(u, p),
   financeLedger: (p, u) => finance().financeLedger(u, p),

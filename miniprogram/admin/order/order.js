@@ -91,6 +91,14 @@ Page({
     try { const c = await api.call('createOrderChange', { ...this.changePayload(), quoteToken: this.data.changePreview.quoteToken, requestId: this.changeToken }, { loading: '提交改单' }); this.setData({ changeOpen: false }); wx.showToast({ title: c.difference > 0 ? '请顾客在订单页补款' : '已提交修改', icon: 'none' }); await this.load(); } catch (e) { if (/报价|核算|版本|订单.*变化|重新预览/.test(e.message || '')) { this.setData({ changePreview: null }); this.changeToken = null; } } finally { this.setData({ busy: false }); }
   },
   async cancelChange() { const c = this.data.o.pendingChange; if (!c) return; const yes = await ask({ title: '撤销本次改单？', content: '未完成补款的修改将撤销，新增库存释放，恢复原订单履约。' }); if (yes.confirm) { try { await api.call('cancelOrderChange', { id: c._id || c.id }, { loading: true }); await this.load(); } catch (e) {} } },
+  confirmManualRefund(e) {
+    const id = e.currentTarget.dataset.id;
+    wx.showModal({ title: '确认退款已线下处理', editable: true, placeholderText: '填写商户平台处理单号或说明', confirmText: '确认结案', success: async (r) => {
+      if (!r.confirm) return;
+      const note = (r.content || '').trim(); if (!note) return wx.showToast({ title: '请填写处理说明', icon: 'none' });
+      try { await api.call('confirmManualRefund', { id, note }, { loading: '处理中' }); wx.showToast({ title: '已结案', icon: 'none' }); await this.load(); } catch (err) {}
+    } });
+  },
   openStock(e) { const r = this.data.refunds.find((r) => r._id === e.currentTarget.dataset.id); if (!r) return; this.setData({ stockOpen: true, stockRefundId: r._id, stockLines: r.items.map((l) => ({ ...l, maxQty: Math.max(0, l.qty - (l.returnedQty || 0)), selectedQty: Math.max(0, l.qty - (l.returnedQty || 0)), name: (this.data.o.items.find((i) => (i.lineId || i.productId + ':' + i.skuId) === l.lineId) || {}).name || '商品' })) }); },
   closeStock() { this.setData({ stockOpen: false }); },
   stockQty(e) { const i = Number(e.currentTarget.dataset.i); this.setData({ [`stockLines[${i}].selectedQty`]: Math.max(0, Math.min(this.data.stockLines[i].maxQty, Math.floor(Number(e.detail.value) || 0))) }); },

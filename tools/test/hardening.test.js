@@ -117,3 +117,35 @@ test('开店码只能首次开店用：并发开店只产生一个店主，老�
   assert.equal(info.ok, true); assert.match(info.data.code, /^[A-HJKMNP-Z2-9]{8}$/);
   assert.equal((await callAs('y', 'joinAdmin', { code: info.data.code, nickname: '新店员' })).ok, true);
 });
+
+const finance = require(path.join(API_DIR, 'lib/finance.js'));
+test('微信退款异常CHANGE：不再同号反复重发，转人工；店主线下处理后确认结案并解除订单锁', async () => {
+  mock.__reset();
+  const s = mock.__store();
+  s.users = { boss: { _id: 'boss', role: 'admin', owner: true, createdAt: 1 }, staff: { _id: 'staff', role: 'admin', createdAt: 2 } };
+  s.orders = { o9: { _id: 'o9', orderNo: 'o9', openid: 'c', status: 'paid', schemaVersion: 3, total: 300, goodsAmount: 300, paidAmount: 300, refundAmount: 0, shippingFee: 0, paymentIds: ['o9'], preparationStatus: 'ready', readyAt: 1,
+    items: [{ lineId: 'p:s', productId: 'p', skuId: 's', qty: 1, price: 300, netAmount: 300 }] } };
+  s.payments = { o9: { _id: 'o9', paymentNo: 'o9', openid: 'c', amount: 300, method: 'wechat', status: 'paid', transactionId: 'TX1', purpose: 'order', orderId: 'o9', refundedAmount: 0, reservedRefundAmount: 0 } };
+  let refundCalls = 0;
+  await withLivePay(async (cp) => {
+    const origRefund = cp.refund, origQ = cp.queryRefund;
+    cp.refund = async () => { refundCalls++; return { returnCode: 'SUCCESS', result_code: 'SUCCESS' }; };
+    cp.queryRefund = async () => ({ returnCode: 'SUCCESS', result_code: 'SUCCESS', refund_status_0: 'CHANGE' });
+    try {
+      const r = await finance.refundOrder('staff', { id: 'o9', items: [{ lineId: 'p:s', qty: 1 }], requestId: 'x' });
+      assert.equal(r.status, 'processing'); assert.equal(r.needsManual, true);
+      const callsAfterFirst = refundCalls;
+      s.refunds[r._id].processingUntil = 0;
+      await finance.processRefund(r._id);
+      assert.equal(refundCalls, callsAfterFirst, '转人工后不再重发退款');
+      await assert.rejects(finance.confirmManualRefund('staff', { id: r._id, note: '已处理' }), /店主/);
+      await assert.rejects(finance.confirmManualRefund('boss', { id: r._id, note: '' }), /说明/);
+      const done = await finance.confirmManualRefund('boss', { id: r._id, note: '商户平台单号123' });
+      assert.equal(done.status, 'success');
+    } finally { cp.refund = origRefund; cp.queryRefund = origQ; }
+  });
+  assert.equal(s.orders.o9.refundAmount, 300);
+  assert.equal(s.orders.o9.pendingRefundId, '');
+  assert.equal(s.orders.o9.financialLock, false);
+  assert.equal(s.orders.o9.status, 'refunded');
+});
