@@ -88,3 +88,15 @@ test('查单持续失败的超时单退避重试，不再每轮占满批次，�
   });
   assert.equal(mock.__store().orders.o3.status, 'unpaid');
 });
+
+const fulfillment = require(path.join(API_DIR, 'lib/fulfillment.js'));
+test('发货维护：大量在途快递单不会把新排队的发单任务挤出批次', async () => {
+  mock.__reset();
+  const ships = {};
+  for (let i = 0; i < 120; i++) ships['t' + i] = { _id: 't' + i, fulfillment: 'express', state: 'in_transit', updatedAt: i, orderIds: [] };
+  ships.q = { _id: 'q', fulfillment: 'express', state: 'queued', updatedAt: 10_000, orderIds: ['missing'], attempts: 0, configVersion: 'none' };
+  mock.__store().shipments = ships;
+  await fulfillment.maintenance();
+  assert.notEqual(mock.__store().shipments.q.state, 'queued', '排队任务应被处理（本例因订单缺失转为失败待人工）');
+  assert.equal(mock.__store().shipments.t0.state, 'in_transit');
+});

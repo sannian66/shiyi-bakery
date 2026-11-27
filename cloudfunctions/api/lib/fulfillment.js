@@ -390,7 +390,12 @@ async function processShipment(id) {
 }
 async function runShipmentBatch(openid, { id }) {
   await requireAdmin(openid); const b = await getDoc('shipment_batches', id); if (!b) bad('发货批次不存在');
-  for (const sid of b.shipmentIds.slice(0, 100)) { if (await processShipment(sid)) break; }
+  // 店员点“立即处理”时在时间预算内尽量处理整批，而不是每点一次只推进一单。
+  const started = now(); let done = 0;
+  for (const sid of b.shipmentIds.slice(0, 100)) {
+    if (now() - started >= 25e3 || done >= 10) break;
+    if (await processShipment(sid)) done++;
+  }
   return shipmentBatch(openid, { id });
 }
 async function retryShipmentBatch(openid, { id }) {
@@ -592,18 +597,28 @@ async function handleCallback(p) {
   await C('integration_events').doc(eventId).set({ data: { kind: 'kuaidi_callback', shipmentId: s._id, at: now() } });
   return { result: true, returnCode: '200', message: '成功' };
 }
+// 云函数最长60秒：单轮按时间预算处理，留足余量写回状态。
+const WORK_BUDGET_MS = 35e3, WORK_MAX = 20;
 async function maintenance() {
-  const tasks = await getAll(C('shipments').where({ state: _.in(['queued', 'processing', 'reconcile', 'waybill_created', 'cancellation_check', 'courier_waiting', 'in_transit']) }).orderBy('updatedAt', 'asc'), 100);
-  let processed = 0;
-  for (const s of tasks) {
-    if (s.leaseUntil > now()) continue;
-    if (['queued', 'processing', 'reconcile', 'waybill_created'].includes(s.state)) { if (await processShipment(s._id)) processed++; }
-    else if (s.fulfillment === 'courier') {
+  const started = now(); let processed = 0;
+  const left = () => now() - started < WORK_BUDGET_MS && processed < WORK_MAX;
+  // 先处理需要推进的发单任务；在途快递单只等回调，不能占住批次把新任务“饿死”。
+  const work = await getAll(C('shipments').where({ state: _.in(['queued', 'processing', 'reconcile', 'waybill_created']) }).orderBy('updatedAt', 'asc'), 100);
+  for (const s of work) {
+    if (!left()) break;
+    if (s.leaseUntil > now() || s.state === 'reconcile' && s.nextCheckAt > now()) continue;
+    if (await processShipment(s._id)) processed++;
+  }
+  // 再用剩余预算巡检跑腿单（达达回调需认证查单，没开通回调时靠巡检推进）。
+  if (left()) {
+    const courier = await getAll(C('shipments').where({ fulfillment: 'courier', state: _.in(['courier_waiting', 'in_transit', 'cancellation_check']) }).orderBy('updatedAt', 'asc'), 100);
+    for (const s of courier) {
+      if (!left()) break;
+      if (s.leaseUntil > now()) continue;
       try { const c = await configFor(s), q = await dada.query(c.dada, s); if (q.exists) await applyDadaResult(s, q, now()); else await patchShipment(s._id, { error: '平台暂未查到原配送任务，等待核对' }); }
       catch (e) { await patchShipment(s._id, { error: str(e.message, 200), updatedAt: now() }); }
       processed++;
     }
-    if (processed >= 2) break;
   }
   return { processed };
 }
