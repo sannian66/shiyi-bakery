@@ -743,19 +743,49 @@ async function adjustBalance(operator, { openid, delta, reason, requestId }) {
     return { ok: true };
   });
 }
-async function walletReconcile(operator) {
+/**
+ * 余额对账（增量、可续跑）：按用户分页逐个核对「账户余额 = 该用户流水合计」，进度存 counters/wallet-reconcile，
+ * 受时间预算限制，跑不完下一轮接着跑；没有钱包变动的用户直接跳过。核对期间余额有变动的用户列为待复核。
+ */
+async function walletReconcile(operator, hasTime) {
   if (operator) await requireOwner(operator);
-  const users = await allRows(C('users')); const rows = await allRows(C('ledger').orderBy('createdAt', 'asc'));
-  const after = new Map((await allRows(C('users'))).map((u) => [u._id, u]));
-  const sums = new Map(); rows.forEach((r) => sums.set(r.openid, (sums.get(r.openid) || 0) + (r.walletDelta || r.balanceDelta || 0)));
-  const pending = [], differences = [];
-  for (const u of users) {
-    const last = after.get(u._id);
-    if (!last || (last.walletVersion || 0) !== (u.walletVersion || 0) || last.balance !== u.balance) { pending.push(u._id); continue; }
-    if ((u.balance || 0) !== (sums.get(u._id) || 0)) differences.push({ openid: u._id, balance: u.balance || 0, ledgerBalance: sums.get(u._id) || 0 });
+  hasTime = hasTime || require('./common').budget(40e3);
+  const today = cnDate();
+  let c = await getDoc('counters', 'wallet-reconcile');
+  const fresh = !c || c.day !== today || c.done === undefined || operator && c.done;
+  if (fresh) c = { day: today, skip: 0, checked: 0, differences: [], pending: [], done: false };
+  const save = () => C('counters').doc('wallet-reconcile').set({ data: { at: now(), day: c.day, skip: c.skip, checked: c.checked, differences: c.differences.slice(0, 200), pending: c.pending.slice(0, 500), done: c.done } });
+  const checkOne = async (u) => {
+    if (!u || !u.walletVersion && !u.balance) return 'ok';
+    const rows = await allRows(C('ledger').where({ openid: u._id }).orderBy('createdAt', 'asc'));
+    const sum = rows.reduce((n, r) => n + (r.walletDelta || r.balanceDelta || 0), 0);
+    const last = await getDoc('users', u._id);
+    if (!last || (last.walletVersion || 0) !== (u.walletVersion || 0) || last.balance !== u.balance) return 'pending';
+    return (u.balance || 0) === sum ? 'ok' : { openid: u._id, balance: u.balance || 0, ledgerBalance: sum };
+  };
+  if (c.done) {
+    // 已完成今天的全量核对：只复核待复核用户
+    const still = [];
+    for (const id of c.pending) {
+      if (!hasTime()) { still.push(id); continue; }
+      const r = await checkOne(await getDoc('users', id));
+      if (r === 'pending') still.push(id); else if (r !== 'ok') c.differences.push(r);
+    }
+    c.pending = still; await save();
+    return { checked: c.checked, pending: c.pending, differences: c.differences, done: true };
   }
-  await C('counters').doc('wallet-reconcile').set({ data: { at: now(), day: cnDate(), differences, pending, checked: users.length - pending.length } });
-  return { checked: users.length - pending.length, pending, differences };
+  while (hasTime()) {
+    const page = (await C('users').orderBy('_id', 'asc').skip(c.skip).limit(100).get()).data;
+    for (const u of page) {
+      const r = await checkOne(u);
+      if (r === 'pending') c.pending.push(u._id); else { c.checked++; if (r !== 'ok') c.differences.push(r); }
+    }
+    c.skip += page.length;
+    if (page.length < 100) { c.done = true; break; }
+    await save();
+  }
+  await save();
+  return { checked: c.checked, pending: c.pending, differences: c.differences, done: c.done };
 }
 async function orderFinance(o) {
   const [payments, refunds] = await Promise.all([C('payments').where({ orderId: o._id }).get(), C('refunds').where({ orderId: o._id }).get()]);
@@ -869,10 +899,10 @@ async function maintenance(hasTime = () => true) {
     const shipping = await C('shipping_refund_batches').where({ status: 'processing' }).limit(10).get();
     for (const b of shipping.data) { if (!hasTime()) break; await processShippingRefundBatch(b._id).catch(() => {}); }
   }
-  // 余额对账是全量扫描：每天一次；有未定项时至多每30分钟复核一次，且只在剩余时间充足时做。
+  // 余额对账按用户分页增量续跑：每天一轮，未跑完的下一轮接着跑；有待复核用户时至多每30分钟复核一次。
   const c = await getDoc('counters', 'wallet-reconcile');
-  const due = !c || c.day !== cnDate() || c.pending && c.pending.length && c.at < now() - 30 * 60e3;
-  if (due && hasTime()) await walletReconcile();
+  const due = !c || c.day !== cnDate() || !c.done || c.pending && c.pending.length && c.at < now() - 30 * 60e3;
+  if (due && hasTime()) await walletReconcile(null, hasTime);
   return { refundsChecked: pending.data.length };
 }
 module.exports = { newId, read, money, operationId, requireAdmin, requireOwner, ledger, userIn, saveUser,

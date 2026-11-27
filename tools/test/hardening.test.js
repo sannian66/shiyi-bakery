@@ -446,3 +446,17 @@ test('重新拉起微信支付复用首次的失效时间参数', async () => {
   const calls = mock.__state.payCalls.filter((c) => c.outTradeNo === 'x1');
   assert.equal(calls.length, 2); assert.equal(calls[0].timeExpire, calls[1].timeExpire);
 });
+
+test('余额对账按时间预算分段续跑，最终核完并发现差异', async () => {
+  mock.__reset();
+  const s = mock.__store();
+  s.users = { boss: { _id: 'boss', role: 'admin', owner: true, createdAt: 1 } }; s.ledger = {};
+  for (let i = 0; i < 250; i++) { s.users['u' + i] = { _id: 'u' + i, balance: 5, walletVersion: 1 }; s.ledger['l' + i] = { _id: 'l' + i, openid: 'u' + i, walletDelta: i === 7 ? 4 : 5, createdAt: i }; }
+  let ticks = 0;
+  const r1 = await finance.walletReconcile(null, () => ticks++ < 1);
+  assert.equal(r1.done, false);
+  let r; let guard = 0;
+  do { r = await finance.walletReconcile(null, () => true); } while (!r.done && guard++ < 5);
+  assert.equal(r.done, true); assert.equal(r.checked, 251);
+  assert.deepEqual(r.differences.map((d) => d.openid), ['u7']);
+});
