@@ -305,3 +305,33 @@ test('团购到店单超过领取窗口不能在后台直接完成；店主转�
   assert.equal((await callAs('boss', 'transferOwner', { id: 'amy' })).ok, true);
   assert.equal(mock.__store().users.amy.owner, true); assert.equal(mock.__store().users.boss.owner, false);
 });
+
+test('已取消返库的订单收到晚到付款：库存够则重新占用入账，不够则自动原路退款', async () => {
+  for (const stock of [5, 0]) {
+    mock.__reset();
+    const s = mock.__store();
+    s.products = { p1: { _id: 'p1', name: '面包', onSale: true, skus: [{ id: 's1', name: '默认', price: 100, stock }] } };
+    s.orders = { z1: { _id: 'z1', orderNo: 'z1', openid: 'c', source: 'menu', mode: 'takeout', fulfillment: 'pickup', status: 'cancelled', stockReturned: true, currentPaymentId: 'z1', goodsAmount: 100, total: 100, items: [{ productId: 'p1', skuId: 's1', qty: 2 }] } };
+    s.payments = { z1: { _id: 'z1', paymentNo: 'z1', openid: 'c', amount: 100, method: 'wechat', status: 'cancelled', environment: 'live', purpose: 'order', orderId: 'z1', refundedAmount: 0, reservedRefundAmount: 0 } };
+    mock.__state.paidOrders.add('z1'); mock.__state.paidAmounts.set('z1', 100);
+    await withLivePay(async () => { await finance.verifyPayment('z1'); });
+    const o = mock.__store().orders.z1, prod = mock.__store().products.p1;
+    if (stock) { assert.equal(o.status, 'paid'); assert.equal(o.revivedAfterCancel, true); assert.ok(!o.paidAfterCancel); assert.equal(prod.skus[0].stock, 3); }
+    else { assert.equal(o.status, 'cancelled'); assert.equal(prod.skus[0].stock, 0); assert.ok(Object.values(mock.__store().refunds || {}).some((r) => r.purpose === 'late'), '晚到款自动退'); }
+  }
+});
+
+test('团购整单退款后参团人数减一，重复处理不重复减', async () => {
+  mock.__reset();
+  const s = mock.__store();
+  s.users = { boss: { _id: 'boss', role: 'admin', owner: true, createdAt: 1 } };
+  s.groups = { G: { _id: 'G', joined: 3, items: [{ productId: 'p', skuId: 's', stock: null, sold: 1 }] } };
+  s.orders = { j1: { _id: 'j1', orderNo: 'j1', openid: 'c', source: 'group', groupId: 'G', mode: 'takeout', fulfillment: 'express', status: 'paid', schemaVersion: 3, total: 300, goodsAmount: 300, paidAmount: 300, refundAmount: 0, shippingFee: 0, paymentIds: ['j1'], preparationStatus: 'queued', mock: true,
+    items: [{ lineId: 'p:s', productId: 'p', skuId: 's', qty: 1, price: 300, netAmount: 300 }] } };
+  s.payments = { j1: { _id: 'j1', paymentNo: 'j1', openid: 'c', amount: 300, method: 'wechat', status: 'paid', transactionId: 'MOCK', mock: true, purpose: 'order', orderId: 'j1', refundedAmount: 0, reservedRefundAmount: 0 } };
+  await finance.refundOrder('boss', { id: 'j1', requestId: 'all' });
+  const st = mock.__store();
+  assert.equal(st.orders.j1.status, 'refunded');
+  assert.equal(st.groups.G.joined, 2);
+  assert.equal(st.groups.G.items[0].sold, 0, '未制作的团购商品返团量');
+});

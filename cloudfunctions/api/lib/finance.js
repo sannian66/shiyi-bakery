@@ -119,13 +119,16 @@ async function ensureLegacyPayment(tx, order) {
   }
   return p;
 }
-async function paidOrderIn(tx, order, payment, levels) {
+async function paidOrderIn(tx, order, payment, levels, { revived = false } = {}) {
   const o = await read(tx, 'orders', order._id);
   if (!o || !['unpaid', 'cancelled'].includes(o.status)) return false;
   const data = { status: 'paid', paidAt: now(), transactionId: payment.transactionId || '', paymentMethod: payment.method,
     paidAmount: (o.paidAmount || 0) + payment.amount, refundAmount: o.refundAmount || 0,
     paymentIds: [...new Set([...(o.paymentIds || []), payment._id])], mock: !!payment.mock, preparationStatus: 'queued', verificationCode: crypto.randomBytes(8).toString('hex') };
-  if (o.status === 'cancelled') data.paidAfterCancel = true;
+  if (o.status === 'cancelled') {
+    if (revived) Object.assign(data, { revivedAfterCancel: true, stockReturned: false, cancelReason: '' }); // 已重新占用库存，按正常订单处理
+    else data.paidAfterCancel = true;
+  }
   const f = require('./orders').orderShape(o).fulfillment;
   if (f === 'dinein' || f === 'pickup') {
     const key = 'pickup-' + cnDate(); const c = await read(tx, 'counters', key); const seq = (c && c.seq || 0) + 1;
@@ -140,6 +143,25 @@ async function paidOrderIn(tx, order, payment, levels) {
     walletDelta: payment.method === 'balance' ? -payment.amount : 0, salesDelta: goodsNet, mock: !!payment.mock, note: '订单付款' });
   return true;
 }
+/** 已取消订单重新占用库存：先检查全部可用再扣，不足返回 false（不抛错，避免回滚付款记账） */
+async function reReserve(tx, o) {
+  const ordersLib = require('./orders'); const shape = ordersLib.orderShape(o);
+  const lines = o.items.map((l) => ({ ...l, qty: l.qty - (l.refundedQty || 0) })).filter((l) => l.qty > 0);
+  if (shape.source === 'group') {
+    const g = await read(tx, 'groups', o.groupId); if (!g) return false;
+    for (const l of lines) { const gi = (g.items || []).find((x) => x.productId === l.productId && x.skuId === l.skuId); if (!gi || gi.stock != null && gi.stock - (gi.sold || 0) < l.qty) return false; }
+  } else {
+    for (const l of lines) {
+      const prod = await read(tx, 'products', l.productId); const sku = prod && (prod.skus || []).find((x) => x.id === l.skuId);
+      if (!sku) return false;
+      const need = lines.filter((x) => x.productId === l.productId && x.skuId === l.skuId).reduce((n, x) => n + x.qty, 0);
+      if (sku.stock != null && sku.stock < need) return false;
+    }
+  }
+  await ordersLib.adjustStock(tx, o, lines, 'reserve');
+  if (shape.source === 'group') { const g = await read(tx, 'groups', o.groupId); await tx.collection('groups').doc(g._id).update({ data: { joined: (g.joined || 0) + 1 } }); }
+  return true;
+}
 async function markPaymentPaid(paymentNo, transactionId, verified) {
   const settings = await getSettings();
   const result = await txn(async (tx) => {
@@ -150,7 +172,10 @@ async function markPaymentPaid(paymentNo, transactionId, verified) {
     await tx.collection('payments').doc(paymentNo).update({ data }); Object.assign(p, data);
     if (p.purpose === 'order') {
       const o = await read(tx, 'orders', p.orderId);
-      if (o && (!o.currentPaymentId || o.currentPaymentId === p._id)) await paidOrderIn(tx, o, p, settings.memberLevels);
+      // 已取消并返库的订单收到晚到付款：库存够就重新占用后入账；不够则按晚到款原路退，避免超卖
+      const revived = o && o.status === 'cancelled' && o.stockReturned && (!o.currentPaymentId || o.currentPaymentId === p._id)
+        ? await reReserve(tx, o) : null;
+      if (o && (!o.currentPaymentId || o.currentPaymentId === p._id) && revived !== false) await paidOrderIn(tx, o, p, settings.memberLevels, { revived: revived === true });
       else {
         await tx.collection('payments').doc(p._id).update({ data: { automaticRefundRequired: true } });
         await ledger(tx, 'late-payment-' + p._id, { type: 'payment', openid: p.openid, orderId: p.orderId || '', paymentId: p._id, amount: p.amount, paymentMethod: p.method, cashDelta: transactionId === 'MOCK' ? 0 : p.amount, note: '已撤销付款晚到待退' });
@@ -472,6 +497,12 @@ async function finishRefund(refundId) {
         data.pendingRefundId = ''; data.financialLock = !!o.shippingRefundBatchId; data.version = (o.version || 0) + 1;
         if (items.every((l) => l.qty === (l.refundedQty || 0)) || r.unallocated && data.refundAmount >= (o.paidAmount || o.total)) {
           data.status = 'refunded'; data.finishedAt = now();
+          // 团购整单退款：参团人数同步减一（幂等标记，防止重复减）
+          if (require('./orders').orderShape(o).source === 'group' && !o.joinReleased) {
+            const g = await read(tx, 'groups', o.groupId);
+            if (g) await tx.collection('groups').doc(g._id).update({ data: { joined: Math.max(0, (g.joined || 0) - 1) } });
+            data.joinReleased = true;
+          }
         }
         if (r.items.length && !r.requiresReturn && !o.stockReturned && !o.paidAfterCancel) {
           if (await inventoryReturnAvailable(tx, o, r.items)) {
