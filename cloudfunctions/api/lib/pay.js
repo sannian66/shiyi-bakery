@@ -6,6 +6,8 @@ const nonce = () => crypto.randomBytes(16).toString('hex');
 const isMock = () => !shop.MCH_ID && !!shop.MOCK_PAY;
 const unavailable = () => !shop.MCH_ID && !shop.MOCK_PAY;
 const wxTime = (ts) => new Date(ts + 8 * 3600e3).toISOString().replace(/\D/g, '').slice(0, 14);
+const errCode = (r) => String(r && (r.errCode || r.err_code) || '').toUpperCase();
+const notExist = (r) => errCode(r) === 'ORDERNOTEXIST';
 const success = (r) => r && (r.returnCode || r.return_code) === 'SUCCESS' && (r.resultCode || r.result_code || 'SUCCESS') === 'SUCCESS';
 
 async function unifiedPayment(p, openid, ctx) {
@@ -24,6 +26,8 @@ async function unifiedOrder(o, openid, ctx) {
 }
 async function query(paymentNo) {
   const r = await cloud.cloudPay.queryOrder({ subMchId: shop.MCH_ID, outTradeNo: paymentNo, nonceStr: nonce() });
+  // 统一下单未成功（或网络中断前未到达微信）时，微信侧没有这笔单：视为未付款，允许正常关单取消、释放库存。
+  if (notExist(r)) return { paid: false, state: 'ORDERNOTEXIST', amount: null, paymentNo, openid: '', transactionId: '', raw: r };
   if ((r.returnCode || r.return_code) === 'FAIL' || (r.resultCode || r.result_code) === 'FAIL') bad('微信查单尚未成功，请稍后重试');
   const state = r.tradeState || r.trade_state;
   const rawAmount = r.totalFee === undefined ? r.total_fee : r.totalFee;
@@ -33,6 +37,7 @@ async function query(paymentNo) {
 }
 async function close(paymentNo) {
   const r = await cloud.cloudPay.closeOrder({ subMchId: shop.MCH_ID, outTradeNo: paymentNo, nonceStr: nonce() });
+  if (notExist(r)) return { closed: true, notExist: true };
   if ((r.returnCode || r.return_code) === 'FAIL' || (r.resultCode || r.result_code) === 'FAIL') {
     bad('微信付款单关闭失败，请稍后核对后再操作');
   }

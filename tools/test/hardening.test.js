@@ -29,3 +29,62 @@ test('超10天自动确认收货：有财务锁/改单/退款的已发货单不�
   assert.equal(s.a.autoCompleted, true);
   for (const id of ['b', 'c', 'd']) assert.equal(s[id].status, 'shipped', id);
 });
+
+const shop = require(path.join(API_DIR, 'shop.config.js'));
+async function withLivePay(fn) {
+  const prev = { MOCK_PAY: shop.MOCK_PAY, MCH_ID: shop.MCH_ID };
+  const cp = mock.cloudPay; const orig = { q: cp.queryOrder, c: cp.closeOrder };
+  shop.MOCK_PAY = false; shop.MCH_ID = 'M1';
+  try { return await fn(cp); } finally { Object.assign(shop, prev); cp.queryOrder = orig.q; cp.closeOrder = orig.c; }
+}
+
+test('微信侧订单不存在（统一下单未成功）时，超时单照常取消并释放库存', async () => {
+  mock.__reset();
+  const t = Date.now();
+  mock.__store().products = { p1: { _id: 'p1', name: '面包', onSale: true, skus: [{ id: 's1', name: '默认', price: 100, stock: 3 }] } };
+  mock.__store().orders = { o1: { _id: 'o1', orderNo: 'o1', openid: 'c', source: 'menu', mode: 'takeout', fulfillment: 'pickup', status: 'unpaid', expireAt: t - 1000, currentPaymentId: 'o1', items: [{ productId: 'p1', skuId: 's1', qty: 2 }] } };
+  mock.__store().payments = { o1: { _id: 'o1', paymentNo: 'o1', openid: 'c', amount: 200, method: 'wechat', status: 'unpaid', environment: 'live', purpose: 'order', orderId: 'o1' } };
+  await withLivePay(async (cp) => {
+    cp.queryOrder = async () => ({ returnCode: 'SUCCESS', resultCode: 'FAIL', errCode: 'ORDERNOTEXIST' });
+    cp.closeOrder = async () => ({ returnCode: 'SUCCESS', resultCode: 'FAIL', errCode: 'ORDERNOTEXIST' });
+    const r = await orders.expireJob();
+    assert.equal(r.cancelled, 1);
+  });
+  assert.equal(mock.__store().orders.o1.status, 'cancelled');
+  assert.equal(mock.__store().products.p1.skus[0].stock, 5);
+});
+
+test('模拟环境遗留的付款单切到正式收款后不去微信查单，直接取消', async () => {
+  mock.__reset();
+  const t = Date.now();
+  mock.__store().products = { p1: { _id: 'p1', name: '面包', onSale: true, skus: [{ id: 's1', name: '默认', price: 100, stock: 0 }] } };
+  mock.__store().orders = { o2: { _id: 'o2', orderNo: 'o2', openid: 'c', source: 'menu', mode: 'takeout', fulfillment: 'pickup', status: 'unpaid', expireAt: t - 1000, currentPaymentId: 'o2', items: [{ productId: 'p1', skuId: 's1', qty: 1 }] } };
+  mock.__store().payments = { o2: { _id: 'o2', paymentNo: 'o2', openid: 'c', amount: 100, method: 'wechat', status: 'unpaid', environment: 'mock', purpose: 'order', orderId: 'o2' } };
+  let queried = 0;
+  await withLivePay(async (cp) => {
+    cp.queryOrder = async () => { queried++; throw new Error('不应查单'); };
+    const r = await orders.expireJob();
+    assert.equal(r.cancelled, 1);
+  });
+  assert.equal(queried, 0);
+  assert.equal(mock.__store().products.p1.skus[0].stock, 1);
+});
+
+test('查单持续失败的超时单退避重试，不再每轮占满批次，多次失败标记人工核对', async () => {
+  mock.__reset();
+  const t = Date.now();
+  mock.__store().orders = { o3: { _id: 'o3', orderNo: 'o3', openid: 'c', source: 'menu', mode: 'takeout', fulfillment: 'pickup', status: 'unpaid', expireAt: t - 1000, currentPaymentId: 'o3', items: [] } };
+  await withLivePay(async (cp) => {
+    cp.queryOrder = async () => ({ returnCode: 'FAIL', returnMsg: 'SYSTEMERROR' });
+    const r1 = await orders.expireJob();
+    assert.equal(r1.expireFailed, 1);
+    const o = mock.__store().orders.o3;
+    assert.equal(o.expireFails, 1); assert.ok(o.expireRetryAt > Date.now());
+    const r2 = await orders.expireJob();
+    assert.equal(r2.expireFailed, 0, '退避期内不再重试');
+    o.expireRetryAt = 0; o.expireFails = 4;
+    await orders.expireJob();
+    assert.equal(mock.__store().orders.o3.needsReview, true);
+  });
+  assert.equal(mock.__store().orders.o3.status, 'unpaid');
+});

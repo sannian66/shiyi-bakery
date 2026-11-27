@@ -246,6 +246,12 @@ async function markPaid(orderNo, transactionId) {
   const p = await txn((tx) => require('./finance').ensureLegacyPayment(tx, o));
   return require('./finance').markPaymentPaid(o.currentPaymentId || p._id, transactionId || 'MOCK');
 }
+/** 只对真实微信付款单查单；模拟环境遗留的付款单不能去微信查。 */
+function needsWechatCheck(p) {
+  if (pay.isMock()) return false;
+  if (p && p.environment === 'mock') return false;
+  return !p || p.method === 'wechat';
+}
 const verifyAndMarkPaid = (id) => require('./finance').verifyPayment(id);
 const payOrder = (openid, params, ctx) => require('./finance').payOrder(openid, params, ctx);
 async function confirmPay(openid, { id }) {
@@ -258,7 +264,7 @@ async function cancelOrder(openid, { id }) {
   if (o.status !== 'unpaid') bad('已付款的订单请联系店家处理');
   const p = await getDoc('payments', o.currentPaymentId || o.orderNo);
   if (p && p.status === 'balance_reserved') { await require('./finance').markPaymentPaid(p._id, 'BALANCE'); bad('这单已经付款成功了'); }
-  if (!pay.isMock() && (!p || p.method === 'wechat')) {
+  if (needsWechatCheck(p)) {
     const q = await pay.query(o.currentPaymentId || o.orderNo);
     if (q.paid) { await verifyAndMarkPaid(o.currentPaymentId || o.orderNo); bad('这单已经付款成功了'); }
     await pay.close(o.currentPaymentId || o.orderNo);
@@ -293,18 +299,27 @@ async function quoteSend(openid, params) {
   return { mode: 'local', available: true, fee: q.fee, distanceM: q.distanceM, maxM: q.maxM, note: s.deliveryNote, originalFee: q.originalFee, waived: q.waived };
 }
 async function expireJob() {
-  const expired = await C('orders').where({ status: 'unpaid', expireAt: _.lt(now()) }).limit(100).get(); let cancelled = 0;
+  // 按超时先后处理，并跳过近期多次失败的单，避免少数异常单长期占满每批 100 条。
+  const t = now();
+  const expired = await C('orders').where(_.or([{ status: 'unpaid', expireAt: _.lt(t), expireRetryAt: _.exists(false) }, { status: 'unpaid', expireAt: _.lt(t), expireRetryAt: _.lt(t) }]))
+    .orderBy('expireAt', 'asc').limit(100).get(); let cancelled = 0, failed = 0;
   for (const o of expired.data) {
     try {
       const p = await getDoc('payments', o.currentPaymentId || o.orderNo);
       if (p && p.status === 'balance_reserved') { await require('./finance').markPaymentPaid(p._id, 'BALANCE'); continue; }
-      if (!pay.isMock() && (!p || p.method === 'wechat')) {
+      if (needsWechatCheck(p)) {
         const q = await pay.query(o.currentPaymentId || o.orderNo);
         if (q.paid) { await verifyAndMarkPaid(o.currentPaymentId || o.orderNo); continue; }
         await pay.close(o.currentPaymentId || o.orderNo);
       }
       if (await cancelUnpaid(o._id, 'timeout', o.currentPaymentId || o.orderNo)) cancelled++;
-    } catch (e) { /* 保留原库存占用，等待下一次查单。 */ }
+    } catch (e) {
+      // 保留原库存占用，退避后再查；连续失败多次的单标记人工核对，在后台可见。
+      failed++;
+      const fails = (o.expireFails || 0) + 1;
+      try { await C('orders').doc(o._id).update({ data: { expireFails: fails, expireRetryAt: now() + Math.min(60, 2 ** fails) * 60e3, expireError: String(e && e.message || e).slice(0, 200), needsReview: fails >= 5 } }); }
+      catch (_) { /* 下一轮再试 */ }
+    }
   }
   const shipped = await C('orders').where({ status: 'shipped', shippedAt: _.lt(now() - 10 * 24 * 3600e3) }).limit(100).get(); let autoCompleted = 0;
   for (const o of shipped.data) {
@@ -318,7 +333,7 @@ async function expireJob() {
       if (done) autoCompleted++;
     } catch (e) { console.error('autoComplete', o._id, e.message); }
   }
-  return { cancelled, autoCompleted };
+  return { cancelled, autoCompleted, expireFailed: failed };
 }
 module.exports = { PAID_STATES, LABELS, orderShape, selectionOf, cleanAddress, normalizeItems, pricingPolicy, bill,
   snapshotLines, groupIn, adjustStock, createOrder, checkoutQuote, quoteSend, cancelUnpaid, releaseStock, markPaid,
