@@ -771,6 +771,9 @@ function cnDayTime(ts) {
 }
 /** 手工出餐/取走的领取窗口，与扫码核销一致。 */
 async function assertServeWindow(tx, o) {
+  // 评审6-订单 P1-1：领取窗口只约束“到店核销”这一刻。已在窗口内核销（verifyOrder 已查过窗口）的团购堂食，
+  // 制作完成时窗口已过也要能出餐/完成，否则订单既不能出餐、又因已核销不能延长，永远停在进行中。
+  if (o.verificationAt) return;
   // 评审5-订单 P3-2：领取开始前与扫码核销一样拒绝（旧单没有快照时看团上的时间）。
   const g = !int(o.pickupStartAt) && o.groupId ? await txGet(tx, 'groups', o.groupId) : null;
   const startAt = int(o.pickupStartAt || (g && g.pickupStartAt));
