@@ -348,7 +348,8 @@ async function serveOrder({ id }, operator) {
     original = o;
     await tx.collection('orders').doc(id).update({ data: { status: 'completed', finishedAt: now(),
       preparationStatus: 'ready', readyAt: o.readyAt || now(), verificationAt: o.verificationAt || now(), verificationBy: o.verificationBy || operator || '' } });
-    if (o.verificationCode && !o.verificationAt) await tx.collection('verifications').doc(o.verificationCode).set({ data: {
+    // 与扫码核销一致：核销记录按订单号存，一单一条
+    if (o.verificationCode && !o.verificationAt) await tx.collection('verifications').doc(String(o._id || id)).set({ data: {
       orderId: id, code: o.verificationCode, verifiedAt: now(), verifiedBy: operator || '', fulfillment: fulfillmentOf(o) } });
   });
   return { ok: true, notified: fulfillmentOf(original) === 'dinein' ? await notify.send('ready', original) : false };
