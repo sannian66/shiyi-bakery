@@ -39,14 +39,12 @@ Page({
       const products = new Map();
       g.items.forEach((i) => {
         if (!products.has(i.productId)) products.set(i.productId, { _id: i.productId, name: i.name, skus: [] });
-        products
-          .get(i.productId)
-          .skus.push({
-            id: i.skuId,
-            name: i.skuName,
-            price: i.price,
-            stock: i.stock == null ? null : Math.max(0, i.stock - i.sold),
-          });
+        products.get(i.productId).skus.push({
+          id: i.skuId,
+          name: i.skuName,
+          price: i.price,
+          stock: i.stock == null ? null : Math.max(0, i.stock - i.sold),
+        });
       });
       cart.sync(this.scope, Array.from(products.values()));
       const cats = new Map();

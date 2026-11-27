@@ -84,15 +84,13 @@ Page({
     const rows = (this.rawRows || []).filter((r) => this.data.includeMock || !r.mock);
     this.setData({ topups: (this.rawTopups || []).filter((t) => this.data.includeMock || !t.mock) });
     this.setData({
-      rows: rows
-        .slice(0, this.data.shown)
-        .map((r) => ({
-          ...r,
-          label: ledgerLabel(r.type),
-          timeText: time(r.createdAt, true),
-          channelText: r.paymentMethod === 'balance' ? '余额' : r.paymentMethod === 'wechat' ? '微信' : '',
-          walletText: (r.walletDelta > 0 ? '+' : '') + money(r.walletDelta || r.balanceDelta || 0),
-        })),
+      rows: rows.slice(0, this.data.shown).map((r) => ({
+        ...r,
+        label: ledgerLabel(r.type),
+        timeText: time(r.createdAt, true),
+        channelText: r.paymentMethod === 'balance' ? '余额' : r.paymentMethod === 'wechat' ? '微信' : '',
+        walletText: (r.walletDelta > 0 ? '+' : '') + money(r.walletDelta || r.balanceDelta || 0),
+      })),
       summary: rows.reduce(
         (s, r) => ({
           cash: s.cash + (r.cashDelta || 0),
