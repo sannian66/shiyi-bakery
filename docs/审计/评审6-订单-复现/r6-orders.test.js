@@ -315,3 +315,56 @@ test('P2-2 达达未在白名单的其它状态码（如 6、42）同样在查�
     }
   }
 });
+
+// ---------- P2-3 快递100物流订阅一次失败就永不重试 ----------
+test('P2-3 取号打印成功但物流订阅遇到一次网络错误：之后 worker 不再重试订阅，退签/拒签收不到，10 天后照常自动确认收货', async () => {
+  E.shop.MCH_ID = '1900000000';
+  E.shop.MOCK_PAY = false;
+  await E.put('users', 'staff', { role: 'admin', createdAt: 2 });
+  const cfg = { ...E.integ(), kuaidi100: { ...E.integ().kuaidi100, trackingEnabled: true } };
+  await E.put('settings', 'integrations', cfg);
+  await E.put('settings', 'iv1', cfg);
+  await liveExpressOrder('x1', 'u1');
+  await E.put('orders', 'x1', { ...(await E.read('orders', 'x1')), readyAt: E.env.clock });
+  let subscribeCalls = 0;
+  Object.assign(kuaidi, {
+    create: async () => ({ waybill: 'SF1', taskId: 'T1', labelUrl: '', carrierOrderId: '' }),
+    print: async () => ({ accepted: true }),
+    subscribe: async () => {
+      subscribeCalls++;
+      throw new Error('物流订阅：网络超时');
+    },
+  });
+  try {
+    const b = await fulfillment.createShipmentBatch('staff', {
+      orderIds: ['x1'],
+      carrier: 'shunfeng',
+      requestId: 'b3',
+      kind: 'express',
+    });
+    await fulfillment.runShipmentBatch('staff', { id: b._id });
+    const sid = b.shipmentIds[0];
+    let s = await E.read('shipments', sid);
+    assert.equal(subscribeCalls, 1);
+    assert.match(s.monitoringError, /网络超时/);
+    assert.ok(!s.subscribedAt);
+    // 之后很多轮 worker：运单已离开工作队列，订阅不再重试
+    for (let i = 0; i < 10; i++) {
+      E.env.clock += 10 * 60e3;
+      await fulfillment.maintenance({});
+    }
+    assert.equal(subscribeCalls, 1);
+    // 店员按提示点“已交给快递”，之后包裹被拒签退回——没有订阅就没有回调，系统毫不知情
+    await fulfillment.markShipmentHandover('staff', { id: sid });
+    s = await E.read('shipments', sid);
+    assert.equal(s.state, 'in_transit');
+    E.env.clock += 11 * 24 * H;
+    await orders.expireJob({});
+    const o = await E.read('orders', 'x1');
+    assert.equal(o.status, 'completed');
+    assert.equal(o.autoCompleted, true);
+    assert.equal((await admin.dashboard('boss')).transportException, 0);
+  } finally {
+    Object.assign(kuaidi, realKuaidi);
+  }
+});
