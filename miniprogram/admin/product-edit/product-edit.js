@@ -1,12 +1,12 @@
 const api = require('../../utils/api');
 const { chooseImages, uploadImages, uploadFailed } = require('../../utils/upload');
-const { requestId, parseYuan, yuanInput, back } = require('../../utils/util');
+const { requestId, parseYuan, parseCount, yuanInput, back } = require('../../utils/util');
 
 const yuan = yuanInput; // 金额格式统一：分 ↔ 元 走 util
 const fen = (y) => parseYuan(y);
 const newSku = (name = '默认') => ({ id: '', name, price: '', stock: '', dailyStock: '' });
-/** 输入框里的数量：留空 = null（不限 / 不补货） */
-const qty = (v) => (v === '' || v == null ? null : Math.max(0, parseInt(v, 10) || 0));
+/** 输入框里的数量：留空 = null（不限 / 不补货）；格式在 formProblem 里先校验（评审6-UI P3-4） */
+const qty = parseCount;
 
 /** 保存前的表单检查，返回要提示的文字；空串表示可以保存（从 save 拆出，降低复杂度） */
 function formProblem({ p, skus, multi, uploading, loaded, loadError }) {
@@ -19,6 +19,8 @@ function formProblem({ p, skus, multi, uploading, loaded, loadError }) {
     if (multi && !s.name.trim()) return '规格名不能为空';
     if (!(parseYuan(s.price) > 0))
       return String(s.price || '').trim() ? `${who}价格格式不对，最多两位小数` : `请填写${who}价格`;
+    if (Number.isNaN(parseCount(s.stock))) return `${who}今日库存请填整数，留空为不限`;
+    if (Number.isNaN(parseCount(s.dailyStock))) return `${who}每日数量请填整数，留空为不补`;
   }
   return '';
 }

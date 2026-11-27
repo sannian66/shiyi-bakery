@@ -537,3 +537,93 @@ test('P3-3 “我的”与测试模式横幅：登录重试成功后显示店员
   mine.onUnload();
   assert.equal(login.listeners.length, 0);
 });
+
+// ───────────── P3-4 ─────────────
+async function quickStock(input) {
+  const h = harness();
+  h.wx.showModal = (r) => r.success && r.success({ confirm: true, content: input });
+  h.api(async (action) =>
+    action === 'products'
+      ? {
+          categories: [],
+          products: [{ _id: 'p', name: '吐司', skus: [{ id: 's', name: '默认', price: 1000, stock: 5 }] }],
+        }
+      : {},
+  );
+  const p = h.page('admin/products/products');
+  await p.load();
+  await p.quickStock(ev({ id: 'p' }));
+  return { h, call: h.calls.find((c) => c.action === 'adjustProductStock') };
+}
+
+for (const input of ['12个', '3.5', '1O', '-2', '1e3', '0x10', '１２', '1234567890'])
+  test(`P3-4 快速改库存输入“${input}”：提示填整数，不提交`, async () => {
+    const { h, call } = await quickStock(input);
+    assert.equal(call, undefined, '格式不对不提交');
+    assert.ok(
+      h.toasts().some((t) => /请填整数/.test(t)),
+      h.toasts().join(' | '),
+    );
+  });
+
+test('P3-4 快速改库存：首尾空格的整数照常保存，留空为不限量', async () => {
+  assert.equal((await quickStock(' 12 ')).call.params.stock, 12);
+  assert.equal((await quickStock('0')).call.params.stock, 0);
+  assert.equal((await quickStock('  ')).call.params.stock, null);
+});
+
+test('P3-4 商品编辑：今日库存/每日数量不是整数时提示、不保存；整数照常保存', async () => {
+  const run = async (stock, dailyStock) => {
+    const h = harness();
+    h.api(async () => ({}));
+    const p = h.page('admin/product-edit/product-edit');
+    p.setData({
+      loaded: true,
+      loadError: '',
+      p: { name: '卷', dinein: true, images: [] },
+      skus: [{ id: '', name: '默认', price: '12', stock, dailyStock }],
+      multi: false,
+      categories: [],
+      catIndex: -1,
+    });
+    await p.save();
+    return { toasts: h.toasts(), call: h.calls.find((c) => c.action === 'saveProduct') };
+  };
+  let r = await run('12个', '');
+  assert.equal(r.call, undefined);
+  assert.ok(r.toasts.some((t) => /今日库存请填整数/.test(t)));
+  r = await run('', '3.5');
+  assert.equal(r.call, undefined);
+  assert.ok(r.toasts.some((t) => /每日数量请填整数/.test(t)));
+  r = await run(' 8 ', 20);
+  assert.ok(r.call);
+  assert.equal(r.call.params.product.skus[0].stock, 8);
+  assert.equal(r.call.params.product.skus[0].dailyStock, 20);
+  r = await run('', '');
+  assert.equal(r.call.params.product.skus[0].stock, null);
+});
+
+test('P3-4 团购编辑：限量不是整数时提示、不开团；整数照常提交', async () => {
+  const run = async (stock) => {
+    const h = harness();
+    h.api(async () => ({}));
+    const g = h.page('admin/group-edit/group-edit');
+    g.setData({
+      g: { title: '团', description: '', allowedFulfillments: ['express'], defaultCarrier: '' },
+      items: [{ productId: 'p', skuId: 's', name: '可颂', price: '9.9', stock }],
+      startDate: '2026-11-26',
+      startTime: '08:00',
+      endDate: '2026-11-27',
+      endTime: '08:00',
+      blocks: [],
+      loaded: true,
+    });
+    await g.save();
+    return { toasts: h.toasts(), call: h.calls.find((c) => c.action === 'saveGroup') };
+  };
+  const bad = await run('20份');
+  assert.equal(bad.call, undefined);
+  assert.ok(bad.toasts.some((t) => /「可颂」限量请填整数/.test(t)));
+  assert.equal((await run('20')).call.params.group.items[0].stock, 20);
+  assert.equal((await run('')).call.params.group.items[0].stock, null);
+});

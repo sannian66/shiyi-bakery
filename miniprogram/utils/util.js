@@ -43,6 +43,15 @@ function parseYuan(input, { allowNegative = false } = {}) {
   const fen = Number(int) * 100 + Number((dec + '00').slice(0, 2));
   return neg ? -fen : fen;
 }
+/**
+ * 店员输入的数量（库存、每日数量、团购限量）：留空返回 null（不限 / 不补）；只接受非负整数，可带首尾空格，
+ * 其余（「12个」「3.5」「1O」、负数、超过9位）返回 NaN 让调用方提示，不再像 parseInt 那样悄悄截断（评审6-UI P3-4）。
+ */
+function parseCount(input) {
+  const s = String(input == null ? '' : input).trim();
+  if (s === '') return null;
+  return /^\d{1,9}$/.test(s) ? Number(s) : NaN;
+}
 /** 分 → 输入框里的“元”字符串；空值留空 */
 function yuanInput(fen) {
   return fen == null || fen === '' ? '' : money(fen);
@@ -301,6 +310,7 @@ module.exports = {
   yuan,
   signedYuan,
   parseYuan,
+  parseCount,
   yuanInput,
   time,
   countdown,

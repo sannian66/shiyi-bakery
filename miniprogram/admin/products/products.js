@@ -1,5 +1,5 @@
 const api = require('../../utils/api');
-const { navigate } = require('../../utils/util');
+const { navigate, parseCount } = require('../../utils/util');
 /** 弹输入框/确认框的操作防连点：快速双击只弹一个框（UI5 自查） */
 const once = (fn) =>
   async function (...args) {
@@ -89,9 +89,8 @@ Page({
       content: p.skus[0].stock == null ? '' : String(p.skus[0].stock),
     });
     if (!r.confirm) return;
-    const v = r.content.trim();
-    const stock = v === '' ? null : parseInt(v, 10);
-    if (v !== '' && !(stock >= 0)) return wx.showToast({ title: '请输入数字', icon: 'none' });
+    const stock = parseCount(r.content);
+    if (Number.isNaN(stock)) return wx.showToast({ title: '库存请填整数，留空为不限量', icon: 'none' });
     // 改库存走独立接口（O1/F8）：带上打开弹窗时看到的库存作 expectedStock，期间有人下单/补货则提示刷新，不覆盖别人的变动
     const sku = p.skus[0];
     try {

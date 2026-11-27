@@ -1,5 +1,5 @@
 const api = require('../../utils/api');
-const { cnDate, cnHM, cnTs, requestId, parseYuan, yuanInput, back } = require('../../utils/util');
+const { cnDate, cnHM, cnTs, requestId, parseYuan, parseCount, yuanInput, back } = require('../../utils/util');
 const { chooseImages, uploadImages, uploadFailed } = require('../../utils/upload');
 
 // 开团、截团、取货、交寄时间一律按北京时间（F14），不随店员手机时区
@@ -294,6 +294,8 @@ const page = {
             : `「${it.name}」请填团购价`,
           icon: 'none',
         });
+    const badStock = items.find((it) => Number.isNaN(parseCount(it.stock)));
+    if (badStock) return wx.showToast({ title: `「${badStock.name}」限量请填整数，留空为不限`, icon: 'none' });
     const group = {
       _id: id || undefined,
       title: g.title,
@@ -313,7 +315,7 @@ const page = {
         productId: it.productId,
         skuId: it.skuId,
         price: Math.round(parseFloat(it.price) * 100) /* 上面已用 parseYuan 校验过格式 */,
-        stock: it.stock === '' ? null : parseInt(it.stock, 10) || 0,
+        stock: parseCount(it.stock) /* 上面已校验为整数或留空 */,
       })),
     };
     // 截团/重开只走列表上的开关（closeGroup）；编辑已有团不带 closed，后端沿用当前值，不会把已截团的团重新打开（P3-7）。
