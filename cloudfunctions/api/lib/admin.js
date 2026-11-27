@@ -185,7 +185,7 @@ const TIMER_STALE_MIN = 30; // 定时任务每 2 分钟跑一次；这么久没�
 async function dashboard() {
   const start = cnDayStart();
   const countOf = (coll, where) => C(coll).where(where).count().then((r) => r.total).catch(() => 0);
-  const [todayOrders, pending, unpaid, code, beat, testCount, reviewOrders, manualRefunds, payAlerts] = await Promise.all([
+  const [todayOrders, pending, unpaid, code, beat, testCount, reviewOrders, manualRefunds, payAlerts, shipAlerts] = await Promise.all([
     getAll(C('orders').where({ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']), mock: _.neq(true), transactionId: _.neq('MOCK') }), Infinity),
     getAll(C('orders').where({ status: 'paid', archived: _.neq(true) }), 5000),
     C('orders').where({ status: 'unpaid' }).count(),
@@ -195,6 +195,7 @@ async function dashboard() {
     countOf('orders', { status: 'unpaid', needsReview: true }),
     C('refunds').where(_.or([{ status: 'processing', needsManual: true }, { status: 'processing', failCount: _.gte(8) }])).count().then((r) => r.total).catch(() => 0),
     countOf('payment_alerts', { resolved: false }),
+    countOf('shipments', { state: _.in(['failed', 'exception', 'print_failed']) }),
   ]);
   const income = todayOrders.reduce((s, o) => s + netReceived(o), 0);
   const activePending = pay.isMock() ? pending : pending.filter((o) => !o.mock && o.transactionId !== 'MOCK');
@@ -210,6 +211,8 @@ async function dashboard() {
     weakInviteCode: isWeakCode(code),
     // 需要人工核对的资金异常：查单多次失败的超时单、微信退款异常、付款回调核对不一致
     financeAlerts: reviewOrders + manualRefunds + payAlerts,
+    // 发单失败、平台异常或打印失败的运单，需店员在发货管理中处理
+    shipmentAlerts: shipAlerts,
     // 「超时未付款自动取消」「每天自动补货」都靠定时任务；它没在跑时在首页提醒店主
     timerOk: !!beat && beat.at > now() - TIMER_STALE_MIN * 60e3,
   };

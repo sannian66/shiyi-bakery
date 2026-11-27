@@ -391,8 +391,12 @@ async function processShipment(id) {
     return true;
   } catch (e) {
     const current = await getDoc('shipments', id), duringPrint = current && current.phase === 'printing';
-    const state = e.manual ? 'exception' : duringPrint ? e.uncertain ? 'printing' : 'print_failed' : current && current.submittedAt ? 'reconcile' : 'failed';
-    await patchShipment(id, { state, error: str(e.message, 200), nextCheckAt: state === 'reconcile' ? now() + 60000 : 0, leaseUntil: 0, leaseToken: '' }, lease); return true;
+    // 平台明确拒绝（有错误码且非“结果不确定”）：不再每分钟自动重试，转失败由店员核对信息后重试
+    const definite = e.providerCode !== undefined && !e.uncertain;
+    const state = e.manual ? 'exception' : duringPrint ? e.uncertain ? 'printing' : 'print_failed' : current && current.submittedAt && !definite ? 'reconcile' : 'failed';
+    // 跑腿平台明确未受理：重试时重新下单而不是无限查单
+    const extra = definite && current && current.phase === 'courier_submit' ? { submittedAt: 0, phase: '' } : {};
+    await patchShipment(id, { state, error: str(e.message, 200), nextCheckAt: state === 'reconcile' ? now() + 60000 : 0, leaseUntil: 0, leaseToken: '', ...extra }, lease); return true;
   }
 }
 async function runShipmentBatch(openid, { id }) {

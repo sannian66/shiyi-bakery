@@ -187,6 +187,30 @@ test('快递未知结果保持同业务号复取，超过48小时禁止重新取
   assert.equal(calls.create.length, 2); assert.equal((await read('shipments', b.shipments[0]._id)).state, 'exception');
 });
 
+test('快递平台明确拒绝（如地址错误）转失败不再每分钟重试，店员重试后才再取号', async () => {
+  await seedOrder('bad-express'); const b = await batch(['bad-express']);
+  kuaidi.create = async (c, s) => { calls.create.push({ c, s }); throw Object.assign(new Error('快递100：收件地址不正确'), { providerCode: 30002, uncertain: false }); };
+  await fulfillment.runShipmentBatch('owner', { id: b._id });
+  assert.equal((await read('shipments', b.shipments[0]._id)).state, 'failed');
+  for (let i = 0; i < 5; i++) { clock += 60001; await fulfillment.maintenance(); }
+  assert.equal(calls.create.length, 1, '明确失败后不自动重试');
+  await fulfillment.retryShipmentBatch('owner', { id: b._id });
+  assert.equal(calls.create.length, 2, '店员确认后重试一次');
+});
+
+test('跑腿平台明确未受理：转失败，店员重试时重新下单而非无限查单', async () => {
+  await seedOrder('bad-courier', { fulfillment: 'courier', readyAt: clock - 1000 }); const b = await batch(['bad-courier'], { kind: 'courier' });
+  let fail = true;
+  dada.create = async (c, s) => { calls.courierCreate.push({ c, s }); if (fail) throw Object.assign(new Error('京东秒送：地址超出范围'), { providerCode: 2005, uncertain: false }); return { accepted: true }; };
+  await fulfillment.runShipmentBatch('owner', { id: b._id });
+  const s1 = await read('shipments', b.shipments[0]._id);
+  assert.equal(s1.state, 'failed'); assert.equal(s1.submittedAt, 0);
+  fail = false;
+  await fulfillment.retryShipmentBatch('owner', { id: b._id });
+  assert.equal(calls.courierCreate.length, 2);
+  assert.equal((await read('shipments', b.shipments[0]._id)).state, 'courier_waiting');
+});
+
 test('平台响应丢失的跑腿任务只认证查单，未找到时不再下单', async () => {
   await seedOrder('unknown-courier', { fulfillment: 'courier', readyAt: clock - 1000 }); const b = await batch(['unknown-courier'], { kind: 'courier' });
   dada.create = async (c, s) => { calls.courierCreate.push({ c, s }); throw Object.assign(new Error('响应丢失'), { uncertain: true }); };
