@@ -409,9 +409,17 @@ function assertSameRequest(existing, signature, legacy, params) {
   const legacyOk = existing.requestSignature === legacy;
   if (legacyOk && (existing.pickupTime || '') === p.pickupTime && (existing.pickupPhone || '') === p.pickupPhone)
     return;
-  if (legacyOk || signatureCore(existing.requestSignature) === legacy)
-    bad('这次提交的自取时间或电话与刚才已提交的订单不一致，请回到订单页查看原单，或刷新后重新下单', 'REQUEST_CHANGED');
-  bad('同一次下单请求内容不一致', 'REQUEST_CHANGED');
+  // 评审6-UI P2-1：带回原单号与状态（只给下单人本人），结算页据此提供“查看原单 / 按当前内容重新下单”。
+  const pickupOnly = legacyOk || signatureCore(existing.requestSignature) === legacy;
+  throw Object.assign(
+    new BizError(
+      pickupOnly
+        ? '这次提交的自取时间或电话与刚才已提交的订单不一致，请回到订单页查看原单，或刷新后重新下单'
+        : '同一次下单请求内容不一致',
+      'REQUEST_CHANGED',
+    ),
+    { data: { orderId: existing._id || existing.orderNo, status: existing.status } },
+  );
 }
 async function createOrder(openid, params) {
   const selection = selectionOf(params),

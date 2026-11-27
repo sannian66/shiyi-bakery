@@ -9,6 +9,7 @@ const { pickupOptions } = require('../../utils/shop-status');
 const LABELS = { dinein: '堂食', pickup: '到店自取', courier: '跑腿配送', express: '快递邮寄' };
 const requestId = () => 'order-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 const QUOTE_CHANGED = 'QUOTE_CHANGED';
+const REQUEST_CHANGED = 'REQUEST_CHANGED';
 const cartSig = (ls) => ls.map((l) => l.productId + '|' + l.skuId + '|' + l.qty).join(',');
 /** QUOTE_CHANGED 错误里取新报价：约定 e.data.quote，兼容直接放在 e.data */
 const changedQuoteOf = (e) => {
@@ -186,7 +187,6 @@ Page({
       this.setData({ lines: [], goods: 0, quote: null, quoteReady: false, quoting: false });
       return false;
     }
-    this.token = requestId(); // 明细变了是新的下单内容
     this.setData({ lines: sum.lines.map((l) => ({ ...l })), goods: sum.total });
     return true;
   },
@@ -395,17 +395,14 @@ Page({
   onPickupTime(e) {
     const o = this.data.pickupOptions[Number(e.detail.value)];
     if (!o) return;
-    if (o.hm !== this.data.pickupTime) this.token = requestId(); // 评审5-订单 P3-8：自取时间变了是新的下单内容
     this.setData({ pickupTime: o.hm, pickupLabel: o.label, pickupIndex: Number(e.detail.value) });
     this.refreshQuote();
   },
   clearPickupTime() {
-    if (this.data.pickupTime) this.token = requestId();
     this.setData({ pickupTime: '', pickupLabel: '' });
     this.refreshQuote();
   },
   onPickupPhone(e) {
-    if (e.detail.value !== this.data.pickupPhone) this.token = requestId(); // 自取电话同理
     this.setData({ pickupPhone: e.detail.value });
   },
   onRemark(e) {
@@ -518,13 +515,23 @@ Page({
    */
   async placeOrder(attempt = 0) {
     const quote = this.data.quote || {};
+    const body = this.payload();
+    this.tokenFor(JSON.stringify(body));
     try {
-      return await api.call(
+      const order = await api.call(
         'createOrder',
-        { ...this.payload(), requestId: this.token, quoteToken: quote.quoteToken || '' },
-        { loading: '下单中', quietCodes: [QUOTE_CHANGED] },
+        { ...body, requestId: this.token, quoteToken: quote.quoteToken || '' },
+        { loading: '下单中', quietCodes: [QUOTE_CHANGED, REQUEST_CHANGED] },
       );
+      this.unsettled = false;
+      return order;
     } catch (e) {
+      // 没收到服务端答复（超时/断网）：这次可能已经建单，先留着请求号，下次提交仍用它去问服务端（评审6-UI P2-1）
+      if (!e.code) {
+        if (!this.unsettled) this.unsettledItems = JSON.stringify(body.items);
+        this.unsettled = true;
+      } else if (api.isCode(e, REQUEST_CHANGED)) return this.requestChanged(e, body);
+      else this.unsettled = false;
       if (!api.isCode(e, QUOTE_CHANGED)) throw e;
       const prev = quote.total;
       const next = changedQuoteOf(e);
@@ -549,6 +556,46 @@ Page({
       if (!silent && !(await this.confirmAmount(prev, next.total))) return null;
       return this.placeOrder(attempt + 1);
     }
+  },
+  /**
+   * 评审6-UI P2-1：请求号跟着提交内容走。payload 里任何字段（托盘、取货方式、地址/门牌/定位、自取时间/电话、桌码、备注）
+   * 与上次提交不同就换新号；但上一次提交没收到答复（可能已建单）时保留原号，让服务端认出那张单并返回 REQUEST_CHANGED，
+   * 不在顾客不知情时再建一张占库存的未付款单。
+   */
+  tokenFor(sig) {
+    if (this.tokenSig != null && this.tokenSig !== sig && !this.unsettled) this.token = requestId();
+    this.tokenSig = sig;
+  },
+  /**
+   * 同一请求号已经建过单、但这次内容不同（上次回包丢失后改了备注/地址/方式）：说明刚才其实下单成功了，
+   * 让顾客选“查看原单”（去订单页付款）或“按当前内容重新下单”（换新号重提，原单未付款会自动取消）。
+   */
+  async requestChanged(e, body) {
+    const d = (e && e.data) || {};
+    const orderId = d.orderId || '';
+    const choice = await new Promise((resolve) =>
+      wx.showModal({
+        title: '刚才那次已经下单',
+        content:
+          '网络刚才没回话，其实那次已经下单成功，但它不含你刚改的内容。可以先看原单；或按现在的内容重新下单，原单不付款会自动取消。',
+        confirmText: '查看原单',
+        cancelText: '重新下单',
+        success: (r) => resolve(r.confirm ? 'view' : r.cancel ? 'again' : ''),
+        fail: () => resolve(''),
+      }),
+    );
+    if (choice === 'view') {
+      // 原单就是按这份托盘建的：清掉托盘，免得回来又下一张一样的
+      if (this.unsettledItems === JSON.stringify(body.items)) cart.clear(this.scope);
+      if (orderId) wx.redirectTo({ url: '/pages/order/order?id=' + orderId });
+      else wx.switchTab({ url: '/pages/orders/orders' });
+      return null;
+    }
+    if (choice !== 'again') return null;
+    this.unsettled = false;
+    this.token = requestId();
+    this.tokenSig = JSON.stringify(this.payload());
+    return this.placeOrder();
   },
   /** 报价未就绪时点付款：说清缺什么，并滚到第一个缺项（RU7） */
   explainNotReady() {
