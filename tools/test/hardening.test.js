@@ -149,3 +149,19 @@ test('微信退款异常CHANGE：不再同号反复重发，转人工；店主�
   assert.equal(s.orders.o9.financialLock, false);
   assert.equal(s.orders.o9.status, 'refunded');
 });
+
+test('临近超时再点付款：微信侧已付款则入账而不是取消返库', async () => {
+  mock.__reset();
+  const t = Date.now();
+  const s = mock.__store();
+  s.products = { p1: { _id: 'p1', name: '面包', onSale: true, skus: [{ id: 's1', name: '默认', price: 100, stock: 0 }] } };
+  s.orders = { o5: { _id: 'o5', orderNo: 'o5', openid: 'c', source: 'menu', mode: 'takeout', fulfillment: 'pickup', status: 'unpaid', expireAt: t + 3000, currentPaymentId: 'o5', goodsAmount: 100, total: 100, items: [{ productId: 'p1', skuId: 's1', qty: 1 }] } };
+  s.payments = { o5: { _id: 'o5', paymentNo: 'o5', openid: 'c', amount: 100, method: 'wechat', status: 'unpaid', environment: 'live', purpose: 'order', orderId: 'o5', expireAt: t + 3000 } };
+  mock.__state.paidOrders.add('o5'); mock.__state.paidAmounts.set('o5', 100);
+  await withLivePay(async () => {
+    const r = await finance.payOrder('c', { id: 'o5' });
+    assert.equal(r.paid, true);
+  });
+  assert.equal(s.orders.o5.status, 'paid');
+  assert.equal(s.products.p1.skus[0].stock, 0, '未返库，不会超卖');
+});

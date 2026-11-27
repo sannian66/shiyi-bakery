@@ -298,6 +298,18 @@ async function quoteSend(openid, params) {
     maxM: s.deliveryMaxM, note: '跑腿范围外请到店自取；邮寄仅用于团购' };
   return { mode: 'local', available: true, fee: q.fee, distanceM: q.distanceM, maxM: q.maxM, note: s.deliveryNote, originalFee: q.originalFee, waived: q.waived };
 }
+/** 超时处理单张未付款订单：先确认微信侧是否已付（已付则入账），未付则关单后再取消返库。 */
+async function expireOrder(o) {
+  const paymentId = o.currentPaymentId || o.orderNo;
+  const p = await getDoc('payments', paymentId);
+  if (p && p.status === 'balance_reserved') { await require('./finance').markPaymentPaid(p._id, 'BALANCE'); return 'paid'; }
+  if (needsWechatCheck(p)) {
+    const q = await pay.query(paymentId);
+    if (q.paid) { await verifyAndMarkPaid(paymentId); return 'paid'; }
+    await pay.close(paymentId);
+  }
+  return await cancelUnpaid(o._id, 'timeout', paymentId) ? 'cancelled' : 'unchanged';
+}
 async function expireJob() {
   // 按超时先后处理，并跳过近期多次失败的单，避免少数异常单长期占满每批 100 条。
   const t = now();
@@ -305,14 +317,7 @@ async function expireJob() {
     .orderBy('expireAt', 'asc').limit(100).get(); let cancelled = 0, failed = 0;
   for (const o of expired.data) {
     try {
-      const p = await getDoc('payments', o.currentPaymentId || o.orderNo);
-      if (p && p.status === 'balance_reserved') { await require('./finance').markPaymentPaid(p._id, 'BALANCE'); continue; }
-      if (needsWechatCheck(p)) {
-        const q = await pay.query(o.currentPaymentId || o.orderNo);
-        if (q.paid) { await verifyAndMarkPaid(o.currentPaymentId || o.orderNo); continue; }
-        await pay.close(o.currentPaymentId || o.orderNo);
-      }
-      if (await cancelUnpaid(o._id, 'timeout', o.currentPaymentId || o.orderNo)) cancelled++;
+      if (await expireOrder(o) === 'cancelled') cancelled++;
     } catch (e) {
       // 保留原库存占用，退避后再查；连续失败多次的单标记人工核对，在后台可见。
       failed++;
@@ -338,4 +343,4 @@ async function expireJob() {
 module.exports = { PAID_STATES, LABELS, orderShape, selectionOf, cleanAddress, normalizeItems, pricingPolicy, bill,
   snapshotLines, groupIn, adjustStock, createOrder, checkoutQuote, quoteSend, cancelUnpaid, releaseStock, markPaid,
   verifyAndMarkPaid, payOrder, confirmPay, cancelOrder, confirmReceive, myOrders, orderDetail, stripOrder, enrichOrder,
-  expireJob, shippingFeeOf, cnDayStart, getAll };
+  expireJob, expireOrder, shippingFeeOf, cnDayStart, getAll };

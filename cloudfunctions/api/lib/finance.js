@@ -283,7 +283,11 @@ async function payOrder(openid, { id, method = 'wechat' }, ctx) {
   const o = await getDoc('orders', id);
   if (!o || o.openid !== openid) bad('订单不存在');
   if (o.status !== 'unpaid') bad('订单已支付或已关闭');
-  if (o.expireAt <= now() + 10000) { await require('./orders').cancelUnpaid(o._id, 'timeout'); bad('订单已超时，请重新下单'); }
+  if (o.expireAt <= now() + 10000) {
+    // 临近超时：顾客可能刚在微信付完款，先查单/关单再取消，避免已付款订单被取消后又“复活”造成超卖。
+    if (await require('./orders').expireOrder(o) === 'paid') return { paid: true };
+    bad('订单已超时，请重新下单');
+  }
   const p = await txn((tx) => ensureLegacyPayment(tx, o));
   return payRecord(openid, o.currentPaymentId || p._id, method, ctx);
 }
