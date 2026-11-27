@@ -33,6 +33,8 @@ function statusText(o) {
   if (o.status === 'paid') {
     if (o.shipmentStatus === 'created' || o.shipmentStatus === 'printed' || o.shipmentStatus === 'waiting_pickup') return '已创建运单 · 待交寄';
     if (o.shipmentStatus === 'delivering' || o.shipmentStatus === 'picked_up') return '配送中';
+    if (['queued', 'waybill_created'].includes(o.logisticsStatus)) return '已安排运单 · 待交寄';
+    if (['courier_waiting', 'in_transit'].includes(o.logisticsStatus)) return o.logisticsStatus === 'courier_waiting' ? '等待骑手接单' : '配送中';
     return PREPARATION[o.preparationStatus] || (o.readyAt ? '已备好' : '待制作');
   }
   if (o.status === 'completed') { const f = fulfillmentOf(o); return f === 'dinein' ? '已出餐' : f === 'pickup' ? '已取走' : f === 'courier' ? '已送达' : '已完成'; }

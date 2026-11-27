@@ -369,3 +369,23 @@ test('单独退过运费的跑腿单改单：不再重复收运费，生效后�
   assert.equal(o.shippingRefundedAmount, 800, '保留已退运费记录');
   assert.equal(o.remark, '放门口');
 });
+
+const pricing = require(path.join(API_DIR, 'lib/pricing.js'));
+test('满减分摊：合计等于优惠，任何一行实付都不为负', () => {
+  const lines = [{ price: 9999, qty: 1 }, { price: 9999, qty: 1 }, { price: 1, qty: 1 }];
+  const shares = pricing.splitDiscount(lines, 19990);
+  assert.equal(shares.reduce((a, b) => a + b, 0), 19990);
+  shares.forEach((x, i) => assert.ok(x <= lines[i].price * lines[i].qty && x >= 0));
+});
+
+test('测试选桌仅店员可用；顾客余额明细不含操作店员标识', async () => {
+  mock.__reset();
+  const s = mock.__store();
+  s.users = { boss: { _id: 'boss', role: 'admin', owner: true, createdAt: 1 }, cust: { _id: 'cust', role: 'customer' } };
+  s.tables = { t1: { _id: 't1', name: '1号桌' } };
+  assert.equal((await callAs('cust', 'tableList')).ok, false);
+  assert.equal((await callAs('boss', 'tableList')).ok, true);
+  s.ledger = { L1: { _id: 'L1', openid: 'cust', type: 'adjustment', operator: 'boss', amount: 100, walletDelta: 100, createdAt: 1 } };
+  const w = await callAs('cust', 'wallet');
+  assert.equal(w.ok, true); assert.equal('operator' in w.data.ledger[0], false);
+});

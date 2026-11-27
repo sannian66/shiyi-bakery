@@ -128,7 +128,7 @@ Page({
             this.setData({ tableId: t._id, tableName: t.name });
           },
         });
-      }).catch(() => {});
+      }).catch(() => wx.showToast({ title: '测试选桌仅店员可用，请扫桌码', icon: 'none' }));
       return;
     }
     wx.scanCode({

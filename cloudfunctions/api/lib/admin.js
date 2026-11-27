@@ -302,7 +302,8 @@ async function adminOrder({ id, includeArchived = false }) {
   const o = await getDoc('orders', id);
   if (!o || o.archived && !includeArchived) bad('订单不存在');
   const enrich = require('./orders').enrichOrder;
-  return enrich ? enrich(o, true) : stripOrder(o);
+  // 后台详情保留顾客标识，供店主跳转查看该顾客的资金与充值（资金页本身仍要求店主）
+  return { ...(enrich ? await enrich(o, true) : stripOrder(o)), openid: o.openid };
 }
 
 // 删除订单：只允许删已经结束的单（已取消/已完成/已退款）。

@@ -66,15 +66,20 @@ function quoteDelivery({ goods, lat, lng, settings }) {
 function splitDiscount(lines, discount) {
   const d = Math.max(0, int(discount));
   if (!d || !lines.length) return lines.map(() => 0);
-  const total = lines.reduce((s, l) => s + l.price * l.qty, 0);
+  const amounts = lines.map((l) => l.price * l.qty);
+  const total = amounts.reduce((s, a) => s + a, 0);
   if (total <= 0) return lines.map(() => 0);
-  let left = Math.min(d, total);
-  return lines.map((l, i) => {
-    if (i === lines.length - 1) return left;
-    const share = Math.min(left, Math.floor((l.price * l.qty * d) / total));
-    left -= share;
-    return share;
-  });
+  const off = Math.min(d, total);
+  // 最大余数法：先按比例向下取整，再把剩余的分按小数部分从大到小逐分补上，且每行不超过自身金额（不出现负实付）
+  const shares = amounts.map((a) => Math.min(a, Math.floor((a * off) / total)));
+  let left = off - shares.reduce((s, x) => s + x, 0);
+  const order = amounts.map((a, i) => ({ i, frac: (a * off) / total - Math.floor((a * off) / total), a })).sort((x, y) => y.frac - x.frac || y.a - x.a);
+  while (left > 0) {
+    let moved = false;
+    for (const { i } of order) { if (!left) break; if (shares[i] < amounts[i]) { shares[i]++; left--; moved = true; } }
+    if (!moved) break;
+  }
+  return shares;
 }
 
 module.exports = { distanceM, fullReduceOf, quoteDelivery, splitDiscount, yuan };

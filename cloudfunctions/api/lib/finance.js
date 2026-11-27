@@ -343,7 +343,8 @@ async function wallet(openid) {
   return { ...summary, mock: pay.isMock(), netConsumption, level, levels: s.memberLevels,
     nextLevel: s.memberLevels.find((l) => l.threshold > Math.max(netConsumption, level.threshold)) || null,
     rechargeOpen: s.rechargeOpen && s.topupTiers.length > 0 && !pay.unavailable(), topupTiers: s.topupTiers,
-    ledger: rows.data.map(({ openid: _, ...r }) => r), topups: topups.data.map(({ openid: _, ...t }) => t) };
+    // 不向顾客暴露操作店员的微信标识
+    ledger: rows.data.map(({ openid: _, operator, createdBy, ...r }) => r), topups: topups.data.map(({ openid: _, ...t }) => t) };
 }
 async function createTopup(openid, { amount, requestId }) {
   const s = await getSettings(); amount = money(amount);
