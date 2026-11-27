@@ -471,6 +471,13 @@ async function inventoryReturnAvailable(tx, o, items) {
   }
   return true;
 }
+/** 资金锁期间物流回调只记了 logisticsStatus；解锁时按运单进度补写订单状态，避免订单永远停在已付款 */
+function logisticsCatchUp(o) {
+  if (o.status !== 'paid' || !o.shipmentId) return {};
+  if (o.logisticsStatus === 'completed') return { status: 'completed', finishedAt: o.finishedAt || now(), shippedAt: o.shippedAt || now() };
+  if (o.logisticsStatus === 'in_transit') return { status: 'shipped', shippedAt: o.shippedAt || now() };
+  return {};
+}
 async function finishRefund(refundId) {
   const s = await getSettings();
   await txn(async (tx) => {
@@ -520,6 +527,7 @@ async function finishRefund(refundId) {
             amount: r.goodsAmount, mock: !!r.mock, salesDelta: -r.goodsAmount, note: '退商品减少净消费' });
         }
       }
+      if (!data.financialLock && !data.status) Object.assign(data, logisticsCatchUp(o));
       await tx.collection('orders').doc(o._id).update({ data });
     }
     await tx.collection('refunds').doc(refundId).update({ data: { status: 'success', finishedAt: now(), processingUntil: 0, error: '' } });
@@ -808,7 +816,7 @@ async function processShippingRefundBatch(id) {
       if (done) for (const orderId of current.orderIds) {
         const o = await read(tx, 'orders', orderId);
         if (!o || o.shippingRefundBatchId !== id) bad('合并邮费状态需要核对');
-        await tx.collection('orders').doc(orderId).update({ data: { shippingRefundBatchId: '', financialLock: false, pendingRefundId: '' } });
+        await tx.collection('orders').doc(orderId).update({ data: { shippingRefundBatchId: '', financialLock: false, pendingRefundId: '', ...logisticsCatchUp(o) } });
       }
       await tx.collection('shipping_refund_batches').doc(id).update({ data: { results, status: done ? 'success' : 'processing', updatedAt: now() } });
     });

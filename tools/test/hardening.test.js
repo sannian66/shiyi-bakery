@@ -335,3 +335,15 @@ test('团购整单退款后参团人数减一，重复处理不重复减', async
   assert.equal(st.groups.G.joined, 2);
   assert.equal(st.groups.G.items[0].sold, 0, '未制作的团购商品返团量');
 });
+
+test('资金锁期间物流已在途：退款完成解锁时订单补为已发货', async () => {
+  mock.__reset();
+  const s = mock.__store();
+  s.users = { boss: { _id: 'boss', role: 'admin', owner: true, createdAt: 1 } };
+  s.orders = { k1: { _id: 'k1', orderNo: 'k1', openid: 'c', source: 'group', groupId: 'G', mode: 'takeout', fulfillment: 'express', status: 'paid', schemaVersion: 3, total: 1300, goodsAmount: 1000, paidAmount: 1300, refundAmount: 0, shippingFee: 300, paymentIds: ['k1'], mock: true,
+    shipmentId: 'S9', logisticsStatus: 'in_transit', items: [{ lineId: 'p:s', productId: 'p', skuId: 's', qty: 1, price: 1000, netAmount: 1000 }] } };
+  s.payments = { k1: { _id: 'k1', paymentNo: 'k1', openid: 'c', amount: 1300, method: 'wechat', status: 'paid', transactionId: 'MOCK', mock: true, purpose: 'order', orderId: 'k1', refundedAmount: 0, reservedRefundAmount: 0 } };
+  await finance.refundOrder('boss', { id: 'k1', items: [], shippingAmount: 100, requestId: 'ship' });
+  const o = mock.__store().orders.k1;
+  assert.equal(o.status, 'shipped'); assert.equal(o.financialLock, false); assert.ok(o.shippedAt);
+});
