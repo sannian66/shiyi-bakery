@@ -790,7 +790,7 @@ async function walletReconcile(operator, hasTime) {
 async function orderFinance(o) {
   const [payments, refunds] = await Promise.all([C('payments').where({ orderId: o._id }).get(), C('refunds').where({ orderId: o._id }).get()]);
   const c = o.pendingChangeId ? await getDoc('order_changes', o.pendingChangeId) : null;
-  return { paymentRecords: payments.data.map(publicPayment), refunds: refunds.data.map(({ openid, signature, processingToken, allocations, paymentIds, ...r }) => r),
+  return { paymentRecords: payments.data.map(publicPayment), refunds: refunds.data.map(({ openid, signature, processingToken, allocations, paymentIds, operator, ...r }) => r),
     pendingChange: c ? require('./changes').publicChange(c) : null };
 }
 function shippingAddressKey(o) {

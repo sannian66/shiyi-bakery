@@ -286,7 +286,8 @@ async function confirmReceive(openid, { id }) {
   });
 }
 function stripOrder(order) {
-  const o = orderShape(order); const { openid, transactionId, requestSignature, ...rest } = o;
+  // 不向顾客返回店员微信标识
+  const o = orderShape(order); const { openid, transactionId, requestSignature, preparingBy, readyBy, verificationBy, verifiedBy, shippedBy, handedOverBy, extendedBy, ...rest } = o;
   return { ...rest, mock: !!o.mock || transactionId === 'MOCK', paidAmount: o.paidAmount || (PAID_STATES.includes(o.status) || o.status === 'refunded' ? o.total : 0),
     netPaidAmount: Math.max(0, (o.paidAmount || (PAID_STATES.includes(o.status) || o.status === 'refunded' ? o.total : 0)) - (o.refundAmount || 0)) };
 }

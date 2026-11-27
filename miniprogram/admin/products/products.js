@@ -45,7 +45,8 @@ Page({
     const stock = v === '' ? null : parseInt(v, 10);
     if (v !== '' && !(stock >= 0)) return wx.showToast({ title: '请输入数字', icon: 'none' });
     try {
-      await api.call('saveProduct', { product: { _id: p._id, skus: [{ ...p.skus[0], stock }] } });
+      // 填的是店里实有数量：不限量时直接存；有数量时后端扣掉未付款订单占用，避免取消返库后超出
+      await api.call('saveProduct', { product: { _id: p._id, skus: [stock == null ? { ...p.skus[0], stock } : { ...p.skus[0], stock, physicalStock: stock }] } });
       this.load();
     } catch (err) {}
   },

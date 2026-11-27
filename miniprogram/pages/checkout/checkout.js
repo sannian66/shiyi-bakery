@@ -85,7 +85,11 @@ Page({
     try {
       const kind = ['dinein', 'pickup'].includes(this.data.fulfillment) ? 'ready' : 'shipped';
       await notify.ask(kind);
-      const order = await api.call('createOrder', { ...this.payload(), requestId: this.token }, { loading: '下单中' });
+      // 同一内容重试沿用同一下单编号（防重复下单）；内容改了（如改备注）就换新编号，避免被判为不一致
+      const payload = this.payload(); const sig = JSON.stringify(payload);
+      if (this.tokenSig && this.tokenSig !== sig) this.token = requestId();
+      this.tokenSig = sig;
+      const order = await api.call('createOrder', { ...payload, requestId: this.token }, { loading: '下单中' });
       cart.clear(this.scope); wx.setStorageSync('pickup_phone', this.data.pickupPhone);
       // 下单时后端按最新价格/运费重算；与页面报价不一致时先让顾客确认再付款（订单已创建，可在订单页继续付款或取消）
       if (this.data.quote && order.total !== this.data.quote.total) {

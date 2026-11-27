@@ -485,3 +485,16 @@ test('未发货的邮寄/跑腿单不能在后台直接标完成', async () => {
   const r = await callAs('boss', 'completeOrder', { id: 'e1' });
   assert.equal(r.ok, false); assert.match(r.msg, /还没发货/);
 });
+
+test('补货后编辑商品保留补货标记；快速改库存按实有数量扣除未付款占用；顾客订单不含店员标识', async () => {
+  mock.__reset();
+  const s = mock.__store();
+  s.products = { p: { _id: 'p', name: '面包', onSale: true, skus: [{ id: 's', name: '默认', price: 300, stock: 10, dailyStock: 10, restockedAt: 123 }] } };
+  await catalog.saveProduct({ product: { _id: 'p', skus: [{ id: 's', name: '默认', price: 350, stock: 10, stockBase: 10, dailyStock: 10 }] } });
+  assert.equal(mock.__store().products.p.skus[0].restockedAt, 123);
+  mock.__store().orders = { u1: { _id: 'u1', status: 'unpaid', source: 'menu', openid: 'c', items: [{ productId: 'p', skuId: 's', qty: 3 }] } };
+  await catalog.saveProduct({ product: { _id: 'p', skus: [{ id: 's', name: '默认', price: 350, stock: 10, physicalStock: 10, dailyStock: 10 }] } });
+  assert.equal(mock.__store().products.p.skus[0].stock, 7, '实有10份，3份被未付款单占着');
+  const o = orders.stripOrder({ _id: 'o', openid: 'c', status: 'paid', items: [], readyBy: 'staff1', verificationBy: 'staff1', preparingBy: 'staff1' });
+  assert.equal('readyBy' in o || 'verificationBy' in o || 'preparingBy' in o, false);
+});
