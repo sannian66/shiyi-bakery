@@ -317,12 +317,13 @@ async function expireOrder(o) {
   }
   return await cancelUnpaid(o._id, 'timeout', paymentId) ? 'cancelled' : 'unchanged';
 }
-async function expireJob() {
+async function expireJob(hasTime = () => true) {
   // 按超时先后处理，并跳过近期多次失败的单，避免少数异常单长期占满每批 100 条。
   const t = now();
   const expired = await C('orders').where(_.or([{ status: 'unpaid', expireAt: _.lt(t), expireRetryAt: _.exists(false) }, { status: 'unpaid', expireAt: _.lt(t), expireRetryAt: _.lt(t) }]))
     .orderBy('expireAt', 'asc').limit(100).get(); let cancelled = 0, failed = 0;
   for (const o of expired.data) {
+    if (!hasTime()) break;
     try {
       if (await expireOrder(o) === 'cancelled') cancelled++;
     } catch (e) {
@@ -333,8 +334,9 @@ async function expireJob() {
       catch (_) { /* 下一轮再试 */ }
     }
   }
-  const shipped = await C('orders').where({ status: 'shipped', shippedAt: _.lt(now() - 10 * 24 * 3600e3) }).limit(100).get(); let autoCompleted = 0;
+  const shipped = await C('orders').where({ status: 'shipped', shippedAt: _.lt(now() - 10 * 24 * 3600e3), financialLock: _.neq(true) }).orderBy('shippedAt', 'asc').limit(100).get(); let autoCompleted = 0;
   for (const o of shipped.data) {
+    if (!hasTime()) break;
     // 事务内重读：避免与改单、退款或财务锁并发时把订单改成已完成。
     try {
       const done = await txn(async (tx) => {

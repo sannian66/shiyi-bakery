@@ -496,6 +496,12 @@ async function finishRefund(refundId) {
   const r = await getDoc('refunds', refundId);
   if (r && r.status === 'success' && r.purpose === 'change') await require('./changes').commitChange(r.changeId);
 }
+/** 退款未确认：指数退避复查（最长1小时）；连续失败8次在后台首页提示核对，仍保留自动复查 */
+async function backoffRefund(refundId, msg) {
+  const r = await getDoc('refunds', refundId); const fails = (r && r.failCount || 0) + 1;
+  await C('refunds').doc(refundId).update({ data: { error: msg, status: 'processing', failCount: fails,
+    nextCheckAt: now() + Math.min(60, 2 ** Math.min(fails, 6)) * 60e3 } });
+}
 async function markManualAllocation(refundId, i) {
   await txn(async (tx) => {
     const current = await read(tx, 'refunds', refundId); if (!current || current.allocations[i].status === 'success') return;
@@ -553,9 +559,10 @@ async function processRefund(refundId) {
         }
         if (q.status === 'SUCCESS') await completeAllocation(refundId, i);
         else if (q.status === 'CHANGE') await markManualAllocation(refundId, i);
-        else await C('refunds').doc(refundId).update({ data: { error: q.status === 'PROCESSING' ? '微信退款处理中' : '微信退款待核对', status: 'processing' } });
+        else if (q.status === 'PROCESSING') await C('refunds').doc(refundId).update({ data: { error: '微信退款处理中', status: 'processing', nextCheckAt: now() + 2 * 60e3 } });
+        else await backoffRefund(refundId, '微信退款待核对');
       } catch (e) {
-        await C('refunds').doc(refundId).update({ data: { error: '退款待核对，请稍后查询', status: 'processing' } });
+        await backoffRefund(refundId, '退款待核对，请稍后查询');
       }
       r = await getDoc('refunds', refundId);
     }
@@ -572,7 +579,7 @@ async function financeAlerts(operator) {
   await requireOwner(operator);
   const [orders, refunds, alerts] = await Promise.all([
     C('orders').where({ status: 'unpaid', needsReview: true }).limit(20).get(),
-    C('refunds').where({ status: 'processing', needsManual: true }).limit(20).get(),
+    C('refunds').where(_.or([{ status: 'processing', needsManual: true }, { status: 'processing', failCount: _.gte(8) }])).limit(20).get(),
     C('payment_alerts').where({ resolved: false }).limit(20).get()]);
   return { items: [
     ...orders.data.map((o) => ({ kind: 'order', id: o._id, text: '超时单' + o._id + '查单失败：' + (o.expireError || '') })),
@@ -783,21 +790,29 @@ async function shippingRefundBatch(operator, { id }) {
   await requireAdmin(operator); const b = await getDoc('shipping_refund_batches', id);
   if (!b) bad('合并邮费任务不存在'); return publicShippingRefundBatch(b);
 }
-async function maintenance() {
+async function maintenance(hasTime = () => true) {
   const t = now();
-  // 按创建先后处理；转人工的退款按 nextCheckAt 低频复查，不占满每轮批次。
+  // 按创建先后处理；失败或转人工的退款按 nextCheckAt 退避复查，不占满每轮批次。
   const pending = await C('refunds').where(_.or([{ status: 'processing', nextCheckAt: _.exists(false) }, { status: 'processing', nextCheckAt: _.lt(t) }]))
     .orderBy('createdAt', 'asc').limit(20).get();
-  for (const r of pending.data) await processRefund(r._id).catch(() => {});
+  for (const r of pending.data) { if (!hasTime()) break; await processRefund(r._id).catch(() => {}); }
   // 余额已扣但生效事务中断时，完成原付款，不再扣第二次。
-  const held = await C('payments').where({ status: 'balance_reserved' }).limit(20).get();
-  for (const p of held.data) if (p.walletAllocations) await markPaymentPaid(p._id, 'BALANCE').catch(() => {});
-  const late = await C('payments').where({ automaticRefundRequired: true }).limit(20).get();
-  for (const p of late.data) await refundLatePayment(p).catch(() => {});
-  const shipping = await C('shipping_refund_batches').where({ status: 'processing' }).limit(10).get();
-  for (const b of shipping.data) await processShippingRefundBatch(b._id).catch(() => {});
+  if (hasTime()) {
+    const held = await C('payments').where({ status: 'balance_reserved' }).limit(20).get();
+    for (const p of held.data) { if (!hasTime()) break; if (p.walletAllocations) await markPaymentPaid(p._id, 'BALANCE').catch(() => {}); }
+  }
+  if (hasTime()) {
+    const late = await C('payments').where({ automaticRefundRequired: true }).limit(20).get();
+    for (const p of late.data) { if (!hasTime()) break; await refundLatePayment(p).catch(() => {}); }
+  }
+  if (hasTime()) {
+    const shipping = await C('shipping_refund_batches').where({ status: 'processing' }).limit(10).get();
+    for (const b of shipping.data) { if (!hasTime()) break; await processShippingRefundBatch(b._id).catch(() => {}); }
+  }
+  // 余额对账是全量扫描：每天一次；有未定项时至多每30分钟复核一次，且只在剩余时间充足时做。
   const c = await getDoc('counters', 'wallet-reconcile');
-  if (!c || c.day !== cnDate() || c.pending && c.pending.length) await walletReconcile();
+  const due = !c || c.day !== cnDate() || c.pending && c.pending.length && c.at < now() - 30 * 60e3;
+  if (due && hasTime()) await walletReconcile();
   return { refundsChecked: pending.data.length };
 }
 module.exports = { newId, read, money, operationId, requireAdmin, requireOwner, ledger, userIn, saveUser,

@@ -264,3 +264,31 @@ test('同一顾客最多保留3张未付款单，防止锁光当天库存；同�
   assert.equal((await make('r3')).ok, true, '同一请求号重试返回原单');
   assert.equal((await callAs('other', 'createOrder', { type: 'pickup', items: [{ productId: 'p1', skuId: 's1', qty: 1 }] })).ok, true);
 });
+
+test('定时维护有时间预算：超出预算立即停手，未处理的单留给下一轮', async () => {
+  mock.__reset();
+  const t = Date.now();
+  mock.__store().orders = Object.fromEntries(Array.from({ length: 5 }, (_, i) => ['e' + i, { _id: 'e' + i, orderNo: 'e' + i, openid: 'c', source: 'menu', mode: 'takeout', fulfillment: 'pickup', status: 'unpaid', expireAt: t - 1000 - i, currentPaymentId: 'e' + i, items: [] }]));
+  let calls = 0;
+  const r = await orders.expireJob(() => calls++ < 2);
+  assert.equal(r.cancelled, 2);
+  assert.equal(Object.values(mock.__store().orders).filter((o) => o.status === 'unpaid').length, 3);
+});
+
+test('退款结果不确定时指数退避，不每轮重复调用微信', async () => {
+  mock.__reset();
+  const s = mock.__store();
+  s.users = { boss: { _id: 'boss', role: 'admin', owner: true, createdAt: 1 } };
+  s.orders = { f1: { _id: 'f1', orderNo: 'f1', openid: 'c', status: 'paid', schemaVersion: 3, total: 300, goodsAmount: 300, paidAmount: 300, refundAmount: 0, shippingFee: 0, paymentIds: ['f1'], preparationStatus: 'ready', readyAt: 1,
+    items: [{ lineId: 'p:s', productId: 'p', skuId: 's', qty: 1, price: 300, netAmount: 300 }] } };
+  s.payments = { f1: { _id: 'f1', paymentNo: 'f1', openid: 'c', amount: 300, method: 'wechat', status: 'paid', transactionId: 'TX1', purpose: 'order', orderId: 'f1', refundedAmount: 0, reservedRefundAmount: 0 } };
+  await withLivePay(async (cp) => {
+    const oq = cp.queryRefund; cp.queryRefund = async () => ({ returnCode: 'SUCCESS', result_code: 'SUCCESS', refund_status_0: 'NOTSURE' });
+    try {
+      const r = await finance.refundOrder('boss', { id: 'f1', items: [{ lineId: 'p:s', qty: 1 }], requestId: 'b' });
+      assert.equal(s.refunds[r._id].failCount, 1); assert.ok(s.refunds[r._id].nextCheckAt > Date.now());
+      const res = await finance.maintenance();
+      assert.equal(res.refundsChecked, 0, '退避期内不重试');
+    } finally { cp.queryRefund = oq; }
+  });
+});

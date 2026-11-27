@@ -1,6 +1,6 @@
 // 十一的面包 · 业务云函数入口
 // 小程序端统一调用：wx.cloud.callFunction({ name: 'api', data: { action, ...params } })
-const { cloud, C, now, txn, getDoc, ensureCollections, BizError, getSettings } = require('./lib/common');
+const { cloud, C, now, txn, getDoc, ensureCollections, BizError, getSettings, budget } = require('./lib/common');
 const catalog = require('./lib/catalog');
 const orders = require('./lib/orders');
 const admin = require('./lib/admin');
@@ -128,10 +128,12 @@ async function lazyMaintenance() {
     await tx.collection('counters').doc('maintenance').set({ data: { at: now() } }); return true;
   }).catch(() => false);
   if (!claimed) return;
-  try { await orders.expireJob(); } catch (e) { console.error('lazy expire', e); }
-  try { await catalog.autoRestock(); } catch (e) { console.error('lazy restock', e); }
-  try { await finance().maintenance(); } catch (e) { console.error('lazy finance', e.message); }
+  // 兜底维护排在店员请求之前同步执行，只给少量时间，避免拖慢或拖垮后台操作
+  const hasTime = budget(8e3);
   try { await changes().maintenance(); } catch (e) { console.error('lazy changes', e.message); }
+  try { if (hasTime()) await orders.expireJob(hasTime); } catch (e) { console.error('lazy expire', e); }
+  try { if (hasTime()) await catalog.autoRestock(); } catch (e) { console.error('lazy restock', e); }
+  try { if (hasTime()) await finance().maintenance(hasTime); } catch (e) { console.error('lazy finance', e.message); }
 }
 
 /** 定时任务（每 2 分钟一次）：取消超时未付款的订单、到点自动补货。各做各的，一个出错不连累另一个 */
@@ -140,10 +142,14 @@ async function timerJob({ source = '', eventType = '' } = {}) {
   // 心跳最先写（就一次写）：店铺管理首页靠它判断定时任务有没有在运行。
   // 云函数默认只给 3 秒，建表检查之类的慢活儿放到后面，别耽误心跳
   try { await C('counters').doc('timer').set({ data: { at: now(), source: typeof source === 'string' ? source.slice(0, 128) : '', eventType: typeof eventType === 'string' ? eventType.slice(0, 64) : '' } }); } catch (e) { console.error('timer heartbeat', e); }
-  try { Object.assign(out, await orders.expireJob()); } catch (e) { console.error('expireJob', e); }
-  try { out.restocked = await catalog.autoRestock(); } catch (e) { console.error('autoRestock', e); }
-  try { out.finance = await finance().maintenance(); } catch (e) { console.error('finance maintenance', e.message); }
+  // 云函数最长60秒：整轮按时间预算执行，到点停手，剩余的下一轮（2分钟后）接着做；
+  // 改单撤销有15分钟时限且开销小，放在最前面，避免被慢任务挤掉。
+  const hasTime = budget(45e3);
   try { out.changes = await changes().maintenance(); } catch (e) { console.error('changes maintenance', e.message); }
+  try { if (hasTime()) Object.assign(out, await orders.expireJob(hasTime)); } catch (e) { console.error('expireJob', e); }
+  try { if (hasTime()) out.restocked = await catalog.autoRestock(); } catch (e) { console.error('autoRestock', e); }
+  try { if (hasTime()) out.finance = await finance().maintenance(hasTime); } catch (e) { console.error('finance maintenance', e.message); }
+  out.timeLeft = hasTime();
   return out;
 }
 

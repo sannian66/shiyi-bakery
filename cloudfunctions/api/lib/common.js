@@ -15,6 +15,8 @@ class BizError extends Error {
 const bad = (msg, code) => { throw new BizError(msg, code); };
 
 const now = () => Date.now();
+/** 时间预算：返回一个函数，预算内为 true（定时任务在60秒上限内分段执行） */
+const budget = (ms) => { const end = Date.now() + ms; return () => Date.now() < end; };
 
 /** 事务包装：保证事务里抛出的业务错误（如「卖完啦」）原样传回给顾客 */
 async function txn(fn) {
@@ -239,7 +241,7 @@ const str = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);
 const int = (v, d = 0) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : d);
 
 module.exports = {
-  cloud, db, _, C, BizError, bad, now, txn, cnDate, cnHM, isHM, cnDayStart, getDoc, getAll,
+  cloud, db, _, C, BizError, bad, now, budget, txn, cnDate, cnHM, isHM, cnDayStart, getDoc, getAll,
   ensureCollections, getSettings, cleanSettings, DEFAULT_SETTINGS, str, int,
   cleanContentBlocks, cleanOpeningHours, cleanMemberLevels,
 };

@@ -186,7 +186,7 @@ async function dashboard() {
     getDoc('counters', 'timer'),
     C('orders').where(_.and([{ paidAt: _.gte(start), status: _.in([...PAID_STATES, 'refunded']) }, _.or([{ mock: true }, { transactionId: 'MOCK' }])])).count(),
     countOf('orders', { status: 'unpaid', needsReview: true }),
-    countOf('refunds', { status: 'processing', needsManual: true }),
+    C('refunds').where(_.or([{ status: 'processing', needsManual: true }, { status: 'processing', failCount: _.gte(8) }])).count().then((r) => r.total).catch(() => 0),
     countOf('payment_alerts', { resolved: false }),
   ]);
   const income = todayOrders.reduce((s, o) => s + netReceived(o), 0);
