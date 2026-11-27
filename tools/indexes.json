@@ -881,6 +881,44 @@
       "source": "code"
     },
     {
+      "collection": "orders",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "archived",
+          "order": "asc"
+        },
+        {
+          "name": "pickupEndAt",
+          "order": "asc"
+        }
+      ],
+      "for": "首页到店单超时未核销：团购按领取截止筛选（admin.overdueInStore，评审5-订单 P3-3）",
+      "source": "code"
+    },
+    {
+      "collection": "orders",
+      "fields": [
+        {
+          "name": "status",
+          "order": "asc"
+        },
+        {
+          "name": "archived",
+          "order": "asc"
+        },
+        {
+          "name": "pickupAt",
+          "order": "asc"
+        }
+      ],
+      "for": "首页到店单超时未核销：普通预约自取按预约时间筛选（admin.overdueInStore，评审5-订单 P3-3）",
+      "source": "code"
+    },
+    {
       "collection": "groups",
       "fields": [
         {

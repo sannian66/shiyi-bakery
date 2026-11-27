@@ -70,6 +70,8 @@ try {
   /* 非本仓库目录下使用时忽略 */
 }
 const clone = (x) => JSON.parse(JSON.stringify(x));
+/** 北京时间 'YYYY-MM-DD HH:mm:ss'（微信 V2 查单/查退款的时间格式）。 */
+const cnWxTime = (ms) => new Date(ms + 8 * 3600e3).toISOString().slice(0, 19).replace('T', ' ');
 
 const CMD = Symbol('cmd');
 const cmd = (op, v) => ({ [CMD]: op, v });
@@ -537,7 +539,9 @@ module.exports = {
         returnCode: 'SUCCESS',
         result_code: 'SUCCESS',
         refund_status_0: state.refundStatuses.get(p.outRefundNo) || 'NOTSURE',
-        ...(fee !== undefined ? { refund_fee_0: fee, refund_success_time_0: '2026-11-26 10:00:00' } : {}),
+        // 退款成功时间按当前（可被用例改写的）Date.now 生成北京时间；以前写死 2026-11-26 10:00:00，
+        // 换一天运行对账用例就把退款归到别的日子（评审5-订单 G-1 排查时发现）。
+        ...(fee !== undefined ? { refund_fee_0: fee, refund_success_time_0: cnWxTime(Date.now()) } : {}),
       };
     },
     async refundQuery(p) {

@@ -379,17 +379,56 @@ function inStoreDeadline(o) {
   if (Number(o.pickupAt) > 0) return Number(o.pickupAt) + OVERDUE_AFTER_PICKUP_MS;
   return (Number(o.paidAt) || 0) + OVERDUE_DEFAULT_MS;
 }
+/**
+ * 评审5-订单 P3-3：按领取截止时间本身筛选，不再取最早付款的 100 单再过滤（提前很久付款的团购单会把真正超时的单挤掉）。
+ * 截止时间由三种依据之一决定（与 inStoreDeadline 同口径），各自一条按依据字段排序的查询，用 count() 计总数、取最早 10 单展示：
+ * 团购领取窗口（pickupEndAt，延长后取较晚者）、普通预约自取（pickupAt + 2 小时）、其余（付款后 12 小时）。
+ */
+const unset = (field) => _.or([{ [field]: _.exists(false) }, { [field]: 0 }]);
+function overdueQueries(t) {
+  const base = [pendingWhere('instore'), unset('verificationAt')];
+  return [
+    {
+      field: 'pickupEndAt',
+      where: _.and([
+        ...base,
+        { pickupEndAt: _.gt(0) },
+        { pickupEndAt: _.lt(t) },
+        _.or([{ pickupExtendedUntil: _.exists(false) }, { pickupExtendedUntil: _.lt(t) }]),
+      ]),
+    },
+    {
+      field: 'pickupAt',
+      where: _.and([
+        ...base,
+        unset('pickupEndAt'),
+        { pickupAt: _.gt(0) },
+        { pickupAt: _.lt(t - OVERDUE_AFTER_PICKUP_MS) },
+      ]),
+    },
+    {
+      field: 'paidAt',
+      where: _.and([...base, unset('pickupEndAt'), unset('pickupAt'), { paidAt: _.lt(t - OVERDUE_DEFAULT_MS) }]),
+    },
+  ];
+}
 async function overdueInStore() {
   const t = now();
-  const r = await C('orders')
-    .where(_.and([pendingWhere('instore'), { paidAt: _.lt(t - OVERDUE_AFTER_PICKUP_MS) }]))
-    .orderBy('paidAt', 'asc')
-    .orderBy('_id', 'asc')
-    .limit(100)
-    .get();
-  const list = r.data.filter((o) => !o.verificationAt && inStoreDeadline(o) < t);
+  const parts = await Promise.all(
+    overdueQueries(t).map(async (q) => {
+      const [list, total] = await Promise.all([
+        C('orders').where(q.where).orderBy(q.field, 'asc').orderBy('_id', 'asc').limit(10).get(),
+        C('orders').where(q.where).count(),
+      ]);
+      return { list: list.data, total: total.total };
+    }),
+  );
+  const list = parts
+    .flatMap((x) => x.list)
+    .filter((o) => inStoreDeadline(o) < t)
+    .sort((a, b) => inStoreDeadline(a) - inStoreDeadline(b));
   return {
-    overdueInStore: list.length,
+    overdueInStore: parts.reduce((n, x) => n + x.total, 0),
     overdueInStoreOrders: list.slice(0, 10).map((o) => ({
       _id: o._id,
       orderNo: o.orderNo || o._id,
@@ -675,6 +714,11 @@ async function adminOrder({ id, includeArchived = false }) {
 // 未付款的单也不能删：它还占着库存，要等超时自动取消（库存那时才还回去）之后再删。
 const DELETABLE = ['cancelled', 'completed', 'refunded'];
 async function deleteOrder({ id }, operator = '') {
+  // 评审5-订单 P3-6：已制作退款待返库存的单不归档（退款单只追加，事务外按订单号查一次即可）
+  const refunds = await C('refunds')
+    .where({ orderId: str(id, 64) || '-' })
+    .get();
+  const unreturned = refunds.data.some((r) => r.status === 'success' && r.requiresReturn && !r.stockReturned);
   // 评审3 P2-3 / P3-11：事务内重读再归档，记录操作者与时间。
   await txn(async (tx) => {
     const o = await txGet(tx, 'orders', str(id, 64) || '-');
@@ -682,6 +726,10 @@ async function deleteOrder({ id }, operator = '') {
     if (o.status === 'unpaid') bad('这单还没付款，超时会自动取消，取消后再删');
     if (!DELETABLE.includes(o.status)) bad('这单还没处理完，先出餐或发货，再删除');
     if (o.archived) bad('订单不存在');
+    // 评审5-订单 P3-6：退款/改单进行中、取消后到账待处理、已制作退款待返库的单先处理完再归档
+    if (hasFinancialLock(o) || o.shippingRefundBatchId) bad('这单还有退款或改单在处理，处理完再删除');
+    if (o.paidAfterCancel) bad('这单取消后又收到付款，请先在资金页核实处理再删除');
+    if (unreturned) bad('这单有已退款但还没返库存的商品，请先在订单详情处理返库再删除');
     await tx
       .collection('orders')
       .doc(o._id)
@@ -707,6 +755,21 @@ async function restoreOrder({ id }, operator = '') {
  * 店员手工“出餐/取走”。O15：没有出示核销码的手工确认，核销记录标明 via=serve、manual=true 并带原因（前端可传 reason，未传记默认原因），
  * 与扫码核销同用订单 id 作键；领取窗口与扫码一致。是否强制要求核销码由店主决定（见交接文档），目前保持店员可手工确认。
  */
+/** 北京时间“11月28日 10:00”。 */
+function cnDayTime(ts) {
+  const d = new Date(ts + 8 * 3600e3);
+  return d.getUTCMonth() + 1 + '月' + d.getUTCDate() + '日 ' + cnHM(ts);
+}
+/** 手工出餐/取走的领取窗口，与扫码核销一致。 */
+async function assertServeWindow(tx, o) {
+  // 评审5-订单 P3-2：领取开始前与扫码核销一样拒绝（旧单没有快照时看团上的时间）。
+  const g = !int(o.pickupStartAt) && o.groupId ? await txGet(tx, 'groups', o.groupId) : null;
+  const startAt = int(o.pickupStartAt || (g && g.pickupStartAt));
+  if (startAt && now() < startAt) bad('还没到约定的领取时间（' + cnDayTime(startAt) + ' 起），不能提前出餐或取走');
+  // P3-5：领取窗口与扫码核销一致，过期须先延长领取时间或退款，店员“取走”不能绕过。
+  const endAt = Math.max(Number(o.pickupExtendedUntil) || 0, Number(o.pickupEndAt) || 0); // O4-P2：改团同步后取较晚者
+  if (endAt && now() > endAt) bad('已经超过约定的领取时间，请先延长领取时间或退款');
+}
 async function serveOrder({ id, reason }, operator) {
   const why = str(reason, 60) || '店员手工确认出餐/取走';
   let original;
@@ -716,9 +779,7 @@ async function serveOrder({ id, reason }, operator) {
     assertNoFinancialLock(o);
     if (sourceOf(o) === 'group' && fulfillmentOf(o) === 'dinein' && !o.verificationAt) bad('预约堂食请先到店核销');
     if (o.schemaVersion === 3 && fulfillmentOf(o) === 'pickup' && !o.readyAt) bad('请先备好商品再核销取走');
-    // P3-5：领取窗口与扫码核销一致，过期须先延长领取时间或退款，店员“取走”不能绕过。
-    const endAt = Math.max(Number(o.pickupExtendedUntil) || 0, Number(o.pickupEndAt) || 0); // O4-P2：改团同步后取较晚者
-    if (endAt && now() > endAt) bad('已经超过约定的领取时间，请先延长领取时间或退款');
+    await assertServeWindow(tx, o);
     original = o;
     await tx
       .collection('orders')

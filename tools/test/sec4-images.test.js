@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { mock } = require('./helpers');
 const shop = require('../../cloudfunctions/api/shop.config');
 const api = require('../../cloudfunctions/api');
-const { C } = require('../../cloudfunctions/api/lib/common');
+const { C, cnDayStart } = require('../../cloudfunctions/api/lib/common');
 
 const store = () => mock.__store();
 const as = (openid) => {
@@ -29,8 +29,10 @@ test.beforeEach(async () => {
     .set({ data: { at: Date.now() } });
   as('boss');
 });
+const realNow = Date.now;
 test.afterEach(() => {
   console.error = originalError;
+  Date.now = realNow;
 });
 
 test('商品图：外站 https、别的云环境、/images/ 里带 .. 都拒绝；当前环境 cloud:// 与包内图可存', async () => {
@@ -105,8 +107,14 @@ test('评审3 P3-11：两人同时保存店铺设置的不同项，彼此的修�
 
 test('评审3 P3-12：首页今日营业额、开团汇总读到上限时返回截断标记，不再静默少算', async () => {
   const { READ_CAP } = require('../../cloudfunctions/api/lib/common');
-  const t = Date.now(),
-    orders = (store().orders = store().orders || {});
+  // 评审5 代码质量：订单按 paidAt = t - i 毫秒铺开 READ_CAP 单，北京零点后 5 秒内运行会跨到昨天而少算。
+  // 注入固定时钟：固定到运行当天北京时间 12:00，与实际运行时刻无关。
+  const t = cnDayStart(realNow()) + 12 * 3600e3;
+  Date.now = () => t;
+  await C('counters')
+    .doc('timer')
+    .set({ data: { at: t } });
+  const orders = (store().orders = store().orders || {});
   for (let i = 0; i <= READ_CAP; i++) {
     orders['T' + i] = {
       _id: 'T' + i,

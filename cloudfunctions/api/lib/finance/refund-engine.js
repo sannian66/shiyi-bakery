@@ -181,7 +181,9 @@ async function finishTopupRefund(tx, r) {
   });
 }
 async function returnStockAfterRefund(tx, r, o) {
-  if (!(r.items.length && !r.requiresReturn && !o.stockReturned && !o.paidAfterCancel)) return;
+  if (!(r.items.length && !o.stockReturned && !o.paidAfterCancel)) return;
+  // 评审5-订单 P3-1：已制作待验收的团购退款不返库，参团人数按退款前的订单判断是否整单退完（o 是落账前读到的订单）
+  if (r.requiresReturn) return stock.leaveGroupIfWhole(tx, o, r.items);
   if (await inventoryReturnAvailable(tx, o, r.items)) {
     await stock.adjustStock(tx, o, r.items, 'return');
     await tx
@@ -190,6 +192,7 @@ async function returnStockAfterRefund(tx, r, o) {
       .update({ data: { stockReturned: true, items: r.items.map((l) => ({ ...l, returnedQty: l.qty })) } });
   } else {
     // 历史库存被删除不能让已到账退款停在处理中；钱和数量先落账，返库单独核对。
+    await stock.leaveGroupIfWhole(tx, o, r.items);
     await tx
       .collection('refunds')
       .doc(r._id)

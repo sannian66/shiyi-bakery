@@ -1405,7 +1405,9 @@ async function cancelShipment(openid, { id }) {
       const q = await dada.query(config.dada, s);
       if (!q.exists) bad('原跑腿发单结果未确认，暂不能取消');
       if ([3, 4, 6, 9, 10].includes(q.status)) bad('骑手已取货或已完成，请联系平台处理售后');
-      if (q.status !== 5) fee = (await dada.cancel(config.dada, s)).fee;
+      // 评审5-订单 P2-1：已过期（7）平台已作废、没有骑手接单，不再发取消请求，按无取消费释放
+      if (q.status === DADA_EXPIRED) fee = cancellationFeeOf(q.provider) ?? 0;
+      else if (q.status !== 5) fee = (await dada.cancel(config.dada, s)).fee;
       else fee = cancellationFeeOf(q.provider);
     }
     return { ok: true, shipment: publicShipment(await releaseCancelledShipment(id, fee, openid)) };
@@ -1564,7 +1566,9 @@ function transportOrderPatch(s, o, next) {
       p.status = next === 'completed' ? 'completed' : 'shipped';
     if (next === 'completed') p.finishedAt = o.finishedAt || now();
     p.logisticsExceptionAt = 0;
-  } else if (next === 'exception') p.logisticsExceptionAt = o.logisticsExceptionAt || now(); // P2-1：退签/退回/返回中等，首页告警、不自动确认收货
+  } else if (next === 'exception')
+    p.logisticsExceptionAt = o.logisticsExceptionAt || now(); // P2-1：退签/退回/返回中等，首页告警、不自动确认收货
+  else if (next === 'courier_waiting' && s.unknownStatusAt) p.logisticsExceptionAt = 0; // 评审5 P2-1：未知状态恢复成等待骑手
   return p;
 }
 async function updateTransport(id, next, fields = {}, eventAt = now()) {
@@ -1622,23 +1626,50 @@ async function markShipmentHandover(openid, { id }) {
   await updateTransport(id, 'in_transit', { handoverBy: openid, handoverConfirmedAt: now() });
   return { ok: true, shipment: publicShipment(await getDoc('shipments', id)) };
 }
+/**
+ * 达达查单状态 → 运单状态。
+ * 1 待接单、2 待取货、8 指派单、100 骑士到店：等待骑手；3 配送中；4 已完成；5 已取消；9 返回中、10 返回完成：异常；
+ * 1000 平台建单失败。6：沿用原有逻辑按“已完成”处理，但现行达达/京东秒送文档未见 6 的定义（社区资料有记为“已完成”的，
+ * 来源不确定，评审5-订单 P2-1 未能核实），线上若出现 6 应到平台核对。
+ * 7 = 已过期（社区 SDK 与对接资料记为 7，骑手久未接单平台自动作废）：与任意未映射状态一样不能静默等待，见 DADA_EXPIRED。
+ */
+const DADA_STATES = {
+  1: 'courier_waiting',
+  2: 'courier_waiting',
+  8: 'courier_waiting',
+  100: 'courier_waiting',
+  3: 'in_transit',
+  4: 'completed',
+  6: 'completed',
+  5: 'cancelled',
+  9: 'exception',
+  10: 'exception',
+  1000: 'not_created',
+};
+const DADA_EXPIRED = 7;
+/**
+ * 评审5-订单 P2-1：已过期（7）与无法识别的状态码记运单异常（订单 logisticsExceptionAt，首页“运单异常”告警、不自动确认收货），
+ * 运单记 unknownStatusAt 继续按 10 分钟轮询（平台恢复成已知状态时自动回到正常流程）；未知码另写 errors 便于核对。
+ * 骑手未取货时店员可直接“取消任务”（已过期不再向平台发取消），订单回到待配送后重新发单。
+ */
+async function applyUnknownDadaStatus(s, status) {
+  const expired = status === DADA_EXPIRED;
+  const error = expired
+    ? '配送平台显示订单已过期（状态7，骑手久未接单），请取消任务后重新发单或联系顾客'
+    : '骑手平台返回无法识别的状态（' + str(status, 20) + '），请到平台核对；未取货可取消任务后重新发单';
+  if (!expired && (s.state !== 'exception' || String(s.providerStatus) !== String(status)))
+    await logError('dada-status', s._id, new Error('达达未知状态码 ' + str(status, 20)), { status: str(status, 20) });
+  await updateTransport(s._id, 'exception', {
+    providerStatus: status,
+    unknownStatusAt: s.unknownStatusAt || now(),
+    error,
+  });
+  return expired ? 'expired' : 'unknown';
+}
 async function applyDadaResult(s, r, observedAt) {
   if (!r.exists) return;
-  const states = {
-    1: 'courier_waiting',
-    2: 'courier_waiting',
-    8: 'courier_waiting',
-    100: 'courier_waiting',
-    3: 'in_transit',
-    4: 'completed',
-    6: 'completed',
-    5: 'cancelled',
-    9: 'exception',
-    10: 'exception',
-    1000: 'not_created',
-  };
-  const next = states[r.status];
-  if (!next) throw Object.assign(new Error('骑手平台状态无法识别，请核对'), { uncertain: true });
+  const next = DADA_STATES[r.status];
+  if (!next) return applyUnknownDadaStatus(s, r.status);
   // 评审4 P3-10：1000 = 平台创建运单失败，等同“确认未建单”。按 failed + submittedAt=0 处理（与持续查无此单一致），
   // 店员可直接重试发单或取消，不再走“调用正式取消接口必失败 → 店主人工确认”。已交寄/完成的运单不回退。
   if (next === 'not_created') {
@@ -1677,6 +1708,7 @@ async function applyDadaResult(s, r, observedAt) {
       actualFee,
       feeDifference: actualFee - s.totalShipping,
       providerStatus: r.status,
+      ...(s.unknownStatusAt ? { unknownStatusAt: 0, error: '' } : {}),
     },
     observedAt,
   );
@@ -1827,6 +1859,8 @@ async function maintenance({ budgetMs = WORKER_BUDGET_MS } = {}) {
           _.or([
             { fulfillment: 'courier', state: _.in(['courier_waiting', 'in_transit', 'cancellation_check']) },
             { fulfillment: 'courier', state: 'exception', providerStatus: DADA_RETURNING },
+            // 评审5-订单 P2-1：已过期/未知状态的异常运单也继续轮询，平台恢复已知状态时自动回到正常流程
+            { fulfillment: 'courier', state: 'exception', unknownStatusAt: _.gt(0) },
           ]),
           dueNow(),
         ]),
@@ -1859,7 +1893,9 @@ async function maintenance({ budgetMs = WORKER_BUDGET_MS } = {}) {
       if (q.exists) await applyDadaResult(s, q, now());
       else await patchShipment(s._id, { error: '平台暂未查到原配送任务，等待核对' });
       await patchShipment(s._id, {
-        nextCheckAt: now() + (q.exists && q.status === DADA_RETURNING ? RETURNING_POLL_MS : COURIER_POLL_MS),
+        nextCheckAt:
+          now() +
+          (q.exists && (q.status === DADA_RETURNING || !DADA_STATES[q.status]) ? RETURNING_POLL_MS : COURIER_POLL_MS),
         pollFailures: 0,
       });
     } catch (e) {

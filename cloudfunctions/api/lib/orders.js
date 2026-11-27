@@ -379,7 +379,7 @@ async function checkoutQuote(openid, params) {
     shipAt: (g && g.shipAt) || 0,
   };
 }
-const requestSignature = (selection, requested, addr, params) =>
+const legacySignature = (selection, requested, addr, params) =>
   JSON.stringify({
     selection,
     requested,
@@ -388,6 +388,31 @@ const requestSignature = (selection, requested, addr, params) =>
     groupId: params.groupId,
     remark: params.remark,
   });
+/** 评审5-订单 P3-8：自取时间与自取电话也影响履约，纳入同一请求号的内容比对（与写入订单时同样归一化）。 */
+const pickupFields = (params) => ({
+  pickupTime: isHM(params.pickupTime) ? params.pickupTime : '',
+  pickupPhone: str(params.pickupPhone, 20).replace(/[^\d+\- ]/g, ''),
+});
+const requestSignature = (selection, requested, addr, params) =>
+  JSON.stringify({ sig: legacySignature(selection, requested, addr, params), ...pickupFields(params) });
+function signatureCore(sig) {
+  try {
+    return JSON.parse(sig || '{}').sig;
+  } catch (_) {
+    return undefined;
+  }
+}
+/** 同一请求号再次提交：内容一致返回原单；旧签名（上线前建的单）只比对原字段并核对订单上已存的自取时间/电话。 */
+function assertSameRequest(existing, signature, legacy, params) {
+  if (existing.requestSignature === signature) return;
+  const p = pickupFields(params);
+  const legacyOk = existing.requestSignature === legacy;
+  if (legacyOk && (existing.pickupTime || '') === p.pickupTime && (existing.pickupPhone || '') === p.pickupPhone)
+    return;
+  if (legacyOk || signatureCore(existing.requestSignature) === legacy)
+    bad('这次提交的自取时间或电话与刚才已提交的订单不一致，请回到订单页查看原单，或刷新后重新下单', 'REQUEST_CHANGED');
+  bad('同一次下单请求内容不一致', 'REQUEST_CHANGED');
+}
 async function createOrder(openid, params) {
   const selection = selectionOf(params),
     requested = normalizeItems(params.items);
@@ -407,7 +432,7 @@ async function createOrder(openid, params) {
     const existing = await getDoc('orders', orderNo);
     if (existing) {
       if (existing.openid !== openid) bad('订单不存在');
-      if (existing.requestSignature !== signature) bad('同一次下单请求内容不一致');
+      assertSameRequest(existing, signature, legacySignature(selection, requested, addr, params), params);
       return customerOrder(existing);
     }
   }
@@ -547,7 +572,7 @@ async function placeOrder(
     if (existing && (!params.requestId || existing.openid !== openid))
       throw Object.assign(new Error('单号已被占用'), { orderNoTaken: true });
     if (existing) {
-      if (existing.requestSignature !== signature) bad('同一次下单请求内容不一致');
+      assertSameRequest(existing, signature, legacySignature(selection, requested, addr, params), params);
       return customerOrder(existing);
     }
     const group = selection.source === 'group' ? await placeGroupIn(tx, params.groupId, selection) : null;

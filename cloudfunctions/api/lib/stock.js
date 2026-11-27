@@ -65,6 +65,20 @@ async function adjustGroupStock(tx, order, lines, direction, join, leave) {
     .doc(g._id)
     .update({ data: { items, ...(joined ? { joined: Math.max(0, (g.joined || 0) + joined) } : {}) } });
 }
+/**
+ * 评审5-订单 P3-1：已制作（requiresReturn）或原库存缺失的团购退款不在退款时返库，参团人数单独按“这次退款前的剩余”判断：
+ * 本次退款把订单剩余商品全部退完才减 1。之后手工返库（returnRefundStock）传 leave:false，不再按返库后的剩余误判。
+ */
+async function leaveGroupIfWhole(tx, order, lines) {
+  if (orderShape(order).source !== 'group' || !returnsWholeOrder(order, lines)) return false;
+  const g = await readDoc(tx, 'groups', order.groupId);
+  if (!g) return false;
+  await tx
+    .collection('groups')
+    .doc(g._id)
+    .update({ data: { joined: Math.max(0, (g.joined || 0) - 1) } });
+  return true;
+}
 async function adjustStock(tx, order, lines, direction, { join = false, leave = true } = {}) {
   if (orderShape(order).source === 'group') return adjustGroupStock(tx, order, lines, direction, join, leave);
   const ids = [...new Set(lines.map((l) => l.productId))];
@@ -124,4 +138,12 @@ async function cancelUnpaid(orderNo, reason, expectedPaymentId, { initiatedSeen 
     }),
   );
 }
-module.exports = { adjustStock, releaseStock, cancelUnpaid, reservationTimes, returnBatches, returnsWholeOrder };
+module.exports = {
+  leaveGroupIfWhole,
+  adjustStock,
+  releaseStock,
+  cancelUnpaid,
+  reservationTimes,
+  returnBatches,
+  returnsWholeOrder,
+};
