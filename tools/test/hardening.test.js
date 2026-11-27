@@ -477,3 +477,11 @@ test('满减单部分退款后只改备注：不产生差价，保留原明细�
   const o = mock.__store().orders.d1;
   assert.equal(o.remark, '晚点来拿'); assert.equal(o.items[0].refundedQty, 1); assert.equal(o.discountAmount, 400); assert.equal(o.status, 'paid');
 });
+
+test('未发货的邮寄/跑腿单不能在后台直接标完成', async () => {
+  mock.__reset();
+  mock.__store().users = { boss: { _id: 'boss', role: 'admin', owner: true, createdAt: 1 } };
+  mock.__store().orders = { e1: { _id: 'e1', openid: 'c', source: 'group', mode: 'takeout', fulfillment: 'express', status: 'paid', items: [] } };
+  const r = await callAs('boss', 'completeOrder', { id: 'e1' });
+  assert.equal(r.ok, false); assert.match(r.msg, /还没发货/);
+});

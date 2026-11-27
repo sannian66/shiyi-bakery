@@ -384,6 +384,8 @@ async function completeOrder({ id }, operator) {
     const o = (await tx.collection('orders').doc(id).get().catch(() => ({}))).data;
     if (!o || !['paid', 'shipped'].includes(o.status)) bad('订单状态不对');
     assertNoFinancialLock(o);
+    // 配送单未发货不能直接完成（否则后续整单退款会连运费一起退，且顾客收不到货）
+    if (o.status === 'paid' && !o.shipmentId && !o.shippedAt && ['courier', 'express'].includes(fulfillmentOf(o))) bad('这单还没发货，请先发货或安排配送');
     // 运单已创建但尚未交寄/送达时不能手动完成：否则骑手可能已在路上，后续退商品检查也会被绕过。
     if (o.status === 'paid' && o.shipmentId) {
       const sh = (await tx.collection('shipments').doc(String(o.shipmentId)).get().catch(() => ({}))).data;

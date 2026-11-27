@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 // 单改作为独立申请：原订单、暂占库存、补退款全部完成后再生效。
-const { C, bad, now, txn, getDoc, getAll, getSettings, str } = require('./common');
+const { C, _, bad, now, txn, getDoc, getAll, getSettings, str } = require('./common');
 const finance = require('./finance');
 const orders = require('./orders');
 const pay = require('./pay');
@@ -179,8 +179,9 @@ async function cancelOrderChange(operator, { id }, system = false) {
   return { ok: true };
 }
 async function maintenance(hasTime = () => true) {
-  const list = await getAll(C('order_changes').where({ status: 'awaiting_payment' }).limit(20)); let cancelled = 0;
-  for (const c of list) if (c.expireAt <= now()) {
+  // 只取已过期的待补款改单并按过期先后处理，避免未过期的单占住批次
+  const list = (await C('order_changes').where({ status: 'awaiting_payment', expireAt: _.lte(now()) }).orderBy('expireAt', 'asc').limit(20).get()).data; let cancelled = 0;
+  for (const c of list) {
     if (!hasTime()) break;
     try { await cancelOrderChange('system', { id: c._id }, true); cancelled++; } catch (e) { /* 已付款或平台关闭待核对，保留库存与履约锁。 */ }
   }
