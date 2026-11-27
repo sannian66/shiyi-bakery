@@ -5,7 +5,8 @@
 const { C, _, now, cnDate, cnDayStart, cnHM, getDoc, getAllCapped, docsByIds, logError } = require('./common');
 const pay = require('./pay');
 // 正式付款判断与晚到退款单号同 finance/base 一个口径（评审5 P2-3 / P3-6）；base 只依赖 common、pay，不成环。
-const { isLivePayment: isLive, lateRefundNo } = require('./finance/base');
+// 评审6 P3-3：付款金额按微信实收（cashAmount：金额不一致结案记下的 wxAmount 优先），与资金流水、逐笔核对同一口径。
+const { isLivePayment: isLive, lateRefundNo, cashAmount } = require('./finance/base');
 const shop = require('../shop.config');
 
 const DAY_MS = 24 * 3600e3;
@@ -214,7 +215,7 @@ async function reconcileDay(start, prevCarry) {
     const p = payments.get(no);
     if (!p) add('wx_payment_missing_local', no, amount);
     else if (p.status !== 'paid') add('wx_paid_local_unpaid', no, amount, p.status);
-    else if (amount !== p.amount) add('wx_payment_amount_mismatch', no, p.amount, amount);
+    else if (amount !== cashAmount(p)) add('wx_payment_amount_mismatch', no, cashAmount(p), amount);
   }
   const index = await refundIndex(payments);
   for (const row of refundRows) {
@@ -293,9 +294,9 @@ async function checkLocal(range, seenPay, seenRefund, totals, date, earlier) {
   const local = await localRecords(range);
   const carry = [];
   for (const p of local.payments) {
-    totals.localPaid += p.amount;
+    totals.localPaid += cashAmount(p);
     if (!seenPay.has(p._id))
-      carry.push({ kind: 'local_payment_missing_in_wx', no: p._id, amount: p.amount, day: date });
+      carry.push({ kind: 'local_payment_missing_in_wx', no: p._id, amount: cashAmount(p), day: date });
   }
   for (const a of local.allocations) {
     totals.localRefund += a.amount;
