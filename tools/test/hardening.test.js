@@ -165,3 +165,16 @@ test('临近超时再点付款：微信侧已付款则入账而不是取消返�
   assert.equal(s.orders.o5.status, 'paid');
   assert.equal(s.products.p1.skus[0].stock, 0, '未返库，不会超卖');
 });
+
+test('配送任务进行中的已付款单不能手动完成', async () => {
+  mock.__reset();
+  const s = mock.__store();
+  s.users = { boss: { _id: 'boss', role: 'admin', owner: true, createdAt: 1 } };
+  s.orders = { d1: { _id: 'd1', openid: 'c', source: 'menu', mode: 'takeout', fulfillment: 'courier', status: 'paid', shipmentId: 'S1', items: [] },
+    d2: { _id: 'd2', openid: 'c', source: 'menu', mode: 'takeout', fulfillment: 'courier', status: 'paid', shipmentId: 'S2', items: [] } };
+  s.shipments = { S1: { _id: 'S1', state: 'courier_waiting' }, S2: { _id: 'S2', state: 'cancelled' } };
+  const r1 = await callAs('boss', 'completeOrder', { id: 'd1' });
+  assert.equal(r1.ok, false); assert.match(r1.msg, /配送任务还在进行中/);
+  const r2 = await callAs('boss', 'completeOrder', { id: 'd2' });
+  assert.equal(r2.ok, true, r2.msg);
+});
