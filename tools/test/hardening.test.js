@@ -432,3 +432,17 @@ test('改单减少补货前下单的商品：不返回当天库存', async () =>
   const back = await mock.database().runTransaction((tx) => finance.sameDayItems(tx, o, [{ productId: 'p', skuId: 's', qty: 3 }]));
   assert.equal(back.length, 0);
 });
+
+test('重新拉起微信支付复用首次的失效时间参数', async () => {
+  mock.__reset();
+  const s = mock.__store(); const t = Date.now();
+  s.orders = { x1: { _id: 'x1', orderNo: 'x1', openid: 'c', status: 'unpaid', currentPaymentId: 'x1', expireAt: t + 3 * 60e3, total: 100, items: [{ name: '面包' }] } };
+  s.payments = { x1: { _id: 'x1', paymentNo: 'x1', openid: 'c', amount: 100, status: 'unpaid', environment: 'live', purpose: 'order', orderId: 'x1', expireAt: t + 3 * 60e3 } };
+  await withLivePay(async () => {
+    await finance.payOrder('c', { id: 'x1' });
+    const realNow = Date.now; Date.now = () => realNow() + 60e3;
+    try { await finance.payOrder('c', { id: 'x1' }); } finally { Date.now = realNow; }
+  });
+  const calls = mock.__state.payCalls.filter((c) => c.outTradeNo === 'x1');
+  assert.equal(calls.length, 2); assert.equal(calls[0].timeExpire, calls[1].timeExpire);
+});

@@ -18,7 +18,7 @@ async function unifiedPayment(p, openid, ctx) {
     body: String(p.title || '十一的面包订单').slice(0, 40), outTradeNo: p.paymentNo || p._id,
     spbillCreateIp: ctx && ctx.CLIENTIP || '127.0.0.1', subMchId: shop.MCH_ID, totalFee: p.amount,
     envId: cloud.getWXContext().ENV, functionName: 'payNotify', nonceStr: nonce(), tradeType: 'JSAPI',
-    openid, timeExpire: wxTime(Math.max(p.expireAt || 0, Date.now() + MIN_EXPIRE_MS)),
+    openid, timeExpire: wxTime(p.wxExpireAt || Math.max(p.expireAt || 0, Date.now() + MIN_EXPIRE_MS)),
   });
   if (!success(r) || !r.payment) bad('发起支付失败：' + (r.errCodeDes || r.err_code_des || r.returnMsg || '请稍后再试'));
   return r.payment;

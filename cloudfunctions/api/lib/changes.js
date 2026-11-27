@@ -167,13 +167,14 @@ async function cancelOrderChange(operator, { id }, system = false) {
   });
   return { ok: true };
 }
-async function maintenance() {
+async function maintenance(hasTime = () => true) {
   const list = await getAll(C('order_changes').where({ status: 'awaiting_payment' }).limit(20)); let cancelled = 0;
   for (const c of list) if (c.expireAt <= now()) {
+    if (!hasTime()) break;
     try { await cancelOrderChange('system', { id: c._id }, true); cancelled++; } catch (e) { /* 已付款或平台关闭待核对，保留库存与履约锁。 */ }
   }
   const ready = await C('order_changes').where({ status: 'paid' }).limit(20).get();
-  for (const c of ready.data) await commitChange(c._id).catch(() => {});
+  for (const c of ready.data) { if (!hasTime()) break; await commitChange(c._id).catch(() => {}); }
   return { changesCancelled: cancelled };
 }
 module.exports = { publicChange, previewOrderChange, createOrderChange, commitChange, payChange, confirmChange, cancelOrderChange, maintenance };

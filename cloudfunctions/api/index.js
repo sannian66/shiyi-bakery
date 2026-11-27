@@ -131,7 +131,7 @@ async function lazyMaintenance() {
   if (!claimed) return;
   // 兜底维护排在店员请求之前同步执行，只给少量时间，避免拖慢或拖垮后台操作
   const hasTime = budget(8e3);
-  try { await changes().maintenance(); } catch (e) { console.error('lazy changes', e.message); }
+  try { await changes().maintenance(hasTime); } catch (e) { console.error('lazy changes', e.message); }
   try { if (hasTime()) await orders.expireJob(hasTime); } catch (e) { console.error('lazy expire', e); }
   try { if (hasTime()) await catalog.autoRestock(); } catch (e) { console.error('lazy restock', e); }
   try { if (hasTime()) await finance().maintenance(hasTime); } catch (e) { console.error('lazy finance', e.message); }
@@ -146,7 +146,7 @@ async function timerJob({ source = '', eventType = '' } = {}) {
   // 云函数最长60秒：整轮按时间预算执行，到点停手，剩余的下一轮（2分钟后）接着做；
   // 改单撤销有15分钟时限且开销小，放在最前面，避免被慢任务挤掉。
   const hasTime = budget(45e3);
-  try { out.changes = await changes().maintenance(); } catch (e) { console.error('changes maintenance', e.message); }
+  try { out.changes = await changes().maintenance(hasTime); } catch (e) { console.error('changes maintenance', e.message); }
   try { if (hasTime()) Object.assign(out, await orders.expireJob(hasTime)); } catch (e) { console.error('expireJob', e); }
   try { if (hasTime()) out.restocked = await catalog.autoRestock(); } catch (e) { console.error('autoRestock', e); }
   try { if (hasTime()) out.finance = await finance().maintenance(hasTime); } catch (e) { console.error('finance maintenance', e.message); }

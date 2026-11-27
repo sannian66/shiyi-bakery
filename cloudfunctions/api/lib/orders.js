@@ -296,8 +296,9 @@ async function orderDetail(openid, { id }) {
 }
 const TAB_FILTERS = { all: {}, unpaid: { status: 'unpaid' }, ongoing: { status: _.in(['paid', 'shipped']) }, done: { status: _.in(['completed', 'cancelled', 'refunded']) } };
 async function myOrders(openid, { tab = 'all', page = 0 }) {
-  const r = await C('orders').where({ openid, ...(TAB_FILTERS[tab] || {}) }).orderBy('createdAt', 'desc').skip(Math.max(0, int(page)) * 20).limit(20).get();
-  return r.data.filter((o) => !o.archived).map(stripOrder);
+  // 归档条件放进查询，保证每页条数完整
+  const r = await C('orders').where({ openid, archived: _.neq(true), ...(TAB_FILTERS[tab] || {}) }).orderBy('createdAt', 'desc').skip(Math.max(0, int(page)) * 20).limit(20).get();
+  return r.data.map(stripOrder);
 }
 async function quoteSend(openid, params) {
   const s = await getSettings(); const q = pricing.quoteDelivery({ goods: Math.max(0, int(params.goods)), lat: params.lat, lng: params.lng, settings: s });

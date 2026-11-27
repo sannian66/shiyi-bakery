@@ -162,6 +162,11 @@ async function reReserve(tx, o) {
   if (shape.source === 'group') { const g = await read(tx, 'groups', o.groupId); await tx.collection('groups').doc(g._id).update({ data: { joined: (g.joined || 0) + 1 } }); }
   return true;
 }
+/** 晚到款记账：余额付款记余额扣减，微信付款记现金收入，模拟交易都不计 */
+function lateDeltas(p, transactionId) {
+  const balance = p.method === 'balance' || transactionId === 'BALANCE';
+  return { cashDelta: balance || transactionId === 'MOCK' ? 0 : p.amount, walletDelta: balance ? -p.amount : 0 };
+}
 async function markPaymentPaid(paymentNo, transactionId, verified) {
   const settings = await getSettings();
   const result = await txn(async (tx) => {
@@ -178,14 +183,14 @@ async function markPaymentPaid(paymentNo, transactionId, verified) {
       if (o && (!o.currentPaymentId || o.currentPaymentId === p._id) && revived !== false) await paidOrderIn(tx, o, p, settings.memberLevels, { revived: revived === true });
       else {
         await tx.collection('payments').doc(p._id).update({ data: { automaticRefundRequired: true } });
-        await ledger(tx, 'late-payment-' + p._id, { type: 'payment', openid: p.openid, orderId: p.orderId || '', paymentId: p._id, amount: p.amount, paymentMethod: p.method, cashDelta: transactionId === 'MOCK' ? 0 : p.amount, note: '已撤销付款晚到待退' });
+        await ledger(tx, 'late-payment-' + p._id, { type: 'payment', openid: p.openid, orderId: p.orderId || '', paymentId: p._id, amount: p.amount, paymentMethod: p.method, ...lateDeltas(p, transactionId), note: '已撤销付款晚到待退' });
         return { changed: true, payment: p, late: true };
       }
     } else if (p.purpose === 'topup') {
       const topup = await read(tx, 'topups', p.targetId);
       if (!topup || topup.status !== 'unpaid') {
         await tx.collection('payments').doc(p._id).update({ data: { automaticRefundRequired: true } });
-        await ledger(tx, 'late-payment-' + p._id, { type: 'payment', openid: p.openid, paymentId: p._id, amount: p.amount, paymentMethod: p.method, cashDelta: transactionId === 'MOCK' ? 0 : p.amount, note: '充值晚到待退' });
+        await ledger(tx, 'late-payment-' + p._id, { type: 'payment', openid: p.openid, paymentId: p._id, amount: p.amount, paymentMethod: p.method, ...lateDeltas(p, transactionId), note: '充值晚到待退' });
         return { changed: true, payment: p, late: true };
       }
       const u = await userIn(tx, p.openid); u.balance += p.amount;
@@ -198,14 +203,14 @@ async function markPaymentPaid(paymentNo, transactionId, verified) {
       const change = await read(tx, 'order_changes', p.targetId);
       if (!change || change.status === 'cancelled') {
         await tx.collection('payments').doc(p._id).update({ data: { automaticRefundRequired: true } });
-        await ledger(tx, 'late-payment-' + p._id, { type: 'payment', openid: p.openid, orderId: p.orderId, paymentId: p._id, amount: p.amount, paymentMethod: p.method, cashDelta: transactionId === 'MOCK' ? 0 : p.amount, note: '改单补款晚到待退' });
+        await ledger(tx, 'late-payment-' + p._id, { type: 'payment', openid: p.openid, orderId: p.orderId, paymentId: p._id, amount: p.amount, paymentMethod: p.method, ...lateDeltas(p, transactionId), note: '改单补款晚到待退' });
         return { changed: true, payment: p, late: true };
       }
       if (!['awaiting_payment', 'paid'].includes(change.status)) bad('改单状态需要核对');
       const o = await read(tx, 'orders', p.orderId);
       if (!o || o.pendingChangeId !== change._id) {
         await tx.collection('payments').doc(p._id).update({ data: { automaticRefundRequired: true } });
-        await ledger(tx, 'late-payment-' + p._id, { type: 'payment', openid: p.openid, orderId: p.orderId, paymentId: p._id, amount: p.amount, paymentMethod: p.method, cashDelta: transactionId === 'MOCK' ? 0 : p.amount, note: '改单补款晚到待退' });
+        await ledger(tx, 'late-payment-' + p._id, { type: 'payment', openid: p.openid, orderId: p.orderId, paymentId: p._id, amount: p.amount, paymentMethod: p.method, ...lateDeltas(p, transactionId), note: '改单补款晚到待退' });
         return { changed: true, payment: p, late: true };
       }
       await tx.collection('orders').doc(o._id).update({ data: { paidAmount: (o.paidAmount || o.total) + p.amount,
@@ -296,13 +301,16 @@ async function payRecord(openid, paymentNo, method, ctx) {
     catch (e) { /* 不释放已扣资金；maintenance 将完成已占用付款，避免重复扣款。 */ throw e; }
     return { paid: true, balance: walletSummary(await getDoc('users', openid)).balance };
   }
+  let wxExpireAt = 0;
   await txn(async (tx) => {
     const current = await read(tx, 'payments', paymentNo);
     if (!current || current.status !== 'unpaid' || current.expireAt <= now()) bad('付款单已关闭或超时');
     if (current.method && current.method !== 'wechat') bad('请继续使用已选择的付款方式');
-    await tx.collection('payments').doc(paymentNo).update({ data: { method: 'wechat', initiatedAt: now() } });
+    // 首次拉起时固定微信失效时间，之后重新拉起复用同一参数（同一商户单号参数需一致）
+    wxExpireAt = current.wxExpireAt || Math.max(current.expireAt || 0, now() + 5.5 * 60e3);
+    await tx.collection('payments').doc(paymentNo).update({ data: { method: 'wechat', initiatedAt: now(), wxExpireAt } });
   });
-  p = { ...p, method: 'wechat' };
+  p = { ...p, method: 'wechat', wxExpireAt };
   if (pay.isMock()) { await markPaymentPaid(paymentNo, 'MOCK'); return { mock: true, paid: true }; }
   return { payment: await pay.unifiedPayment(p, openid, ctx) };
 }
