@@ -132,6 +132,12 @@ async function restock() {
       if (o.stockReturned || (o.source || (o.type === 'group' ? 'group' : 'menu')) === 'group') continue;
       for (const l of o.items || []) { const k = l.productId + '|' + l.skuId; reserved.set(k, (reserved.get(k) || 0) + Math.max(0, (l.qty || 0) - (l.refundedQty || 0))); }
     }
+    // 后台改单待补款时暂占的新增库存，撤销时同样会返库
+    const pendingChanges = await getAll(C('order_changes').where({ status: 'awaiting_payment' }), 500);
+    for (const c of pendingChanges) for (const l of c.reservedItems || []) {
+      if (l.inventorySource === 'group') continue;
+      const k = l.productId + '|' + l.skuId; reserved.set(k, (reserved.get(k) || 0) + Math.max(0, l.qty || 0));
+    }
   }
   // 放进事务里重新读一次，避免和顾客同时下单扣库存互相覆盖
   const one = (p) => txn(async (tx) => {
