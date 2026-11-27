@@ -228,7 +228,7 @@ Page({
   },
   openMap() {
     const s = this.data.settings;
-    if (s && s.latitude)
+    if (s && s.latitude && s.longitude)
       wx.openLocation({ latitude: s.latitude, longitude: s.longitude, name: s.shopName, address: s.address });
   },
   retryHome() {

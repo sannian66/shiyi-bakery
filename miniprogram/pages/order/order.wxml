@@ -47,13 +47,14 @@
     <view wx:else class="small muted">正在处理改单资金，完成后更新订单。</view>
   </view>
   <view wx:if="{{o.timesChangedText}}" class="card small warn-text" aria-role="alert">{{o.timesChangedText}}</view>
-  <view wx:if="{{o.inStore}}" class="card" hover-class="tap-hover" aria-role="button" bindtap="openMap">
+  <!-- 没设定位不当按钮、不写“导航”；没有时间也没有定位时不出这一行（评审6-UI P3-2，同结算页与“我的”） -->
+  <view wx:if="{{o.inStore}}" class="card" hover-class="{{shop.latitude && shop.longitude ? 'tap-hover' : 'none'}}" aria-role="{{shop.latitude && shop.longitude ? 'button' : 'text'}}" bindtap="openMap">
     <view class="between">
       <text>{{o.fulfillment === 'pickup' ? '到店自取' : '到店堂食'}}</text>
       <text wx:if="{{o.tableName}}" class="stamp blue dyn">{{o.tableName}}</text>
     </view>
     <view class="small">{{shop.address}}</view>
-    <view class="small muted">{{o.pickupTimeText || shop.hours}} · 导航 ›</view>
+    <view wx:if="{{o.pickupTimeText || shop.hours || (shop.latitude && shop.longitude)}}" class="small muted">{{o.pickupTimeText || shop.hours || ''}}{{(o.pickupTimeText || shop.hours) && shop.latitude && shop.longitude ? ' · ' : ''}}{{shop.latitude && shop.longitude ? '导航 ›' : ''}}</view>
   </view>
   <view wx:if="{{o.inStore && o.status === 'paid' && o.verificationCode && !o.verifiedAt && !o.verificationAt}}" class="card center">
     <view class="card-title">到店取货凭证</view>

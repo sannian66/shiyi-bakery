@@ -312,3 +312,71 @@ test('P3-1 下单时 QUOTE_CHANGED 返回的新报价：小票行同样用新单
   assert.equal(p.data.quote.total, 1500);
   assert.deepEqual(receiptOf(p), { lines: ['¥15'], goods: '商品¥15' });
 });
+
+// ───────────── P3-2 ─────────────
+async function orderPage(settings, fulfillment = 'pickup', extra = {}) {
+  const h = harness();
+  h.app.globalData.settings = settings;
+  const o = {
+    _id: 'o1',
+    orderNo: 'o1',
+    status: 'paid',
+    source: 'menu',
+    fulfillment,
+    items: [{ lineId: 'l', name: '吐司', skuName: '默认', price: 1000, qty: 1 }],
+    total: 1000,
+    pickupNo: '12',
+    ...extra,
+  };
+  h.api(async (action) => (action === 'order' ? o : {}));
+  const p = h.page('pages/order/order');
+  p.onLoad({ id: 'o1' });
+  await p.load();
+  const card = wxml.find(wxml.render('pages/order/order.wxml', p.data), (n) => n.attrs.bindtap === 'openMap');
+  const line = wxml.find(card, (n) => wxml.hasClass(n, 'muted'));
+  return { h, p, card, line: line ? wxml.text(line) : null };
+}
+
+test('P3-2 订单详情：店铺没设定位时到店卡不是按钮、不写“导航”；有定位才是按钮', async () => {
+  const none = await orderPage({ address: '某路1号' });
+  assert.equal(none.card.attrs['aria-role'], 'text');
+  assert.equal(none.card.attrs['hover-class'], 'none');
+  assert.equal(none.line, '尽快来取');
+  const dine = await orderPage({ address: '某路1号' }, 'dinein');
+  assert.equal(dine.line, null, '没有时间也没有定位：不出孤立的“ · ”');
+  const hours = await orderPage({ address: '某路1号', hours: '8:00-20:00' }, 'dinein');
+  assert.equal(hours.line, '8:00-20:00');
+  const geo = await orderPage({ address: '某路1号', latitude: 30, longitude: 120 }, 'dinein');
+  assert.equal(geo.card.attrs['aria-role'], 'button');
+  assert.equal(geo.card.attrs['hover-class'], 'tap-hover');
+  assert.equal(geo.line, '导航 ›');
+  const both = await orderPage({ address: '某路1号', hours: '8:00-20:00', latitude: 30, longitude: 120 });
+  assert.equal(both.line, '尽快来取 · 导航 ›');
+  let opened = 0;
+  both.h.wx.openLocation = () => opened++;
+  both.p.openMap();
+  assert.equal(opened, 1);
+});
+
+test('P3-2 首页店铺小票：没设定位时地址行不是按钮；有定位才是按钮并写“导航 ›”', () => {
+  const row = (settings) =>
+    wxml.find(
+      wxml.render('pages/index/index.wxml', {
+        settings,
+        doors: { dinein: {}, takeout: {} },
+        homeLoaded: true,
+        heroProducts: [],
+        featured: [],
+        groups: [],
+      }),
+      (n) => n.attrs.bindtap === 'openMap',
+    );
+  const plain = row({ address: '某路1号' });
+  assert.equal(plain.attrs['aria-role'], 'text');
+  assert.equal(plain.attrs['hover-class'], 'none');
+  assert.ok(!/导航/.test(wxml.text(plain)));
+  const geo = row({ address: '某路1号', latitude: 30, longitude: 120 });
+  assert.equal(geo.attrs['aria-role'], 'button');
+  assert.equal(geo.attrs['hover-class'], 'tap-hover');
+  assert.match(wxml.text(geo), /导航 ›$/);
+});

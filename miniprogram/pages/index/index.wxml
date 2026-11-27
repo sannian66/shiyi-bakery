@@ -120,10 +120,11 @@
   <!-- 店铺信息：像一张小票 -->
   <view class="receipt">
     <view class="r-row" wx:if="{{settings.hours}}"><text class="r-k">营业</text><text>{{settings.hours}}</text></view>
-    <view class="r-row" wx:if="{{settings.address}}" hover-class="tap-hover" bindtap="openMap" aria-role="button">
+    <!-- 没设定位不当按钮（评审6-UI P3-2） -->
+    <view class="r-row" wx:if="{{settings.address}}" hover-class="{{settings.latitude && settings.longitude ? 'tap-hover' : 'none'}}" bindtap="openMap" aria-role="{{settings.latitude && settings.longitude ? 'button' : 'text'}}">
       <text class="r-k">地址</text>
       <text class="flex1">{{settings.address}}</text>
-      <text wx:if="{{settings.latitude}}" class="r-go">导航 ›</text>
+      <text wx:if="{{settings.latitude && settings.longitude}}" class="r-go">导航 ›</text>
     </view>
     <!-- 电话行直接拨号；下方“联系店家”打开电话 + 企业微信弹层，两个入口各司其职（RU22） -->
     <view class="r-row" wx:if="{{settings.phone}}" hover-class="tap-hover" aria-role="button" aria-label="拨打店里电话 {{settings.phone}}" bindtap="dial">
