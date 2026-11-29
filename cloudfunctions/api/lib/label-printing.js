@@ -352,7 +352,7 @@ async function acknowledgeJob({ deviceId, token, jobId, leaseToken, status, erro
     if (!j || j.deviceId !== d._id || !leaseToken || j.leaseToken !== leaseToken) bad('打印任务凭证无效', 403);
     if (j.status === status) return { ok: true };
     if (!['printing', 'uncertain'].includes(j.status)) bad('打印任务已结束，请刷新');
-    if (j.status === 'uncertain' && status === 'failed') bad('结果不确定的任务不能标为未打印');
+    if (j.status === 'uncertain' && status === 'failed') return { ok: true, status: 'uncertain' };
     await tx
       .collection('label_print_jobs')
       .doc(j._id)

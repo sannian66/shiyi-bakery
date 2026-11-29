@@ -218,9 +218,14 @@ test('超时转待核对，不自动重打，现场决定复打才创建新任�
   assert.equal(rows.jobs[0].status, 'uncertain');
   assert.deepEqual(await claim(device), { job: null });
   await assert.rejects(labels.cancelLabelPrintJob('staff', { id: j.id }), /不能直接取消/);
-  await assert.rejects(ack(device, leased, 'failed'), /不能标为未打印/);
+  const before = await read('label_print_jobs', j.id);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.deepEqual(await ack(device, leased, 'failed'), { ok: true, status: 'uncertain' });
+  }
+  assert.deepEqual(await read('label_print_jobs', j.id), before);
   const reprint = await create(device, 'reprint-request-1');
   assert.notEqual(reprint.id, j.id);
+  assert.equal((await claim(device)).job.id, reprint.id);
 });
 
 test('结果确认需设备与租约匹配，重复确认幂等，已受理任务不能取消', async () => {
