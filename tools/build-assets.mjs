@@ -1,6 +1,7 @@
 // 生成小程序用的手绘素材 PNG + 手写字体子集
 //   node tools/build-assets.mjs
 //   node tools/build-assets.mjs --fonts-only（只更新固定文案字体，保留现有图片）
+//   node tools/build-assets.mjs --images-only（只更新图标和品牌故事图）
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,10 +21,10 @@ if (!fontsOnly) {
 
 const run = (script, out) => execFileSync(process.execPath, [path.join(here, 'art', script), out], { stdio: 'inherit' });
 
-// 1. SVG → PNG（@2x/@3x 足够清晰；砍掉透明边）
+// 1. 按页面显示尺寸导出透明 PNG，给整页的品牌故事图留出包内空间。
 const jobs = [
-  ['logo.mjs', 'logo', 200 * 2],
-  ['tray.mjs', 'tray', 160 * 2],
+  ['logo.mjs', 'logo', 208],
+  ['tray.mjs', 'tray', 128],
 ];
 for (const [script, name, width] of fontsOnly ? [] : jobs) {
   const f = path.join(tmp, name + '.svg');
@@ -31,22 +32,29 @@ for (const [script, name, width] of fontsOnly ? [] : jobs) {
   await png(f, path.join(img, name + '.png'), width);
 }
 if (!fontsOnly) run('icons.mjs', tmp);
+const iconWidths = { bread: 256, empty: 256, home: 72 };
 for (const name of fontsOnly ? [] : ['dinein', 'pickup', 'mail', 'group', 'order', 'shop', 'manage', 'contact', 'address', 'empty', 'bread', 'upload', 'home', 'stats']) {
-  await png(path.join(tmp, name + '.svg'), path.join(img, name + '.png'), 160 * 2);
+  await png(path.join(tmp, name + '.svg'), path.join(img, name + '.png'), iconWidths[name] || 128);
+}
+if (!fontsOnly) {
+  await sharp(path.join(here, 'art/story-original.jpg'))
+    .resize({ width: 900, withoutEnlargement: true })
+    .jpeg({ quality: 75, mozjpeg: true })
+    .toFile(path.join(img, 'story.jpg'));
 }
 
 async function png(src, out, width) {
-  await sharp(src, { density: 72 * (width / Number(fs.readFileSync(src, 'utf8').match(/width="(\d+)"/)[1])) })
+  await sharp(src, { density: 144 })
     .resize({ width })
-    .png({ palette: true, quality: 85, effort: 10, compressionLevel: 9 })
+    .png({ palette: true, colours: 64, dither: 0, effort: 10, compressionLevel: 9 })
     .toFile(out);
 }
 
 // 2. 手写字体子集：只包含 .hand / .num / price 等用到的固定文字和数字
 const fontSrc = path.join(here, 'fonts-src/LongCang-Regular.ttf');
-if (!fs.existsSync(fontSrc)) {
+if (!process.argv.includes('--images-only') && !fs.existsSync(fontSrc)) {
   console.warn('⚠ 没有找到 tools/fonts-src/LongCang-Regular.ttf，跳过字体子集。先运行 sh tools/fetch-fonts.sh');
-} else {
+} else if (!process.argv.includes('--images-only')) {
   // 扫描所有 wxml/js 里的中文 + 常用字符（手写体只用于固定标题，动态商品名不使用手写体）
   const chars = new Set('0123456789¥.:-–—~·×+→›«»%/ ,，。！？、（）()「」');
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {

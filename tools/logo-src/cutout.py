@@ -2,7 +2,7 @@
 #   python3 tools/logo-src/cutout.py
 # 只去掉「和图片四边连通的白」：女孩的白衣服、脸这些被墨线围住的白色会保留。
 import os
-from PIL import Image, ImageDraw, ImageChops, ImageFilter
+from PIL import Image, ImageDraw, ImageChops, ImageFilter, ImageOps
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, 'logo-original.jpg')
@@ -46,5 +46,8 @@ alpha = alpha.crop(box)
 
 out = im.convert('RGBA')
 out.putalpha(alpha)
+# 保留原版店标四周的透明留白，按首页 46×48rpx 导出。
+out = ImageOps.expand(out, border=(16, 14, 16, 16), fill=(255, 255, 255, 0))
+out.thumbnail((112, 132), Image.Resampling.LANCZOS)
 out.save(OUT, optimize=True)
 print('saved', OUT, out.size)

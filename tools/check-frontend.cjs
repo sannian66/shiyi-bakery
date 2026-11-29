@@ -41,6 +41,14 @@ function harness(){
 let passed=0;async function test(name,fn){await fn();passed++;console.log('PASS '+name)}
 const ev=(dataset={},detail={})=>({currentTarget:{dataset},detail});const defer=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve}};
 (async()=>{
+ await test('主包图片和音频总大小不超过 200 KB', () => {
+  const media = files(ROOT).filter(file =>
+   /\.(?:png|jpe?g|gif|webp|svg|bmp|ico|mp3|m4a|aac|wav|ogg|flac)$/i.test(file) &&
+   !packages.some(pkg => inside(file, pkg.directory))
+  );
+  const bytes = media.reduce((sum, file) => sum + fs.statSync(file).size, 0);
+  assert.ok(bytes <= 200 * 1024, `主包图片和音频合计 ${bytes} 字节，超过 200 KB`);
+ });
  await test('WXML 表达式拒绝实体运算符和不支持的 JavaScript 语法', () => {
   for (const expression of ['heroProducts.length &lt; 10', 'a &amp;&amp; b', 'a &#38;&#38; b']) assert.throws(() => validateWxmlExpression(expression, '回归样例'), /HTML 实体/);
   for (const expression of ['items.map(x => x)', '`商品${name}`', 'wallet?.balance', 'value ?? 0']) assert.throws(() => validateWxmlExpression(expression, '回归样例'), /不支持/);
