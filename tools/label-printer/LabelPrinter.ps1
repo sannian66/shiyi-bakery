@@ -48,9 +48,63 @@ function ConvertTo-RendererLabels($Job) {
 function Send-Acknowledgment($Entry) {
     $body = @{ action = 'ack'; deviceId = $script:device.deviceId; token = $script:device.token;
         jobId = $Entry.id; leaseToken = $Entry.leaseToken; status = $Entry.status; error = $Entry.error }
-    Invoke-PrintService $script:device.serviceUrl $body | Out-Null
+    $receipt = Invoke-PrintService $script:device.serviceUrl $body
+    if ($Entry.status -eq 'failed' -and $null -ne $receipt -and ($receipt.PSObject.Properties['status'] -or
+        ($receipt -is [Collections.IDictionary] -and $receipt.Contains('status'))) -and $receipt.status -eq 'uncertain') {
+        $Entry.status = 'uncertain'
+        $Entry.error = '本机记录打印准备失败，云端已将任务列为待核对。' + $Entry.error
+        Write-Status ("任务 {0} 已同步，请在小程序和 Windows 队列核对。" -f $Entry.id)
+    }
     $Entry.acknowledged = $true
     Save-Journal
+}
+function Connect-Shop([string] $Url, [string] $Code) {
+    $url = Assert-ServiceUrl $Url
+    $code = $Code.Trim()
+    if (-not $code -or $code.Length -gt 32) { throw '请填写小程序生成的配对码。' }
+    $data = Invoke-PrintService $url @{ action = 'pair'; code = $code }
+    if (-not $data.deviceId -or -not $data.token -or ([string] $data.token).Length -gt 256) { throw '服务没有返回有效的设备授权。' }
+
+    # Commit the new journal before switching credentials. An interrupted pairing leaves the old records reachable.
+    $journal = New-PrintJournal
+    $name = 'journal-' + [Guid]::NewGuid().ToString('N') + '.dat'
+    $path = Join-Path $script:folder $name
+    $device = @{ serviceUrl = $url; deviceId = [string] $data.deviceId; token = [string] $data.token; journalName = $name }
+    Write-ProtectedJson $path $journal
+    Write-ProtectedJson $script:configPath $device
+    $script:device = $device
+    $script:journalPath = $path
+    $script:journal = $journal
+}
+function Restore-Connection {
+    $savedDevice = Read-ProtectedJson $script:configPath
+    $path = Join-Path $script:folder 'journal.dat'
+    if ($null -ne $savedDevice -and $savedDevice.PSObject.Properties['journalName']) {
+        if ($savedDevice.journalName -notmatch '^journal-[0-9a-f]{32}\.dat$') { throw '设备日志名无效。' }
+        $path = Join-Path $script:folder $savedDevice.journalName
+        if (-not [IO.File]::Exists($path)) { throw '设备日志缺失。' }
+    }
+    $savedJournal = Read-ProtectedJson $path
+    if ($null -ne $savedJournal) {
+        $journal = Repair-InterruptedJobs $savedJournal
+        Write-ProtectedJson $path $journal
+        $script:journal = $journal
+    }
+    $script:device = $savedDevice
+    $script:journalPath = $path
+}
+function Show-ReviewEntries {
+    $count = 0
+    foreach ($file in @(Get-ChildItem -LiteralPath $script:folder -Filter 'journal*.dat' -File -ErrorAction SilentlyContinue)) {
+        $journal = Read-ProtectedJson $file.FullName
+        $source = if ($file.FullName -eq $script:journalPath) { '当前配对' } else { '历史配对' }
+        foreach ($entry in @($journal.entries)) {
+            if ($entry.acknowledged -and $entry.status -ne 'uncertain') { continue }
+            Write-Status ("{0} · 任务 {1} · {2} · {3} · {4}" -f $source, $entry.id, $entry.at, $entry.status, $entry.error)
+            $count++
+        }
+    }
+    Write-Status ("共 {0} 条待核对记录。请用任务号核对小程序记录、Windows 队列和实物。" -f $count)
 }
 function Invoke-Poll {
     if (-not $script:running -or $script:working -or $null -eq $script:device) { return }
@@ -139,6 +193,7 @@ $script:codeInput.MaxLength = 32; $script:codeInput.UseSystemPasswordChar = $tru
 $script:pairButton = Add-Button '连接店铺' 365 189 140
 $script:testButton = Add-Button '打印本地测试标签' 20 241 200
 $script:startButton = Add-Button '开始接收标签' 240 241 200
+$script:reviewButton = Add-Button '查看待核对记录' 460 241 205
 Add-Label '客户端须保持运行。队列受理不等于已经出纸，请检查缺纸、卡纸和标签方向。' 20 288 | Out-Null
 $script:status = Add-Label '尚未连接店铺。可以先打印本地测试标签。' 20 318 650 40
 $script:log = New-Object Windows.Forms.TextBox
@@ -157,6 +212,7 @@ function Refresh-Printers {
     elseif ($script:printers.Items.Count) { $script:printers.SelectedIndex = 0 }
 }
 $script:refreshButton.Add_Click({ try { Refresh-Printers } catch { Write-Status '无法读取 Windows 打印机列表。' } })
+$script:reviewButton.Add_Click({ try { Show-ReviewEntries } catch { Write-Status '无法读取本地待核对记录，请保留日志文件。' } })
 $script:testButton.Add_Click({
     if ($script:working) { return }
     try {
@@ -168,18 +224,11 @@ $script:testButton.Add_Click({
 })
 $script:pairButton.Add_Click({
     if ($script:working -or $script:running) { Write-Status '请先暂停接收标签，再连接店铺。'; return }
-    if (@($script:journal.entries | Where-Object { -not $_.acknowledged }).Count) { Write-Status '还有未同步的打印结果，请先恢复原店铺连接并同步。'; return }
     try {
-        $url = Assert-ServiceUrl $script:urlInput.Text
-        $code = $script:codeInput.Text.Trim()
-        if (-not $code -or $code.Length -gt 32) { throw '请填写小程序生成的配对码。' }
         $script:pairButton.Enabled = $false
-        $data = Invoke-PrintService $url @{ action = 'pair'; code = $code }
-        if (-not $data.deviceId -or -not $data.token -or ([string] $data.token).Length -gt 256) { throw '服务没有返回有效的设备授权。' }
-        $device = @{ serviceUrl = $url; deviceId = [string] $data.deviceId; token = [string] $data.token }
-        Write-ProtectedJson $script:configPath $device
-        $script:device = $device; $script:codeInput.Clear()
-        Write-Status '店铺已连接。授权已由 Windows 当前用户加密保存。'
+        Connect-Shop $script:urlInput.Text $script:codeInput.Text
+        $script:codeInput.Clear()
+        Write-Status '店铺已连接。更换设备后的旧任务可在“查看待核对记录”中查看。'
     } catch { Write-Status $_.Exception.Message }
     finally { $script:pairButton.Enabled = $true }
 })
@@ -193,11 +242,11 @@ $script:startButton.Add_Click({
 $script:form.Add_FormClosing({ $script:running = $false; $script:pollTimer.Stop() })
 try {
     Refresh-Printers
-    $savedDevice = Read-ProtectedJson $script:configPath
-    if ($null -ne $savedDevice) { $script:device = $savedDevice; $script:urlInput.Text = $script:device.serviceUrl }
-    $savedJournal = Read-ProtectedJson $script:journalPath
-    if ($null -ne $savedJournal) { $script:journal = Repair-InterruptedJobs $savedJournal; Save-Journal }
-    if ($null -ne $script:device) { Write-Status '已恢复店铺连接。先核对测试标签，再点“开始接收标签”。' }
+    Restore-Connection
+    if ($null -ne $script:device) {
+        $script:urlInput.Text = $script:device.serviceUrl
+        Write-Status '已恢复店铺连接。先核对测试标签，再点“开始接收标签”。'
+    }
 } catch {
     $script:device = $null
     $script:pairButton.Enabled = $false; $script:startButton.Enabled = $false

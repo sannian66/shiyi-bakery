@@ -107,7 +107,7 @@ function Write-ProtectedJson {
     $temp = $Path + '.tmp-' + [Guid]::NewGuid().ToString('N')
     try {
         [IO.File]::WriteAllBytes($temp, $protected)
-        if ([IO.File]::Exists($Path)) { [IO.File]::Replace($temp, $Path, $null) }
+        if ([IO.File]::Exists($Path)) { [IO.File]::Replace($temp, $Path, [System.Management.Automation.Language.NullString]::Value) }
         else { [IO.File]::Move($temp, $Path) }
     } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
 }

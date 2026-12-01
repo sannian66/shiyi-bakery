@@ -42,4 +42,78 @@ Assert-True ((Find-JournalEntry $roundTrip 'label-job-1').status -eq 'spooled') 
 Assert-True ((Find-JournalEntry $roundTrip 'label-job-1').acknowledged -eq $true) '确认结果在重启后保留。'
 $other = Set-JournalResult $roundTrip 'label-job-2' 'lease-3' 'failed' ('x' * 300)
 Assert-True ($other.error.Length -eq 180 -and $roundTrip.entries.Count -eq 2) '错误内容限制长度，复打使用新任务ID。'
+# Run the actual client workflows headlessly. Stand-ins supply the service, storage and Windows controls.
+$parserErrors = $null
+$client = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'LabelPrinter.ps1'), [ref]$null, [ref]$parserErrors)
+Assert-True ($parserErrors.Count -eq 0) '客户端代码应能解析。'
+foreach ($name in @('Restore-Connection', 'Connect-Shop', 'Send-Acknowledgment', 'Save-Journal', 'Invoke-Poll', 'Show-ReviewEntries')) {
+    $definition = $client.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name}, $true)
+    . ([scriptblock]::Create($definition.Extent.Text))
+}
+$script:events = @()
+function Write-Status($Text) { $script:events += [string] $Text }
+function Read-ProtectedJson($Path) {
+    if ([IO.File]::Exists($Path)) { return [IO.File]::ReadAllText($Path) | ConvertFrom-Json }
+}
+function Write-ProtectedJson($Path, $Value) {
+    if ($script:failConfigWrite -and $Path -eq $script:configPath) { throw '模拟写入授权失败' }
+    [IO.File]::WriteAllText($Path, (ConvertTo-Json -InputObject $Value -Depth 20))
+}
+function Invoke-PrintService($Url, $Body) {
+    if ($Body.action -eq 'pair') {
+        if ($Body.code -ne 'new-code') { throw '配对码无效' }
+        return @{ deviceId = 'new-device'; token = 'new-token' }
+    }
+    if ($Body.action -eq 'ack') {
+        $script:calls += "ack/$($Body.deviceId)/$($Body.jobId)"
+        if (-not $script:online) { throw '网络中断' }
+        if ($Body.jobId -eq 'timed-out') { return [pscustomobject]@{ ok = $true; status = 'uncertain' } }
+        return [pscustomobject]@{ ok = $true }
+    }
+    $script:calls += "claim/$($Body.deviceId)"
+    return @{ job = $null }
+}
+$script:folder = Join-Path ([IO.Path]::GetTempPath()) ('bakery-print-test-' + [Guid]::NewGuid().ToString('N'))
+[IO.Directory]::CreateDirectory($script:folder) | Out-Null
+try {
+    $script:configPath = Join-Path $script:folder 'device.dat'
+    $legacyPath = Join-Path $script:folder 'journal.dat'
+    $script:failConfigWrite = $false
+    $script:status = @{ Text = '' }; $script:running = $true; $script:working = $false
+    $script:online = $false; $script:calls = @()
+    Write-ProtectedJson $script:configPath @{ serviceUrl = 'https://old.example.test/'; deviceId = 'old-device'; token = 'old-token' }
+    $original = New-PrintJournal
+    Set-JournalResult $original 'timed-out' 'first-lease' 'failed' '纸张校验失败' | Out-Null
+    Write-ProtectedJson $legacyPath $original
+    Restore-Connection
+    Invoke-Poll
+    Assert-True (-not (Find-JournalEntry $script:journal 'timed-out').acknowledged) '断网保留旧设备未同步回执。'
+    $script:online = $true
+    Invoke-Poll; Invoke-Poll
+    $late = Find-JournalEntry $script:journal 'timed-out'
+    Assert-True ($late.acknowledged -and $late.status -eq 'uncertain') '超时回执按云端待核对状态保留。'
+    Assert-True (($script:calls -join ',') -eq 'ack/old-device/timed-out,ack/old-device/timed-out,claim/old-device,claim/old-device') '断网恢复后只补一次回执，随即恢复领单。'
+    Set-JournalResult $script:journal 'pending-old' 'another-lease' 'spooled' | Out-Null
+    Save-Journal
+    Assert-Throws { Connect-Shop 'https://new.example.test/' 'invalid' } '配对无效应保留原授权。'
+    $script:failConfigWrite = $true
+    Assert-Throws { Connect-Shop 'https://new.example.test/' 'new-code' } '授权写入失败应保留原日志与设备。'
+    $script:failConfigWrite = $false
+    Restore-Connection
+    Assert-True ($script:device.deviceId -eq 'old-device' -and $script:journalPath -eq $legacyPath) '配对中断后重启仍能打开旧客户端日志。'
+    Connect-Shop 'https://new.example.test/' 'new-code'
+    Restore-Connection
+    Assert-True ($script:device.deviceId -eq 'new-device' -and $script:journal.entries.Count -eq 0) '旧回执不阻止换机，新设备重启仍打开自己的日志。'
+    $script:calls = @()
+    Invoke-Poll
+    Assert-True (($script:calls -join ',') -eq 'claim/new-device') '新设备领取标签时不会重发旧回执。'
+    $archive = Read-ProtectedJson $legacyPath
+    Assert-True ((Find-JournalEntry $archive 'pending-old').status -eq 'spooled') '历史回执保留可供核对。'
+    Show-ReviewEntries
+    Assert-True (@($script:events | Where-Object { $_ -like '*历史配对*pending-old*' }).Count -eq 1) '店员能看到旧配对的待核对任务。'
+    Remove-Item -LiteralPath $script:journalPath
+    Assert-Throws { Restore-Connection } '当前设备日志缺失时阻止接收任务。'
+} finally {
+    [IO.Directory]::Delete($script:folder, $true)
+}
 Write-Output ("PrinterCore: {0} assertions passed" -f $script:count)
