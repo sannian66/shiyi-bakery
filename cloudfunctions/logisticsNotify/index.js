@@ -17,12 +17,22 @@ exports.main = async (event) => {
     });
     const value = r.result;
     const ok = value && (value.ok === true || value.result === true);
+    const statusCode = ok ? 200 : value && Number(value.code) >= 500 ? 500 : 403;
     return {
-      statusCode: ok ? 200 : 403,
+      statusCode,
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
-      body: JSON.stringify(ok ? value.data || value : { result: false, returnCode: '403', message: '回调未通过验证' }),
+      body: JSON.stringify(
+        ok
+          ? value.data || value
+          : {
+              result: false,
+              returnCode: String(statusCode),
+              message: statusCode >= 500 ? '请稍后重试' : '回调未通过验证',
+            },
+      ),
     };
-  } catch (_) {
+  } catch (e) {
+    console.error('logisticsNotify error', e && e.message);
     return { statusCode: 500, body: JSON.stringify({ result: false, returnCode: '500', message: '请稍后重试' }) };
   }
 };

@@ -23,7 +23,7 @@
     <picker wx:if="{{10 > heroProducts.length && heroCandidates.length}}" range="{{heroCandidates}}" range-key="name" value="{{heroIndex}}" bindchange="onHeroAdd"><view class="hero-add">+ 添加特色商品</view></picker>
     <view wx:elif="{{heroProducts.length === 10}}" class="small muted hero-tip">已选满 10 个商品，可调整顺序或移除后再添加。</view>
     <view wx:else class="small muted hero-tip">{{products.length ? '所有在售商品均已添加。' : '暂无可选的在售商品，请先上架商品。'}}</view>
-    <view class="field" bindtap="chooseStoryImage"><text class="field-label">故事整图</text><image src="{{s.brandStoryImage || '/images/story.jpg'}}" class="story-thumb" mode="aspectFit" /><text class="op">替换</text></view>
+    <view class="field" bindtap="chooseStoryImage"><text class="field-label">故事整图</text><image src="{{imgMap[s.brandStoryImage] || s.brandStoryImage || '/images/story.jpg'}}" class="story-thumb" mode="aspectFit" /><text class="op">替换</text></view>
     <view class="small muted">也可编辑图文故事；没有图文块时展示整图。</view>
     <block-editor value="{{storyBlocks}}" folder="shop" bind:change="onStoryBlocks" />
   </view>
@@ -73,7 +73,7 @@
     <view class="field"><text class="field-label">电话</text><input class="field-input" value="{{s.contactPhone}}" data-k="contactPhone" bindinput="onInput" placeholder="默认用上面的电话" placeholder-class="placeholder" /></view>
     <view class="field" bindtap="chooseQr">
       <text class="field-label">企微二维码</text>
-      <image wx:if="{{s.contactQrcode}}" src="{{s.contactQrcode}}" mode="aspectFit" style="width: 120rpx; height: 120rpx" />
+      <image wx:if="{{s.contactQrcode}}" src="{{imgMap[s.contactQrcode] || s.contactQrcode}}" mode="aspectFit" style="width: 120rpx; height: 120rpx" />
       <text wx:else class="field-input placeholder">点这里上传</text>
       <text wx:if="{{s.contactQrcode}}" class="op" catchtap="clearQr">删</text>
     </view>

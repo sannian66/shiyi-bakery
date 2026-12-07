@@ -2,10 +2,12 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw '本客户端用于 Windows 电脑。' }
+if ($PSVersionTable.PSVersion.Major -lt 5) { throw '当前系统 PowerShell 版本过低（Win7 需先安装 WMF 5.1、.NET 4.8 与 TLS 1.2 补丁，或换用 Win10/11 电脑）。' }
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw '请双击 启动标签打印.cmd 启动。' }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Security
 Import-Module (Join-Path $PSScriptRoot 'PrinterCore.psm1') -Force
-Add-Type -Path (Join-Path $PSScriptRoot 'LabelRenderer.cs') -ReferencedAssemblies System.Drawing
+$script:rendererCode = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'LabelRenderer.cs'), [Text.Encoding]::UTF8)
+Add-Type -TypeDefinition $script:rendererCode -ReferencedAssemblies System.Drawing
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 [Windows.Forms.Application]::EnableVisualStyles()
 $script:instanceMutex = New-Object Threading.Mutex($false, ('Local\ElevenBakery.LabelPrinter.' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value))
@@ -27,6 +29,9 @@ $script:working = $false
 function Save-Journal { Write-ProtectedJson $script:journalPath $script:journal }
 function Write-Status([string] $Message) {
     $script:status.Text = $Message
+    if ($script:log.TextLength -gt 20000) {
+        $script:log.Text = $script:log.Text.Substring($script:log.TextLength - 10000)
+    }
     $script:log.AppendText(([DateTime]::Now.ToString('HH:mm:ss')) + '  ' + $Message + "`r`n")
 }
 function Stop-Polling([string] $Message) {
@@ -48,7 +53,21 @@ function ConvertTo-RendererLabels($Job) {
 function Send-Acknowledgment($Entry) {
     $body = @{ action = 'ack'; deviceId = $script:device.deviceId; token = $script:device.token;
         jobId = $Entry.id; leaseToken = $Entry.leaseToken; status = $Entry.status; error = $Entry.error }
-    $receipt = Invoke-PrintService $script:device.serviceUrl $body
+    try {
+        $receipt = Invoke-PrintService $script:device.serviceUrl $body
+    } catch {
+        $httpCode = if ($_.Exception -and $_.Exception.Data -and $_.Exception.Data.Contains('HttpStatus')) { [int] $_.Exception.Data['HttpStatus'] } else { 0 }
+        if ($httpCode -eq 400) {
+            # 云端已终结该任务（例如超时/已取消），标记本机回执结束，避免永久卡死后续新任务
+            if ($Entry.status -eq 'failed') { $Entry.status = 'uncertain' }
+            $Entry.error = ('云端已结束该任务：' + $_.Exception.Message).Substring(0, [Math]::Min(180, ('云端已结束该任务：' + $_.Exception.Message).Length))
+            $Entry.acknowledged = $true
+            Save-Journal
+            Write-Status ("任务 {0} 云端已结束，已放行后续队列；请现场核对。" -f $Entry.id)
+            return
+        }
+        throw
+    }
     if ($Entry.status -eq 'failed' -and $null -ne $receipt -and ($receipt.PSObject.Properties['status'] -or
         ($receipt -is [Collections.IDictionary] -and $receipt.Contains('status'))) -and $receipt.status -eq 'uncertain') {
         $Entry.status = 'uncertain'
@@ -114,8 +133,27 @@ function Invoke-Poll {
             if (-not $entry.acknowledged -and $entry.status -ne 'printing') { Send-Acknowledgment $entry }
         }
         $reply = Invoke-PrintService $script:device.serviceUrl @{ action = 'claim'; deviceId = $script:device.deviceId; token = $script:device.token }
-        if ($null -eq $reply -or $null -eq $reply.job) { $script:status.Text = '已连接，等待店员提交标签任务。'; return }
-        $job = ConvertTo-PrintJob $reply.job
+        if ($null -eq $reply -or $null -eq $reply.job) {
+            $script:idlePolls = ($script:idlePolls + 1)
+            $script:pollTimer.Interval = if ($script:idlePolls -ge 4) { 20000 } else { 15000 }
+            $script:status.Text = '已连接，等待店员提交标签任务。'
+            return
+        }
+        $script:idlePolls = 0
+        $script:pollTimer.Interval = 5000
+        try {
+            $job = ConvertTo-PrintJob $reply.job
+        } catch {
+            $rawId = if ($reply.job.PSObject.Properties['id']) { [string] $reply.job.id } else { '' }
+            $rawLease = if ($reply.job.PSObject.Properties['leaseToken']) { [string] $reply.job.leaseToken } else { '' }
+            if ($rawId -and $rawLease) {
+                $badEntry = Set-JournalResult $script:journal $rawId $rawLease 'failed' ('任务数据校验失败：' + $_.Exception.Message)
+                Save-Journal
+                Send-Acknowledgment $badEntry
+            }
+            Write-Status ('跳过无效标签任务：' + $_.Exception.Message)
+            return
+        }
         $old = Find-JournalEntry $script:journal $job.id
         if ($null -ne $old) {
             # Defensive de-duplication: an existing job ID is never submitted to the spooler again.
@@ -150,7 +188,12 @@ function Invoke-Poll {
         }
         Send-Acknowledgment $entry
     } catch {
-        Write-Status $_.Exception.Message
+        $httpCode = if ($_.Exception -and $_.Exception.Data -and $_.Exception.Data.Contains('HttpStatus')) { [int] $_.Exception.Data['HttpStatus'] } else { 0 }
+        if ($httpCode -eq 403) {
+            Stop-Polling ('设备授权已失效，已停止接收：' + $_.Exception.Message)
+        } else {
+            Write-Status $_.Exception.Message
+        }
     } finally { $script:working = $false }
 }
 
@@ -200,8 +243,9 @@ $script:log = New-Object Windows.Forms.TextBox
 $script:log.Location = New-Object Drawing.Point(20, 365); $script:log.Size = New-Object Drawing.Size(650, 168)
 $script:log.Multiline = $true; $script:log.ReadOnly = $true; $script:log.ScrollBars = 'Vertical'
 $script:form.Controls.Add($script:log)
+$script:idlePolls = 0
 $script:pollTimer = New-Object Windows.Forms.Timer
-$script:pollTimer.Interval = 5000
+$script:pollTimer.Interval = 15000
 $script:pollTimer.Add_Tick({ Invoke-Poll })
 
 function Refresh-Printers {

@@ -220,6 +220,20 @@ Page({
         this.setData({ ship });
         this.refreshQuote();
       },
+      fail: (e) => {
+        const msg = (e && e.errMsg) || '';
+        if (/cancel/i.test(msg)) return;
+        if (/auth deny|authorize|privacy/i.test(msg)) {
+          wx.showModal({
+            title: '需要位置权限',
+            content: '请在小程序设置中允许使用位置信息，才能在地图上选址',
+            confirmText: '去设置',
+            success: (r) => r.confirm && wx.openSetting(),
+          });
+        } else {
+          wx.showToast({ title: '地图选址暂不可用，请稍后重试', icon: 'none' });
+        }
+      },
     });
   },
   onShipInput(e) {

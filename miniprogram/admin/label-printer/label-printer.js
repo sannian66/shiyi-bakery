@@ -54,17 +54,23 @@ Page({
   },
   schedulePoll() {
     clearTimeout(this.pollTimer);
-    if (this.visible) this.pollTimer = setTimeout(() => this.load(true), 8000);
+    if (!this.visible) return;
+    const activeJob = (this.data.jobs || []).some((j) => j.status === 'queued' || j.status === 'printing');
+    const activePairing = !!(this.data.pairing && this.data.pairing.expiresAt > Date.now());
+    if (!activeJob && !activePairing) return;
+    if ((this.pollCount = (this.pollCount || 0) + 1) > 40) return;
+    this.pollTimer = setTimeout(() => this.load(true), 15000);
   },
   async load(silent = false) {
     const version = (this.loadVersion = (this.loadVersion || 0) + 1);
+    if (!silent) this.pollCount = 0;
     clearTimeout(this.pollTimer);
     try {
       await getApp().ready;
       const [result, rawOrder, login] = await Promise.all([
         api.call('labelPrintJobs', { orderId: this.orderId }, { silent }),
-        this.orderId ? api.call('adminOrder', { id: this.orderId }, { silent }) : Promise.resolve(null),
-        getApp().login(),
+        this.orderId && !silent ? api.call('adminOrder', { id: this.orderId }, { silent }) : Promise.resolve(null),
+        silent ? Promise.resolve({ isOwner: getApp().globalData.isOwner }) : getApp().login(),
       ]);
       if (version !== this.loadVersion) return;
       const selectedId =
@@ -80,7 +86,7 @@ Page({
         0,
         devices.findIndex((d) => d.id === selectedId),
       );
-      const order = rawOrder ? decorateOrder(rawOrder) : null;
+      const order = rawOrder ? decorateOrder(rawOrder) : this.data.order;
       this.setData({
         order,
         devices,

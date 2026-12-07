@@ -347,7 +347,7 @@ async function cancelOrderChange(operator, { id }, system = false) {
       await finance.verifyPayment(p._id);
       bad('补款已经成功，不能撤销');
     }
-    await pay.close(p.paymentNo);
+    if (!pay.isClosedState(q.state)) await pay.close(p.paymentNo);
   }
   await txn(async (tx) => {
     const current = await finance.read(tx, 'order_changes', id);

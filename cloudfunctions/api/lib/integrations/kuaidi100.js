@@ -37,7 +37,6 @@ function createPayload(config, shipment) {
         'partnerSecret',
         'partnerName',
         'net',
-        'code',
         'checkMan',
         'payType',
         'expType',
@@ -91,7 +90,7 @@ async function print(config, shipment) {
 async function cancel(config, shipment) {
   const original = createPayload(config, shipment);
   const data = Object.fromEntries(
-    ['partnerId', 'partnerKey', 'partnerSecret', 'partnerName', 'net', 'code', 'checkMan', 'expType']
+    ['partnerId', 'partnerKey', 'partnerSecret', 'partnerName', 'net', 'checkMan', 'expType']
       .filter((k) => original[k])
       .map((k) => [k, original[k]]),
   );

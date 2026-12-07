@@ -30,13 +30,20 @@ Page({
     }
   },
   onShow() {
+    this.alive = true;
+    this.expireRetries = 0;
+    this.pollCount = 0;
     if (this.id) this.load();
   },
   onHide() {
+    this.alive = false;
     clearInterval(this.timer);
+    clearTimeout(this.expireTimer);
   },
   onUnload() {
+    this.alive = false;
     clearInterval(this.timer);
+    clearTimeout(this.expireTimer);
   },
   onPullDownRefresh() {
     this.load().then(() => wx.stopPullDownRefresh());
@@ -67,37 +74,57 @@ Page({
         this.setData({ wallet: await api.call('wallet', {}, { silent: true }) });
       } catch (e) {}
       clearInterval(this.timer);
-      this.tick();
-      if (o.status === 'unpaid' || canSupplement) this.timer = setInterval(() => this.tick(), 1000);
-      else if (['paid', 'shipped'].includes(o.status) || o.locked) this.timer = setInterval(() => this.poll(), 15000);
+      clearTimeout(this.expireTimer);
+      if (this.alive === false) return;
+      const expiring = this.tick();
+      if (!expiring) {
+        if (o.status === 'unpaid' || canSupplement) this.timer = setInterval(() => this.tick(), 1000);
+        else if ((o.status === 'paid' && o.inStore) || o.locked) this.timer = setInterval(() => this.poll(), 20000);
+      }
     } catch (e) {}
+  },
+  scheduleExpireRefresh() {
+    clearTimeout(this.expireTimer);
+    if (this.alive === false) return;
+    const delays = [5000, 10000, 15000, 20000, 30000];
+    const idx = this.expireRetries || 0;
+    if (idx >= delays.length) return;
+    this.expireRetries = idx + 1;
+    this.expireTimer = setTimeout(() => {
+      if (this.alive !== false) this.load();
+    }, delays[idx]);
   },
   tick() {
     const o = this.data.o;
-    if (!o) return;
+    if (!o) return false;
     const pending = o.pendingChange;
     if (o.status === 'unpaid') {
       const left = o.expireAt - Date.now();
-      this.setData({ left: countdown(left) });
       if (left <= 0) {
         clearInterval(this.timer);
-        this.load();
+        this.setData({ left: '00:00' });
+        this.scheduleExpireRefresh();
+        return true;
       }
+      this.setData({ left: countdown(left) });
     }
     if (pending && this.data.canSupplement) {
       const left = pending.expireAt - Date.now();
-      this.setData({ changeLeft: countdown(left) });
       if (left <= 0) {
         clearInterval(this.timer);
-        this.load();
+        this.setData({ changeLeft: '00:00' });
+        this.scheduleExpireRefresh();
+        return true;
       }
+      this.setData({ changeLeft: countdown(left) });
     }
-    if (Date.now() - (this.lastPoll || 0) > 15000 && o.status !== 'unpaid') {
-      this.lastPoll = Date.now();
-      this.poll();
-    }
+    return false;
   },
   async poll() {
+    if ((this.pollCount = (this.pollCount || 0) + 1) > 60) {
+      clearInterval(this.timer);
+      return;
+    }
     try {
       const next = await api.call('order', { id: this.id }, { silent: true });
       const current = this.data.o;

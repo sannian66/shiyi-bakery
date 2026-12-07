@@ -54,11 +54,27 @@ Page({
   async qrcode(e) {
     const t = this.data.list[e.currentTarget.dataset.i];
     try {
-      const { fileID } = await api.call('tableQrcode', { id: t._id }, { loading: '生成中' });
-      const { tempFilePath } = await wx.cloud.downloadFile({ fileID });
-      this.setData({ qr: tempFilePath, qrName: t.name });
+      const { fileID, base64 } = await api.call('tableQrcode', { id: t._id }, { loading: '生成中' });
+      let qrPath = '';
+      if (base64 && wx.getFileSystemManager && wx.env && wx.env.USER_DATA_PATH) {
+        const target = `${wx.env.USER_DATA_PATH}/table-${t._id}-${Date.now()}.png`;
+        await new Promise((resolve, reject) =>
+          wx.getFileSystemManager().writeFile({
+            filePath: target,
+            data: base64,
+            encoding: 'base64',
+            success: resolve,
+            fail: reject,
+          }),
+        );
+        qrPath = target;
+      } else {
+        const { tempFilePath } = await wx.cloud.downloadFile({ fileID });
+        qrPath = tempFilePath;
+      }
+      this.setData({ qr: qrPath, qrName: t.name });
     } catch (err) {
-      if (!err.shown) wx.showToast({ title: '生成失败：小程序需先发布上线', icon: 'none' });
+      if (!err.shown) wx.showToast({ title: '生成失败：请确认小程序版本配置或稍后重试', icon: 'none' });
     }
   },
   closeQr() {
@@ -69,7 +85,14 @@ Page({
       filePath: this.data.qr,
       success: () => wx.showToast({ title: '已保存到相册，拿去打印吧', icon: 'none' }),
       fail: (e) => {
-        if (/auth/.test(e.errMsg)) wx.openSetting();
+        if (/auth/i.test((e && e.errMsg) || '')) {
+          wx.showModal({
+            title: '需要相册权限',
+            content: '请在小程序设置中允许保存到相册，才能下载桌码',
+            confirmText: '去设置',
+            success: (r) => r.confirm && wx.openSetting(),
+          });
+        }
       },
     });
   },

@@ -1,6 +1,19 @@
 // 十一的面包 · 业务云函数入口
 // 小程序端统一调用：wx.cloud.callFunction({ name: 'api', data: { action, ...params } })
-const { cloud, C, now, txn, getDoc, ensureCollections, BizError, getSettings, budget } = require('./lib/common');
+const {
+  cloud,
+  C,
+  now,
+  txn,
+  getDoc,
+  ensureCollections,
+  BizError,
+  getSettings,
+  budget,
+  signCloudUrls,
+  signUrlMap,
+  restoreCloudUrls,
+} = require('./lib/common');
 const catalog = require('./lib/catalog');
 const orders = require('./lib/orders');
 const admin = require('./lib/admin');
@@ -37,7 +50,20 @@ const PUBLIC = {
   verificationQrcode: (p, u) => fulfillment().verificationQrcode(u, p),
 };
 
-// 仅管理员
+// 顾客侧需要把 cloud:// 换成临时 HTTPS 链接的只读接口（免费体验版云存储未公开读时顾客也能看图）
+const SIGNED_PUBLIC_ACTIONS = new Set([
+  'login',
+  'settings',
+  'home',
+  'menu',
+  'groups',
+  'group',
+  'myOrders',
+  'order',
+  'verificationQrcode',
+]);
+// 后台写入图片配置的接口：若意外收到临时 HTTPS 链接，先还原为原始永久 cloud:// ID
+const RESTORE_CLOUD_URL_ACTIONS = new Set(['saveSettings', 'saveProduct', 'saveGroup']);
 const ADMIN = {
   createLabelPrinterPair: (p, u) => labelPrinting().createLabelPrinterPair(u, p),
   labelPrinterSettings: (p, u) => labelPrinting().labelPrintJobs(u, p),
@@ -83,10 +109,8 @@ const ADMIN = {
   refundMergedShipping: (p, u) => finance().refundMergedShipping(u, p),
   shippingRefundBatch: (p, u) => finance().shippingRefundBatch(u, p),
   financeLedger: (p, u) => finance().financeLedger(u, p),
-  memberAccounts: (p, u) =>
-    finance()
-      .financeLedger(u, p)
-      .then(({ users, topups }) => ({ users, topups })),
+  memberAccounts: (p, u) => finance().memberAccounts(u, p),
+  signUrls: (p) => signUrlMap(Array.isArray(p.fileIds) ? p.fileIds.slice(0, 100) : []),
   refundTopup: (p, u) => finance().refundTopup(u, p),
   adjustBalance: (p, u) => finance().adjustBalance(u, p),
   walletReconcile: (p, u) => finance().walletReconcile(u, p),
@@ -128,7 +152,7 @@ const ADMIN = {
  */
 async function lazyMaintenance() {
   const [beat, last] = await Promise.all([getDoc('counters', 'timer'), getDoc('counters', 'maintenance')]);
-  if (beat && beat.at > now() - 10 * 60e3) return; // 定时触发器在跑，交给它
+  if (beat && beat.at > now() - 25 * 60e3) return; // 定时触发器在跑（每10分钟一次，25分钟内都算正常），交给它
   if (last && last.at > now() - 2 * 60e3) return; // 刚做过
   // 事务内抢占：多个店员同时打开后台时只有一个请求执行维护
   const claimed = await txn(async (tx) => {
@@ -220,6 +244,8 @@ async function recordTimerDiagnostic(event, ctx) {
   const source = typeof ctx.SOURCE === 'string' ? ctx.SOURCE.slice(0, 128) : '';
   // SOURCE 来自平台上下文；不能仅凭顾客传入 Type=Timer 就写诊断记录。
   if (ctx.OPENID && source.split(',')[0] !== 'wx_trigger') return;
+  // 打印轮询和支付/物流回调不写定时诊断，避免每分钟白写库并覆盖定时诊断记录
+  if (event && ['__labelPrinterBridge', '__payNotify', '__logisticsNotify'].includes(event.action)) return;
   try {
     const objectEvent = event !== null && typeof event === 'object';
     const type = objectEvent ? event.Type : undefined;
@@ -315,7 +341,12 @@ exports.main = async (event, context) => {
       await lazyMaintenance(); // 店员打开管理页时顺带处理（触发器没上传时的兜底）
     }
     if (!fn) throw new BizError('未知操作：' + action, 404);
-    return { ok: true, data: await fn(params, openid, ctx) };
+    const input = RESTORE_CLOUD_URL_ACTIONS.has(action) ? restoreCloudUrls(params) : params;
+    let data = await fn(input, openid, ctx);
+    if ((SIGNED_PUBLIC_ACTIONS.has(action) && !(action === 'settings' && params.raw)) || action === 'saveSettings') {
+      data = await signCloudUrls(data);
+    }
+    return { ok: true, data };
   } catch (e) {
     if (e instanceof BizError || e.code === 400 || e.code === 401 || e.code === 403 || e.code === 404) {
       return { ok: false, code: e.code || 400, msg: e.message };

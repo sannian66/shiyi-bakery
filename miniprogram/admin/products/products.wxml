@@ -7,7 +7,7 @@
 <view wx:for="{{groups}}" wx:for-item="g" wx:key="index" wx:if="{{g.items.length}}" class="adm-list">
   <view class="adm-section">{{g.cat.name}}</view>
   <view wx:for="{{g.items}}" wx:key="_id" class="item {{item.onSale ? '' : 'off'}}" data-id="{{item._id}}" bindtap="edit">
-    <image class="thumb" src="{{f.img(item.images[0])}}" mode="aspectFill" />
+    <image class="thumb" src="{{f.img(imgMap[item.images[0]] || item.images[0])}}" mode="aspectFill" />
     <view class="flex1 info">
       <view class="ellipsis name">{{item.name}}</view>
       <view class="small tags">
@@ -25,4 +25,14 @@
 <empty wx:if="{{loaded && !total}}" text="还没有商品，先上新一个吧" />
 <view style="height: 200rpx"></view>
 <view class="fab" bindtap="add">+</view>
+<sheet show="{{catOpen}}" title="管理分类" bind:close="closeCats">
+  <view style="padding: 12rpx 32rpx 32rpx">
+    <view class="btn small block" style="margin-bottom: 20rpx" bindtap="addCat">+ 新建分类</view>
+    <view wx:for="{{categories}}" wx:key="_id" class="between" style="padding: 22rpx 4rpx; border-bottom: 1rpx solid var(--line)" data-i="{{index}}" bindtap="pickCat">
+      <text>{{item.name}}</text>
+      <text class="op">改名 / 删除</text>
+    </view>
+    <view wx:if="{{!categories.length}}" class="muted small center" style="padding: 30rpx 0">还没有分类，先建一个吧</view>
+  </view>
+</sheet>
 <home-btn />

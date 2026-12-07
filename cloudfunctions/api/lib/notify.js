@@ -16,7 +16,7 @@ const LIMIT = {
   phone_number: 17,
   amount: 12,
 };
-const TYPE_NAME = { dinein: '堂食', pickup: '自取', mail: '邮寄', group: '团购' };
+const TYPE_NAME = { dinein: '堂食', pickup: '自取', courier: '跑腿', express: '邮寄', mail: '邮寄', group: '团购' };
 
 const conf = (kind) => (shop.NOTIFY && shop.NOTIFY[kind]) || {};
 const enabled = (kind) => !!(conf(kind).id && Object.keys(conf(kind).fields || {}).length);
@@ -44,12 +44,15 @@ function itemsText(order) {
 
 function valuesOf(kind, order, settings) {
   const a = order.address || {};
+  const fulfillment =
+    order.fulfillment ||
+    (order.type === 'delivery' ? 'courier' : order.type === 'mail' || order.type === 'group' ? 'express' : order.type);
   const common = {
     items: itemsText(order),
     orderNo: order.orderNo,
     amount: (order.total / 100).toFixed(2) + '元',
     shop: settings.shopName,
-    type: TYPE_NAME[order.type] || '',
+    type: TYPE_NAME[fulfillment] || TYPE_NAME[order.type] || '',
     time: cnTime(now()),
   };
   if (kind === 'shipped') {
@@ -59,15 +62,23 @@ function valuesOf(kind, order, settings) {
       expressNo: order.expressNo || '',
       receiver: a.name || '',
       address: `${a.province || ''}${a.city || ''}${a.district || ''}${a.detail || ''}`,
-      tip: '面包在路上啦，注意查收',
+      tip: fulfillment === 'courier' ? '骑手配送中，注意接听电话' : '面包在路上啦，注意查收',
     };
   }
+  const tableLabel =
+    fulfillment === 'pickup' ? '到店自取' : fulfillment === 'courier' ? '同城配送' : order.tableName || '';
+  const readyTip =
+    fulfillment === 'pickup'
+      ? '面包备好啦，到店报取餐号就能拿'
+      : fulfillment === 'courier'
+        ? '面包备好啦，正在安排同城配送'
+        : '面包出炉啦，马上送到你桌上';
   return {
     ...common,
     pickupNo: order.pickupNo || '',
-    table: order.type === 'pickup' ? '到店自取' : order.tableName || '',
+    table: tableLabel,
     address: settings.address || settings.shopName,
-    tip: order.type === 'pickup' ? '面包备好啦，到店报取餐号就能拿' : '面包出炉啦，马上送到你桌上',
+    tip: readyTip,
   };
 }
 

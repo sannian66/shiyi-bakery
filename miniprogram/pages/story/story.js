@@ -14,7 +14,7 @@ Page({
     });
   },
   preview() {
-    if (this.data.image) wx.previewImage({ urls: [this.data.image] });
+    if (/^https?:\/\//.test(this.data.image || '')) wx.previewImage({ urls: [this.data.image] });
   },
   onShareAppMessage() {
     return { title: '因为给家人，所以选择最好 · 十一的面包', path: '/pages/story/story' };

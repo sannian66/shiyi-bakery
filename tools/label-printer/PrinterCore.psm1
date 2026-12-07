@@ -77,21 +77,56 @@ function Repair-InterruptedJobs {
     return $Journal
 }
 
+function Read-Utf8Stream {
+    param($Stream)
+    if ($null -eq $Stream) { return '' }
+    if ($Stream.CanSeek) { $Stream.Position = 0 }
+    $reader = New-Object IO.StreamReader($Stream, [Text.Encoding]::UTF8, $true)
+    try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+}
+
 function Invoke-PrintService {
     param([string] $ServiceUrl, [hashtable] $Body)
     $url = Assert-ServiceUrl $ServiceUrl
     $json = ConvertTo-Json -InputObject $Body -Depth 15 -Compress
+    $httpStatus = 0
+    $rawText = ''
     try {
         $response = Invoke-WebRequest -Uri $url -Method Post -ContentType 'application/json; charset=utf-8' `
             -Body ([Text.Encoding]::UTF8.GetBytes($json)) -UseBasicParsing -TimeoutSec 12 -MaximumRedirection 0
-        $value = $response.Content | ConvertFrom-Json
+        $httpStatus = [int] $response.StatusCode
+        $rawText = if ($response.PSObject.Properties['RawContentStream'] -and $null -ne $response.RawContentStream) {
+            Read-Utf8Stream $response.RawContentStream
+        } else { [string] $response.Content }
     } catch {
+        $resp = if ($_.Exception -and $_.Exception.PSObject.Properties['Response']) { $_.Exception.Response } else { $null }
+        if ($null -ne $resp) {
+            try { $httpStatus = [int] $resp.StatusCode } catch { $httpStatus = 0 }
+            try { $rawText = Read-Utf8Stream ($resp.GetResponseStream()) } catch { $rawText = '' }
+            $errMsg = ''
+            if ($rawText) {
+                try {
+                    $parsed = $rawText | ConvertFrom-Json
+                    if ($parsed -and $parsed.PSObject.Properties['msg']) { $errMsg = [string] $parsed.msg }
+                } catch {}
+            }
+            if (-not $errMsg) { $errMsg = '打印服务拒绝了请求。' }
+            $errMsg = $errMsg.Substring(0, [Math]::Min(180, $errMsg.Length))
+            $ex = New-Object InvalidOperationException(("[HTTP {0}] {1}" -f $httpStatus, $errMsg))
+            $ex.Data['HttpStatus'] = $httpStatus
+            throw $ex
+        }
         throw '无法连接打印服务，请检查网络与服务地址。客户端会保留任务结果，恢复后继续同步。'
+    }
+    try { $value = $rawText | ConvertFrom-Json } catch {
+        throw '打印服务返回格式异常，请稍后重试。'
     }
     if ($value.ok -ne $true) {
         $message = if ($value.PSObject.Properties['msg']) { [string] $value.msg } else { '' }
         if (-not $message) { $message = '打印服务拒绝了请求。' }
-        throw $message.Substring(0, [Math]::Min(180, $message.Length))
+        $ex = New-Object InvalidOperationException($message.Substring(0, [Math]::Min(180, $message.Length)))
+        if ($httpStatus) { $ex.Data['HttpStatus'] = $httpStatus }
+        throw $ex
     }
     return $value.data
 }

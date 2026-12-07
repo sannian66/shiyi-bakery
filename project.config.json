@@ -38,9 +38,9 @@
           "query": ""
         },
         {
-          "name": "邮寄菜单",
+          "name": "外卖菜单",
           "pathName": "pages/menu/menu",
-          "query": "mode=mail"
+          "query": "mode=takeout"
         }
       ]
     }

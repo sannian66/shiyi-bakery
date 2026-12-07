@@ -8,16 +8,21 @@ Page({
     this.shippingBatchId = wx.getStorageSync('shipping-refund:' + this.id) || '';
   },
   onShow() {
+    this.alive = true;
+    this.shippingPollCount = 0;
+    clearInterval(this.shippingTimer);
     this.load();
     if (this.shippingBatchId) {
       this.pollShippingBatch();
-      this.shippingTimer = setInterval(() => this.pollShippingBatch(), 10000);
+      this.shippingTimer = setInterval(() => this.pollShippingBatch(), 15000);
     }
   },
   onHide() {
+    this.alive = false;
     clearInterval(this.shippingTimer);
   },
   onUnload() {
+    this.alive = false;
     clearInterval(this.shippingTimer);
   },
   onPullDownRefresh() {
@@ -84,8 +89,12 @@ Page({
           });
           await this.load();
           clearInterval(this.shippingTimer);
-          if (!['success', 'completed'].includes(batch.status))
-            this.shippingTimer = setInterval(() => this.pollShippingBatch(), 10000);
+          if (this.alive !== false && !['success', 'completed', 'failed', 'cancelled'].includes(batch.status)) {
+            this.shippingPollCount = 0;
+            this.shippingTimer = setInterval(() => this.pollShippingBatch(), 15000);
+          } else if (['success', 'completed', 'failed', 'cancelled'].includes(batch.status)) {
+            wx.removeStorageSync('shipping-refund:' + this.id);
+          }
         } catch (e) {
         } finally {
           this.setData({ mergingBusy: false });
@@ -106,12 +115,19 @@ Page({
     });
   },
   async pollShippingBatch() {
-    if (!this.shippingBatchId) return;
+    if (!this.shippingBatchId || this.alive === false) return;
+    if ((this.shippingPollCount = (this.shippingPollCount || 0) + 1) > 20) {
+      clearInterval(this.shippingTimer);
+      return;
+    }
     try {
       const batch = await api.call('shippingRefundBatch', { id: this.shippingBatchId }, { silent: true });
+      if (this.alive === false) return;
       this.setShippingBatch(batch);
-      if (['success', 'completed'].includes(batch.status)) {
+      if (['success', 'completed', 'failed', 'cancelled'].includes(batch.status)) {
         clearInterval(this.shippingTimer);
+        wx.removeStorageSync('shipping-refund:' + this.id);
+        this.shippingBatchId = '';
         this.mergeRequest = null;
         await this.load();
       }

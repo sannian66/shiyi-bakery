@@ -20,12 +20,15 @@ Page({
     this.scope = 'group:' + this.id;
   },
   onShow() {
+    this.alive = true;
     this.load();
   },
   onHide() {
+    this.alive = false;
     clearInterval(this.timer);
   },
   onUnload() {
+    this.alive = false;
     clearInterval(this.timer);
   },
   onPullDownRefresh() {
@@ -43,6 +46,7 @@ Page({
           id: i.skuId,
           name: i.skuName,
           price: i.price,
+          image: i.image || '',
           stock: i.stock == null ? null : Math.max(0, i.stock - i.sold),
         });
       });
@@ -58,8 +62,9 @@ Page({
       this.filterItems();
       this.refreshCart();
       clearInterval(this.timer);
+      if (!this.alive) return;
       this.tick();
-      this.timer = setInterval(() => this.tick(), 1000);
+      if (this.data.state !== 'ended') this.timer = setInterval(() => this.tick(), 1000);
     } catch (e) {}
   },
 

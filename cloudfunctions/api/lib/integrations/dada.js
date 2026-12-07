@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const http = require('./http');
 
 // 京东秒送现行开发文档：newopen.imdada.cn/#/development/file/{api,algorithm,readyAdd,addAfterQuery,statusQuery,order}
-const HOSTS = { sandbox: 'https://newopen.ndev.imdada.cn', production: 'https://newopen.imdada.cn' };
+const HOSTS = { sandbox: 'https://newopen.qa.imdada.cn', production: 'https://newopen.imdada.cn' };
 const md5 = (s) => crypto.createHash('md5').update(s).digest('hex');
 function sign(data, secret) {
   return md5(
@@ -75,7 +75,7 @@ async function query(config, shipment) {
     const r = await call(config, '/api/order/status/query', { order_id: shipment.businessId });
     if (r.orderId && String(r.orderId) !== shipment.businessId)
       throw Object.assign(new Error('平台查单编号不一致'), { uncertain: true });
-    if (![1, 2, 3, 4, 5, 8, 9, 10, 100, 1000].includes(Number(r.statusCode)))
+    if (![1, 2, 3, 4, 5, 6, 8, 9, 10, 100, 1000].includes(Number(r.statusCode)))
       throw Object.assign(new Error('平台查单状态无法识别'), { uncertain: true });
     const actualFee = r.actualFee === undefined || r.actualFee === null ? null : Math.round(Number(r.actualFee) * 100);
     if (actualFee !== null && (!Number.isSafeInteger(actualFee) || actualFee < 0))

@@ -311,6 +311,8 @@ async function autoRestock() {
   const { autoRestockTime } = await getSettings();
   if (!autoRestockTime || cnHM() < autoRestockTime) return null;
   const today = cnDate();
+  const pre = await getDoc('counters', 'auto-restock');
+  if (pre && pre.date === today) return null;
   const first = await txn(async (tx) => {
     const ref = tx.collection('counters').doc('auto-restock');
     const c = (await ref.get().catch(() => ({}))).data;

@@ -29,6 +29,7 @@ Page({
     catIndex: -1,
     uploading: false,
     saving: false,
+    imgMap: {},
   },
 
   async onLoad(q) {
@@ -57,6 +58,11 @@ Page({
       } else if (q.categoryId) {
         data.catIndex = categories.findIndex((c) => c._id === q.categoryId);
       }
+      if (data.p && data.p.images && data.p.images.some((u) => typeof u === 'string' && u.startsWith('cloud://'))) {
+        try {
+          data.imgMap = await api.call('signUrls', { fileIds: data.p.images }, { silent: true });
+        } catch (e) {}
+      }
       this.setData(data);
     } catch (e) {}
   },
@@ -75,7 +81,11 @@ Page({
     wx.showLoading({ title: '上传中', mask: true });
     try {
       const ids = await uploadImages(paths);
-      this.setData({ 'p.images': this.data.p.images.concat(ids) });
+      let extra = {};
+      try {
+        extra = await api.call('signUrls', { fileIds: ids }, { silent: true });
+      } catch (e) {}
+      this.setData({ 'p.images': this.data.p.images.concat(ids), imgMap: { ...this.data.imgMap, ...extra } });
     } catch (e) {
       wx.showToast({ title: '上传失败，请重试', icon: 'none' });
     }
@@ -89,7 +99,10 @@ Page({
       itemList: i === 0 ? ['查看大图', '删除'] : ['查看大图', '设为封面', '删除'],
       success: ({ tapIndex }) => {
         const act = i === 0 ? ['view', 'del'][tapIndex] : ['view', 'cover', 'del'][tapIndex];
-        if (act === 'view') wx.previewImage({ current: imgs[i], urls: imgs });
+        if (act === 'view') {
+          const urls = imgs.map((u) => this.data.imgMap[u] || u).filter((u) => /^https?:\/\//.test(u));
+          if (urls.length) wx.previewImage({ current: urls[i] || urls[0], urls });
+        }
         if (act === 'cover') {
           const [x] = imgs.splice(i, 1);
           imgs.unshift(x);

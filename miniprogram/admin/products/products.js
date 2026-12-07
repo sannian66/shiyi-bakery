@@ -1,7 +1,7 @@
 const api = require('../../utils/api');
 
 Page({
-  data: { groups: [], categories: [], total: 0, loaded: false, autoRestockTime: '' },
+  data: { groups: [], categories: [], total: 0, loaded: false, autoRestockTime: '', imgMap: {}, catOpen: false },
   onShow() {
     this.load();
   },
@@ -27,12 +27,22 @@ Page({
         }),
       );
       this.dailyCount = products.filter((p) => p.skus.some((s) => s.dailyStock != null)).length;
+      const cloudIds = products
+        .map((p) => (p.images || [])[0])
+        .filter((u) => typeof u === 'string' && u.startsWith('cloud://'));
+      let imgMap = {};
+      if (cloudIds.length) {
+        try {
+          imgMap = await api.call('signUrls', { fileIds: cloudIds }, { silent: true });
+        } catch (e) {}
+      }
       this.setData({
         groups: list,
         categories,
         total: products.length,
         loaded: true,
         autoRestockTime: autoRestockTime || '',
+        imgMap,
       });
     } catch (e) {}
   },
@@ -115,14 +125,19 @@ Page({
   },
 
   manageCats() {
-    const cats = this.data.categories;
-    wx.showActionSheet({
-      itemList: ['新建分类'].concat(cats.map((c) => `编辑「${c.name}」`)),
-      success: async ({ tapIndex }) => {
-        if (tapIndex === 0) return this.editCat({});
-        this.editCat(cats[tapIndex - 1]);
-      },
-    });
+    this.setData({ catOpen: true });
+  },
+  closeCats() {
+    this.setData({ catOpen: false });
+  },
+  addCat() {
+    this.setData({ catOpen: false });
+    this.editCat({});
+  },
+  pickCat(e) {
+    const c = this.data.categories[Number(e.currentTarget.dataset.i)];
+    this.setData({ catOpen: false });
+    if (c) this.editCat(c);
   },
 
   async editCat(c) {

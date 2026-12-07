@@ -48,6 +48,7 @@ async function setup() {
   });
   await put('tables', 't', { name: '1号桌' });
   await put('settings', 'shop', {
+    deliveryOpen: true,
     rechargeOpen: true,
     topupTiers: [10000],
     memberLevels: [{ id: 'silver', name: '常客', threshold: 1000 }],

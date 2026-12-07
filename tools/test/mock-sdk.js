@@ -11,6 +11,7 @@ const state = {
   msgCalls: [],
   msgFail: false,
   functionCalls: [],
+  tempUrlCalls: [],
 };
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
@@ -230,6 +231,18 @@ module.exports = {
   async uploadFile({ cloudPath }) {
     return { fileID: 'cloud://' + cloudPath };
   },
+  async getTempFileURL({ fileList }) {
+    state.tempUrlCalls.push(fileList);
+    if (state.tempUrlHandler) return state.tempUrlHandler(fileList);
+    return {
+      fileList: (fileList || []).map((fileID) => ({
+        fileID,
+        status: 0,
+        maxAge: 7200,
+        tempFileURL: `https://mock-tcb.example/${String(fileID).replace(/^cloud:\/\//, '')}?sign=mock`,
+      })),
+    };
+  },
   async callFunction(p) {
     state.functionCalls.push(p);
     return state.functionHandler ? state.functionHandler(p) : {};
@@ -246,7 +259,9 @@ module.exports = {
     state.msgCalls = [];
     state.msgFail = false;
     state.functionCalls = [];
+    state.tempUrlCalls = [];
     delete state.functionHandler;
+    delete state.tempUrlHandler;
   },
   __store: () => store,
 };

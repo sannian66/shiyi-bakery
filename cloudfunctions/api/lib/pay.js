@@ -10,6 +10,8 @@ const MIN_EXPIRE_MS = 5 * 60e3 + 30e3;
 const wxTime = (ts) => new Date(ts + 8 * 3600e3).toISOString().replace(/\D/g, '').slice(0, 14);
 const errCode = (r) => String((r && (r.errCode || r.err_code)) || '').toUpperCase();
 const notExist = (r) => errCode(r) === 'ORDERNOTEXIST';
+const alreadyClosed = (r) => errCode(r) === 'ORDERCLOSED';
+const isClosedState = (state) => ['ORDERNOTEXIST', 'CLOSED', 'REVOKED'].includes(String(state || '').toUpperCase());
 const success = (r) =>
   r && (r.returnCode || r.return_code) === 'SUCCESS' && (r.resultCode || r.result_code || 'SUCCESS') === 'SUCCESS';
 
@@ -66,6 +68,7 @@ async function query(paymentNo) {
 async function close(paymentNo) {
   const r = await cloud.cloudPay.closeOrder({ subMchId: shop.MCH_ID, outTradeNo: paymentNo, nonceStr: nonce() });
   if (notExist(r)) return { closed: true, notExist: true };
+  if (alreadyClosed(r)) return { closed: true, alreadyClosed: true };
   if ((r.returnCode || r.return_code) === 'FAIL' || (r.resultCode || r.result_code) === 'FAIL') {
     bad('微信付款单关闭失败，请稍后核对后再操作');
   }
@@ -98,4 +101,14 @@ async function queryRefund(refundNo) {
   }
   return { status, refundNo };
 }
-module.exports = { isMock, unavailable, unifiedOrder, unifiedPayment, query, close, refund, queryRefund };
+module.exports = {
+  isMock,
+  unavailable,
+  isClosedState,
+  unifiedOrder,
+  unifiedPayment,
+  query,
+  close,
+  refund,
+  queryRefund,
+};

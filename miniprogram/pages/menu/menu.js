@@ -36,7 +36,8 @@ Page({
     await app.ready;
     const g = app.globalData;
     g.menuMode = normalMode(g.menuMode);
-    const modeChanged = g.menuMode !== this.data.mode || !this.loaded;
+    const stale = !this.loadedAt || Date.now() - this.loadedAt > 45 * 60e3;
+    const modeChanged = g.menuMode !== this.data.mode || !this.loaded || stale;
     this.setData({ mode: g.menuMode, tableId: g.tableId, settings: g.settings });
     if (g.tableId && !g.tableName) this.loadTable(g.tableId);
     else this.setData({ tableName: g.tableName });
@@ -85,6 +86,7 @@ Page({
         }))
         .filter((s) => s.products.length);
       this.products = products;
+      this.loadedAt = Date.now();
       cart.sync(mode, products);
       this.setData({ categories: sections.map((s) => s.cat), sections, activeCat: 0, loading: false });
       this.refreshCart();
@@ -135,9 +137,9 @@ Page({
   },
 
   scanTable() {
-    // 开发版 / 体验版：桌码要发布后才能生成，这里允许直接选桌号来测试
+    // 开发版 / 体验版仅对店员开放快速选桌；普通顾客和微信审核员始终拉起真实扫桌码
     const env = wx.getAccountInfoSync().miniProgram.envVersion;
-    if (env !== 'release') {
+    if (env !== 'release' && app.globalData.isAdmin) {
       api
         .call('tableList')
         .then((list) => {
@@ -262,7 +264,10 @@ Page({
     this.setData({ detailQty: e.detail.value });
   },
   previewImg(e) {
-    wx.previewImage({ current: e.currentTarget.dataset.src, urls: this.data.detail.images });
+    const urls = ((this.data.detail && this.data.detail.images) || []).filter((u) => /^https?:\/\//.test(u));
+    if (!urls.length) return;
+    const current = urls.includes(e.currentTarget.dataset.src) ? e.currentTarget.dataset.src : urls[0];
+    wx.previewImage({ current, urls });
   },
   addDetail() {
     const { detail, detailSku, detailQty } = this.data;

@@ -37,6 +37,7 @@ Page({
     pickOpen: false,
     candidates: [], // 所有商品规格
     closed: false,
+    imgMap: {},
   },
 
   async onLoad(q) {
@@ -75,8 +76,18 @@ Page({
           }),
         ),
       );
+      const cloudIds = [...candidates.map((c) => c.image)].filter(
+        (u) => typeof u === 'string' && u.startsWith('cloud://'),
+      );
+      let imgMap = {};
+      if (cloudIds.length) {
+        try {
+          imgMap = await api.call('signUrls', { fileIds: [...new Set(cloudIds)] }, { silent: true });
+        } catch (e) {}
+      }
       this.setData({
         candidates,
+        imgMap,
         pickCategories: [{ _id: '__all__', name: '全部' }].concat(categories).concat([{ _id: '', name: '其他' }]),
       });
       if (q.id) {
@@ -85,8 +96,15 @@ Page({
         if (g) {
           const s = new Date(g.startAt),
             e = new Date(g.endAt);
+          if (g.cover && g.cover.startsWith('cloud://') && !imgMap[g.cover]) {
+            try {
+              const extra = await api.call('signUrls', { fileIds: [g.cover] }, { silent: true });
+              Object.assign(imgMap, extra);
+            } catch (e) {}
+          }
           this.setData({
             id: g._id,
+            imgMap,
             g: {
               ...g,
               allowedFulfillments: g.allowedFulfillments || ['express'],
@@ -136,7 +154,11 @@ Page({
       const [p] = await chooseImages(1);
       wx.showLoading({ title: '上传中', mask: true });
       const [id] = await uploadImages([p], 'groups');
-      this.setData({ 'g.cover': id });
+      let extra = {};
+      try {
+        extra = await api.call('signUrls', { fileIds: [id] }, { silent: true });
+      } catch (e) {}
+      this.setData({ 'g.cover': id, imgMap: { ...this.data.imgMap, ...extra } });
     } catch (e) {}
     wx.hideLoading();
   },

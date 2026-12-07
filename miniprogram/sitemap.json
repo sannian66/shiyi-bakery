@@ -1,1 +1,10 @@
-{ "rules": [{ "action": "allow", "page": "*" }] }
+{
+  "desc": "禁止微信搜索收录后台管理与个人交易页面",
+  "rules": [
+    { "action": "disallow", "page": "admin/*" },
+    { "action": "disallow", "page": "pages/checkout/checkout" },
+    { "action": "disallow", "page": "pages/order/order" },
+    { "action": "disallow", "page": "pages/member/member" },
+    { "action": "allow", "page": "*" }
+  ]
+}

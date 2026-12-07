@@ -24,7 +24,7 @@
   <view class="card">
     <view class="between"><text class="hand card-title">团购商品</text><text class="op" bindtap="openPick">+ 选商品</text></view>
     <view wx:for="{{items}}" wx:key="key" class="gi">
-      <image class="thumb" src="{{f.img(item.image)}}" mode="aspectFill" />
+      <image class="thumb" src="{{f.img(imgMap[item.image] || item.image)}}" mode="aspectFill" />
       <view class="flex1 gi-body">
         <view class="between"><text class="ellipsis">{{item.name}}<text wx:if="{{item.skuName !== '默认'}}" class="muted"> · {{item.skuName}}</text></text><text class="op danger" data-i="{{index}}" bindtap="delItem">移除</text></view>
         <view class="gi-row">
@@ -39,7 +39,7 @@
 
   <view class="card">
     <view class="between"><text class="hand card-title">封面</text><text class="small muted">不传就用第一个商品的图</text></view>
-    <image wx:if="{{g.cover}}" class="cover" src="{{g.cover}}" mode="aspectFill" bindtap="pickCover" />
+    <image wx:if="{{g.cover}}" class="cover" src="{{imgMap[g.cover] || g.cover}}" mode="aspectFill" bindtap="pickCover" />
     <view wx:else class="cover add wobble" bindtap="pickCover"><text class="muted">+ 上传封面</text></view>
     <block-editor value="{{blocks}}" folder="groups" bind:change="onBlocks" />
   </view>
@@ -51,7 +51,7 @@
     <scroll-view scroll-x class="pick-cats"><text wx:for="{{pickCategories}}" wx:key="_id" class="pick-cat {{pickCat === item._id ? 'active' : ''}}" data-id="{{item._id}}" bindtap="pickCategory">{{item.name}}</text></scroll-view>
     <view wx:for="{{visibleCandidates}}" wx:key="key" class="cand {{item.on ? 'on' : ''}}" data-key="{{item.key}}" bindtap="toggleCand">
       <view class="check">{{item.on ? '✓' : ''}}</view>
-      <image class="thumb" src="{{f.img(item.image)}}" mode="aspectFill" />
+      <image class="thumb" src="{{f.img(imgMap[item.image] || item.image)}}" mode="aspectFill" />
       <text class="flex1">{{item.name}}<text wx:if="{{item.skuName !== '默认'}}" class="muted"> · {{item.skuName}}</text></text>
       <text class="muted">¥{{f.money(item.originPrice)}}</text>
     </view>

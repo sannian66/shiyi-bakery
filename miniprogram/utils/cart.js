@@ -70,6 +70,7 @@ function sync(scope, products) {
         price: s.price,
         name: p.name,
         skuName: s.name,
+        image: (p.images && p.images[0]) || s.image || l.image,
         max: s.stock,
         qty: s.stock != null ? Math.min(l.qty, s.stock) : l.qty,
       };

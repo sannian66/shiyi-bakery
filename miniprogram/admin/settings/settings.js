@@ -49,17 +49,28 @@ Page({
     tiers: [], // 配送阶梯：{ maxKm, fee }，单位公里 / 元
     deliveryMaxKm: '',
     deliveryFreeYuan: '',
+    imgMap: {},
   },
 
   async onLoad() {
     try {
       await getApp().ready;
-      const s = await api.call('settings', {}, { loading: true });
+      const s = await api.call('settings', { raw: true }, { loading: true });
       const { products: allProducts } = await api.call('products');
       const products = (allProducts || []).filter((p) => p.onSale && !p.archived && !p.deleted);
       const hero = heroSelection(Array.isArray(s.heroProductIds) ? s.heroProductIds : [s.heroProductId], products);
+      const cloudIds = [s.contactQrcode, s.brandStoryImage].filter(
+        (u) => typeof u === 'string' && u.startsWith('cloud://'),
+      );
+      let imgMap = {};
+      if (cloudIds.length) {
+        try {
+          imgMap = await api.call('signUrls', { fileIds: cloudIds }, { silent: true });
+        } catch (e) {}
+      }
       this.setData({
         s: { ...s, heroProductIds: hero.ids, heroProductId: hero.ids[0] || '' },
+        imgMap,
         isOwner: !!getApp().globalData.isOwner,
         products,
         heroProducts: hero.products,
@@ -136,7 +147,11 @@ Page({
       wx.showLoading({ title: '上传中' });
       const [fileID] = await uploadImages([p], 'shop');
       wx.hideLoading();
-      this.setData({ 's.contactQrcode': fileID });
+      let extra = {};
+      try {
+        extra = await api.call('signUrls', { fileIds: [fileID] }, { silent: true });
+      } catch (e) {}
+      this.setData({ 's.contactQrcode': fileID, imgMap: { ...this.data.imgMap, ...extra } });
     } catch (e) {
       wx.hideLoading();
     }
@@ -153,6 +168,20 @@ Page({
           's.latitude': r.latitude,
           's.longitude': r.longitude,
         }),
+      fail: (e) => {
+        const msg = (e && e.errMsg) || '';
+        if (/cancel/i.test(msg)) return;
+        if (/auth deny|authorize|privacy/i.test(msg)) {
+          wx.showModal({
+            title: '需要位置权限',
+            content: '请在小程序设置中允许使用位置信息，才能标注门店坐标',
+            confirmText: '去设置',
+            success: (r) => r.confirm && wx.openSetting(),
+          });
+        } else {
+          wx.showToast({ title: '地图选址暂不可用', icon: 'none' });
+        }
+      },
     });
   },
 

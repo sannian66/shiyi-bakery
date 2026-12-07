@@ -16,7 +16,7 @@
     <text class="hand">→</text>
   </view>
 
-  <view class="card" bindtap="goMember"><view class="between"><text>会员中心</text><text class="muted small">等级 · 余额 · 充值 →</text></view></view>
+  <view class="card" bindtap="goMember"><view class="between"><text>会员中心</text><text class="muted small">{{settings.rechargeOpen ? '等级 · 余额 · 充值 →' : '会员等级与明细 →'}}</text></view></view>
   <view class="grid">
     <view class="cell" bindtap="goOrders"><image src="/images/order.png" mode="aspectFit" /><text class="hand">我的订单</text></view>
     <view class="cell" bindtap="goGroups"><image src="/images/group.png" mode="aspectFit" /><text class="hand">开团接龙</text></view>

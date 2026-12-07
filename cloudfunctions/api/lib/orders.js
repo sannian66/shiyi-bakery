@@ -542,7 +542,7 @@ async function cancelOrder(openid, { id }) {
       await verifyAndMarkPaid(o.currentPaymentId || o.orderNo);
       bad('这单已经付款成功了');
     }
-    await pay.close(o.currentPaymentId || o.orderNo);
+    if (!pay.isClosedState(q.state)) await pay.close(o.currentPaymentId || o.orderNo);
   }
   await cancelUnpaid(id, 'user', o.currentPaymentId || o.orderNo);
   return { ok: true };
@@ -653,7 +653,7 @@ async function expireOrder(o) {
       await verifyAndMarkPaid(paymentId);
       return 'paid';
     }
-    await pay.close(paymentId);
+    if (!pay.isClosedState(q.state)) await pay.close(paymentId);
   }
   return (await cancelUnpaid(o._id, 'timeout', paymentId)) ? 'cancelled' : 'unchanged';
 }

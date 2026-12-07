@@ -1332,6 +1332,7 @@ test('外卖：按距离收配送费，超出范围不可邮寄，满减与运�
   as('boss');
   await ok('saveSettings', {
     settings: {
+      deliveryOpen: true,
       latitude: 31.2304,
       longitude: 121.4737,
       deliveryTiers: [

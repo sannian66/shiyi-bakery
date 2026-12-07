@@ -33,7 +33,6 @@ Page({
   onLoad(q) {
     this.id = q.id;
     this.includeArchived = q.includeArchived === '1';
-    this.load();
   },
   onShow() {
     if (this.id) this.load();
@@ -318,6 +317,20 @@ Page({
           changePreview: null,
         });
         this.changeToken = null;
+      },
+      fail: (e) => {
+        const msg = (e && e.errMsg) || '';
+        if (/cancel/i.test(msg)) return;
+        if (/auth deny|authorize|privacy/i.test(msg)) {
+          wx.showModal({
+            title: '需要位置权限',
+            content: '请在小程序设置中允许使用位置信息',
+            confirmText: '去设置',
+            success: (r) => r.confirm && wx.openSetting(),
+          });
+        } else {
+          wx.showToast({ title: '地图选址暂不可用', icon: 'none' });
+        }
       },
     });
   },

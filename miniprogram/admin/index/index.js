@@ -11,7 +11,8 @@ Page({
   async load() {
     try {
       await getApp().ready;
-      const [d, settings, login] = await Promise.all([api.call('dashboard'), api.call('settings'), getApp().login()]);
+      const [d, login] = await Promise.all([api.call('dashboard'), getApp().login()]);
+      const settings = (login && login.settings) || getApp().globalData.settings || (await api.call('settings'));
       this.setData({ d, settings, isOwner: !!login && login.isOwner });
     } catch (e) {
       if (e.code === 403) wx.navigateBack();

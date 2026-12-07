@@ -24,11 +24,12 @@ Page({
     if (q.tab) this.setData({ tab: q.tab });
   },
   onShow() {
+    clearInterval(this.timer);
     this.reload();
-    // 待出餐 / 待配送页面每 20 秒自动刷新，有新单就震动提醒
+    // 待出餐 / 待配送页面每 45 秒自动检查新订单，有新单就震动提醒
     this.timer = setInterval(
       () => (this.data.tab === 'dinein' || this.data.tab === 'delivery') && this.checkNew(),
-      20000,
+      45000,
     );
   },
   onHide() {
@@ -80,8 +81,10 @@ Page({
       if (r.some((o) => !known.has(o._id))) {
         wx.vibrateLong();
         wx.showToast({ title: '有新订单', icon: 'none' });
-        this.setData({ list: r.map(decorateOrder), noMore: r.length < 20 });
-        this.page = 1;
+        if (this.page <= 1) {
+          this.setData({ list: r.map(decorateOrder), noMore: r.length < 20 });
+          this.page = 1;
+        }
       }
     } catch (e) {}
   },

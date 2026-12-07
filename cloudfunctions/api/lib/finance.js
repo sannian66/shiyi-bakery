@@ -257,21 +257,25 @@ async function paidOrderIn(tx, order, payment, levels, { revived = false } = {})
 }
 /** 已取消订单重新占用库存：先检查全部可用再扣，不足返回 false（不抛错，避免回滚付款记账） */
 async function reReserve(tx, o) {
+  if (o.cancelReason === 'user') return false;
   const ordersLib = require('./orders');
   const shape = ordersLib.orderShape(o);
   const lines = o.items.map((l) => ({ ...l, qty: l.qty - (l.refundedQty || 0) })).filter((l) => l.qty > 0);
   if (shape.source === 'group') {
     const g = await read(tx, 'groups', o.groupId);
-    if (!g) return false;
+    if (!g || g.closed || now() >= g.endAt) return false;
     for (const l of lines) {
       const gi = (g.items || []).find((x) => x.productId === l.productId && x.skuId === l.skuId);
       if (!gi || (gi.stock != null && gi.stock - (gi.sold || 0) < l.qty)) return false;
     }
   } else {
+    const placedAt = o.createdAt || 0;
     for (const l of lines) {
       const prod = await read(tx, 'products', l.productId);
-      const sku = prod && (prod.skus || []).find((x) => x.id === l.skuId);
+      if (!prod || prod.archived || !prod.onSale) return false;
+      const sku = (prod.skus || []).find((x) => x.id === l.skuId && !x.archived);
       if (!sku) return false;
+      if (sku.dailyStock != null && sku.restockedAt && sku.restockedAt > placedAt) return false;
       const need = lines
         .filter((x) => x.productId === l.productId && x.skuId === l.skuId)
         .reduce((n, x) => n + x.qty, 0);
@@ -451,6 +455,11 @@ async function verifyPayment(paymentNo) {
     if (!o) return { ok: false };
     p = await txn((tx) => ensureLegacyPayment(tx, o));
   }
+  if (p.status === 'balance_reserved') {
+    await markPaymentPaid(p._id, 'BALANCE');
+    if (p.purpose === 'change') await require('./changes').commitChange(p.targetId);
+    return { ok: true };
+  }
   if (p.status === 'paid') {
     if (p.automaticRefundRequired) await refundLatePayment(p);
     if (p.purpose === 'change') await require('./changes').commitChange(p.targetId);
@@ -482,7 +491,7 @@ async function switchPayment(openid, p, method) {
       await verifyPayment(p._id);
       return { paid: true };
     }
-    await pay.close(p.paymentNo);
+    if (!pay.isClosedState(q.state)) await pay.close(p.paymentNo);
   }
   return txn(async (tx) => {
     const current = await read(tx, 'payments', p._id);
@@ -1396,6 +1405,25 @@ async function financeLedger(operator, { from, to, openid } = {}) {
     })),
   };
 }
+async function memberAccounts(operator, { openid } = {}) {
+  await requireOwner(operator);
+  const [topups, users] = await Promise.all([
+    allRows(
+      openid ? C('topups').where({ openid }).orderBy('createdAt', 'desc') : C('topups').orderBy('createdAt', 'desc'),
+    ),
+    allRows(C('users')),
+  ]);
+  return {
+    topups,
+    users: users.map((u) => ({
+      _id: u._id,
+      nickname: u.nickname || '',
+      ...walletSummary(u),
+      netConsumption: u[pay.isMock() ? 'mockNetConsumption' : 'netConsumption'] || 0,
+      level: u[pay.isMock() ? 'mockMemberLevel' : 'memberLevel'] || { id: 'base', name: '普通会员', threshold: 0 },
+    })),
+  };
+}
 async function adjustBalance(operator, { openid, delta, reason, requestId }) {
   await requireOwner(operator);
   openid = str(openid, 128);
@@ -1784,6 +1812,7 @@ module.exports = {
   resolvePaymentAlerts,
   refundTopup,
   financeLedger,
+  memberAccounts,
   adjustBalance,
   walletReconcile,
   orderFinance,

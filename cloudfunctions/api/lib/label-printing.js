@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { C, _, now, txn, getSettings, bad, str } = require('./common');
+const { C, _, now, txn, getDoc, getSettings, bad, str } = require('./common');
 
 const hash = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
 const random = (bytes = 24) => crypto.randomBytes(bytes).toString('hex');
@@ -53,8 +53,8 @@ function snapshot(o, shopName) {
     if (!Number.isSafeInteger(qty) || qty > 200 || labels.length + qty > 200) bad('每次最多打印200张商品标签');
     for (let i = 1; i <= qty; i++)
       labels.push({
-        name: str(item.name, 100) || '商品',
-        skuName: str(item.skuName, 100),
+        name: str(item.name, 80) || '商品',
+        skuName: str(item.skuName, 80),
         copyIndex: i,
         copyCount: qty,
       });
@@ -243,6 +243,13 @@ async function cancelLabelPrintJob(openid, { id }) {
       .collection('label_print_jobs')
       .doc(j._id)
       .update({ data: { status: 'cancelled', updatedAt: now(), cancelledBy: openid } });
+    const queue = await readQueue(tx, j.deviceId);
+    if (queue.jobIds.includes(j._id)) {
+      await tx
+        .collection('counters')
+        .doc(queueId(j.deviceId))
+        .set({ data: { ...queue, jobIds: queue.jobIds.filter((x) => x !== j._id) } });
+    }
     return { ok: true };
   });
 }
@@ -285,16 +292,48 @@ async function revokeLabelPrinter(openid, { deviceId }) {
   });
 }
 
+const LAST_SEEN_THROTTLE_MS = 3 * 60e3;
+
 async function claimJob({ deviceId, token }) {
-  const settings = await getSettings(),
-    t = now();
+  const t = now();
+  const cleanDeviceId = str(deviceId, 60);
+  const supplied = hash(str(token, 100));
+  // 空队列快速路径：先做轻量只读检查，避免每次空轮询都开事务写库烧爆资源点
+  const [dSnap, qSnap] = await Promise.all([
+    getDoc('label_printers', cleanDeviceId),
+    getDoc('counters', queueId(cleanDeviceId)),
+  ]);
+  if (
+    !dSnap ||
+    dSnap.revokedAt ||
+    !dSnap.tokenHash ||
+    !crypto.timingSafeEqual(Buffer.from(dSnap.tokenHash), Buffer.from(supplied))
+  )
+    bad('打印电脑尚未配对或已被移除', 403);
+  const ownerSnap = await getDoc('users', dSnap.ownerId);
+  if (!ownerSnap || ownerSnap.role !== 'admin' || !ownerSnap.owner) bad('打印电脑授权已失效，请店主重新配对', 403);
+  const fastJobIds = Array.isArray(qSnap && qSnap.jobIds) ? qSnap.jobIds : [];
+  const fastActiveId = String((qSnap && qSnap.activeJobId) || '');
+  if (!fastJobIds.length && !fastActiveId) {
+    if (!dSnap.lastSeenAt || t - dSnap.lastSeenAt >= LAST_SEEN_THROTTLE_MS) {
+      await C('label_printers')
+        .doc(cleanDeviceId)
+        .update({ data: { lastSeenAt: t } })
+        .catch(() => {});
+    }
+    return { job: null };
+  }
+  const settings = await getSettings();
   return txn(async (tx) => {
     const d = await authenticateDevice(tx, deviceId, token);
     const queue = await readQueue(tx, d._id);
-    await tx
-      .collection('label_printers')
-      .doc(d._id)
-      .update({ data: { lastSeenAt: t } });
+    if (!d.lastSeenAt || t - d.lastSeenAt >= LAST_SEEN_THROTTLE_MS) {
+      await tx
+        .collection('label_printers')
+        .doc(d._id)
+        .update({ data: { lastSeenAt: t } });
+    }
+    let queueDirty = false;
     if (queue.activeJobId) {
       const active = await read(tx, 'label_print_jobs', queue.activeJobId);
       if (active && active.status === 'printing' && active.leaseUntil > t) return { job: null };
@@ -304,9 +343,11 @@ async function claimJob({ deviceId, token }) {
           .doc(active._id)
           .update({ data: { status: 'uncertain', updatedAt: t, error: '电脑处理超时，请现场核对后再决定复打' } });
       queue.activeJobId = '';
+      queueDirty = true;
     }
     let pending;
     while (queue.jobIds.length) {
+      queueDirty = true;
       const j = await read(tx, 'label_print_jobs', queue.jobIds.shift());
       if (j && j.status === 'queued') {
         pending = j;
@@ -314,7 +355,7 @@ async function claimJob({ deviceId, token }) {
       }
     }
     if (!pending) {
-      await tx.collection('counters').doc(queueId(d._id)).set({ data: queue });
+      if (queueDirty) await tx.collection('counters').doc(queueId(d._id)).set({ data: queue });
       return { job: null };
     }
     const o = await read(tx, 'orders', pending.orderId);

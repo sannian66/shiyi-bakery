@@ -156,7 +156,7 @@ const DEFAULT_SETTINGS = {
   fullReduceTiers: [],
 
   // ---------- 同城配送（外卖） ----------
-  deliveryOpen: true, // 外卖接单开关
+  deliveryOpen: false, // 外卖跑腿默认关闭，配好门店坐标和阶梯运费后再开
   // 按直线距离分档：maxM = 这一档最远多少米（含），fee = 这一档配送费（分）
   deliveryTiers: [],
   deliveryMaxM: 5000, // 跑腿最远距离；普通点单超范围不允许邮寄
@@ -323,6 +323,109 @@ const str = (v, max = 200) =>
     .slice(0, max);
 const int = (v, d = 0) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : d);
 
+// ---------- 云存储临时链接（让免费体验版「仅创建者及管理员可读写」下顾客也能看图） ----------
+const TEMP_URL_TTL_MS = 60 * 60e3; // 缓存 60 分钟（微信临时链接默认有效 2 小时）
+const TEMP_URL_BATCH = 50; // getTempFileURL 单次最多 50 个
+const TEMP_URL_CACHE_MAX = 500;
+const tempUrlCache = new Map(); // fileID -> { url, expireAt }
+const tempUrlReverse = new Map(); // tempFileURL -> fileID（防止老客户端回传临时链接写脏数据库）
+
+const isPlainObject = (v) =>
+  v !== null && typeof v === 'object' && Object.prototype.toString.call(v) === '[object Object]';
+
+function collectCloudIds(value, out, seen = new WeakSet()) {
+  if (typeof value === 'string') {
+    if (value.startsWith('cloud://')) out.add(value);
+    return;
+  }
+  if (!value || typeof value !== 'object') return;
+  if (seen.has(value)) return;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (const item of value) collectCloudIds(item, out, seen);
+  } else if (isPlainObject(value)) {
+    for (const v of Object.values(value)) collectCloudIds(v, out, seen);
+  }
+}
+
+function replaceStrings(value, map) {
+  if (typeof value === 'string') return map.get(value) || value;
+  if (!value || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((item) => replaceStrings(item, map));
+  if (isPlainObject(value)) {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = replaceStrings(v, map);
+    return out;
+  }
+  return value;
+}
+
+function rememberTempUrl(fileID, url, maxAgeSec) {
+  const ttl = Math.min(TEMP_URL_TTL_MS, Math.max(60e3, (Number(maxAgeSec) || 7200) * 500));
+  if (tempUrlCache.size >= TEMP_URL_CACHE_MAX) {
+    const oldest = tempUrlCache.keys().next().value;
+    if (oldest) tempUrlCache.delete(oldest);
+  }
+  tempUrlCache.set(fileID, { url, expireAt: now() + ttl });
+  if (tempUrlReverse.size >= TEMP_URL_CACHE_MAX * 2) {
+    const oldestUrl = tempUrlReverse.keys().next().value;
+    if (oldestUrl) tempUrlReverse.delete(oldestUrl);
+  }
+  tempUrlReverse.set(url, fileID);
+}
+
+/** 仅返回 { [cloud://...]: tempHttpsUrl } 映射，供多店员后台展示他人上传的图，不改动原始 cloud:// 编辑字段 */
+async function signUrlMap(value) {
+  if (!value || typeof cloud.getTempFileURL !== 'function') return {};
+  const ids = new Set();
+  collectCloudIds(value, ids);
+  if (!ids.size) return {};
+  const t = now();
+  const resolved = {};
+  const missing = [];
+  for (const id of ids) {
+    const hit = tempUrlCache.get(id);
+    if (hit && hit.expireAt > t) resolved[id] = hit.url;
+    else {
+      if (hit) tempUrlCache.delete(id);
+      missing.push(id);
+    }
+  }
+  for (let i = 0; i < missing.length; i += TEMP_URL_BATCH) {
+    const batch = missing.slice(i, i + TEMP_URL_BATCH);
+    try {
+      const res = await cloud.getTempFileURL({ fileList: batch });
+      for (const item of (res && res.fileList) || []) {
+        if (item && item.fileID && item.tempFileURL && (item.status === 0 || item.status == null)) {
+          rememberTempUrl(item.fileID, item.tempFileURL, item.maxAge);
+          resolved[item.fileID] = item.tempFileURL;
+        }
+      }
+    } catch (e) {
+      console.error('getTempFileURL failed', e && e.message);
+    }
+  }
+  return resolved;
+}
+
+/** 将返回给顾客的数据里的 cloud:// 文件 ID 批量换成有时效的临时 HTTPS 链接 */
+async function signCloudUrls(value) {
+  const mapObj = await signUrlMap(value);
+  const resolved = new Map(Object.entries(mapObj));
+  return resolved.size ? replaceStrings(value, resolved) : value;
+}
+
+/** 防护：若后台保存入参意外带有本机签发的临时 HTTPS 链接，自动还原成原始永久 cloud:// ID */
+function restoreCloudUrls(value) {
+  if (!value || !tempUrlReverse.size) return value;
+  return replaceStrings(value, tempUrlReverse);
+}
+
+function clearTempUrlCache() {
+  tempUrlCache.clear();
+  tempUrlReverse.clear();
+}
+
 module.exports = {
   cloud,
   db,
@@ -348,4 +451,8 @@ module.exports = {
   cleanContentBlocks,
   cleanOpeningHours,
   cleanMemberLevels,
+  signCloudUrls,
+  signUrlMap,
+  restoreCloudUrls,
+  clearTempUrlCache,
 };

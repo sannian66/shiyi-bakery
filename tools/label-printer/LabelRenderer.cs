@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -54,6 +54,14 @@ namespace ElevenBakery.LabelPrinting {
             if (labels == null || labels.Length == 0 || labels.Length > 200) throw new InvalidOperationException("标签数量无效。");
             var settings = new PrinterSettings { PrinterName = printerName };
             if (!settings.IsValid) throw new InvalidOperationException("未找到所选打印机，请先安装芯烨驱动并连接 USB。");
+            var bounds = settings.DefaultPageSettings.Bounds;
+            float defW = bounds.Width * 0.254f;
+            float defH = bounds.Height * 0.254f;
+            bool matchPortrait = Math.Abs(defW - WidthMm) <= 2f && Math.Abs(defH - HeightMm) <= 2f;
+            bool matchLandscape = Math.Abs(defW - HeightMm) <= 2f && Math.Abs(defH - WidthMm) <= 2f;
+            if (!matchPortrait && !matchLandscape) {
+                throw new InvalidOperationException(String.Format("驱动当前默认纸张为 {0:0}×{1:0}mm，不是 40×30mm 标签纸，请在 Windows 打印机首选项修改后再打。", defW, defH));
+            }
             using (var bitmap = new Bitmap(320, 240)) {
                 bitmap.SetResolution(203f, 203f);
                 using (var graphics = Graphics.FromImage(bitmap)) foreach (var label in labels) DrawLabel(graphics, shopName, orderNo, label, mock);

@@ -565,12 +565,11 @@ async function readyOrder(params, operator) {
   return require('./fulfillment').readyOrder(operator, params);
 }
 
-/** 历史订单手工发货兜底，自动运单须在履约管理操作。 */
+/** 手工发货（邮寄填快递单号，同城跑腿支持手动自配发货），自动运单在发货管理操作。 */
 async function shipOrder({ id, expressCompany, expressNo }) {
-  const no = str(expressNo, 40);
-  if (!no) bad('请填写快递单号');
-  const company = str(expressCompany, 20) || '顺丰速运';
   let original,
+    company = '',
+    no = '',
     first = false;
   await txn(async (tx) => {
     const o = (
@@ -580,9 +579,13 @@ async function shipOrder({ id, expressCompany, expressNo }) {
         .get()
         .catch(() => ({}))
     ).data;
-    if (!o || fulfillmentOf(o) !== 'express' || !['paid', 'shipped'].includes(o.status)) bad('订单状态不对');
+    const f = o && fulfillmentOf(o);
+    if (!o || !['express', 'courier'].includes(f) || !['paid', 'shipped'].includes(o.status)) bad('订单状态不对');
     assertNoFinancialLock(o);
     if (o.shipmentId) bad('这单已有运单，请在发货管理中处理');
+    no = str(expressNo, 40) || (f === 'courier' ? '同城配送' : '');
+    if (!no) bad('请填写快递单号');
+    company = str(expressCompany, 20) || (f === 'courier' ? '同城自配' : '顺丰速运');
     original = o;
     first = o.status === 'paid';
     await tx
@@ -698,7 +701,7 @@ async function tableQrcode({ id }) {
     cloudPath: `qrcodes/table-${id}-${crypto.randomBytes(3).toString('hex')}.png`,
     fileContent: r.buffer,
   });
-  return { fileID: up.fileID };
+  return { fileID: up.fileID, base64: r.buffer.toString('base64') };
 }
 
 // ---------- 设置 ----------

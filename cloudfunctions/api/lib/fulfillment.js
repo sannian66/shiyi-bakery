@@ -10,6 +10,7 @@ const hash = (x) => crypto.createHash('sha256').update(String(x)).digest('hex');
 const idOf = (prefix, value) => prefix + hash(value).slice(0, 28);
 const text = (x) => str(x, 500).normalize('NFKC').replace(/\s+/g, '');
 const fulfillmentOf = (o) => require('./orders').orderShape(o).fulfillment; // 统一以 orders.orderShape 为准
+const ordersLib = { stripOrder: (o) => require('./orders').stripOrder(o) };
 const sourceOf = (o) => o.source || (o.type === 'group' ? 'group' : 'menu');
 const remaining = (o) =>
   (o.items || []).map((i) => ({ ...i, qty: Math.max(0, int(i.qty) - int(i.refundedQty)) })).filter((i) => i.qty > 0);
@@ -185,14 +186,20 @@ function configReady(kind, all) {
   return { ready: true, reason: '' };
 }
 async function providerReady(kind) {
-  return configReady(kind, await rawSettings());
+  const all = await rawSettings();
+  const c = kind === 'courier' ? all.dada || {} : all.kuaidi100 || {};
+  // 未启用自动打单/自动叫骑手接口时，允许走手动发货/自配送模式；一旦启用则校验完整配置
+  if (!c.enabled) return { ready: true, manual: true, reason: '' };
+  return configReady(kind, all);
 }
-async function availability() {
-  const c = await rawSettings();
+function availabilityFrom(c) {
   return {
     courier: { ...configReady('courier', c), ...mockDeliveryInfo('courier', c.dada || {}) },
     express: { ...configReady('express', c), ...mockDeliveryInfo('express', c.kuaidi100 || {}) },
   };
+}
+async function availability() {
+  return availabilityFrom(await rawSettings());
 }
 async function fulfillmentOptions(openid) {
   await requireAdmin(openid);
@@ -201,7 +208,7 @@ async function fulfillmentOptions(openid) {
     carriers: ((c.kuaidi100 && c.kuaidi100.carriers) || [])
       .filter((x) => x.code && x.partnerId && x.tempId)
       .map((x) => ({ code: x.code, name: x.name || x.code })),
-    availability: await availability(),
+    availability: availabilityFrom(c),
   };
 }
 async function integrationSettings(openid) {
@@ -256,7 +263,6 @@ function cleanConfig(old, data) {
             'partnerSecret',
             'partnerName',
             'net',
-            'code',
             'checkMan',
             'payType',
             'expType',
@@ -307,7 +313,7 @@ async function startPreparation(openid, { id }) {
     await tx.collection('orders').doc(id).update({ data });
     return { ...o, ...data };
   });
-  return { ok: true, order: o };
+  return { ok: true, order: ordersLib.stripOrder(o) };
 }
 async function readyOrder(openid, { id }) {
   await requireAdmin(openid);
@@ -323,7 +329,7 @@ async function readyOrder(openid, { id }) {
     changed = true;
     return { ...o, ...data };
   });
-  return { ok: true, order: o, notified: changed ? await notify.send('ready', o) : false };
+  return { ok: true, order: ordersLib.stripOrder(o), notified: changed ? await notify.send('ready', o) : false };
 }
 async function orderForCode(code) {
   const c = str(code, 28);
@@ -348,7 +354,7 @@ async function verificationCheck(o, group) {
   else if (f !== 'dinein' || sourceOf(o) !== 'group') {
     if (!o.readyAt && o.preparationStatus !== 'ready') reason = '商品还没备好';
   }
-  return { order: o, canVerify: !reason, reason, window: { startAt, endAt } };
+  return { order: ordersLib.stripOrder(o), canVerify: !reason, reason, window: { startAt, endAt } };
 }
 async function verificationPreview(openid, { code }) {
   await requireAdmin(openid);
@@ -394,7 +400,7 @@ async function verifyOrder(openid, { code }) {
       .collection('orders')
       .doc(o._id || o.orderNo)
       .update({ data });
-    return { ok: true, order: { ...o, ...data }, verification: v };
+    return { ok: true, order: ordersLib.stripOrder({ ...o, ...data }), verification: v };
   });
 }
 async function verificationQrcode(openid, { id }) {
@@ -452,7 +458,7 @@ async function extendPickup(openid, { id, until }) {
     await tx.collection('orders').doc(id).update({ data });
     return { ...o, ...data };
   });
-  return { ok: true, order: o };
+  return { ok: true, order: ordersLib.stripOrder(o) };
 }
 
 function publicShipment(s) {
@@ -479,7 +485,11 @@ async function fulfillmentOrders(openid, { status, groupId } = {}) {
     (b) => !groupId || batchIds.has(b._id),
   );
   const list = status ? shipments.filter((s) => s.state === status) : shipments;
-  const a = await availability();
+  const rawCfg = await rawSettings();
+  const a = availabilityFrom(rawCfg);
+  const carriers = ((rawCfg.kuaidi100 && rawCfg.kuaidi100.carriers) || [])
+    .filter((x) => x.code && x.partnerId && x.tempId)
+    .map((x) => ({ code: x.code, name: x.name || x.code }));
   const groups = buildMergeGroups(
     orders.filter((o) => o.status === 'paid' && !o.shipmentId && !hasFinancialLock(o)),
   ).map((g) => ({
@@ -490,12 +500,12 @@ async function fulfillmentOrders(openid, { status, groupId } = {}) {
         : '',
   }));
   return {
-    orders,
+    orders: orders.map(ordersLib.stripOrder),
     groups,
     shipments: list.map(publicShipment),
     batches,
     availability: a,
-    carriers: (await fulfillmentOptions(openid)).carriers,
+    carriers,
   };
 }
 function revision(o) {
@@ -1216,7 +1226,7 @@ async function handleCallback(p) {
     const s = await getDoc('shipments', String(data.order_id));
     if (!s || s.fulfillment !== 'courier') bad('骑手回调订单不存在');
     const eventId = idOf('E', 'dada:' + JSON.stringify(data));
-    if (await getDoc('integration_events', eventId)) return { ok: true, duplicate: true };
+    if (await getDoc('integration_events', eventId)) return { status: 'ok', ok: true, duplicate: true };
     // 达达回调签名没有秘钥，仅校验格式不足以证明来源；必须认证查单确认真实状态。
     const c = await configFor(s),
       r = await dada.query(c.dada, s);
@@ -1225,7 +1235,7 @@ async function handleCallback(p) {
     await C('integration_events')
       .doc(eventId)
       .set({ data: { kind: 'dada_callback', shipmentId: s._id, providerStatus: r.status, at: now() } });
-    return { ok: true };
+    return { status: 'ok', ok: true };
   }
   if (typeof data.param !== 'string') bad('回调格式不正确');
   let payload;
